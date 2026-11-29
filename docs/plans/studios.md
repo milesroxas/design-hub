@@ -153,5 +153,5 @@ One orchestrator (Fable 5.2, medium) runs one slice at a time and writes no prod
 - Never ask Miles to read code, a diff or a long report. A report to him is three lines: is it done, is it safe, what is needed from him.
 - Make engineering choices without asking. Ask only for: spending money, creating or deleting anything on an account, a domain or DNS change, publishing a release, anything that changes what a client or Miles sees on screen, a change made only for speed or cost (section 6, "Simple first"), and a slice that reaches its review limit with a finding open.
 - A secret or login only Miles has (the Cloudflare token for `suits-sandals.com`, an npm publish confirmation) is asked for through the secret prompt, at the slice that needs it.
-- Anything found that is outside the current slice goes to the backlog with the `design-hub-capture` skill, then work continues. One line reports it.
+- Anything found that is outside the current slice goes to the backlog with the `roxas-vault` skill (board `Design Hub/Toolkit`), then work continues. One line reports it.
 - No dates in anything written.
