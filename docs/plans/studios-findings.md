@@ -517,3 +517,102 @@ Nothing the tests used needs a paid plan, so no test was stopped. Five points th
 5. **Hobby terms**: Vercel's Terms of Service, section 4 (Hobby Plan): "You shall only use the Services under a Hobby plan for your personal or non-commercial use." A studio sharing client work for pay is very likely commercial use. Put to Miles, who answered: "continue with free and paid client here is loose and doesnt always mean you are getting paid." S14 stands. Note, not part of his answer: whether a given studio's use fits Vercel's Hobby terms is for that studio's owner to judge.
 
    Suggested, not decided: in the slice that builds setup, the setup command or the docs tell a studio owner, in one sentence, that Vercel's Hobby plan is for "personal or non-commercial use" only. What a studio owner is told is for Miles to approve.
+
+## 5. Slice 4: the test studio
+
+One test studio on `sas-team` (a paid team, so nothing here is a Hobby answer), set up by hand from `templates/studio/` for the checks in `studios.md` row 4: project `dh-test-studio`, two made-up clients, `acme` on `dh-test-acme.vercel.app` (projects `rebrand` and `refresh`) and `bravo` on `dh-test-bravo.vercel.app` (project `launch`), each project the sample project from `packages/create-design-hub/template` built at its own base. Every check passed. The studio folder is `~/.design-hub/studios/dh-test/`, outside the repo.
+
+### The database is shared, by Miles's choice
+
+The Marketplace offered `sas-team` no free Upstash for Redis plan: `vercel integration add upstash/upstash-kv --plan free …` answered `Billing plan not found: free. Available plans: paid (Pay As You Go), fixed_250mb (Fixed 250MB), …` (400), and the team's plan list for the product (`vercel api /v1/integrations/integration/upstash/products/upstash-kv/plans`) holds `paid` and seven `fixed_*` plans. The team already had one database on the free plan, `hub-e2e-review` (`vercel api /v1/storage/stores`, read only): from what was seen, a team gets one free Upstash database from the Marketplace; no page was read that says so. Miles chose to connect that database to the test studio rather than pay or delete. Before the seed a `SCAN` for `hub4:*` with the store's read-only token counted 0 keys, so nothing of the studio's was there and no other key was read; after the seed and the extra publish it counts 8. The studio writes only `hub4:` keys. This breaks S1 and S8 for a test only: a real studio has its own database, and a team that wants a second free one has to make it outside the Marketplace or pay.
+
+### Setup that ran
+
+From a Design Hub checkout, with the CLI at 59.25.2, `--scope sas-team` on every `vercel` command:
+
+```bash
+# the package from this checkout, since no published version has the studio exports
+pnpm build
+cp -R packages/design-hub/templates/studio ~/.design-hub/studios/dh-test
+mv ~/.design-hub/studios/dh-test/_gitignore ~/.design-hub/studios/dh-test/.gitignore
+pnpm --dir packages/design-hub pack --pack-destination ~/.design-hub/studios/dh-test
+
+cd ~/.design-hub/studios/dh-test
+# studio.json: "slug": "dh-test", "apex": "vercel.app" (each client's host is given in seed.json)
+pnpm add ./milesroxas-design-hub-0.10.0.tgz      # package.json now names file:milesroxas-design-hub-0.10.0.tgz
+pnpm build                                        # the client hub and the gate's font into dist/, locally first
+
+vercel project add dh-test-studio --scope sas-team
+vercel link --yes --project dh-test-studio --scope sas-team          # writes .env.local
+vercel blob create-store dh-test-studio-files --access private --region iad1 --yes --scope sas-team
+openssl rand -hex 32 > <secret file>                                  # GATE_SECRET, never printed
+vercel env add GATE_SECRET production --sensitive --scope sas-team < <secret file>
+vercel domains add dh-test-acme.vercel.app dh-test-studio --scope sas-team
+vercel domains add dh-test-bravo.vercel.app dh-test-studio --scope sas-team
+vercel integration resource connect hub-e2e-review dh-test-studio --yes --scope sas-team
+vercel env pull .env.local --yes --scope sas-team
+# .env: GATE_SECRET from <secret file>; BLOB_READ_WRITE_TOKEN, KV_REST_API_URL and KV_REST_API_TOKEN copied from .env.local
+
+# the sample project, once per project base, from packages/create-design-hub/template
+node --input-type=module -e "import { buildHub } from '@milesroxas/design-hub/vite'; await buildHub({ root: process.cwd(), base: '/rebrand/', outDir: '<studio folder>/builds/rebrand' })"
+#   and the same for /launch/ and /refresh/; builds/refresh-old is builds/refresh plus assets/old-only.js
+
+# seed.json: acme (rebrand, builds/rebrand) and bravo (launch, builds/launch), each with its host
+pnpm --silent seed > seed-output.json            # the one-time links; git and Vercel ignore the file
+node publish.mjs > publish-output.json           # acme's second project, an older build, then the current one
+vercel deploy --prod --yes --scope sas-team
+```
+
+`publish.mjs` is the one extra publish the seed cannot make (it takes one project per client), run once after it. The package exports no store adapters, so it imports them from the installed package's `dist/`:
+
+```js
+import { publishBuild } from '@milesroxas/design-hub/studio';
+import { createReview } from '@milesroxas/design-hub/core/review/service';
+import { blobFiles } from './node_modules/@milesroxas/design-hub/dist/server/blob.js';
+import { readEnv } from './node_modules/@milesroxas/design-hub/dist/server/env.js';
+import { localStudio } from './node_modules/@milesroxas/design-hub/dist/server/local.js';
+import { storeConfig, upstashKV } from './node_modules/@milesroxas/design-hub/dist/server/upstash.js';
+
+const env = readEnv(import.meta.dirname);
+const deps = { review: createReview(upstashKV(storeConfig(env))), files: blobFiles(env.BLOB_READ_WRITE_TOKEN), actor: localStudio('seed', 'Seed') };
+const scope = { client: 'acme', project: 'refresh' };
+await deps.review.addProject({ client: 'acme' }, deps.actor, { slug: 'refresh', name: 'Refresh' });
+const older = await publishBuild(deps, scope, 'builds/refresh-old');
+const current = await publishBuild(deps, scope, 'builds/refresh');
+console.log(JSON.stringify({ project: '/refresh/', older, current }));
+```
+
+Afterwards the store held 173 files under `c/`: 43 for each of `rebrand`, `launch` and the current `refresh`, and 44 for the older `refresh` build, the only one with `assets/old-only.js`.
+
+What is in place on the project: Standard Protection (`ssoProtection.deploymentType: all_except_custom_domains`), no framework, Skew Protection's 12-hour window (`skewProtectionMaxAge: 43200`); `BLOB_READ_WRITE_TOKEN` in all three environments and no `BLOB_STORE_ID`, as in section 1; `GATE_SECRET` in Production; from the connected database `KV_REST_API_URL`, `KV_REST_API_TOKEN`, `KV_REST_API_READ_ONLY_TOKEN`, `KV_URL` and `REDIS_URL` in all three; the two client hosts beside the project's own `dh-test-studio.vercel.app`.
+
+### Checks
+
+Each by `curl` against the live site: status, `content-type`, `cache-control`, whether an `ETag` was sent, and a hash of the body. A signed-in request carried the cookie a client's one-time link set, by a `POST /invite/<token>` with a same-origin `Origin` (303 to `/`); the Studio links were not used. "The plain 404" is `404`, `text/plain`, `no-store, max-age=0`, body `Not found.`; "the sign-in page" is `401`, `text/html`, 3,594 bytes.
+
+| Check | Result |
+| --- | --- |
+| An unknown host is the same 404 as an unknown path | **Pass.** The project's own `dh-test-studio.vercel.app`, attached and no client's: `/`, `/rebrand/`, `/api/files?path=/rebrand/index.html` and `/api/review?op=me`, signed out, each the plain 404, byte for byte the answer to `/nope/`, `/rebrand/nope.js` or `/rebrand/_p/all.js` on `acme` with A's cookie. The deployment's generated URL never reaches the gate (next rows). Signed out on a client host, an unknown path is the sign-in page, not a 404: the session is checked before the path. |
+| A signed-out request on a client host is today's sign-in page, no client name | **Pass.** `GET /` as a page on `acme` and on `bravo`, and `/rebrand/` and `/nope/` on `acme`: the same 3,594 bytes, equal to the single-site gate's sign-in page (`gatePreview`), title `Prototypes`, no `acme` or `bravo` in it. A non-page request is the plain-text 401. |
+| Client A's person sees only A's projects; a project page loads from its build | **Pass.** `/api/review?op=me` names `Ada Example`, `kind: client`, `client: acme`; `?op=projects` gives `rebrand` and `refresh`, and B's cookie on `bravo` gives `launch` only. `/rebrand/` and `/refresh/` are 200 with the bytes of each build's `index.html`; the page's entry script `/rebrand/assets/index-….js` is 200 with the build's bytes. `/` is the client hub page, 200. |
+| A's cookie on B's host is the sign-in page | **Pass.** `GET /` and `/launch/` as a page on `bravo` with A's cookie: the sign-in page, and the gate clears the cookie there (`Max-Age=0`). `/api/review?op=projects`, `/api/review?op=me` and `/api/files?path=/launch/index.html` on `bravo` with A's cookie: the plain-text 401. |
+| B's project path on A's host is 404 | **Pass.** With A's cookie on `acme`: `/launch/`, `/launch/index.html`, `/launch/api/review?op=prototypes`, `/api/files?path=/launch/index.html` and `…/launch/favicon.svg` the plain 404; `/api/review?op=prototypes&project=launch` and `?op=comments&project=launch` JSON `404 {"error":"Not found."}`, the same as `project=nope`. B's cookie on `bravo` for `/rebrand/`: the plain 404. |
+| A file of a build that is not the pointer's is 404 | **Pass.** `/refresh/assets/old-only.js`, which only the older build holds (the store lists it there), the plain 404, through the gate and as `/api/files?path=`. So are `/refresh/<older build id>/index.html` and `/api/files?path=/c/acme/refresh/<older build id>/index.html`. |
+| `/api/files` and `/api/review` asked directly refuse the same way | **Pass.** Signed out on `acme`: `/api/files?path=/rebrand/index.html`, `/api/review?op=projects`, `?op=me` and `/rebrand/api/review?op=prototypes`, the plain-text 401 each, as for any non-page path. With A's cookie, B's things: the rows above. No path reaches a function without the gate (`proxy.matcher` is every path), so the function's own checks are proved by what passes the gate and is refused behind it: A's cookie on `acme` for B's project's files and API, and the older build. |
+| The tab input is 404 through the gate and as `/api/files?path=` | **Pass.** With A's cookie, `/rebrand/assets/.%09./_p/all.js` (`curl --path-as-is`), `/api/files?path=/rebrand/assets/.%09./_p/all.js`, the same with the whole value encoded (`.%2509.`), `/rebrand/assets/..%2f_p/all.js` and `/rebrand/../launch/index.html`: the plain 404 each. |
+| A file response is `private, no-store` with no `ETag` | **Pass.** Every project file seen (`index.html`, a JS asset, `favicon.svg`): `cache-control: private, no-store`, no `ETag`; with `Accept-Encoding: br, gzip` the edge compresses (`content-encoding: br`) and adds no `ETag`. `HEAD` is 200 with the same headers; `POST` to `/api/files` is 405. |
+| A function sees the real host behind the gate's rewrite | **Pass, from what it served; no header was echoed.** The files and review functions answered in `acme`'s scope on `acme`'s host, which they find from `x-forwarded-host`, else `Host`; had either held the deployment's own host, every file would be the plain 404. A client's own `X-Forwarded-Host` is overwritten: A's cookie on `acme` with `X-Forwarded-Host: dh-test-bravo.vercel.app` still got A's file and A's projects, and on `bravo` with `X-Forwarded-Host` naming `acme` got the 401. TLS name `acme` with `Host:` naming `bravo` is routed to `bravo` (one `*.vercel.app` certificate covers both), and A's cookie there is the 401. |
+| The generated deployment URLs are closed to someone outside the team | **Pass.** `dh-test-studio-<hash>-sas-team.vercel.app/`, its `/api/files?path=/rebrand/index.html`, and the team alias `dh-test-studio-sas-team.vercel.app/`: `302` to `https://vercel.com/sso-api?...` each. |
+
+### What differed from the README and the code
+
+- **The studio gate's 503 named the old setup command.** Before the database was connected, every host answered `503` `Review is not set up on this site: pnpm bootstrap --vercel <project> --review.`, the single-site text from `deployedReview`. Changed in this slice: the studio's gate, files function and review function say `This site is not set up yet.` and log the cause (`studioReview` in `server/api.ts`); the single-site gate keeps its text. A test in `vercel/proxy.test.ts` holds both.
+- **`If-None-Match: *` on a project file is a 304 from the edge**, with `cache-control: private, no-store` and no `ETag`, as section 1 saw for `*`. Only for a request the function answered 200: with A's cookie a missing file, B's file and the older build's file stay the plain 404, and signed out it is the 401. `If-None-Match: "x"` gets the 200.
+- **The client hub's own files are not `no-store` without an `ETag`.** `/` and `/assets/…` on a client host are the studio site's static files: `cache-control: private, no-store` from the gate, and an `ETag` from Vercel. They hold no client's data (the hub fills itself from the review API, whose answers are `no-store`), so nothing crosses a client; the plan's no-`ETag` rule is about project files.
+- **Vercel installs the package from the tarball in the folder.** With `file:milesroxas-design-hub-0.10.0.tgz` in `package.json`, the deploy uploads the tarball and Vercel's `pnpm install` installs it; it stays out of `.vercelignore`. Packing again at the same version is not picked up by `pnpm add` (the lockfile keeps the old tarball's hash and reports it up to date): remove `pnpm-lock.yaml` and `node_modules` and run `pnpm install`.
+- **The lockfile.** pnpm 12 here wrote lockfile version 9; Vercel used pnpm 10.28.0 "based on project creation date" and installed with no resolution. No change needed.
+- **`vercel link` and `vercel env pull` write `.env.local`**, while `seed.mjs` reads only `.env`, so the Blob and store lines are copied across. The template's ignore files cover `.env.*`; `vercel link` also appended `.vercel` and `.env*` to `.gitignore`.
+- **`studio.json`'s apex for a test on `.vercel.app`.** The seed builds a host as `<slug>.<apex>` only when a client gives none, so `"apex": "vercel.app"` with an explicit `host` per client works.
+- **The seed takes one project per client**, so the second project and the older build were one extra publish (`publish.mjs` above), until `share` exists.
+- **The seed's output holds the one-time links** and goes to `seed-output.json`, which the template's `.gitignore` and `.vercelignore` now name.
+- **No Security Checkpoint challenge** was met: none of the run's requests, each on a new connection and sent in small batches, got `x-vercel-mitigated`.
