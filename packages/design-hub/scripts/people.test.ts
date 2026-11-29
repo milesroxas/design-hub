@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
 // ROOT is fixed when paths.ts loads, so each run is a child process on a throwaway project with no store credentials.
-function people(dir: string, positionals: string[], flags: Record<string, unknown>) {
-  const script = `import { main } from ${JSON.stringify(join(import.meta.dirname, 'people.ts'))};
+function people(dir: string, positionals: string[], flags: Record<string, unknown>, preamble = '') {
+  const script = `${preamble}
+import { main } from ${JSON.stringify(join(import.meta.dirname, 'people.ts'))};
 try { process.stdout.write(JSON.stringify(await main({ positionals: ${JSON.stringify(positionals)}, flags: ${JSON.stringify(flags)} }))); }
 catch (error) { process.stdout.write(JSON.stringify({ error: error.message, fix: error.detail?.fix })); }`;
   const env: Record<string, string | undefined> = { ...process.env, DESIGN_HUB_ROOT: dir };
@@ -36,4 +37,16 @@ test('--site with only the local store refuses to print a link the site would no
   const local = people(dir, ['add'], { ...base, local: true });
   assert.equal(local.store, 'local');
   assert.match(String(local.link), /^\/invite\/[\w-]{43}$/);
+});
+
+test('an ordinary project folder (no studio.json) uses its deployed store with no mark check', () => {
+  const dir = project();
+  writeFileSync(join(dir, '.env'), 'KV_REST_API_URL=https://kv.site.test\nKV_REST_API_TOKEN=t\n');
+  // The deployed store, in memory, unmarked: a studio folder would be refused it.
+  const upstash = JSON.stringify(join(import.meta.dirname, '..', 'server', 'fake-upstash.ts'));
+  const preamble = `import { fakeUpstash } from ${upstash}; globalThis.fetch = fakeUpstash();`;
+  const added = people(dir, ['add'], { ...base, kind: 'studio' }, preamble);
+  assert.equal(added.error, undefined);
+  assert.equal(added.store, 'deployed');
+  assert.match(String(added.link), /^\/invite\/[\w-]{43}$/);
 });

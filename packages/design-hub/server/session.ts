@@ -15,7 +15,7 @@
 
 import { base64url } from '../core/bytes.ts';
 import { SLUG } from '../core/feature.ts';
-import { PERSON_KINDS, type PersonKind, type Scope } from '../core/review/model.ts';
+import { PERSON_KINDS, type PersonKind, type Scope, SITE_CLIENT } from '../core/review/model.ts';
 
 export const PERSON_COOKIE = '__Host-hub_person';
 const MAX_SESSION_SECONDS = 60 * 60 * 24 * 400;
@@ -27,7 +27,7 @@ export const CHECK_SECONDS = 5 * 60;
  * the gate signs every token to this client, and the API, the gate and the
  * CLI act in this scope.
  */
-export const SITE_SCOPE: Scope = { client: 'site', project: 'site' };
+export const SITE_SCOPE: Scope = { client: SITE_CLIENT, project: 'site' };
 
 /**
  * `site` is the review store's URL. It is signed into every token, so two
@@ -35,14 +35,18 @@ export const SITE_SCOPE: Scope = { client: 'site', project: 'site' };
  * accept each other's cookies. Empty without a store, when nobody can sign in anyway.
  * `client` is the client this gate serves, or `studio` for the studio's own
  * host: a token is signed to it and verifies only where it is the same.
+ * `since` is when that client was added (its record's `createdAt`), signed
+ * in beside the client: archiving a client and adding the slug again gives
+ * a new `since`, so no token from before verifies, fresh or not. '' for the
+ * single-site gate, whose one client is never added or archived.
  */
-export type Gate = { secret: string; site: string; client: string | 'studio' };
+export type Gate = { secret: string; site: string; client: string | 'studio'; since: string };
 
 /** The gate's settings, or null when GATE_SECRET is missing or short (the gate then fails closed). */
 export function readGate(env: Record<string, string | undefined>): Gate | null {
   const secret = env.GATE_SECRET ?? '';
   const site = (env.KV_REST_API_URL ?? env.UPSTASH_REDIS_REST_URL ?? '').replace(/\/$/, '');
-  return secret.length >= 32 ? { secret, site, client: SITE_SCOPE.client } : null;
+  return secret.length >= 32 ? { secret, site, client: SITE_SCOPE.client, since: '' } : null;
 }
 
 const encoder = new TextEncoder();
@@ -85,13 +89,15 @@ export function sessionSeconds(endsAt: string | null, at = new Date()): number {
 // The client is the Gate's it was issued by, signed in and compared, so a
 // token made for one client never opens another's, whoever holds it.
 // The version is in the token and in the signed message, so a token of any
-// other shape or version (`p4` and every one before it) never verifies.
+// other shape or version (`p4` and every one before it) never verifies. The
+// gate's site and its client's `since` are signed and never written into the
+// token, so the token's shape is the same whatever they are.
 export type PersonClaim = { id: string; epoch: number; kind: PersonKind };
 export type SessionClaim = PersonClaim & { checkedAt: number };
 
 const VERSION = 'p5';
-// The site is signed, never written into the token; a newline cannot occur in a URL, so the parts cannot run together.
-const signed = (site: string, text: string) => `${VERSION}\n${site}\n${text}`;
+// A newline cannot occur in a URL or an ISO time, so the parts cannot run together.
+const signed = ({ site, since }: Gate, text: string) => `${VERSION}\n${site}\n${since}\n${text}`;
 const tokenText = (claim: PersonClaim, client: string, expires: number, checkedAt: number) =>
   `${claim.id}.${claim.epoch}.${claim.kind}.${client}.${expires}.${checkedAt}`;
 
@@ -104,7 +110,7 @@ export async function issuePersonToken(
 ): Promise<string> {
   const checkedAt = seconds(at);
   const text = tokenText(claim, gate.client, checkedAt + sessionSeconds(endsAt, at), checkedAt);
-  return `${VERSION}.${text}.${await hmac(gate.secret, signed(gate.site, text))}`;
+  return `${VERSION}.${text}.${await hmac(gate.secret, signed(gate, text))}`;
 }
 
 const isCount = (n: number) => Number.isInteger(n) && n >= 0;
@@ -124,7 +130,7 @@ export async function readPersonToken(
     return null;
   const claim = { id, epoch: Number(epoch), kind, checkedAt: Number(checkedAt) };
   const text = tokenText(claim, client, Number(expires), claim.checkedAt);
-  return sameText(sig, await hmac(gate.secret, signed(gate.site, text))) ? claim : null;
+  return sameText(sig, await hmac(gate.secret, signed(gate, text))) ? claim : null;
 }
 
 /** Whether the store's yes in this claim is recent enough to trust without asking again. */

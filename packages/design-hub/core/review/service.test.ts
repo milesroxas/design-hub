@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { type Anchor, accessEnd, type Comment, type Person, type Scope, threadLabel } from './model.ts';
-import { createReview, type Review, ReviewError } from './service.ts';
+import { createReview, REUSE_SECONDS, type Review, ReviewError } from './service.ts';
 import { type KV, keyOf, memoryKV, type Snapshot } from './store.ts';
 
 const anchor: Anchor = {
@@ -27,9 +27,34 @@ const DAY = 86_400_000;
 const rejects = (p: Promise<unknown>, code: string) =>
   assert.rejects(p, (e: unknown) => e instanceof ReviewError && e.code === code);
 
+/**
+ * A store in which these clients are live, so ops run in them: an op in a
+ * client with no live record answers as an unknown id (`allow` in service.ts).
+ */
+const live = (...slugs: string[]): Snapshot => ({
+  hashes: {
+    [keyOf('studio', 'clients')]: Object.fromEntries(
+      slugs.map((slug) => [
+        slug,
+        JSON.stringify({
+          slug,
+          host: `${slug}.studio.test`,
+          name: slug,
+          access: null,
+          createdAt: '2030-01-01T00:00:00.000Z',
+          archivedAt: null,
+        }),
+      ]),
+    ),
+  },
+  sets: {},
+});
+/** Clients A and B, live. */
+const LIVE = live('acme', 'bravo');
+
 beforeEach(async () => {
   clock = Date.parse('2030-01-01T00:00:00Z');
-  review = createReview(memoryKV(), {
+  review = createReview(memoryKV(LIVE), {
     now: () => {
       clock += 1000;
       return new Date(clock);
@@ -102,7 +127,7 @@ test('a revoke ends every session and link, and a revoked person gets no new lin
 });
 
 test('a store failure before the claim leaves the link usable', async () => {
-  const kv = memoryKV();
+  const kv = memoryKV(LIVE);
   let failPeople = false;
   const flaky: KV = {
     ...kv,
@@ -123,7 +148,7 @@ test('a store failure before the claim leaves the link usable', async () => {
 test('the store never holds a link token in clear', async () => {
   let seen: Snapshot = { hashes: {}, sets: {} };
   const r = createReview(
-    memoryKV(undefined, (snapshot) => {
+    memoryKV(LIVE, (snapshot) => {
       seen = snapshot;
     }),
   );
@@ -141,7 +166,7 @@ test('the store never holds a link token in clear', async () => {
 
 test('a revoke writes revocation and epoch, never the profile, before it drops their links', async () => {
   const writes: string[] = [];
-  const kv = memoryKV();
+  const kv = memoryKV(LIVE);
   const watched: KV = {
     ...kv,
     hset: async (key, field, value) => {
@@ -174,7 +199,7 @@ test('a revoke writes revocation and epoch, never the profile, before it drops t
  * until the test releases it: a real interleaving, not two calls in a row.
  */
 function pausingKV() {
-  const kv = memoryKV();
+  const kv = memoryKV(LIVE);
   let arm = false;
   let reached = () => {};
   let release = () => {};
@@ -288,7 +313,7 @@ for (const [what, run] of [
   ['a sign out everywhere', (r: Review, root: Person, id: string) => r.signOutEverywhere(A, root, id)],
 ] as const)
   test(`a link used while ${what} lands signs nobody in`, async () => {
-    const { store, arm, pauses } = pausing(memoryKV(), {
+    const { store, arm, pauses } = pausing(memoryKV(LIVE), {
       claim: { method: 'hdel', key: keyOf(A, 'links') },
       drop: { method: 'hgetall', key: keyOf(A, 'links') },
     });
@@ -311,7 +336,7 @@ for (const [what, run] of [
   });
 
 test('any revocation record means revoked, and an access end that does not parse means no access', async () => {
-  const kv = memoryKV();
+  const kv = memoryKV(LIVE);
   const r = createReview(kv);
   const root = { ...studio, id: 'cli' };
   const a = (await r.addPerson(A, root, { name: 'Rae', team: 'Acme' })).person;
@@ -327,7 +352,7 @@ test('any revocation record means revoked, and an access end that does not parse
 });
 
 test('a profile that is not a well-formed person is no person, and listPeople skips it', async () => {
-  const kv = memoryKV();
+  const kv = memoryKV(LIVE);
   const r = createReview(kv);
   const root = { ...studio, id: 'cli' };
   const { person } = await r.addPerson(A, root, { name: 'Rae', team: 'Acme' });
@@ -369,7 +394,7 @@ test('two sign outs everywhere at once both end the earlier sessions', async () 
 });
 
 test('a profile write never carries revocation or epoch', async () => {
-  const kv = memoryKV();
+  const kv = memoryKV(LIVE);
   const r = createReview(kv);
   const root = { ...studio, id: 'cli' };
   const { person } = await r.addPerson(A, root, { name: 'Rae', team: 'Acme' });
@@ -503,6 +528,7 @@ test('records under an older key prefix are never read: the unscoped hub3 store 
   const comment = JSON.stringify({ id: 'x', thread: 'x', audience: 'client', anchor });
   const kv = memoryKV({
     hashes: {
+      ...LIVE.hashes,
       'hub3:people': { old: JSON.stringify(profile) },
       'hub3:links': { [hash]: link },
       'hub3:audiences': { 'sample-list': 'client', 'old-plan': 'client' },
@@ -572,7 +598,7 @@ test('bad input names every problem', async () => {
 
 test('triage runs on add, and a failing triager never loses the comment', async () => {
   const seen: string[][] = [];
-  const triaged = createReview(memoryKV(), {
+  const triaged = createReview(memoryKV(LIVE), {
     triage: async ({ states }) => {
       seen.push(states);
       return { kind: 'bug', state: states[0] ?? null, by: 'jev', confidence: 0.9 };
@@ -586,7 +612,7 @@ test('triage runs on add, and a failing triager never loses the comment', async 
   });
   assert.deepEqual(seen, [['Empty', 'Real list']]);
   assert.equal(c.triage?.kind, 'bug');
-  const failing = createReview(memoryKV(), { triage: async () => Promise.reject(new Error('down')) });
+  const failing = createReview(memoryKV(LIVE), { triage: async () => Promise.reject(new Error('down')) });
   await failing.setAudience(A, studio, anchor.prototype, 'client');
   assert.equal((await failing.add(A, client, { body: 'Still saved', anchor })).triage, null);
 });
@@ -752,7 +778,7 @@ test('numbers count per prototype', async () => {
 });
 
 test('the internal count starts past internal threads numbered while the two shared one count', async () => {
-  const kv = memoryKV();
+  const kv = memoryKV(LIVE);
   const r = createReview(kv);
   const root = { ...studio, id: 'cli' };
   // Under one shared count: internal 1, client-facing 2, internal 3.
@@ -787,7 +813,7 @@ test('the internal count starts past internal threads numbered while the two sha
 });
 
 test('a stored comment without an audience is internal, and one without a number has none', async () => {
-  const kv = memoryKV();
+  const kv = memoryKV(LIVE);
   const r = createReview(kv);
   const root = { ...studio, id: 'cli' };
   const rae = (await r.addPerson(A, root, { name: 'Rae', team: 'Acme' })).person;
@@ -835,7 +861,7 @@ test('a prototype is internal until Studio marks it client-facing, and internal 
 });
 
 test('only client-facing is stored: internal deletes the field, and absent or garbage reads as internal', async () => {
-  const kv = memoryKV();
+  const kv = memoryKV(LIVE);
   const own = createReview(kv);
   await own.setAudience(A, studio, 'secret-plan', 'client');
   assert.deepEqual(await kv.hgetall(keyOf(A, 'audiences')), { 'secret-plan': 'client' });
@@ -968,7 +994,7 @@ test('a Client acting on a client-facing thread of an internal prototype is told
 
 // Slice 6: what Studio marks on a prototype's dials and variants.
 test('controls: Studio marks a dial either way and a variant on or off, one field each', async () => {
-  const kv = memoryKV();
+  const kv = memoryKV(LIVE);
   const own = createReview(kv);
   const mark = (kind: string, id: string, audience: string) =>
     own.setControl(A, studio, { prototype: 'sample-list', kind, id, audience });
@@ -1134,6 +1160,21 @@ const OPS: [string, (s: Scope, actor: Person, ids: Ids) => Promise<unknown>][] =
     'addClient',
     (s, a) => review.addClient(a, { slug: s.client, host: `${s.client}.elsewhere.test`, name: 'X' }),
   ],
+  ['clientRecord', (s, a) => review.clientRecord(s, a)],
+  ['setClientAccess', (s, a) => review.setClientAccess(s, a, 'open')],
+  ['archiveClient', (s, a) => review.archiveClient(s, a)],
+  ['forgetClient', (s, a) => review.forgetClient(s, a)],
+  ['startProof', (s, a) => review.startProof(s, a)],
+  ['proofPending', (s, a) => review.proofPending(s, a)],
+  ['endProof', (s, a) => review.endProof(s, a)],
+];
+/** The ops on the studio as a whole, which name no client: Studio's alone, refused to a Client before anything is read. */
+const STUDIO_WIDE: [string, (actor: Person | null) => Promise<unknown>][] = [
+  ['addStudioPerson', (a) => review.addStudioPerson(a, { name: 'Oz', team: 'Studio' })],
+  ['newStudioLink', (a) => review.newStudioLink(a, studio.id)],
+  ['studioAccess', (a) => review.studioAccess(a)],
+  ['setStudioAccess', (a) => review.setStudioAccess(a, 'open')],
+  ['clientWait', (a) => review.clientWait(a, { slug: 'acme', host: 'acme.studio.test' })],
 ];
 /** The ops that name an id, whose answer to an unknown one is what out of scope must match. */
 const BY_ID = new Set([
@@ -1158,17 +1199,18 @@ const ACTORLESS = [
   'audienceOf',
   'clientOfHost',
   'projectOf',
+  'proofAnswer',
 ];
 
 test('every op of the review service is in the cross-client test or named as having no actor', () => {
-  const listed = [...OPS.map(([name]) => name), ...ACTORLESS].sort();
+  const listed = [...OPS.map(([name]) => name), ...STUDIO_WIDE.map(([name]) => name), ...ACTORLESS].sort();
   assert.deepEqual(Object.keys(createReview(memoryKV())).sort(), listed);
 });
 
 test('every op from client A’s person on client B’s scope answers as an unknown id does, and changes nothing', async () => {
   let snapshot = '';
   review = createReview(
-    memoryKV(undefined, (s) => {
+    memoryKV(live('acme'), (s) => {
       snapshot = JSON.stringify(s);
     }),
   );
@@ -1194,6 +1236,134 @@ test('every op from client A’s person on client B’s scope answers as an unkn
   // B's things are all still there, for B.
   assert.equal((await review.listComments(B, b.bee.person, anchor.prototype)).length, 2);
   assert.equal((await review.peekLink(B, b.bee.token))?.id, b.bee.person.id);
+});
+
+/** The ops on a client's record itself, which run while it is absent or archived: adding, reading, archiving, forgetting it. */
+const ON_RECORD = new Set(['addClient', 'clientRecord', 'archiveClient', 'forgetClient']);
+
+test('every op in a client archived, forgotten or never added answers as an unknown id, and writes nothing', async () => {
+  let snapshot = '';
+  review = createReview(
+    memoryKV(undefined, (s) => {
+      snapshot = JSON.stringify(s);
+    }),
+  );
+  studio = await review.addStudioPerson({ ...studio, id: 'cli' }, { name: 'Ed', team: 'Studio' });
+  const b = await bravo();
+  const real: Ids = { person: b.bee.person.id, thread: b.thread.id, token: b.bee.token };
+  const dead = async (state: string) => {
+    for (const ids of [real, UNKNOWN])
+      for (const [name, op] of OPS.filter(([name]) => !ON_RECORD.has(name))) {
+        const scope = state === 'never added' ? EMPTY : B;
+        const before = snapshot;
+        const out = await outcome(op(scope, studio, ids));
+        assert.equal(snapshot, before, `${state}: ${name} wrote nothing`);
+        if (name === 'locate') assert.deepEqual(out, { value: null }, `${state}: ${name}`);
+        else assert.equal((out as { code?: string }).code, 'not_found', `${state}: ${name}`);
+      }
+  };
+  await review.archiveClient(B, studio);
+  await dead('archived');
+  await review.forgetClient(B, studio);
+  await dead('forgotten');
+  await dead('never added');
+});
+
+test('a client added over keys an earlier client of its slug left starts clean, every kind of key', async () => {
+  let seen: Snapshot = { hashes: {}, sets: {} };
+  const kv = memoryKV(undefined, (s) => {
+    seen = s;
+  });
+  const r = createReview(kv);
+  const ed = await r.addStudioPerson({ ...studio, id: 'cli' }, { name: 'Ed', team: 'Studio' });
+  // An earlier acme with one of everything: people, a revocation, an epoch, links, a project and
+  // its keys, keys of a project no record names, its own default access, a host proof under way.
+  await r.addClient(ed, { slug: 'acme', host: 'acme.studio.test', name: 'Old' });
+  await r.addProject({ client: 'acme' }, ed, { slug: 'rebrand', name: 'Rebrand' });
+  await r.setBuild(A, ed, 'a'.repeat(16));
+  const bob = await r.addPerson(A, ed, { name: 'Bob', team: 'Old' });
+  const gone = await r.addPerson(A, ed, { name: 'Gone', team: 'Old' });
+  await r.revoke(A, ed, gone.person.id);
+  await r.signOutEverywhere(A, ed, bob.person.id);
+  const spare = await r.newLink(A, ed, bob.person.id);
+  const unlisted = { client: 'acme', project: 'atlas' };
+  for (const at of [A, unlisted]) {
+    await r.setAudience(at, ed, anchor.prototype, 'client');
+    await r.add(at, bob.person, { body: 'Old note', anchor });
+    await r.setControl(at, ed, { prototype: 'marked-only', kind: 'dial', id: 'Card/x', audience: 'client' });
+  }
+  await r.setDefaultAccess(A, ed, 'open');
+  await r.startProof(A, ed);
+  // The record goes and the keys stay, as if the archive had never swept them, or a write landed after it.
+  await kv.hdel(keyOf('studio', 'clients'), 'acme');
+  await kv.hdel(keyOf('studio', 'hosts'), 'acme.studio.test');
+  await kv.hdel(keyOf('studio', 'claims'), 'client:acme');
+  await kv.hdel(keyOf('studio', 'claims'), 'host:acme.studio.test');
+  // And no index names what is left: no project list, no prototype set, no audiences.
+  await kv.del(keyOf({ client: 'acme' }, 'projects'));
+  for (const at of [A, unlisted]) {
+    await kv.del(keyOf(at, 'prototypes'));
+    await kv.del(keyOf(at, 'audiences'));
+  }
+  const left = (s: Snapshot) =>
+    [
+      ...Object.entries(s.hashes).filter(([, v]) => Object.keys(v).length),
+      ...Object.entries(s.sets).filter(([, v]) => v.length),
+    ]
+      .map(([k]) => k)
+      .filter((k) => k.startsWith('hub4:c:acme:'));
+  assert.ok(left(seen).length >= 10, 'every kind of key is there to begin with');
+
+  const fresh = await r.addClient(ed, { slug: 'acme', host: 'acme.studio.test', name: 'New' });
+  assert.equal(fresh.access, null);
+  // Nothing of the client is left, a project no record named included.
+  assert.deepEqual(left(seen), []);
+  assert.deepEqual(await r.listPeople(A, ed), [ed]);
+  assert.equal(await r.useLink(A, bob.token), null);
+  assert.equal(await r.useLink(A, spare.token), null);
+  assert.equal(await r.sessionPerson(A, bob.person.id, 1), null);
+  assert.equal(await r.person(A, gone.person.id), null);
+  assert.deepEqual(await r.listProjects({ client: 'acme' }, ed), []);
+  assert.equal(await r.projectOf(A), null);
+  assert.equal(await r.defaultAccess(A, ed), '3m');
+  assert.equal(await r.proofPending(A, ed), false);
+  await r.addProject({ client: 'acme' }, ed, { slug: 'rebrand', name: 'Rebrand' });
+  await r.addProject({ client: 'acme' }, ed, { slug: 'atlas', name: 'Atlas' });
+  assert.deepEqual(
+    left(seen).filter((k) => k.includes(':p:')),
+    [],
+  );
+  for (const at of [A, unlisted]) {
+    assert.deepEqual(await r.listComments(at, ed, anchor.prototype), []);
+    assert.equal(await r.audienceOf(at, anchor.prototype), 'internal');
+    assert.deepEqual((await r.controlsOf(at, ed, 'marked-only')).dials, {});
+    assert.equal((await r.add(at, ed, { body: 'New', anchor })).number, 1);
+  }
+});
+
+test('the single site’s client, which has no record, runs every op as before, and no studio may add a client by its name', async () => {
+  const kv = memoryKV();
+  const r = createReview(kv);
+  const SITE: Scope = { client: 'site', project: 'site' };
+  const ed = (
+    await r.addPerson(SITE, { ...studio, id: 'cli' }, { name: 'Ed', team: 'Studio', kind: 'studio' })
+  ).person;
+  const rae = await r.addPerson(SITE, ed, { name: 'Rae', team: 'Acme' });
+  assert.equal((await r.useLink(SITE, rae.token))?.name, 'Rae');
+  assert.equal((await r.newLink(SITE, ed, rae.person.id)).person.id, rae.person.id);
+  await r.setAudience(SITE, ed, anchor.prototype, 'client');
+  const thread = await r.add(SITE, rae.person, { body: 'x', anchor });
+  await r.reply(SITE, ed, { prototype: anchor.prototype, thread: thread.id, body: 'y' });
+  await r.resolve(SITE, rae.person, { prototype: anchor.prototype, id: thread.id, resolved: true });
+  assert.equal((await r.listComments(SITE, rae.person, anchor.prototype)).length, 2);
+  assert.equal((await r.locate(SITE, ed, thread.id))?.prototype, anchor.prototype);
+  // Its default access is the studio's, read and set.
+  assert.equal(await r.setDefaultAccess(SITE, ed, 'open'), 'open');
+  assert.equal(await r.studioAccess(ed), 'open');
+  assert.equal(await r.defaultAccess(SITE, ed), 'open');
+  assert.ok((await r.revoke(SITE, ed, rae.person.id)).revokedAt);
+  assert.equal(await kv.hget(keyOf('studio', 'clients'), 'site'), null);
+  await rejects(r.addClient(ed, { slug: 'site', host: 'site.studio.test', name: 'Site' }), 'invalid');
 });
 
 test('a session, a link and a person of client A are nobody on client B; Studio is someone on both', async () => {
@@ -1245,9 +1415,9 @@ test('a project’s comments, numbers, marks and audiences are its own, the same
   });
   assert.deepEqual((await review.controlsOf(A, studio, anchor.prototype)).variants, []);
   assert.deepEqual((await review.controlsOf(B, studio, anchor.prototype)).variants, ['Lift']);
-  // The default access length is the studio's, the same in every client.
+  // A client's default access length is its own.
   await review.setDefaultAccess(B, studio, 'open');
-  assert.equal(await review.defaultAccess(A, studio), 'open');
+  assert.equal(await review.defaultAccess(A, studio), '3m');
 });
 
 test('every record lives under its own scope’s keys, and Studio’s under the studio’s', async () => {
@@ -1257,9 +1427,11 @@ test('every record lives under its own scope’s keys, and Studio’s under the 
       seen = s;
     }),
   );
+  await review.addClient({ ...studio, id: 'cli' }, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
   const ed = (
     await review.addPerson(A, { ...studio, id: 'cli' }, { name: 'Ed', team: 'Studio', kind: 'studio' })
   ).person;
+  await review.addProject(A, ed, { slug: 'rebrand', name: 'Rebrand' });
   const rae = (await review.addPerson(A, ed, { name: 'Rae', team: 'Acme' })).person;
   await review.setAudience(A, ed, anchor.prototype, 'client');
   await review.add(A, rae, { body: 'x', anchor });
@@ -1271,8 +1443,6 @@ test('every record lives under its own scope’s keys, and Studio’s under the 
   });
   await review.setDefaultAccess(A, ed, '6m');
   await review.revoke(A, ed, rae.id);
-  await review.addClient(ed, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
-  await review.addProject(A, ed, { slug: 'rebrand', name: 'Rebrand' });
   assert.deepEqual(Object.keys(seen.hashes).sort(), [
     'hub4:c:acme:epochs',
     'hub4:c:acme:links',
@@ -1283,19 +1453,21 @@ test('every record lives under its own scope’s keys, and Studio’s under the 
     'hub4:c:acme:people',
     'hub4:c:acme:projects',
     'hub4:c:acme:revoked',
+    'hub4:claims',
     'hub4:clients',
     'hub4:hosts',
     'hub4:studio:links',
     'hub4:studio:people',
-    'hub4:studio:settings',
   ]);
   assert.deepEqual(Object.keys(seen.sets), ['hub4:c:acme:p:rebrand:prototypes']);
+  // A client's default access lives on its record.
+  assert.equal(JSON.parse(seen.hashes['hub4:clients'].acme).access, '6m');
   // The client is where the records are, never a field in the profile.
   assert.equal('client' in JSON.parse(seen.hashes['hub4:c:acme:people'][rae.id]), false);
 });
 
 test('a profile stored at the wrong home is no person: a Client with the studio, Studio with a client', async () => {
-  const kv = memoryKV();
+  const kv = memoryKV(LIVE);
   const r = createReview(kv);
   const rae = (await r.addPerson(A, studio, { name: 'Rae', team: 'Acme' })).person;
   const profile = JSON.parse((await kv.hget(keyOf(A, 'people'), rae.id)) ?? '{}');
@@ -1312,6 +1484,7 @@ test('a profile stored at the wrong home is no person: a Client with the studio,
 });
 
 test('a host names its client while the client is live and its records agree; anything else is no client', async () => {
+  review = createReview(memoryKV());
   const acme = await review.addClient(studio, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
   assert.deepEqual(acme, {
     slug: 'acme',
@@ -1341,10 +1514,11 @@ test('a host names its client while the client is live and its records agree; an
 });
 
 test('a client is Studio’s to add, with a slug and a host nobody has, and never a name the studio keeps', async () => {
+  review = createReview(memoryKV());
   await review.addClient(studio, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
   await rejects(review.addClient(studio, { slug: 'acme', host: 'other.studio.test', name: 'A' }), 'invalid');
   await rejects(review.addClient(studio, { slug: 'other', host: 'acme.studio.test', name: 'A' }), 'invalid');
-  for (const slug of ['studio', 'www', 'api', 'Acme', 'a:b', ''])
+  for (const slug of ['studio', 'www', 'api', 'site', 'Acme', 'a:b', ''])
     await rejects(
       review.addClient(studio, { slug, host: `x${slug.length}.studio.test`, name: 'X' }),
       'invalid',
@@ -1356,6 +1530,7 @@ test('a client is Studio’s to add, with a slug and a host nobody has, and neve
 });
 
 test('a project is its client’s: listed with a build, opened only from its own client', async () => {
+  review = createReview(memoryKV());
   const acme = { client: 'acme' };
   await rejects(review.addProject(acme, studio, { slug: 'rebrand', name: 'Rebrand' }), 'not_found');
   await review.addClient(studio, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
@@ -1395,4 +1570,501 @@ test('a project is its client’s: listed with a build, opened only from its own
     { client: 'studio', project: 'rebrand' },
   ])
     assert.equal(await review.projectOf(scope), null, JSON.stringify(scope));
+});
+
+test('a Client is refused every studio-wide op, and a signed-out caller is unauthorized, with nothing written', async () => {
+  let snapshot = '';
+  review = createReview(
+    memoryKV(LIVE, (x) => {
+      snapshot = JSON.stringify(x);
+    }),
+  );
+  studio = await review.addStudioPerson({ ...studio, id: 'cli' }, { name: 'Ed', team: 'Studio' });
+  client = (await review.addPerson(A, studio, { name: 'Rae', team: 'Acme' })).person;
+  for (const [name, op] of STUDIO_WIDE) {
+    const before = snapshot;
+    assert.equal(((await outcome(op(client))) as { code?: string }).code, 'forbidden', name);
+    assert.equal(((await outcome(op(null))) as { code?: string }).code, 'unauthorized', name);
+    assert.equal(snapshot, before, `${name} wrote nothing`);
+  }
+});
+
+test('a Studio person added studio-wide reaches every client, and each of their links signs in once', async () => {
+  const jo = await review.addStudioPerson(studio, { name: 'Jo', team: 'Studio', kind: 'client' });
+  assert.equal(jo.kind, 'studio');
+  assert.equal(jo.client, null);
+  assert.equal(jo.accessEndsAt, null);
+  const onA = await review.newStudioLink(studio, jo.id);
+  const onB = await review.newStudioLink(studio, jo.id);
+  // Two links, one per client host: neither cancels the other, and each works once.
+  assert.equal((await review.useLink(A, onA.token))?.id, jo.id);
+  assert.equal((await review.useLink(B, onB.token))?.id, jo.id);
+  assert.equal(await review.useLink(B, onB.token), null);
+  assert.equal(await review.useLink(A, onA.token), null);
+  await rejects(review.newStudioLink(studio, client.id), 'not_found');
+  await rejects(review.newStudioLink(studio, 'nope'), 'not_found');
+  await review.revoke(A, studio, jo.id);
+  await rejects(review.newStudioLink(studio, jo.id), 'invalid');
+});
+
+test('access resolves the person’s own, then the client’s, then the studio’s, then 3m (S13)', async () => {
+  // The day each new person's access ends; the clock starts at 2030-01-01.
+  const ends = async (input: Record<string, unknown>, scope: Scope = A) =>
+    (await review.addPerson(scope, studio, { team: 'Acme', ...input })).person.accessEndsAt?.slice(0, 10) ??
+    null;
+  assert.equal(await review.studioAccess(studio), '3m');
+  assert.equal(await review.defaultAccess(A, studio), '3m');
+  assert.equal(await ends({ name: 'P' }), '2030-04-01');
+  assert.equal(await review.setStudioAccess(studio, '6m'), '6m');
+  assert.equal(await review.defaultAccess(A, studio), '6m');
+  assert.equal(await ends({ name: 'P2' }), '2030-07-01');
+  assert.equal((await review.setClientAccess(A, studio, 'open')).access, 'open');
+  assert.equal(await review.defaultAccess(A, studio), 'open');
+  assert.equal(await ends({ name: 'Q' }), null);
+  // Another client without its own takes the studio's.
+  assert.equal(await review.defaultAccess(B, studio), '6m');
+  assert.equal(await ends({ name: 'Bo', team: 'Bravo' }, B), '2030-07-01');
+  // The person's own length wins over both, and Studio stays open-ended.
+  assert.equal(await ends({ name: 'R', access: '3m' }), '2030-04-01');
+  assert.equal(await ends({ name: 'S', team: 'Studio', kind: 'studio' }), null);
+  // null hands it back to the studio's; anything else is refused.
+  assert.equal((await review.setClientAccess(A, studio, null)).access, null);
+  assert.equal(await review.defaultAccess(A, studio), '6m');
+  await rejects(review.setClientAccess(A, studio, '9m'), 'invalid');
+  await rejects(review.setClientAccess({ client: 'nobody' }, studio, '6m'), 'not_found');
+  await rejects(review.setClientAccess(A, client, '6m'), 'forbidden');
+  assert.equal((await review.clientRecord(A, studio)).access, null);
+});
+
+test('the People tab’s default access reads and sets the same value: the client’s on its host, the studio’s on the single site', async () => {
+  await review.setStudioAccess(studio, '6m');
+  assert.equal(await review.defaultAccess(A, studio), '6m');
+  // Set on the client's scope, it is the client's own: what defaultAccess reads there, and no other client's.
+  assert.equal(await review.setDefaultAccess(A, studio, 'open'), 'open');
+  assert.equal(await review.defaultAccess(A, studio), 'open');
+  assert.equal((await review.clientRecord(A, studio)).access, 'open');
+  assert.equal(await review.studioAccess(studio), '6m');
+  assert.equal(await review.defaultAccess(B, studio), '6m');
+  // A new Client of the client gets it.
+  const p = await review.addPerson(A, studio, { name: 'Q', team: 'Acme' });
+  assert.equal(p.person.accessEndsAt, null);
+  // A scope with no client record (the single site) reads and sets the studio's.
+  const SITE = { client: 'site', project: 'site' };
+  assert.equal(await review.setDefaultAccess(SITE, studio, '3m'), '3m');
+  assert.equal(await review.defaultAccess(SITE, studio), '3m');
+  assert.equal(await review.studioAccess(studio), '3m');
+  assert.equal(await review.defaultAccess(A, studio), 'open');
+  // Only a Studio person sets it.
+  await rejects(review.setDefaultAccess(A, client, '3m'), 'forbidden');
+  assert.equal(await review.defaultAccess(A, studio), 'open');
+});
+
+test('of two adds at once, one gets the slug and one the host; the other is refused and holds nothing', async () => {
+  review = createReview(memoryKV());
+  const make = (slug: string, host: string) => outcome(review.addClient(studio, { slug, host, name: slug }));
+  const sameSlug = await Promise.all([make('acme', 'one.studio.test'), make('acme', 'two.studio.test')]);
+  assert.equal(sameSlug.filter((o) => 'value' in o).length, 1);
+  const sameHost = await Promise.all([make('bravo', 'b.studio.test'), make('charlie', 'b.studio.test')]);
+  assert.equal(sameHost.filter((o) => 'value' in o).length, 1);
+  // The loser's slug or host was let go: it can be added again with a free one.
+  const lostHost = sameSlug.find((o) => 'code' in o)
+    ? (sameSlug.find((o) => 'value' in o) as { value: { host: string } }).value.host
+    : '';
+  const freeHost = lostHost === 'one.studio.test' ? 'two.studio.test' : 'one.studio.test';
+  const lostSlug =
+    (sameHost.find((o) => 'value' in o) as { value: { slug: string } }).value.slug === 'bravo'
+      ? 'charlie'
+      : 'bravo';
+  assert.equal(
+    (await review.addClient(studio, { slug: lostSlug, host: freeHost, name: 'X' })).host,
+    freeHost,
+  );
+});
+
+test('archiving a client removes every key it has, so the slug and host start clean when added again', async () => {
+  const kv = memoryKV();
+  const tick = () => {
+    clock += 1000;
+    return new Date(clock);
+  };
+  const r = createReview(kv, { now: tick });
+  const ed = await r.addStudioPerson({ ...studio, id: 'cli' }, { name: 'Ed', team: 'Studio' });
+  const acme = await r.addClient(ed, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
+  await r.addClient(ed, { slug: 'bravo', host: 'bravo.studio.test', name: 'Bravo' });
+  await r.addProject({ client: 'acme' }, ed, { slug: 'rebrand', name: 'Rebrand' });
+  await r.setBuild(A, ed, 'a'.repeat(16));
+  const rae = await r.addPerson(A, ed, { name: 'Rae', team: 'Acme' });
+  await r.setAudience(A, ed, anchor.prototype, 'client');
+  await r.add(A, rae.person, { body: 'x', anchor });
+  await r.setControl(A, ed, { prototype: 'marked-only', kind: 'dial', id: 'Card/x', audience: 'client' });
+  await r.setAudience(A, ed, 'shared-only', 'client');
+  await r.setClientAccess(A, ed, 'open');
+  await r.startProof(A, ed);
+  const bravoPerson = await r.addPerson(B, ed, { name: 'Bea', team: 'Bravo' });
+  const before = await Promise.all([kv.hgetall(keyOf('studio', 'people')), kv.hgetall(keyOf(B, 'people'))]);
+
+  const archived = await r.archiveClient(A, ed);
+  assert.deepEqual(archived, {
+    client: { ...acme, access: 'open', archivedAt: archived?.client.archivedAt },
+    ownHost: true,
+  });
+  assert.ok(archived?.client.archivedAt);
+  assert.equal(await r.clientOfHost('acme.studio.test'), null);
+  const acmeKeys = [
+    keyOf(A, 'people'),
+    keyOf(A, 'links'),
+    keyOf({ client: 'acme' }, 'projects'),
+    keyOf(A, 'audiences'),
+    keyOf(A, 'counters'),
+    keyOf(A, 'comments', anchor.prototype),
+    keyOf(A, 'controls', 'marked-only'),
+    keyOf({ client: 'acme' }, 'proof'),
+  ];
+  for (const key of acmeKeys) assert.deepEqual(await kv.hgetall(key), {}, key);
+  assert.deepEqual(await kv.smembers(keyOf(A, 'prototypes')), []);
+  // The record stays, archived and naming its host, until forgetClient: run again, it still knows the host.
+  assert.equal((await r.archiveClient(A, ed))?.client.host, 'acme.studio.test');
+  await rejects(r.addClient(ed, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' }), 'invalid');
+  await r.forgetClient(A, ed);
+  assert.equal(await kv.hget(keyOf('studio', 'claims'), 'client:acme'), null);
+  assert.equal(await kv.hget(keyOf('studio', 'claims'), 'host:acme.studio.test'), null);
+  // Nothing of the studio's or another client's went with it.
+  assert.deepEqual(
+    await Promise.all([kv.hgetall(keyOf('studio', 'people')), kv.hgetall(keyOf(B, 'people'))]),
+    before,
+  );
+  assert.equal((await r.clientOfHost('bravo.studio.test'))?.slug, 'bravo');
+  assert.equal((await r.useLink(B, bravoPerson.token))?.name, 'Bea');
+  // Running it again finds nothing and is no error.
+  assert.equal(await r.archiveClient(A, ed), null);
+  await r.forgetClient(A, ed);
+  // Until every gate's cached answer for the host has run out, neither the slug nor the host comes back.
+  assert.ok((await r.clientWait(ed, { slug: 'acme', host: 'elsewhere.studio.test' })) > 60);
+  assert.ok((await r.clientWait(ed, { slug: 'other', host: 'acme.studio.test' })) > 60);
+  assert.equal(await r.clientWait(ed, { slug: 'other', host: 'elsewhere.studio.test' }), 0);
+  for (const input of [
+    { slug: 'acme', host: 'acme.studio.test' },
+    { slug: 'acme', host: 'elsewhere.studio.test' },
+    { slug: 'other', host: 'acme.studio.test' },
+  ])
+    await assert.rejects(r.addClient(ed, { ...input, name: 'X' }), (e: ReviewError) => {
+      assert.match(e.message, /archived moments ago: add it again in \d+ seconds/);
+      return true;
+    });
+  // A refused add holds nothing: no record, and no claim on the slug or host.
+  assert.equal(await r.clientOfHost('elsewhere.studio.test'), null);
+  assert.equal(await kv.hget(keyOf('studio', 'clients'), 'other'), null);
+  assert.equal(await kv.hget(keyOf('studio', 'claims'), 'client:other'), null);
+  clock += REUSE_SECONDS * 1000;
+  assert.equal(await r.clientWait(ed, { slug: 'acme', host: 'acme.studio.test' }), 0);
+
+  // The slug and host again: a new client, with no person, project, comment or access of the old one.
+  const again = await r.addClient(ed, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
+  assert.notEqual(again.createdAt, acme.createdAt);
+  assert.equal(again.access, null);
+  assert.equal(await r.useLink(A, rae.token), null);
+  assert.equal(await r.sessionPerson(A, rae.person.id, 0), null);
+  assert.deepEqual(await r.listProjects({ client: 'acme' }, ed), []);
+  assert.equal(await r.projectOf(A), null);
+  assert.deepEqual(await r.listComments(A, ed, anchor.prototype), []);
+  assert.equal(await r.audienceOf(A, 'shared-only'), 'internal');
+  await rejects(r.archiveClient(A, rae.person), 'forbidden');
+});
+
+test('an archive keeps a host another client has, and frees a slug or host whose add stopped part way', async () => {
+  const kv = memoryKV();
+  let now = Date.parse('2030-01-01T00:00:00Z');
+  const r = createReview(kv, { now: () => new Date(now) });
+  const record = (slug: string, host: string) =>
+    kv.hset(
+      keyOf('studio', 'clients'),
+      slug,
+      JSON.stringify({ slug, host, name: slug, access: null, createdAt: 'x', archivedAt: null }),
+    );
+  const claims = keyOf('studio', 'claims');
+  await r.addClient(studio, { slug: 'bravo', host: 'shared.studio.test', name: 'Bravo' });
+  // A client record whose host the table gives to another: archiving it leaves that host alone.
+  await record('acme', 'shared.studio.test');
+  assert.equal((await r.archiveClient({ client: 'acme' }, studio))?.ownHost, false);
+  await r.forgetClient({ client: 'acme' }, studio);
+  assert.equal((await r.clientOfHost('shared.studio.test'))?.slug, 'bravo');
+  assert.equal(await kv.hget(claims, 'host:shared.studio.test'), '1');
+  // Nor a host a live client's record names, though no host entry serves it yet: an add under way.
+  await record('carol', 'open.studio.test');
+  await kv.hincrby(claims, 'host:open.studio.test', 1);
+  await record('dave', 'open.studio.test');
+  assert.equal((await r.archiveClient({ client: 'dave' }, studio))?.ownHost, false);
+  await r.forgetClient({ client: 'dave' }, studio);
+  assert.equal(await kv.hget(claims, 'host:open.studio.test'), '1');
+  // A slug claimed by an add that never wrote its record is refused until it is archived.
+  await kv.hincrby(claims, 'client:zeta', 1);
+  await rejects(r.addClient(studio, { slug: 'zeta', host: 'z.studio.test', name: 'Z' }), 'invalid');
+  assert.equal(await r.archiveClient({ client: 'zeta' }, studio), null);
+  await r.forgetClient({ client: 'zeta' }, studio);
+  assert.equal((await r.addClient(studio, { slug: 'zeta', host: 'z.studio.test', name: 'Z' })).slug, 'zeta');
+  // An add that stopped after its claims and before its host entry: the host answers "already serves"
+  // for every other slug, until the stopped one is archived, which frees the host as well as the slug.
+  await kv.hincrby(claims, 'client:yara', 1);
+  await record('yara', 'y.studio.test');
+  await kv.hincrby(claims, 'host:y.studio.test', 1);
+  await rejects(r.addClient(studio, { slug: 'other', host: 'y.studio.test', name: 'O' }), 'invalid');
+  assert.equal((await r.archiveClient({ client: 'yara' }, studio))?.ownHost, true);
+  await r.forgetClient({ client: 'yara' }, studio);
+  assert.equal(await kv.hget(claims, 'host:y.studio.test'), null);
+  assert.equal(await kv.hget(claims, 'client:yara'), null);
+  now += REUSE_SECONDS * 1000;
+  assert.equal(
+    (await r.addClient(studio, { slug: 'other', host: 'y.studio.test', name: 'O' })).host,
+    'y.studio.test',
+  );
+  assert.equal((await r.addClient(studio, { slug: 'yara', host: 'y2.studio.test', name: 'Y' })).slug, 'yara');
+  // forgetClient refuses a client that is not archived.
+  await rejects(r.forgetClient({ client: 'bravo' }, studio), 'invalid');
+  assert.equal((await r.clientOfHost('shared.studio.test'))?.slug, 'bravo');
+});
+
+test('a host proof is Studio’s to start and end, answers only its own ask in its own client, and keeps no ask', async () => {
+  const kv = memoryKV();
+  const r = createReview(kv);
+  await r.addClient(studio, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
+  await r.addClient(studio, { slug: 'bravo', host: 'bravo.studio.test', name: 'Bravo' });
+  await rejects(r.startProof({ client: 'zeta' }, studio), 'not_found');
+  const rae = await r.addPerson(A, studio, { name: 'Rae', team: 'Acme' });
+  await rejects(r.startProof(A, rae.person), 'forbidden');
+  await rejects(r.startProof(A, null), 'unauthorized');
+  assert.equal(await r.proofPending(A, studio), false);
+  const { ask, answer } = await r.startProof(A, studio);
+  assert.match(ask, /^[\w-]{43}$/);
+  assert.notEqual(ask, answer);
+  assert.equal(await r.proofPending(A, studio), true);
+  assert.equal(await r.proofAnswer(A, ask), answer);
+  // The store holds the ask's hash, never the ask.
+  assert.doesNotMatch(JSON.stringify(await kv.hgetall(keyOf(A, 'proof'))), new RegExp(ask));
+  for (const [scope, given] of [
+    [B, ask],
+    [A, answer],
+    [A, 'x'.repeat(43)],
+    [A, 'short'],
+    [{ client: 'site' }, ask],
+  ] as const)
+    assert.equal(await r.proofAnswer(scope, given), null, `${scope.client} ${given}`);
+  await rejects(r.endProof(A, rae.person), 'forbidden');
+  await r.endProof(A, studio);
+  assert.equal(await r.proofAnswer(A, ask), null);
+  assert.equal(await r.proofPending(A, studio), false);
+});
+
+/**
+ * A store that holds the next write to a comments key back until it is let
+ * go: a request that passed the live check before an archive, and lands after
+ * the archive swept the project list, the prototype set and the audiences.
+ */
+function holdingKV(kv: KV) {
+  let armed = false;
+  let reached = () => {};
+  let go = () => {};
+  const waiting = new Promise<void>((r) => {
+    reached = r;
+  });
+  const released = new Promise<void>((r) => {
+    go = r;
+  });
+  const held: KV = {
+    ...kv,
+    hset: async (key, field, value) => {
+      if (armed && key.includes(':comments:')) {
+        armed = false;
+        reached();
+        await released;
+      }
+      return kv.hset(key, field, value);
+    },
+  };
+  return {
+    kv: held,
+    arm: () => {
+      armed = true;
+    },
+    waiting,
+    release: () => go(),
+  };
+}
+
+for (const lands of ['during the archive', 'after the forget'] as const)
+  test(`a write that passed the live check before an archive and lands ${lands} is gone before the slug is a client again`, async () => {
+    let at = Date.parse('2030-01-01T00:00:00Z');
+    const deps = {
+      now: () => {
+        at += 1000;
+        return new Date(at);
+      },
+    };
+    const kv = memoryKV();
+    const held = holdingKV(kv);
+    const site = createReview(held.kv, deps);
+    const cli = createReview(kv, deps);
+    const ed = await cli.addStudioPerson({ ...studio, id: 'cli' }, { name: 'Ed', team: 'Studio' });
+    const company = async (name: string) => {
+      await cli.addClient(ed, { slug: 'acme', host: 'acme.studio.test', name });
+      await cli.addProject({ client: 'acme' }, ed, { slug: 'rebrand', name: 'Rebrand' });
+      await cli.setBuild(A, ed, 'a'.repeat(16));
+      await cli.setAudience(A, ed, anchor.prototype, 'client');
+      return (await cli.addPerson(A, ed, { name: `${name} person`, team: name })).person;
+    };
+    const rae = await company('Old Co');
+    const thread = await cli.add(A, rae, { body: 'Old Co plan', anchor });
+    // Rae resolves her thread: the live check passes, and the write is held.
+    held.arm();
+    const resolving = site.resolve(A, rae, { prototype: anchor.prototype, id: thread.id, resolved: true });
+    await held.waiting;
+    await cli.archiveClient({ client: 'acme' }, ed);
+    if (lands === 'during the archive') {
+      held.release();
+      await resolving;
+    }
+    await cli.forgetClient({ client: 'acme' }, ed);
+    if (lands === 'after the forget') {
+      held.release();
+      await resolving;
+    }
+    const comments = keyOf(A, 'comments', anchor.prototype);
+    assert.equal(Object.keys(await kv.hgetall(comments)).length, lands === 'during the archive' ? 0 : 1);
+    assert.deepEqual(await kv.smembers(keyOf(A, 'prototypes')), [], 'no index names the write');
+
+    // After the hold, the slug, the project and the client-facing prototype, for another company.
+    at += REUSE_SECONDS * 1000;
+    const zed = await company('New Co');
+    assert.deepEqual(await kv.hgetall(comments), {});
+    assert.deepEqual(await cli.listComments(A, zed, anchor.prototype), []);
+    assert.deepEqual(await cli.allComments(A, ed), []);
+  });
+
+test('a sweep reaches its own scope’s keys only: never acme-two’s, a sibling project’s, the studio’s or the directory’s', async () => {
+  let at = Date.parse('2030-01-01T00:00:00Z');
+  let seen: Snapshot = { hashes: {}, sets: {} };
+  const kv = memoryKV(undefined, (s) => {
+    seen = s;
+  });
+  const r = createReview(kv, {
+    now: () => {
+      at += 1000;
+      return new Date(at);
+    },
+  });
+  const ed = await r.addStudioPerson({ ...studio, id: 'cli' }, { name: 'Ed', team: 'Studio' });
+  await r.setStudioAccess(ed, '6m');
+  await kv.hset(keyOf('studio', 'mark'), 'id', 'studio-one');
+  const PROJECTS = ['rebrand', 'rebrand-two'];
+  const fill = async (slug: string) => {
+    await r.addClient(ed, { slug, host: `${slug}.studio.test`, name: slug });
+    const person = (await r.addPerson({ client: slug }, ed, { name: 'Rae', team: slug })).person;
+    for (const project of PROJECTS) {
+      const scope = { client: slug, project };
+      await r.addProject({ client: slug }, ed, { slug: project, name: project });
+      await r.setAudience(scope, ed, anchor.prototype, 'client');
+      await r.add(scope, person, { body: `${slug} ${project}`, anchor });
+      await r.setControl(scope, ed, {
+        prototype: anchor.prototype,
+        kind: 'dial',
+        id: 'Card/x',
+        audience: 'client',
+      });
+    }
+    return person;
+  };
+  await fill('acme');
+  await fill('acme-two');
+  await r.startProof({ client: 'acme-two' }, ed);
+  // Everything outside acme's own prefix, but the directory's acme fields, which archive and add rewrite.
+  const outside = () =>
+    JSON.stringify(
+      Object.entries({ ...seen.hashes, ...seen.sets })
+        .filter(([k]) => !k.startsWith('hub4:c:acme:'))
+        .map(([k, v]) => [
+          k,
+          Array.isArray(v)
+            ? v
+            : Object.entries(v).filter(
+                ([f]) => !['acme', 'client:acme', 'host:acme.studio.test', 'acme.studio.test'].includes(f),
+              ),
+        ])
+        .filter(([, v]) => v.length),
+    );
+  const before = outside();
+  assert.match(before, /hub4:c:acme-two:p:rebrand:comments:sample-list/);
+
+  await r.archiveClient({ client: 'acme' }, ed);
+  await r.forgetClient({ client: 'acme' }, ed);
+  at += REUSE_SECONDS * 1000;
+  await r.addClient(ed, { slug: 'acme', host: 'acme.studio.test', name: 'New' });
+  assert.equal(outside(), before);
+  assert.deepEqual(
+    Object.keys(seen.hashes).filter(
+      (k) => k.startsWith('hub4:c:acme:') && Object.keys(seen.hashes[k]).length,
+    ),
+    [],
+  );
+  assert.equal((await r.clientOfHost('acme-two.studio.test'))?.slug, 'acme-two');
+  assert.equal(await r.studioAccess(ed), '6m');
+  assert.equal(await kv.hget(keyOf('studio', 'mark'), 'id'), 'studio-one');
+
+  // A project added sweeps its own prefix: never its client's other projects, rebrand-two beside rebrand.
+  await r.addProject({ client: 'acme' }, ed, { slug: 'rebrand-two', name: 'Two' });
+  const zed = (await r.addPerson(A, ed, { name: 'Zed', team: 'New' })).person;
+  const two = { client: 'acme', project: 'rebrand-two' };
+  await r.setAudience(two, ed, anchor.prototype, 'client');
+  await r.add(two, zed, { body: 'kept', anchor });
+  await kv.hset(keyOf(A, 'comments', anchor.prototype), 'stray', '{}');
+  await r.addProject({ client: 'acme' }, ed, { slug: 'rebrand', name: 'Rebrand' });
+  assert.deepEqual(await kv.hgetall(keyOf(A, 'comments', anchor.prototype)), {});
+  assert.deepEqual(
+    (await r.listComments(two, zed, anchor.prototype)).map((c) => c.body),
+    ['kept'],
+  );
+  assert.deepEqual((await r.listPeople(A, ed)).map((p) => p.name).sort(), ['Ed', 'Zed']);
+  assert.equal(outside(), before);
+});
+
+test('the single site is never swept: archive and forget of its client change nothing, and a project added in it deletes nothing', async () => {
+  let snapshot = '';
+  const kv = memoryKV(undefined, (s) => {
+    snapshot = JSON.stringify(s);
+  });
+  const r = createReview(kv);
+  const SITE: Scope = { client: 'site', project: 'site' };
+  const ed = (
+    await r.addPerson(SITE, { ...studio, id: 'cli' }, { name: 'Ed', team: 'Studio', kind: 'studio' })
+  ).person;
+  const rae = await r.addPerson(SITE, ed, { name: 'Rae', team: 'Acme' });
+  await r.setAudience(SITE, ed, anchor.prototype, 'client');
+  await r.add(SITE, rae.person, { body: 'kept', anchor });
+  const before = snapshot;
+  assert.match(before, /hub4:c:site:p:site:comments:sample-list/);
+  await rejects(r.archiveClient({ client: 'site' }, ed), 'not_found');
+  await rejects(r.forgetClient(SITE, ed), 'not_found');
+  for (const slug of ['site', 'other'])
+    await assert.rejects(r.addProject({ client: 'site' }, ed, { slug, name: slug }), /single site/);
+  assert.equal(snapshot, before);
+  assert.deepEqual(
+    (await r.listComments(SITE, rae.person, anchor.prototype)).map((c) => c.body),
+    ['kept'],
+  );
+  assert.equal(await r.audienceOf(SITE, anchor.prototype), 'client');
+});
+
+test('a client default set while the client’s record goes is refused, and never lands as the studio’s', async () => {
+  const kv = memoryKV();
+  const r = createReview(kv);
+  await r.addClient(studio, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
+  // The record is there for the live check, and gone by the time the default is written: a forget landed between.
+  let reads = 0;
+  const racing: KV = {
+    ...kv,
+    hget: async (key, field) =>
+      key === keyOf('studio', 'clients') && field === 'acme' && reads++ > 0 ? null : kv.hget(key, field),
+  };
+  await rejects(createReview(racing).setDefaultAccess(A, studio, 'open'), 'not_found');
+  assert.equal(await kv.hget(keyOf('studio', 'settings'), 'access'), null);
+  assert.equal(await r.studioAccess(studio), '3m');
+  assert.equal((await r.clientRecord(A, studio)).access, null);
 });

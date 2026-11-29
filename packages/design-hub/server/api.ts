@@ -9,7 +9,7 @@
 import type { Checks } from '../core/checks.ts';
 import { SLUG } from '../core/feature.ts';
 import { hostName, isProjectSlug } from '../core/prototype.ts';
-import type { Person, Project, Scope } from '../core/review/model.ts';
+import type { Client, Person, Project, Scope } from '../core/review/model.ts';
 import { createReview, NO_PROJECT, type Review, ReviewError } from '../core/review/service.ts';
 import { jevTriager } from '../core/review/triage.ts';
 import { type HostLookup, hostOf } from './hosts.ts';
@@ -300,11 +300,10 @@ export async function deployedHandler(request: Request, checks: Checks | null): 
   return handleReview(request, { review: setup.review, actor, scope: SITE_SCOPE });
 }
 
-/** The slug of the client a studio request's host names, from one host lookup; null for a host no client has. */
-async function hostClient(request: Request, review: Review, hosts: HostLookup): Promise<string | null> {
+/** The client a studio request's host names, from one host lookup; null for a host no client has. */
+async function hostClient(request: Request, review: Review, hosts: HostLookup): Promise<Client | null> {
   const host = hostName(hostOf(request));
-  const client = host ? await hosts(host, (h) => review.clientOfHost(h)) : null;
-  return client ? client.slug : null;
+  return host ? await hosts(host, (h) => review.clientOfHost(h)) : null;
 }
 
 /**
@@ -345,9 +344,11 @@ export async function studioHandler(
   if ('error' in setup) return json(503, { error: setup.error });
   let ctx: ApiContext;
   try {
-    const client = await hostClient(request, setup.review, hosts);
-    if (!client) return json(404, { error: 'Not found.' });
-    const actor = await actorFrom(request, setup.review, { ...setup.gate, client }, { client });
+    const found = await hostClient(request, setup.review, hosts);
+    if (!found) return json(404, { error: 'Not found.' });
+    const client = found.slug;
+    const gate = { ...setup.gate, client, since: found.createdAt };
+    const actor = await actorFrom(request, setup.review, gate, { client });
     if (!actor) return signedOut(request);
     const scope = await studioScope(request, setup.review, client);
     if (!scope) return json(404, { error: 'Not found.' });

@@ -38,6 +38,8 @@ export function upstashKV({ url, token }: StoreConfig, fetcher: typeof fetch = f
     },
     // HDEL answers how many fields it removed, which is what lets a one-time link be claimed once.
     hdel: (key, field) => command<number>('HDEL', key, field),
+    // HSETNX answers 1 only to the one call that set the field, which is what lets a studio claim its database once.
+    hsetnx: async (key, field, value) => (await command<number>('HSETNX', key, field, value)) === 1,
     // Atomic in Redis, so two sign-outs everywhere at once raise the epoch twice.
     hincrby: (key, field, by) => command<number>('HINCRBY', key, field, String(by)),
     hgetall: async (key) => {
@@ -50,5 +52,28 @@ export function upstashKV({ url, token }: StoreConfig, fetcher: typeof fetch = f
       await command('SADD', key, member);
     },
     smembers: async (key) => (await command<string[] | null>('SMEMBERS', key)) ?? [],
+    del: async (key) => {
+      await command('DEL', key);
+    },
+    // SCAN walks every key, a page at a time, until its cursor comes back to 0, and may name a key
+    // twice. MATCH is a glob, so the prefix's own `*`, `?`, `[`, `]` and `\` are escaped to match only themselves.
+    delPrefix: async (prefix) => {
+      const match = `${prefix.replace(/[*?[\]\\]/g, '\\$&')}*`;
+      const keys = new Set<string>();
+      let cursor = '0';
+      do {
+        const [next, page] = await command<[string | number, string[]]>(
+          'SCAN',
+          cursor,
+          'MATCH',
+          match,
+          'COUNT',
+          '1000',
+        );
+        for (const key of page) keys.add(key);
+        cursor = String(next);
+      } while (cursor !== '0');
+      if (keys.size) await command('DEL', ...keys);
+    },
   };
 }

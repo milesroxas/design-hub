@@ -5,6 +5,7 @@
 // `{ ok: false, error, fix? }` with exit code 1. `design-hub commands` lists every
 // schema, so an agent discovers the commands without reading their source.
 import { parseArgs } from 'node:util';
+import { MarkError } from '../../server/mark.ts';
 
 export type Flag =
   | { type: 'string'; description: string; required?: boolean; default?: string; choices?: readonly string[] }
@@ -124,9 +125,10 @@ export async function runCommand<S extends CommandSpec>(
     if (!ok) process.exitCode = 1;
   } catch (error) {
     // A domain error (the review service's) carries its problems by path; print them the same way.
+    // The store mark's refusal (server/mark.ts) carries a CliError's detail from a layer that cannot import it.
     const problems = (error as { problems?: unknown })?.problems;
     const detail =
-      error instanceof CliError
+      error instanceof CliError || error instanceof MarkError
         ? error.detail
         : Array.isArray(problems) && problems.length
           ? { problems }

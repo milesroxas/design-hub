@@ -35,9 +35,11 @@ import {
   checkTriage,
   checkViewAs,
   DEFAULT_ACCESS,
+  HOST_SECONDS,
   hasAccess,
   isProfile,
   isRoot,
+  isStudioClient,
   LINK_DAYS,
   type Link,
   type Person,
@@ -48,10 +50,11 @@ import {
   readComment,
   readProject,
   type Scope,
+  SITE_CLIENT,
   type Triage,
 } from './model.ts';
 import { type Action, audienceFor, can, inScope, viewOf, visibleTo } from './policy.ts';
-import { type KV, keyOf } from './store.ts';
+import { type KV, keyOf, sweepPrefix } from './store.ts';
 
 export type ErrorCode = 'unauthorized' | 'forbidden' | 'not_found' | 'invalid';
 
@@ -87,6 +90,25 @@ const defaults: Deps = {
 const LINK_TOKEN = /^[\w-]{20,100}$/;
 const linkKey = async (token: string) => hex(await sha256(token));
 
+/**
+ * How long a slug or host stays out of reach after its client is archived:
+ * twice the time a studio site's instance keeps a host's answer. An instance
+ * that cached the archived client's record keeps accepting that client's
+ * fresh tokens until its answer runs out; if the slug came back sooner, it
+ * would show them the new client's projects.
+ */
+export const REUSE_SECONDS = 2 * HOST_SECONDS;
+
+/** What an archive answers: the archived record, and whether its host is the client's own to take off the site. */
+export type Archived = { client: Client; ownHost: boolean };
+
+const tooSoon = (seconds: number) =>
+  new ReviewError(
+    'invalid',
+    `That client or host was archived moments ago: add it again in ${seconds} seconds.`,
+    [`wait: ${seconds} seconds`],
+  );
+
 /** What an op answers when what it names is not there, or is outside the actor's scope. */
 const NO_COMMENT = 'No such comment.';
 const NO_PERSON = 'No such person.';
@@ -120,20 +142,53 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     }
   };
 
-  /**
-   * The first check of every op with an actor: signed in, then in scope, then
-   * allowed. Out of scope answers `missing`, what the op answers an unknown
-   * id, so it never tells a Client whether another client holds anything.
-   */
-  function allow(
-    scope: Scope,
-    actor: Person | null,
-    action: Action,
-    missing: string,
-  ): asserts actor is Person {
+  /** Signed in, then in scope. Out of scope answers `missing`, what the op answers an unknown id. */
+  function admit(scope: Scope, actor: Person | null, missing: string): asserts actor is Person {
     if (!actor) throw new ReviewError('unauthorized', 'Sign in with your link to do that.');
     if (!inScope(actor, scope)) throw new ReviewError('not_found', missing);
+  }
+
+  /**
+   * Whether ops may run in a client: its record is there and not archived,
+   * or it is the single site's, which never has one (SITE_CLIENT).
+   */
+  const isLive = async (client: string) =>
+    client === SITE_CLIENT || (await clientAt(client))?.archivedAt === null;
+
+  /**
+   * The first check of every op with an actor that runs in a client: signed
+   * in, in scope, the scope's client live, then allowed. Out of scope, or a
+   * client archived or gone, answers `missing`, what the op answers an
+   * unknown id, so it never tells a Client whether another client holds
+   * anything. The client is read here, from the store, on every op: a host's
+   * answer cached by an instance can name a client archived since, and
+   * nothing may write into the keys its archive swept.
+   */
+  async function allow(scope: Scope, actor: Person | null, action: Action, missing: string): Promise<Person> {
+    admit(scope, actor, missing);
+    if (!(await isLive(scope.client))) throw new ReviewError('not_found', missing);
     permit(scope, actor, action);
+    return actor;
+  }
+
+  /**
+   * The first check of an op on a client's record itself (add, read,
+   * archive, forget), which runs while the record is absent or archived:
+   * signed in, in scope, then Studio. Nothing it does writes in the client.
+   */
+  function allowRecord(scope: Scope, actor: Person | null): asserts actor is Person {
+    admit(scope, actor, NO_CLIENT);
+    permit(scope, actor, 'setup');
+  }
+
+  /**
+   * The first check of an op on the studio as a whole, which names no client:
+   * signed in, then Studio. A Client is refused; no answer names a client.
+   */
+  function allowStudio(actor: Person | null): asserts actor is Person {
+    if (!actor) throw new ReviewError('unauthorized', 'Sign in with your link to do that.');
+    if (actor.kind !== 'studio' || actor.client !== null || actor.revokedAt)
+      throw new ReviewError('forbidden', 'You cannot do that.');
   }
 
   /** Whether the actor may act on this thread, or on `subject`, a reply in it. */
@@ -239,9 +294,77 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     return active(p) && inScope(p, scope) ? p : null;
   }
 
-  async function readDefault(): Promise<Access> {
+  async function studioDefault(): Promise<Access> {
     const stored = await kv.hget(keyOf('studio', 'settings'), 'access');
     return checkAccess(stored).ok ? (stored as Access) : DEFAULT_ACCESS;
+  }
+
+  /** How long a new Client of the scope's client keeps access: the client's default, else the studio's, else 3m. */
+  async function readDefault(scope: Scope): Promise<Access> {
+    const own = isClientSlug(scope.client) ? (await clientAt(scope.client))?.access : null;
+    return own && checkAccess(own).ok ? own : studioDefault();
+  }
+
+  /** A new Studio person, with no link yet; their records live with the studio. */
+  async function newStudioPerson(input: unknown): Promise<Person> {
+    const { access, ...fields } = valid(checkPersonInput({ ...(input as object), kind: 'studio' }));
+    const p: Person = {
+      id: newId(),
+      ...fields,
+      client: null,
+      email: null,
+      accessEndsAt: accessEnd(access ?? 'open', deps.now()),
+      createdAt: now(),
+      revokedAt: null,
+      epoch: 0,
+    };
+    await savePerson(p);
+    return p;
+  }
+
+  /**
+   * Seconds until a slug or host archived lately (`held`) may be added
+   * again; 0 when it was not, or long enough ago.
+   */
+  async function heldFor(field: string): Promise<number> {
+    const at = Date.parse((await kv.hget(keyOf('studio', 'held'), field)) ?? '');
+    if (Number.isNaN(at)) return 0;
+    return Math.max(0, Math.ceil((at + REUSE_SECONDS * 1000 - deps.now().getTime()) / 1000));
+  }
+
+  /**
+   * Whether no client but `client` has the host: none serves it and no live
+   * client's record names it. Only then is its claim this client's to free.
+   */
+  async function hostIsFree(client: string, host: string): Promise<boolean> {
+    const served = await kv.hget(keyOf('studio', 'hosts'), host);
+    if (served !== null && served !== client) return false;
+    const records = Object.values(await kv.hgetall(keyOf('studio', 'clients'))).map(readClient);
+    return !records.some((o) => o && o.slug !== client && o.host === host && o.archivedAt === null);
+  }
+
+  /** Raises a claim counter; true when this call raised it to 1 and so holds it. */
+  const claim = async (field: string) => (await kv.hincrby(keyOf('studio', 'claims'), field, 1)) === 1;
+  const release = (field: string) => kv.hdel(keyOf('studio', 'claims'), field);
+
+  /**
+   * Removes everything stored under a client's keys, or one project's, by
+   * their prefix: whatever an index names and whatever none does, such as a
+   * write that passed the live check before an archive and landed after it.
+   * Never the single site's (sweepPrefix refuses it). Run only on a client
+   * that is not live: one being added, once its slug is claimed, or one
+   * archived; or on a project not yet added.
+   */
+  const sweep = (scope: Scope) => kv.delPrefix(sweepPrefix(scope));
+
+  /**
+   * The client an op on a client's record names (archive, forget): a slug a
+   * studio client can have. Never the single site's, which has no record and
+   * is never archived; it answers as a client that is not there.
+   */
+  function recordSlug(scope: Scope): string {
+    if (!isStudioClient(scope.client)) throw new ReviewError('not_found', NO_CLIENT);
+    return scope.client;
   }
 
   /** Someone Studio can still give a link to. */
@@ -331,10 +454,10 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     prototype: string,
     id: string,
   ): Promise<{ actor: Person; comment: Comment; root: Comment }> {
-    allow(scope, actor, 'read', NO_COMMENT);
-    const found = await seen(scope, actor, prototype, id);
+    const by = await allow(scope, actor, 'read', NO_COMMENT);
+    const found = await seen(scope, by, prototype, id);
     if (!found) throw new ReviewError('not_found', NO_COMMENT);
-    return { actor, ...found };
+    return { actor: by, ...found };
   }
 
   async function needRoot(
@@ -382,7 +505,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
 
     /** Every project of the scope's client that has a build to open, by name. */
     async listProjects(scope: Scope, actor: Person | null): Promise<Project[]> {
-      allow(scope, actor, 'read', NO_PROJECT);
+      await allow(scope, actor, 'read', NO_PROJECT);
       const stored = Object.values(await kv.hgetall(keyOf({ client: scope.client }, 'projects')));
       return stored
         .map(readProject)
@@ -390,27 +513,176 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
         .sort((a, b) => a.name.localeCompare(b.name) || a.slug.localeCompare(b.slug));
     },
 
-    /** A new client and its host. Studio only; a slug or a host already taken is refused. */
+    /**
+     * A new client and its host. Studio only. The slug and the host are each
+     * claimed (`claims` in store.ts), so of two adds at once only one gets
+     * either, and a slug or a host already taken is refused. The record goes
+     * in between the two claims, so a host's claim is only ever held while a
+     * record names the host: an add that stops part way leaves a record that
+     * `archiveClient` and `forgetClient` find, and so free. A slug or host
+     * archived less than REUSE_SECONDS ago is refused, with how long to wait.
+     * Once the slug is claimed, everything stored under the slug's prefix is
+     * removed before the record goes in, so the client starts clean whatever
+     * was written under the slug before, and whether or not a record named it.
+     */
     async addClient(actor: Person | null, input: unknown): Promise<Client> {
       const fields = valid(checkClientInput(input));
-      allow({ client: fields.slug }, actor, 'setup', NO_CLIENT);
-      if (await clientAt(fields.slug)) throw new ReviewError('invalid', 'That client exists.');
-      if (await kv.hget(keyOf('studio', 'hosts'), fields.host))
-        throw new ReviewError('invalid', 'That host already serves a client.');
+      allowRecord({ client: fields.slug }, actor);
+      const slug = `client:${fields.slug}`;
+      const host = `host:${fields.host}`;
+      const slugHeld = await claim(slug);
+      if (!slugHeld || (await clientAt(fields.slug))) {
+        if (slugHeld) await release(slug);
+        throw new ReviewError('invalid', 'That client exists, or an add or archive of it stopped part way.', [
+          'slug: archive the client to free it',
+        ]);
+      }
+      const slugWait = await heldFor(slug);
+      if (slugWait) {
+        await release(slug);
+        throw tooSoon(slugWait);
+      }
+      // A new client starts clean: whatever an earlier client of the slug left, or a write that landed
+      // after its archive swept, goes before the record makes the client live.
+      await sweep({ client: fields.slug });
       const c: Client = { ...fields, access: null, createdAt: now(), archivedAt: null };
-      await kv.hset(keyOf('studio', 'clients'), c.slug, JSON.stringify(c));
+      const clients = keyOf('studio', 'clients');
+      await kv.hset(clients, c.slug, JSON.stringify(c));
+      const hostHeld = await claim(host);
+      const hostWait = hostHeld ? await heldFor(host) : 0;
+      if (!hostHeld || hostWait || (await kv.hget(keyOf('studio', 'hosts'), fields.host))) {
+        if (hostHeld) await release(host);
+        await kv.hdel(clients, c.slug);
+        await release(slug);
+        if (hostWait) throw tooSoon(hostWait);
+        throw new ReviewError('invalid', 'That host already serves a client.', ['host: another host']);
+      }
       await kv.hset(keyOf('studio', 'hosts'), c.host, c.slug);
+      await kv.hdel(keyOf('studio', 'held'), slug);
+      await kv.hdel(keyOf('studio', 'held'), host);
       return c;
+    },
+
+    /**
+     * How many seconds until this slug and host may be added again: 0 when
+     * neither was archived in the last REUSE_SECONDS. `client add` asks
+     * before it changes any DNS or domain. Studio only.
+     */
+    async clientWait(actor: Person | null, input: { slug: string; host: string }): Promise<number> {
+      allowStudio(actor);
+      return Math.max(await heldFor(`client:${input.slug}`), await heldFor(`host:${input.host}`));
+    },
+
+    /**
+     * A new host proof for the scope's client, in place of any before it:
+     * `ask` goes to the client's host and `answer` must come back, which only
+     * the gate with this store can give (PROOF_PATH). The store keeps the ask
+     * as its hash, so a leaked store answers nothing. Studio only.
+     */
+    async startProof(scope: Scope, actor: Person | null): Promise<{ ask: string; answer: string }> {
+      await allow(scope, actor, 'setup', NO_CLIENT);
+      const ask = base64url(deps.random(32));
+      const answer = base64url(deps.random(32));
+      const key = keyOf({ client: scope.client }, 'proof');
+      await kv.del(key);
+      await kv.hset(key, await linkKey(ask), answer);
+      return { ask, answer };
+    },
+
+    /** Whether the scope's client has a host proof under way: an add that has not made its links yet. Studio only. */
+    async proofPending(scope: Scope, actor: Person | null): Promise<boolean> {
+      await allow(scope, actor, 'setup', NO_CLIENT);
+      return Object.keys(await kv.hgetall(keyOf({ client: scope.client }, 'proof'))).length > 0;
+    },
+
+    /** Ends the scope's client's host proof, once its host has answered it. Studio only. */
+    async endProof(scope: Scope, actor: Person | null): Promise<void> {
+      await allow(scope, actor, 'setup', NO_CLIENT);
+      await kv.del(keyOf({ client: scope.client }, 'proof'));
+    },
+
+    /** The answer to a host proof's ask in the scope's client, asked by the gate with no actor: null for any other ask. */
+    async proofAnswer(scope: Scope, ask: string): Promise<string | null> {
+      if (!isClientSlug(scope.client) || typeof ask !== 'string' || !LINK_TOKEN.test(ask)) return null;
+      return kv.hget(keyOf({ client: scope.client }, 'proof'), await linkKey(ask));
+    },
+
+    /** The scope's client record. Studio only. */
+    async clientRecord(scope: Scope, actor: Person | null): Promise<Client> {
+      allowRecord(scope, actor);
+      const c = await clientAt(scope.client);
+      if (!c) throw new ReviewError('not_found', NO_CLIENT);
+      return c;
+    },
+
+    /** Sets how long the scope's client's new people keep access by default; null leaves it to the studio's. Studio only. */
+    async setClientAccess(scope: Scope, actor: Person | null, access: unknown): Promise<Client> {
+      await allow(scope, actor, 'setup', NO_CLIENT);
+      const length = access === null ? null : valid(checkAccess(access));
+      const c = await clientAt(scope.client);
+      if (!c) throw new ReviewError('not_found', NO_CLIENT);
+      const next = { ...c, access: length };
+      await kv.hset(keyOf('studio', 'clients'), c.slug, JSON.stringify(next));
+      return next;
+    },
+
+    /**
+     * Archives the scope's client, the first of two steps: its record is
+     * marked archived, so its host stops serving at once (clientOfHost), then
+     * its host entry, then everything under its prefix (people, links,
+     * projects, each project's records, and any key no record names). The record stays, naming the host, until
+     * forgetClient, so `client archive` stopped part way and run again still
+     * knows the host to take off the site. Answers the record, and whether
+     * the host is the client's own to take off: not when another client
+     * serves it or a live client's record names it. null when there is no
+     * record. Safe to run again. The client's files are the caller's to
+     * remove (the files port). Studio only.
+     */
+    async archiveClient(scope: Scope, actor: Person | null): Promise<Archived | null> {
+      allowRecord(scope, actor);
+      const client = recordSlug(scope);
+      const found = await clientAt(client);
+      const c = found && found.archivedAt === null ? { ...found, archivedAt: now() } : found;
+      if (c && c !== found) await kv.hset(keyOf('studio', 'clients'), client, JSON.stringify(c));
+      const hosts = keyOf('studio', 'hosts');
+      if (c && (await kv.hget(hosts, c.host)) === client) await kv.hdel(hosts, c.host);
+      await sweep({ client });
+      return c ? { client: c, ownHost: await hostIsFree(client, c.host) } : null;
+    },
+
+    /**
+     * The second step, once the caller has removed the client's files, DNS
+     * record and domain: its keys once more (anything written meanwhile),
+     * then the time on its slug and host (`held`), then the host's claim
+     * unless another client holds it, then its record, then the slug's claim.
+     * With no record, it frees the slug alone: an add that stopped before its
+     * record held no host. Refused while the client is not archived. Studio only.
+     */
+    async forgetClient(scope: Scope, actor: Person | null): Promise<void> {
+      allowRecord(scope, actor);
+      const client = recordSlug(scope);
+      const c = await clientAt(client);
+      if (c && c.archivedAt === null) throw new ReviewError('invalid', 'Archive the client first.');
+      if (c) {
+        await sweep({ client });
+        const at = now();
+        await kv.hset(keyOf('studio', 'held'), `client:${client}`, at);
+        await kv.hset(keyOf('studio', 'held'), `host:${c.host}`, at);
+        if (await hostIsFree(client, c.host)) await release(`host:${c.host}`);
+        await kv.hdel(keyOf('studio', 'clients'), client);
+      }
+      await release(`client:${client}`);
     },
 
     /** A new project of the scope's client, with no build yet. Studio only. */
     async addProject(scope: Scope, actor: Person | null, input: unknown): Promise<Project> {
-      allow(scope, actor, 'setup', NO_CLIENT);
+      await allow(scope, actor, 'setup', NO_CLIENT);
       const fields = valid(checkProjectInput(input));
-      if (!(await clientAt(scope.client))) throw new ReviewError('not_found', NO_CLIENT);
       if (await projectAt({ client: scope.client, project: fields.slug }))
         throw new ReviewError('invalid', 'That project exists.');
       const p: Project = { ...fields, client: scope.client, build: null, createdAt: now() };
+      // A new project starts clean too: whatever a write left under its slug, outside any record, goes first.
+      await sweep({ client: p.client, project: p.slug });
       await saveProject(p);
       return p;
     },
@@ -420,7 +692,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
      * the file store, so a half-finished upload is never served. Studio only.
      */
     async setBuild(scope: Scope, actor: Person | null, build: unknown): Promise<Project> {
-      allow(scope, actor, 'setup', NO_PROJECT);
+      await allow(scope, actor, 'setup', NO_PROJECT);
       if (!isBuildId(build))
         throw new ReviewError('invalid', 'Some fields are not valid.', ['build: a build id']);
       const p = await projectAt(scope);
@@ -438,7 +710,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
 
     /** The scope's Clients and every Studio person. */
     async listPeople(scope: Scope, actor: Person | null): Promise<Person[]> {
-      allow(scope, actor, 'people', NO_PERSON);
+      await allow(scope, actor, 'people', NO_PERSON);
       const all = [...(await peopleAt('studio')), ...(await peopleAt(scope))];
       return all.sort((a, b) => a.team.localeCompare(b.team) || a.name.localeCompare(b.name));
     },
@@ -449,9 +721,10 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
      * Studio is open-ended.
      */
     async addPerson(scope: Scope, actor: Person | null, input: unknown): Promise<Issued> {
-      allow(scope, actor, 'people', NO_PERSON);
+      await allow(scope, actor, 'people', NO_PERSON);
       const { access, ...fields } = valid(checkPersonInput(input));
-      const length = access ?? (fields.kind === 'studio' ? 'open' : await readDefault());
+      // S13: the person's own length, else (a Client) the client's default, then the studio's, then 3m.
+      const length = access ?? (fields.kind === 'studio' ? 'open' : await readDefault(scope));
       const p: Person = {
         id: newId(),
         ...fields,
@@ -468,14 +741,14 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
 
     /** Another one-time link, for another device. Their sessions and other unused links stay. */
     async newLink(scope: Scope, actor: Person | null, id: string): Promise<Issued> {
-      allow(scope, actor, 'people', NO_PERSON);
+      await allow(scope, actor, 'people', NO_PERSON);
       const p = await needActive(scope, id);
       return { person: p, token: await issueLink(p) };
     },
 
     /** Ends every session they hold and every unused link, and gives one new link. */
     async signOutEverywhere(scope: Scope, actor: Person | null, id: string): Promise<Issued> {
-      allow(scope, actor, 'people', NO_PERSON);
+      await allow(scope, actor, 'people', NO_PERSON);
       const p = await needActive(scope, id);
       // The epoch first: a failure after it has still ended every session. Atomic, so two at once raise it twice.
       const next = { ...p, epoch: await kv.hincrby(keyOf(homeOf(p), 'epochs'), id, 1) };
@@ -484,8 +757,8 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     },
 
     async revoke(scope: Scope, actor: Person | null, id: string): Promise<Person> {
-      allow(scope, actor, 'people', NO_PERSON);
-      if (actor.id === id) throw new ReviewError('invalid', 'You cannot revoke yourself.');
+      const by = await allow(scope, actor, 'people', NO_PERSON);
+      if (by.id === id) throw new ReviewError('invalid', 'You cannot revoke yourself.');
       const p = await needPerson(scope, id);
       const revokedAt = p.revokedAt ?? now();
       // Revocation and the epoch before the links go, so a failure part-way never leaves an active
@@ -498,7 +771,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
 
     /** Sets one person's access length, counted from now. Their sessions follow at the gate's next check, within five minutes. */
     async setAccess(scope: Scope, actor: Person | null, id: string, access: unknown): Promise<Person> {
-      allow(scope, actor, 'people', NO_PERSON);
+      await allow(scope, actor, 'people', NO_PERSON);
       const length = valid(checkAccess(access));
       const p = await needPerson(scope, id);
       if (p.revokedAt) throw new ReviewError('invalid', 'That person is revoked; add them again.');
@@ -507,14 +780,54 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       return (await personAt(homeOf(p), id)) as Person;
     },
 
-    /** How long a new Client keeps access unless Studio says otherwise: the studio's default. */
+    /** How long a new Client of the scope's client keeps access unless Studio says otherwise: the client's default, else the studio's. */
     async defaultAccess(scope: Scope, actor: Person | null): Promise<Access> {
-      allow(scope, actor, 'people', NO_PERSON);
-      return readDefault();
+      await allow(scope, actor, 'people', NO_PERSON);
+      return readDefault(scope);
     },
 
+    /**
+     * Sets what defaultAccess reads for the scope: the client's own default
+     * on a studio site's client host, the studio's on the single site, whose
+     * client has no record. Never the studio's for a client whose record is
+     * gone. Studio only.
+     */
     async setDefaultAccess(scope: Scope, actor: Person | null, access: unknown): Promise<Access> {
-      allow(scope, actor, 'people', NO_PERSON);
+      await allow(scope, actor, 'people', NO_PERSON);
+      const length = valid(checkAccess(access));
+      if (scope.client === SITE_CLIENT) {
+        await kv.hset(keyOf('studio', 'settings'), 'access', length);
+        return length;
+      }
+      const c = await clientAt(scope.client);
+      if (!c) throw new ReviewError('not_found', NO_PERSON);
+      await kv.hset(keyOf('studio', 'clients'), c.slug, JSON.stringify({ ...c, access: length }));
+      return length;
+    },
+
+    /** A new Studio person, who works in every client. No link: each comes from newStudioLink, for one host. Studio only. */
+    async addStudioPerson(actor: Person | null, input: unknown): Promise<Person> {
+      allowStudio(actor);
+      return newStudioPerson(input);
+    },
+
+    /** Another one-time link for a Studio person: it signs in one device, on whichever client host it is opened. Studio only. */
+    async newStudioLink(actor: Person | null, id: string): Promise<Issued> {
+      allowStudio(actor);
+      const p = await personAt('studio', id);
+      if (!p) throw new ReviewError('not_found', NO_PERSON);
+      if (!active(p)) throw new ReviewError('invalid', 'That person is revoked or their access has ended.');
+      return { person: p, token: await issueLink(p) };
+    },
+
+    /** The studio's default access length, what a client without its own gives. Studio only. */
+    async studioAccess(actor: Person | null): Promise<Access> {
+      allowStudio(actor);
+      return studioDefault();
+    },
+
+    async setStudioAccess(actor: Person | null, access: unknown): Promise<Access> {
+      allowStudio(actor);
       const length = valid(checkAccess(access));
       await kv.hset(keyOf('studio', 'settings'), 'access', length);
       return length;
@@ -555,16 +868,16 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       prototype: string,
       viewAs?: unknown,
     ): Promise<Comment[]> {
-      allow(scope, actor, 'read', NO_COMMENT);
-      const view = viewOf(actor, valid(checkViewAs(viewAs)));
+      const by = await allow(scope, actor, 'read', NO_COMMENT);
+      const view = viewOf(by, valid(checkViewAs(viewAs)));
       if (!(await reachable(scope, view, prototype))) return [];
       return visibleTo(view, await commentsOf(scope, prototype));
     },
 
     /** Every comment on every prototype of the scope's project the actor may see, for the CLI (which acts as Studio). */
     async allComments(scope: Scope, actor: Person | null): Promise<Comment[]> {
-      allow(scope, actor, 'read', NO_COMMENT);
-      const view = viewOf(actor);
+      const by = await allow(scope, actor, 'read', NO_COMMENT);
+      const view = viewOf(by);
       const prototypes = [];
       for (const p of await kv.smembers(keyOf(scope, 'prototypes')))
         if (await reachable(scope, view, p)) prototypes.push(p);
@@ -581,14 +894,14 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       actor: Person | null,
       input: { body?: unknown; anchor?: unknown; states?: unknown; audience?: unknown },
     ): Promise<Comment> {
-      allow(scope, actor, 'comment', NO_COMMENT);
+      const by = await allow(scope, actor, 'comment', NO_COMMENT);
       const [body, anchor, asked] = validAll<[string, Anchor, Audience | null]>(
         checkBody(input.body),
         checkAnchor(input.anchor),
         checkAudience(input.audience),
       );
       // A Client's thread on a prototype that is not client-facing: the answer an unknown id gets.
-      if (!(await reachable(scope, viewOf(actor), anchor.prototype)))
+      if (!(await reachable(scope, viewOf(by), anchor.prototype)))
         throw new ReviewError('not_found', NO_COMMENT);
       const id = newId();
       const triage = deps.triage
@@ -600,7 +913,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       const c: Comment = {
         id,
         thread: id,
-        author: authorOf(actor),
+        author: authorOf(by),
         body,
         createdAt: now(),
         editedAt: null,
@@ -608,7 +921,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
         status: 'open',
         resolvedBy: null,
         triage,
-        audience: audienceFor(actor, asked),
+        audience: audienceFor(by, asked),
         number: 0,
       };
       c.number = await nextNumber(scope, anchor.prototype, c.audience);
@@ -692,7 +1005,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       actor: Person | null,
       input: { prototype: string; id: string; triage?: unknown; states?: unknown },
     ): Promise<Comment> {
-      allow(scope, actor, 'triage', NO_COMMENT);
+      await allow(scope, actor, 'triage', NO_COMMENT);
       const { root: c } = await needRoot(scope, actor, input.prototype, input.id);
       const states = checkStates(input.states);
       const { kind, state } = valid(checkTriage(input.triage, states.length ? states : null));
@@ -712,7 +1025,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       prototype: unknown,
       audience: unknown,
     ): Promise<Audience> {
-      allow(scope, actor, 'audience', NO_PROTOTYPE);
+      await allow(scope, actor, 'audience', NO_PROTOTYPE);
       const [slug, value] = validAll<[string, Audience]>(
         isPrototypeSlug(prototype)
           ? { ok: true, value: prototype }
@@ -736,10 +1049,10 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       actor: Person | null,
       prototype: unknown,
     ): Promise<{ view: PersonKind } & Marks> {
-      allow(scope, actor, 'read', NO_PROTOTYPE);
+      const by = await allow(scope, actor, 'read', NO_PROTOTYPE);
       if (!isPrototypeSlug(prototype))
         throw new ReviewError('invalid', 'Some fields are not valid.', ['prototype: a prototype slug']);
-      const view = viewOf(actor);
+      const view = viewOf(by);
       if (!(await reachable(scope, view, prototype))) throw new ReviewError('not_found', NO_PROTOTYPE);
       return { view, ...readMarks(await kv.hgetall(keyOf(scope, 'controls', prototype))) };
     },
@@ -755,7 +1068,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       actor: Person | null,
       input: { prototype: unknown; kind: unknown; id: unknown; audience: unknown },
     ): Promise<{ kind: ControlKind; id: string; audience: Audience }> {
-      allow(scope, actor, 'audience', NO_PROTOTYPE);
+      await allow(scope, actor, 'audience', NO_PROTOTYPE);
       const [slug, mark] = validAll<[string, { kind: ControlKind; id: string; audience: Audience }]>(
         isPrototypeSlug(input.prototype)
           ? { ok: true, value: input.prototype }
@@ -789,8 +1102,8 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       actor: Person | null,
       viewAs?: unknown,
     ): Promise<{ view: PersonKind; clientFacing: string[] }> {
-      allow(scope, actor, 'read', NO_PROTOTYPE);
-      const view = viewOf(actor, valid(checkViewAs(viewAs)));
+      const by = await allow(scope, actor, 'read', NO_PROTOTYPE);
+      const view = viewOf(by, valid(checkViewAs(viewAs)));
       const all = await kv.hgetall(keyOf(scope, 'audiences'));
       const clientFacing = Object.entries(all)
         .filter(([slug, value]) => value === 'client' && isPrototypeSlug(slug))
@@ -801,18 +1114,21 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
 
     /**
      * Where a comment lives, for the CLI, which has an id and no prototype;
-     * null when the actor may not see it, and outside the actor's scope, as
-     * for an id that is not there.
+     * null when the actor may not see it, and outside the actor's scope or in
+     * a client that is not live, as for an id that is not there.
      */
     async locate(
       scope: Scope,
       actor: Person | null,
       id: string,
     ): Promise<{ prototype: string; comment: Comment } | null> {
-      if (actor && !inScope(actor, scope)) return null;
-      allow(scope, actor, 'read', NO_COMMENT);
+      const by = await allow(scope, actor, 'read', NO_COMMENT).catch((error: unknown) => {
+        if (error instanceof ReviewError && error.code === 'not_found') return null;
+        throw error;
+      });
+      if (!by) return null;
       for (const prototype of await kv.smembers(keyOf(scope, 'prototypes'))) {
-        const found = await seen(scope, actor, prototype, id);
+        const found = await seen(scope, by, prototype, id);
         if (found) return { prototype, comment: found.comment };
       }
       return null;

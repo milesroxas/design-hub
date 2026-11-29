@@ -6,6 +6,7 @@
 import * as bootstrap from './bootstrap.ts';
 import * as calibrate from './calibrate.ts';
 import * as check from './check.ts';
+import * as client from './client.ts';
 import * as comments from './comments.ts';
 import * as dev from './dev.ts';
 import * as elyx from './elyx.ts';
@@ -21,6 +22,7 @@ import * as share from './share.ts';
 import * as signin from './signin.ts';
 import * as skillHint from './skill-hint.ts';
 import * as skills from './skills.ts';
+import * as studio from './studio.ts';
 import * as tracks from './tracks.ts';
 import * as upgrade from './upgrade.ts';
 import * as visualMatch from './visual-match.ts';
@@ -45,6 +47,8 @@ export const COMMANDS: CommandSpec[] = [
   signin.spec,
   share.spec,
   people.spec,
+  studio.spec,
+  client.spec,
   comments.spec,
   calibrate.spec,
   fixturesPull.spec,

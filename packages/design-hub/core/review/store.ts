@@ -4,7 +4,7 @@
 // the dev server persists to a file (server/file-kv.ts).
 import { SLUG } from '../feature.ts';
 import { isClientSlug, isProjectSlug } from '../prototype.ts';
-import type { Scope } from './model.ts';
+import { type Scope, SITE_CLIENT } from './model.ts';
 
 /** A comment's or a control's prototype: any kebab-case name, so reading one that is reserved finds nothing, as before. */
 const isKebab = (v: unknown): v is string => typeof v === 'string' && SLUG.test(v);
@@ -14,11 +14,22 @@ export interface KV {
   hset(key: string, field: string, value: string): Promise<void>;
   /** How many fields it removed: 1, or 0 when the field was not there. Atomic, so it can claim a record. */
   hdel(key: string, field: string): Promise<number>;
+  /** Sets a field only when it is not there: true when this call set it. Atomic, so of two at once one claims it. */
+  hsetnx(key: string, field: string, value: string): Promise<boolean>;
   hgetall(key: string): Promise<Record<string, string>>;
   /** Adds `by` to a field's integer (absent is 0) and returns the result. Atomic: two calls always add both. */
   hincrby(key: string, field: string, by: number): Promise<number>;
   sadd(key: string, member: string): Promise<void>;
   smembers(key: string): Promise<string[]>;
+  /** Removes a whole key, a hash or a set; one that is not there is no error. */
+  del(key: string): Promise<void>;
+  /**
+   * Removes every key, hash or set, whose name starts with `prefix`, taken as
+   * plain text (no character in it is a pattern); none is no error. Not one
+   * atomic step: a key written while it runs may stay. Redis: SCAN … MATCH,
+   * then DEL; Postgres: DELETE … WHERE key LIKE, the prefix escaped.
+   */
+  delPrefix(prefix: string): Promise<void>;
 }
 
 /**
@@ -31,16 +42,26 @@ const PREFIX = 'hub4:';
 /**
  * The studio's own records: Studio people (profile, revocation, epoch and
  * links, as a client's below) and `settings`, one field each: `access` is the
- * default access length.
+ * default access length. `mark`, one field, `id`: the id of the one studio
+ * this database serves (its studio.json `id`), set once by `studio create`
+ * and checked by every command before it acts (server/mark.ts). No other
+ * key names a studio, so two studios on one database would be one studio.
  */
-type StudioName = 'people' | 'revoked' | 'epochs' | 'links' | 'settings';
+type StudioName = 'people' | 'revoked' | 'epochs' | 'links' | 'settings' | 'mark';
 
 /**
  * The studio's clients, outside every scope: `clients`, a client's slug to
- * its Client; `hosts`, a host name to the slug of the client it serves.
+ * its Client; `hosts`, a host name to the slug of the client it serves;
+ * `claims`, one counter per slug (`client:<slug>`) and per host
+ * (`host:<host>`), raised by HINCRBY when a client is added: whoever raised
+ * it to 1 holds it, so two adds at once never both get one. Archiving a
+ * client deletes its fields, so the slug and the host can be claimed again.
+ * `held`, the same fields, each the time a client that had it was archived:
+ * neither is added again until every gate's cached answer for the host has
+ * surely run out (REUSE_SECONDS in service.ts).
  */
-type DirectoryName = 'clients' | 'hosts';
-const DIRECTORY: readonly string[] = ['clients', 'hosts'];
+type DirectoryName = 'clients' | 'hosts' | 'claims' | 'held';
+const DIRECTORY: readonly string[] = ['clients', 'hosts', 'claims', 'held'];
 
 /**
  * A client's people, in four records. `people`: a profile, everything but
@@ -48,10 +69,12 @@ const DIRECTORY: readonly string[] = ['clients', 'hosts'];
  * person was revoked, written once by revoke, never cleared. `epochs`: a
  * person's session epoch, only ever raised, by HINCRBY; absent is 0.
  * `links`: one-time sign-in links, hex(sha256(token)) to a Link. And
- * `projects`: the client's projects, a slug to its Project.
+ * `projects`: the client's projects, a slug to its Project. `proof`: while
+ * `client add` waits for the client's host, one field, hex(sha256(ask)) to
+ * the answer the gate gives for that ask (PROOF_PATH in prototype.ts).
  */
 type ClientName = 'people' | 'revoked' | 'epochs' | 'links';
-type ClientOnlyName = 'projects';
+type ClientOnlyName = 'projects' | 'proof';
 
 /**
  * A project's records. `audiences`: which prototypes are client-facing,
@@ -79,6 +102,10 @@ function part(ok: (v: unknown) => v is string, v: unknown, what: string): string
   return v;
 }
 
+const clientPrefix = (client: unknown) => `${PREFIX}c:${part(isClientSlug, client, 'client')}:`;
+const projectPrefix = (scope: Scope) =>
+  `${clientPrefix(scope.client)}p:${part(isProjectSlug, scope.project, 'project')}:`;
+
 /**
  * Every store key, and the only place one is built. `'studio'` names the
  * studio's own records; a Scope names its client's, and its project's for a
@@ -92,10 +119,22 @@ export function keyOf(scope: Scope, name: ClientOnlyName | ProjectName): string;
 export function keyOf(scope: Scope, name: PrototypeName, prototype: string): string;
 export function keyOf(scope: 'studio' | Scope, name: string, prototype?: string): string {
   if (scope === 'studio') return DIRECTORY.includes(name) ? `${PREFIX}${name}` : `${PREFIX}studio:${name}`;
-  const client = `${PREFIX}c:${part(isClientSlug, scope.client, 'client')}:`;
-  if (!PROJECT_NAMES.includes(name)) return `${client}${name}`;
-  const project = `${client}p:${part(isProjectSlug, scope.project, 'project')}:${name}`;
+  if (!PROJECT_NAMES.includes(name)) return `${clientPrefix(scope.client)}${name}`;
+  const project = `${projectPrefix(scope)}${name}`;
   return PER_PROTOTYPE.includes(name) ? `${project}:${part(isKebab, prototype, 'prototype')}` : project;
+}
+
+/**
+ * What every key of a client starts with, or of one of its projects when the
+ * scope names one: what `delPrefix` takes to sweep that scope clean, whatever
+ * index names its keys or not. Built by the parts keyOf builds keys from, and
+ * ending in the `:` no part can hold, so `acme` never reaches `acme-two` and
+ * no client reaches the studio's keys. Never the single site's client: its
+ * records are the site's own, and nothing archives or reuses it.
+ */
+export function sweepPrefix(scope: Scope): string {
+  if (scope.client === SITE_CLIENT) throw new Error('Not a scope to sweep: the single site’s records stay.');
+  return scope.project === undefined ? clientPrefix(scope.client) : projectPrefix(scope);
 }
 
 export type Snapshot = { hashes: Record<string, Record<string, string>>; sets: Record<string, string[]> };
@@ -120,6 +159,12 @@ export function memoryKV(initial: Snapshot = { hashes: {}, sets: {} }, onChange?
       changed();
       return 1;
     },
+    hsetnx: async (key, field, value) => {
+      if (hashes.get(key)?.has(field)) return false;
+      hash(key).set(field, value);
+      changed();
+      return true;
+    },
     hgetall: async (key) => Object.fromEntries(hashes.get(key) ?? []),
     hincrby: async (key, field, by) => {
       const n = Number(hash(key).get(field) ?? 0) + by;
@@ -132,5 +177,17 @@ export function memoryKV(initial: Snapshot = { hashes: {}, sets: {} }, onChange?
       changed();
     },
     smembers: async (key) => [...(sets.get(key) ?? [])],
+    del: async (key) => {
+      const had = hashes.delete(key);
+      if (sets.delete(key) || had) changed();
+    },
+    delPrefix: async (prefix) => {
+      const gone = [...hashes.keys(), ...sets.keys()].filter((k) => k.startsWith(prefix));
+      for (const key of gone) {
+        hashes.delete(key);
+        sets.delete(key);
+      }
+      if (gone.length) changed();
+    },
   };
 }

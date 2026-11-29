@@ -27,6 +27,7 @@ import {
   GATE_FONT,
   isPrototypeSlug,
   LINK_PATH,
+  PROOF_PATH,
   prototypeOfPath,
   type Route,
   routeOf,
@@ -431,7 +432,8 @@ export async function findPlace(
   const client = route.host ? await ask(() => hosts(route.host, (h) => setup.review.clientOfHost(h))) : null;
   if (client === undefined) return DOWN;
   if (!client) return NOT_THERE;
-  const place = { client, gate: { ...setup.gate, client: client.slug }, scope: { client: client.slug } };
+  const gate = { ...setup.gate, client: client.slug, since: client.createdAt };
+  const place = { client, gate, scope: { client: client.slug } };
   return { review: setup.review, place, route };
 }
 
@@ -511,6 +513,20 @@ function onward(url: URL, route: Route, cookie: string | undefined): Response {
   return rewrite(to, { headers });
 }
 
+/**
+ * The host proof `client add` asks a new client's host for (PROOF_PATH): its
+ * answer, on a GET whose ask the store holds for this host's client. Any
+ * other ask, method or store failure goes on as the hub path it is, so the
+ * path tells a caller without the ask nothing, and a host no client has
+ * never gets here (findPlace's plain 404).
+ */
+async function proven({ review, place, route }: Found, request: Request, pathname: string) {
+  const given =
+    route.kind === 'hub' && request.method === 'GET' ? pathname.match(PROOF_PATH)?.[1] : undefined;
+  const answer = given ? await ask(() => review.proofAnswer(place.scope, given)) : null;
+  return answer ? plain(request, 200, answer) : null;
+}
+
 /** The middleware a studio site's proxy.ts default-exports. Its sign-in page names no client (S10). */
 export function createStudioProxy({
   siteName = DEFAULT_SITE_NAME,
@@ -522,6 +538,8 @@ export function createStudioProxy({
     const url = new URL(request.url);
     const found = await findPlace(request, url.pathname, hosts, ctx.at);
     if ('refused' in found) return refuse(ctx, found);
+    const proof = await proven(found, request, url.pathname);
+    if (proof) return proof;
     const { route, place } = found;
     if (route.kind === 'link')
       return link(ctx, { review: found.review, gate: place.gate }, place.scope, route.token);

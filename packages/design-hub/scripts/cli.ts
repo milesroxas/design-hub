@@ -9,6 +9,7 @@
 import * as bootstrap from './bootstrap.ts';
 import * as calibrate from './calibrate.ts';
 import * as check from './check.ts';
+import * as client from './client.ts';
 import * as commands from './commands.ts';
 import * as comments from './comments.ts';
 import * as dev from './dev.ts';
@@ -26,6 +27,7 @@ import * as share from './share.ts';
 import * as signin from './signin.ts';
 import * as skillHint from './skill-hint.ts';
 import * as skills from './skills.ts';
+import * as studio from './studio.ts';
 import * as tracks from './tracks.ts';
 import * as upgrade from './upgrade.ts';
 import * as visualMatch from './visual-match.ts';
@@ -50,6 +52,8 @@ const COMMANDS: Record<string, Command> = {
   signin,
   share,
   people,
+  studio,
+  client,
   comments,
   calibrate,
   'fixtures-pull': fixturesPull,

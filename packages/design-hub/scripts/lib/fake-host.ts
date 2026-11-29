@@ -1,0 +1,261 @@
+/// <reference types="node" />
+// A host that answers like a studio's Vercel team from memory, for the
+// command tests: its env, its domains, its deployments, and whether a host
+// answers over HTTPS. `calls` records every call in order, so a test can say
+// what a command asked for and what it never did; fakeDeps adds pnpm's runs
+// in the studio folder to the same list.
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { memoryFiles } from '../../core/files.ts';
+import { LINK_PATH, PROOF_PATH } from '../../core/prototype.ts';
+import { createReview, type Review } from '../../core/review/service.ts';
+import { memoryKV } from '../../core/review/store.ts';
+import { hostCache } from '../../server/hosts.ts';
+import { type Dns, manualDns, wildcardDns } from './dns.ts';
+import type { Deployment, DomainState, Host } from './host.ts';
+import type { Names } from './names.ts';
+import type { StudioDeps } from './studio-deps.ts';
+
+export type FakeHost = {
+  host: Host;
+  calls: string[];
+  env: Map<string, string>;
+  domains: Map<string, DomainState>;
+  deployments: Deployment[];
+  /** Hosts whose DNS reaches the studio site; every host does unless a test empties this and adds its own. */
+  up: Set<string> | 'all';
+  /** What the studio site's gate answers a host proof's ask on a host, or null; fakeDeps answers from its store. */
+  gate: (host: string, ask: string) => Promise<string | null>;
+  /** Ids Vercel refuses to delete: the proof after deleting must catch them. */
+  stuck: Set<string>;
+  /** The verification a new domain needs, or none. */
+  verify: DomainState['verification'];
+  /** Whether the folder is linked to the studio's project, so a second link keeps it. */
+  linked: boolean;
+};
+
+export function fakeHost(older = ['dpl_old1', 'dpl_old2']): FakeHost {
+  let next = 0;
+  const fake: FakeHost = {
+    calls: [],
+    env: new Map(),
+    domains: new Map(),
+    deployments: older.map((id) => ({ id, state: 'READY' })),
+    up: 'all',
+    stuck: new Set(),
+    verify: [],
+    linked: false,
+    gate: async () => null,
+    host: undefined as unknown as Host,
+  };
+  const log = (what: string) => fake.calls.push(what);
+  const store = (names: Record<string, string>) => {
+    for (const [k, v] of Object.entries(names)) fake.env.set(k, v);
+  };
+  fake.host = {
+    async link(create) {
+      log(`link ${create}`);
+      if (fake.linked) return 'kept';
+      fake.linked = true;
+      return create ? 'created' : 'linked';
+    },
+    async setSecret(name, value) {
+      log(`setSecret ${name}`);
+      if (fake.env.has(name)) return 'kept';
+      fake.env.set(name, value);
+      return 'set';
+    },
+    async hasEnv(name) {
+      log(`hasEnv ${name}`);
+      return fake.env.has(name);
+    },
+    async pullEnv(names) {
+      log(`pullEnv ${names.join(',')}`);
+      return Object.fromEntries(
+        names.filter((n) => fake.env.has(n)).map((n) => [n, fake.env.get(n) as string]),
+      );
+    },
+    async provisionDatabase(existing) {
+      log(`provisionDatabase${existing ? ` ${existing}` : ''}`);
+      if (fake.env.has('KV_REST_API_URL')) return 'kept';
+      store({ KV_REST_API_URL: 'https://kv.studio.test', KV_REST_API_TOKEN: 'kv-token-xxxxxxxx' });
+      return existing ? 'connected' : 'created';
+    },
+    async disconnectDatabase(name) {
+      log(`disconnectDatabase ${name}`);
+      fake.env.delete('KV_REST_API_URL');
+      fake.env.delete('KV_REST_API_TOKEN');
+      return true;
+    },
+    async provisionFiles(region) {
+      log(`provisionFiles ${region}`);
+      if (fake.env.has('BLOB_READ_WRITE_TOKEN')) return 'kept';
+      store({ BLOB_READ_WRITE_TOKEN: 'vercel_blob_rw_xxxxxxxx' });
+      return 'created';
+    },
+    async addDomain(host) {
+      log(`addDomain ${host}`);
+      const state = fake.domains.get(host) ?? {
+        verified: fake.verify.length === 0,
+        verification: fake.verify,
+      };
+      fake.domains.set(host, state);
+      return state;
+    },
+    async removeDomain(host) {
+      log(`removeDomain ${host}`);
+      return fake.domains.delete(host) ? 'removed' : 'absent';
+    },
+    async recordFor(host) {
+      log(`recordFor ${host}`);
+      return 'abc123.vercel-dns-016.com';
+    },
+    async reaches(host, proof) {
+      log(`reaches ${host}`);
+      if (fake.up !== 'all' && !fake.up.has(host)) return false;
+      return (await fake.gate(host, proof.ask)) === proof.answer;
+    },
+    async deploy() {
+      log('deploy');
+      const d = { id: `dpl_new${++next}`, state: 'READY' };
+      fake.deployments.push(d);
+      return d;
+    },
+    async deployments() {
+      log('deployments');
+      return fake.deployments.map((d) => ({ ...d }));
+    },
+    async removeDeployment(id) {
+      log(`removeDeployment ${id}`);
+      if (!fake.stuck.has(id)) fake.deployments = fake.deployments.filter((d) => d.id !== id);
+    },
+  };
+  return fake;
+}
+
+const text = (status: number, body: string) =>
+  new Response(body, { status, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+
+/**
+ * The studio site as a fetch from outside meets it, over the commands' own
+ * store, answering as the gate does (vercel/proxy.ts, which `pnpm quality`
+ * keeps scripts from importing): a host no client has is the plain 404, the
+ * host proof's path answers the proof's answer for its ask, a link page is
+ * 200 while the link is live and a POST uses it up, anything else is the
+ * signed-out 401. It keeps each host's answer a minute, unknown hosts too,
+ * with the gate's own cache (server/hosts.ts).
+ */
+export function fakeSite(review: Review): typeof fetch {
+  const hosts = hostCache();
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+    const client = await hosts(url.hostname, (h) => review.clientOfHost(h));
+    if (!client) return text(404, 'Not found.');
+    const scope = { client: client.slug };
+    const proof = url.pathname.match(PROOF_PATH);
+    const answer = proof && request.method === 'GET' ? await review.proofAnswer(scope, proof[1]) : null;
+    if (answer) return text(200, answer);
+    const link = url.pathname.match(LINK_PATH)?.[1];
+    if (!link) return text(401, 'Sign in with the link the studio sent you.');
+    // A POST uses the link up, as the gate's Continue does; a read only looks.
+    const by = { post: () => review.useLink(scope, link), read: () => review.peekLink(scope, link) };
+    const live = await (request.method === 'POST' ? by.post : by.read)();
+    return live ? text(request.method === 'POST' ? 303 : 200, '') : text(404, 'Used.');
+  }) as typeof fetch;
+}
+
+/**
+ * Every dependency of the studio and client commands, faked: one host, one
+ * review store (one database: a second studio made on it is refused) and one
+ * file store. `review` is the test's own view of that store, on the same
+ * clock. Cloudflare is a DNS that records each host it is asked to add or
+ * remove.
+ */
+export function fakeDeps(home: string, cwd = home) {
+  const fake = fakeHost();
+  const kv = memoryKV();
+  // The store's clock, which a test moves past REUSE_SECONDS instead of waiting.
+  const clock = { at: Date.now() };
+  const review = createReview(kv, { now: () => new Date(clock.at) });
+  const files = memoryFiles();
+  // The gate's answer: the host's client, then the proof's answer in its scope.
+  fake.gate = async (host, ask) => {
+    const client = await review.clientOfHost(host);
+    return client ? review.proofAnswer({ client: client.slug }, ask) : null;
+  };
+  const ensured: string[] = [];
+  const released: string[] = [];
+  const perHost: Dns = {
+    mode: 'per-host',
+    ensure: async (host) => {
+      ensured.push(host);
+      return 'added';
+    },
+    release: async (host) => {
+      released.push(host);
+      return { removed: [`CNAME ${host} abc123.vercel-dns-016.com`], left: [] };
+    },
+  };
+  /**
+   * The host's DNS as its zone's nameservers and this machine's resolver see
+   * it: every host served and seen unless a test empties a set and adds its
+   * own, or makes the nameservers unreachable. Each ask goes in `calls`, so a
+   * test can say what came before the proof.
+   */
+  const dns = {
+    served: 'all' as Set<string> | 'all' | 'unreachable',
+    seen: 'all' as Set<string> | 'all',
+    negative: 1800 as number | null,
+  };
+  const has = (set: Set<string> | 'all', host: string) => set === 'all' || set.has(host);
+  const names: Names = {
+    async served(host) {
+      fake.calls.push(`served ${host}`);
+      if (dns.served === 'unreachable') return { state: 'unreachable', zone: 'example.com', negative: null };
+      return {
+        state: has(dns.served, host) ? 'served' : 'missing',
+        zone: 'example.com',
+        negative: dns.negative,
+      };
+    },
+    async seen(host) {
+      fake.calls.push(`lookup ${host}`);
+      return has(dns.seen, host);
+    },
+  };
+  const hosts: string[] = [];
+  /** pnpm runs, by their first argument (install, update, run), that fail as pnpm does. */
+  const pnpmFails = new Set<string>();
+  const deps: StudioDeps = {
+    home,
+    cwd,
+    host: (dir) => {
+      hosts.push(dir);
+      return fake.host;
+    },
+    dns: ({ config }, host) =>
+      config.dns.provider === 'vercel'
+        ? wildcardDns()
+        : config.dns.provider === 'manual'
+          ? manualDns((h) => host.recordFor(h))
+          : perHost,
+    names,
+    store: () => kv,
+    now: () => new Date(clock.at),
+    files: () => files,
+    // Installs nothing: an install that passes writes the lockfile, as pnpm does.
+    pnpm: (dir, args) => {
+      fake.calls.push(`pnpm ${args.join(' ')}`);
+      if (pnpmFails.has(args[0]))
+        return {
+          status: 1,
+          stdout: '',
+          stderr: 'ERR_PNPM_META_FETCH_FAIL  GET https://registry.npmjs.org/react',
+        };
+      if (args[0] === 'install') writeFileSync(join(dir, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n");
+      return { status: 0, stdout: '', stderr: '' };
+    },
+  };
+  return { deps, fake, kv, review, files, ensured, released, hosts, clock, pnpmFails, dns };
+}

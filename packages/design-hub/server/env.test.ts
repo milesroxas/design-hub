@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { devPort, harnessPort, readEnv, writeEnv } from './env.ts';
+import { devPort, harnessPort, readEnv, removeEnv, writeEnv } from './env.ts';
 
 const dir = () => mkdtempSync(join(tmpdir(), 'env-'));
 
@@ -22,6 +22,14 @@ test('rewrites a key in place, keeps comments, appends new keys, and a second ru
   assert.equal(once, '# port\nPORT=3100\n# key\nKEY=\nNEW=x\n');
   writeEnv(d, { PORT: '3100', NEW: 'x' });
   assert.equal(readFileSync(join(d, '.env'), 'utf8'), once);
+});
+
+test('removes only the keys named, keeping every other line', () => {
+  const d = dir();
+  writeFileSync(join(d, '.env'), '# store\nKV_REST_API_URL=u\nGATE_SECRET=s\nKV_REST_API_TOKEN=t\n');
+  removeEnv(d, ['KV_REST_API_URL', 'KV_REST_API_TOKEN']);
+  assert.equal(readFileSync(join(d, '.env'), 'utf8'), '# store\nGATE_SECRET=s\n');
+  removeEnv(dir(), ['KV_REST_API_URL']);
 });
 
 test("a harness's port wins over .env, and nonsense is no port", () => {

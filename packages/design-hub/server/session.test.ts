@@ -16,7 +16,7 @@ import {
 } from './session.ts';
 
 const SITE = 'https://kv-a.test';
-const gate = { secret: 's'.repeat(32), site: SITE, client: 'acme' };
+const gate = { secret: 's'.repeat(32), site: SITE, client: 'acme', since: '2030-01-01T00:00:00.000Z' };
 const DAY = 86_400;
 const T0 = new Date('2030-01-01T00:00:00Z');
 const at = (seconds: number) => new Date(T0.getTime() + seconds * 1000);
@@ -29,11 +29,17 @@ test('the gate needs only the secret, fails closed on a short one, and serves th
   assert.equal(readGate({ GATE_SECRET: 'short' }), null);
   const client = SITE_SCOPE.client;
   // Without a store the site is empty: the gate still answers, and its 503 paths say why nobody can sign in.
-  assert.deepEqual(readGate({ GATE_SECRET: 's'.repeat(32) }), { secret: 's'.repeat(32), site: '', client });
+  assert.deepEqual(readGate({ GATE_SECRET: 's'.repeat(32) }), {
+    secret: 's'.repeat(32),
+    site: '',
+    client,
+    since: '',
+  });
   assert.deepEqual(readGate({ GATE_SECRET: 's'.repeat(32), KV_REST_API_URL: `${SITE}/` }), {
     secret: 's'.repeat(32),
     site: SITE,
     client,
+    since: '',
   });
   assert.equal(readGate({ GATE_SECRET: 's'.repeat(32), UPSTASH_REDIS_REST_URL: SITE })?.site, SITE);
 });
@@ -142,11 +148,20 @@ test('p4 and every older token never verify, even signed with the secret', async
   );
   assert.equal(await read(`__proto__.abc123.0.${expires}.${t0}.x`), null);
   // What this version signs, built by hand, does verify: the rows above fail on their version alone.
-  assert.ok(
-    await read(
-      `p5.abc123.0.client.acme.${expires}.${t0}.${sign(`p5\n${SITE}\nabc123.0.client.acme.${expires}.${t0}`)}`,
-    ),
-  );
+  const text = `abc123.0.client.acme.${expires}.${t0}`;
+  assert.ok(await read(`p5.${text}.${sign(`p5\n${SITE}\n${gate.since}\n${text}`)}`));
+  // Signed as before the client's since was part of the message, it does not.
+  assert.equal(await read(`p5.${text}.${sign(`p5\n${SITE}\n${text}`)}`), null);
+});
+
+test('a token is bound to when its client was added: the slug added again does not accept it', async () => {
+  const token = await issuePersonToken(gate, { id: 'abc123', epoch: 0, kind: 'client' }, null, T0);
+  assert.ok(await readPersonToken(gate, token, T0));
+  for (const since of ['2030-01-01T00:00:01.000Z', ''])
+    assert.equal(await readPersonToken({ ...gate, since }, token, T0), null, since);
+  // The token's shape does not change: since is signed, never written into it.
+  assert.equal(token.split('.').length, 8);
+  assert.equal(token.includes('2030'), false);
 });
 
 test('a token is bound to its site: the same secret on another store does not accept it', async () => {

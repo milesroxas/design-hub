@@ -109,6 +109,13 @@ export const LINK_PATH = /^\/invite\/([\w-]{20,100})\/?$/;
 export const GATE_FONT = '/_gate/geist.woff2';
 export const GATE_ASSETS: readonly string[] = [GATE_FONT, '/favicon.svg'];
 /**
+ * The host proof `client add` asks a new client's host for: the studio gate
+ * answers a GET of it with the proof's answer only when the store holds that
+ * ask for the host's client. Otherwise it is a hub path like any other.
+ */
+export const PROOF_PATH = /^\/_gate\/proof\/([\w-]{20,100})$/;
+export const proofPath = (ask: string) => `/_gate/proof/${ask}`;
+/**
  * The studio site's functions, at a client host's root: the review API, and
  * the files function the gate rewrites a project's files to. The gate passes
  * them to anyone signed in; each checks the request again itself.

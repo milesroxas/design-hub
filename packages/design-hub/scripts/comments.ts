@@ -169,7 +169,7 @@ async function triage({ review, store, roots }: Context) {
 }
 
 export async function main({ positionals: [action = 'summary', id], flags }: Args<typeof spec>) {
-  const { review, store } = cliReview(flags.local);
+  const { review, store } = await cliReview(flags.local);
   const all = await review.allComments(cliScope, cliActor());
   const ctx: Context = { review, store, all, roots: all.filter(isRoot) };
   switch (action) {

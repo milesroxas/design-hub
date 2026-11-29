@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import type { Person } from '../core/review/model.ts';
-import { createReview, type Review } from '../core/review/service.ts';
+import { createReview, REUSE_SECONDS, type Review } from '../core/review/service.ts';
 import { type KV, keyOf, memoryKV } from '../core/review/store.ts';
 import { actorFrom, deployedHandler, handleReview, studioHandler } from './api.ts';
 import { fakeUpstash } from './fake-upstash.ts';
@@ -12,7 +12,7 @@ import { upstashKV } from './upstash.ts';
 const S = SITE_SCOPE;
 
 const origin = 'https://hub.example';
-const gate = { secret: 's'.repeat(32), site: 'https://kv-a.test', client: SITE_SCOPE.client };
+const gate = { secret: 's'.repeat(32), site: 'https://kv-a.test', client: SITE_SCOPE.client, since: '' };
 let review: Review;
 let memory: KV;
 let studio: Person;
@@ -131,6 +131,7 @@ test('the cookie names the actor until sign out everywhere or the access end', a
 
 test('the API acts in the scope it is given: another client’s person is no one, and a request cannot name a scope', async () => {
   const B = { client: 'bravo', project: 'launch' };
+  await review.addClient(studio, { slug: 'bravo', host: 'bravo.studio.test', name: 'Bravo' });
   const bee = (await review.addPerson(B, studio, { name: 'Bea', team: 'Bravo' })).person;
   const rae = (await review.addPerson(S, studio, { name: 'Rae', team: 'Acme' })).person;
   const cookie = async (p: Person, g = gate) =>
@@ -433,6 +434,23 @@ test('a client’s hub lists its projects with a build, by slug and name; a proj
   assert.equal((await inClient(post({ op: 'nope' }))).status, 400);
 });
 
+test('on a client’s host the People tab reads and sets one default access, the client’s, and only Studio sets it', async () => {
+  const acme = { client: 'acme' };
+  await review.addClient(studio, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
+  await review.setStudioAccess(studio, '6m');
+  const rae = (await review.addPerson(acme, studio, { name: 'Rae', team: 'Acme' })).person;
+  const inClient = async (r: Request, actor: Person = studio) => {
+    const res = await handleReview(r, { review, actor, scope: acme });
+    return { status: res.status, body: (await res.json()) as Record<string, any> };
+  };
+  assert.deepEqual((await inClient(get('access'))).body, { access: '6m' });
+  assert.deepEqual((await inClient(post({ op: 'access.set', access: 'open' }))).body, { access: 'open' });
+  assert.deepEqual((await inClient(get('access'))).body, { access: 'open' });
+  assert.equal(await review.studioAccess(studio), '6m');
+  assert.equal((await inClient(post({ op: 'access.set', access: '3m' }), rae)).status, 403);
+  assert.deepEqual((await inClient(get('access'))).body, { access: 'open' });
+});
+
 test('a studio’s review function takes its scope from the host, and the project only when it is the client’s', async () => {
   const site = 'https://kv-s.test';
   const env = { GATE_SECRET: gate.secret, KV_REST_API_URL: site, KV_REST_API_TOKEN: 't' };
@@ -441,10 +459,11 @@ test('a studio’s review function takes its scope from the host, and the projec
   try {
     globalThis.fetch = fakeUpstash();
     const deployed = createReview(upstashKV({ url: site, token: 't' }));
-    await deployed.addClient(studio, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
+    const acme = await deployed.addClient(studio, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
     await deployed.addProject({ client: 'acme' }, studio, { slug: 'rebrand', name: 'Rebrand' });
     const rae = await deployed.addPerson({ client: 'acme' }, studio, { name: 'Rae', team: 'Acme' });
-    const token = await issuePersonToken({ ...gate, site, client: 'acme' }, rae.person, null);
+    const signed = { ...gate, site, client: 'acme', since: acme.createdAt };
+    const token = await issuePersonToken(signed, rae.person, null);
     const hosts = hostCache();
     const ask = async (host: string, query: string) => {
       const r = new Request(`https://${host}/api/review?${query}`, {
@@ -454,6 +473,16 @@ test('a studio’s review function takes its scope from the host, and the projec
       return { status: res.status, body: (await res.json()) as Record<string, any> };
     };
     assert.equal((await ask('acme.studio.test', 'op=me')).body.person.client, 'acme');
+    // A token signed to the slug alone, without when the client was added, is nobody.
+    const unbound = await issuePersonToken({ ...signed, since: '' }, rae.person, null);
+    const res = await studioHandler(
+      new Request('https://acme.studio.test/api/review?op=me', {
+        headers: { cookie: `${PERSON_COOKIE}=${unbound}` },
+      }),
+      null,
+      hosts,
+    );
+    assert.equal(res.status, 401);
     // A project with no build yet is no project at all, until its pointer is set.
     assert.deepEqual(await ask('acme.studio.test', 'op=me&project=rebrand'), {
       status: 404,
@@ -475,6 +504,74 @@ test('a studio’s review function takes its scope from the host, and the projec
     assert.equal((await ask('bravo.studio.test', 'op=me')).status, 503);
     delete process.env.GATE_SECRET;
     assert.equal((await ask('acme.studio.test', 'op=me')).status, 503);
+  } finally {
+    for (const k of Object.keys(env)) delete process.env[k];
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('a People op on a host answer an instance kept from before its client was archived writes nothing, and the slug added again has none of it', async () => {
+  const site = 'https://kv-late.test';
+  const env = { GATE_SECRET: gate.secret, KV_REST_API_URL: site, KV_REST_API_TOKEN: 't' };
+  const realFetch = globalThis.fetch;
+  Object.assign(process.env, env);
+  try {
+    globalThis.fetch = fakeUpstash();
+    const clock = { at: Date.now() };
+    const kv = upstashKV({ url: site, token: 't' });
+    const cli = createReview(kv, { now: () => new Date(clock.at) });
+    const host = 'acme.studio.test';
+    const ed = await cli.addStudioPerson(studio, { name: 'Ed', team: 'Studio' });
+    const old = await cli.addClient(studio, { slug: 'acme', host, name: 'Old Co' });
+    const signed = { ...gate, site, client: 'acme', since: old.createdAt };
+    const cookie = `${PERSON_COOKIE}=${await issuePersonToken(signed, ed, null)}`;
+    // One warm instance: it keeps the host's answer for a minute.
+    const hosts = hostCache(() => new Date(clock.at));
+    const at = `https://${host}`;
+    const send = async (r: Request) => {
+      const res = await studioHandler(r, null, hosts);
+      return { status: res.status, body: (await res.json()) as Record<string, any> };
+    };
+    const command = (body: unknown) =>
+      send(
+        new Request(`${at}/api/review`, {
+          method: 'POST',
+          headers: {
+            cookie,
+            'content-type': 'application/json',
+            origin: at,
+            host,
+            'sec-fetch-site': 'same-origin',
+          },
+          body: JSON.stringify(body),
+        }),
+      );
+    assert.equal((await send(new Request(`${at}/api/review?op=me`, { headers: { cookie } }))).status, 200);
+
+    // `client archive acme`, both steps; 30 seconds later the same instance still serves the host.
+    await cli.archiveClient({ client: 'acme' }, studio);
+    await cli.forgetClient({ client: 'acme' }, studio);
+    clock.at += 30_000;
+    const added = await command({ op: 'people.add', name: 'Bob', team: 'Old Co', kind: 'client' });
+    const token = String(added.body.link).split('/invite/')[1];
+    assert.deepEqual(added, { status: 404, body: { error: 'No such person.', problems: [] } });
+    // Nor does access.set write the gone client's default, or the studio's in its place.
+    const set = await command({ op: 'access.set', access: 'open' });
+    assert.deepEqual(set, { status: 404, body: { error: 'No such person.', problems: [] } });
+    assert.equal(await cli.studioAccess(studio), '3m');
+    assert.deepEqual(await kv.hgetall(keyOf({ client: 'acme' }, 'people')), {});
+    assert.deepEqual(await kv.hgetall(keyOf({ client: 'acme' }, 'links')), {});
+
+    // After the hold, the slug and host for another company: it holds no Bob, and no link of his signs in.
+    clock.at += REUSE_SECONDS * 1000;
+    await cli.addClient(studio, { slug: 'acme', host, name: 'New Co' });
+    const people = await cli.listPeople({ client: 'acme' }, studio);
+    assert.deepEqual(
+      people.filter((p) => p.client === 'acme').map((p) => p.name),
+      [],
+    );
+    assert.equal(await cli.peekLink({ client: 'acme' }, token), null);
+    assert.equal(await cli.studioAccess(studio), '3m');
   } finally {
     for (const k of Object.keys(env)) delete process.env[k];
     globalThis.fetch = realFetch;

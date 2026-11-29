@@ -3,9 +3,8 @@
 // per instance: archiving a client, or adding one, takes effect within
 // HOST_SECONDS. A store that does not answer is never kept, so an outage ends
 // when the store is back.
-import type { Client } from '../core/review/model.ts';
+import { type Client, HOST_SECONDS } from '../core/review/model.ts';
 
-const HOST_SECONDS = 60;
 /** Hosts kept at once: a wildcard domain sends any made-up name to the gate, so the map is bounded. */
 const MAX_HOSTS = 500;
 

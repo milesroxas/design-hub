@@ -1,10 +1,9 @@
 {
   "slug": "my-studio",
   "apex": "example.com",
-  "providers": {
-    "kv": "upstash",
-    "files": "vercel-blob",
-    "host": "vercel",
-    "dns": "manual"
-  }
+  "name": "My Studio",
+  "vercel": { "team": "my-team", "project": "my-studio" },
+  "dns": { "provider": "manual", "mode": "manual", "zone": null },
+  "owner": null,
+  "providers": { "kv": "upstash", "files": "vercel-blob", "host": "vercel" }
 }

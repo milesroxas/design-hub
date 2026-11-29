@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Scope } from './model.ts';
-import { keyOf } from './store.ts';
+import { keyOf, sweepPrefix } from './store.ts';
 
 const A: Scope = { client: 'acme', project: 'rebrand' };
 
@@ -32,4 +32,60 @@ test('a key is never built from a part that could reach another scope’s keys',
     ['a client that is not text', () => keyOf({ client: 3 as unknown as string }, 'people')],
   ];
   for (const [what, build] of bad) assert.throws(build, /Not a store key/, what);
+});
+
+test('a sweep prefix holds every key of its scope and no other scope’s, the studio’s or the single site’s', () => {
+  const acme = sweepPrefix({ client: 'acme' });
+  const rebrand = sweepPrefix(A);
+  assert.equal(acme, 'hub4:c:acme:');
+  assert.equal(rebrand, 'hub4:c:acme:p:rebrand:');
+  const ofProject = (s: Scope) => [
+    keyOf(s, 'audiences'),
+    keyOf(s, 'counters'),
+    keyOf(s, 'prototypes'),
+    keyOf(s, 'comments', 'sample-list'),
+    keyOf(s, 'controls', 'sample-list'),
+  ];
+  const ofClient = (s: Scope) => [
+    ...(['people', 'revoked', 'epochs', 'links'] as const).map((n) => keyOf(s, n)),
+    keyOf(s, 'projects'),
+    keyOf(s, 'proof'),
+    ...ofProject(s),
+  ];
+  const studio = (
+    [
+      'people',
+      'revoked',
+      'epochs',
+      'links',
+      'settings',
+      'mark',
+      'clients',
+      'hosts',
+      'claims',
+      'held',
+    ] as const
+  ).map((n) => keyOf('studio', n));
+  for (const key of ofClient(A)) assert.ok(key.startsWith(acme), key);
+  for (const key of ofProject(A)) assert.ok(key.startsWith(rebrand), key);
+  // acme never reaches acme-two or acm, nor rebrand reaches rebrand-two; no client reaches the studio's keys.
+  const notAcme = [
+    ...ofClient({ client: 'acme-two', project: 'rebrand' }),
+    ...ofClient({ client: 'acm', project: 'rebrand' }),
+    ...ofClient({ client: 'site', project: 'site' }),
+    ...studio,
+  ];
+  for (const key of notAcme) assert.ok(!key.startsWith(acme), key);
+  for (const key of ofProject({ client: 'acme', project: 'rebrand-two' }))
+    assert.ok(!key.startsWith(rebrand), key);
+  // The single site's records are its own: no prefix is ever built to sweep them.
+  assert.throws(() => sweepPrefix({ client: 'site' }), /single site/);
+  assert.throws(() => sweepPrefix({ client: 'site', project: 'site' }), /single site/);
+  for (const bad of [
+    { client: 'acme:p:x' },
+    { client: '' },
+    { client: 'studio' },
+    { client: 'acme', project: 'a:b' },
+  ])
+    assert.throws(() => sweepPrefix(bad), /Not a store key/, JSON.stringify(bad));
 });

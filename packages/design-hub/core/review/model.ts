@@ -35,6 +35,11 @@ export const ACCESS = ['3m', '6m', 'open'] as const;
 export type Access = (typeof ACCESS)[number];
 /** The project default when none is set. */
 export const DEFAULT_ACCESS: Access = '3m';
+/**
+ * How long a studio site's instance keeps a host's answer (server/hosts.ts):
+ * archiving a client, or adding one, takes effect on every instance within it.
+ */
+export const HOST_SECONDS = 60;
 
 const ACCESS_MONTHS: Record<Exclude<Access, 'open'>, number> = { '3m': 3, '6m': 6 };
 
@@ -89,6 +94,18 @@ export type Person = {
  * built from one (store.ts), and a Client acts only inside their own client.
  */
 export type Scope = { client: string; project?: string };
+
+/**
+ * The one client of the single site (SITE_SCOPE in server/session.ts). It
+ * has no record and is never added or archived, so ops in it need none
+ * (`allow` in service.ts), and no studio may add a client by this name.
+ */
+export const SITE_CLIENT = 'site';
+
+/** A slug a studio's client can have: a client slug, and never the single site's. */
+export const isStudioClient = (slug: unknown): slug is string => isClientSlug(slug) && slug !== SITE_CLIENT;
+/** What a slug that cannot be a studio's client is told. */
+export const STUDIO_CLIENT_SLUG = 'slug: kebab-case, and not studio, www, api or site';
 
 /**
  * A client of the studio: one host (`<client>.<apex>`, or a codename below
@@ -269,7 +286,7 @@ export function checkClientInput(input: unknown): Checked<ClientInput> {
   const i = (input ?? {}) as Record<string, unknown>;
   const problems: string[] = [];
   const name = text(i.name, 'name', LIMITS.name, problems);
-  if (!isClientSlug(i.slug)) problems.push('slug: kebab-case, and not studio, www or api');
+  if (!isStudioClient(i.slug)) problems.push(STUDIO_CLIENT_SLUG);
   const host = typeof i.host === 'string' ? hostName(i.host) : '';
   if (!host || host !== i.host) problems.push('host: a host name in lower case, such as acme.example.com');
   return problems.length

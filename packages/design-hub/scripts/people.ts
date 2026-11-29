@@ -119,7 +119,7 @@ export async function main({ positionals: [action = 'list', id], flags }: Args<t
         fix: 'Drop --site for a local link, or drop --local to use the deployed store.',
       },
     );
-  const { review, store } = cliReview(flags.local);
+  const { review, store } = await cliReview(flags.local);
   // A link made in the local store opens nothing on the deployed site, so never print one under its URL.
   if (flags.site && store === 'local')
     throw new CliError('--site names the deployed site, but its store is not configured here.', {

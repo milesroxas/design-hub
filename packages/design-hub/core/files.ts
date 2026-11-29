@@ -37,6 +37,12 @@ function checked(ok: boolean, what: string, v: unknown): void {
 /** A file inside a build, as a list of path segments, each one `isSegment`: the rule the studio gate reads a path by. */
 const isFile = (segments: readonly string[]) => segments.length > 0 && segments.every(isSegment);
 
+/** Every file of one client, every project and build: what archiving the client removes. Ends in `/`. */
+export function clientPrefix(client: string): string {
+  checked(isClientSlug(client), 'client', client);
+  return `c/${client}/`;
+}
+
 /** The folder of one build of a project, ending in `/`. */
 export function buildPrefix(scope: Scope, build: string): string {
   checked(isClientSlug(scope.client), 'client', scope.client);

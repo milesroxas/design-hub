@@ -391,7 +391,7 @@ export function gateValues(env: Record<string, string>): { GATE_SECRET: string }
  * store instead, so it says how to set it later rather than set the wrong one.
  */
 async function setDefaultAccess(access: string, warnings: string[]): Promise<string | undefined> {
-  const { review, store } = cliReview(false);
+  const { review, store } = await cliReview(false);
   if (store !== 'deployed') {
     warnings.push(
       `Could not set the default access length: the store's credentials are not in .env. Once they are, run design-hub people access --access ${access}.`,

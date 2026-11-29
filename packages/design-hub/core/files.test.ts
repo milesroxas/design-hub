@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildPrefix, filePath, isBuildId, memoryFiles, typeOf } from './files.ts';
+import { buildPrefix, clientPrefix, filePath, isBuildId, memoryFiles, typeOf } from './files.ts';
 
 const A = { client: 'acme', project: 'rebrand' };
 const BUILD = 'k3f9q2x7m1z8c4v6';
 
 test('a file’s path is its client’s, its project’s and its build’s, from checked parts only', () => {
   assert.equal(buildPrefix(A, BUILD), `c/acme/rebrand/${BUILD}/`);
+  // A client's own folder ends in a slash, so it never takes in acme-co's.
+  assert.equal(clientPrefix('acme'), 'c/acme/');
+  assert.ok(buildPrefix(A, BUILD).startsWith(clientPrefix('acme')));
   assert.equal(filePath(A, BUILD, ['_p', 'plan', 'entry.js']), `c/acme/rebrand/${BUILD}/_p/plan/entry.js`);
   assert.equal(filePath(A, BUILD, ['caf é.png']), `c/acme/rebrand/${BUILD}/caf é.png`);
   // The names a build emits: hashed, dotted, dashed and underscored, and what a person names an image.
@@ -20,6 +23,9 @@ test('a file’s path is its client’s, its project’s and its build’s, from
     assert.equal(filePath(A, BUILD, ['assets', name]), `c/acme/rebrand/${BUILD}/assets/${name}`);
   const bad: [string, () => string][] = [
     ['a client that is reserved', () => buildPrefix({ client: 'studio', project: 'rebrand' }, BUILD)],
+    ['a client folder for a reserved name', () => clientPrefix('www')],
+    ['a client folder for no slug', () => clientPrefix('')],
+    ['a client folder with a slash', () => clientPrefix('acme/../bravo')],
     ['no project', () => buildPrefix({ client: 'acme' }, BUILD)],
     ['a project with a slash', () => buildPrefix({ client: 'acme', project: 'a/b' }, BUILD)],
     ['a short build', () => buildPrefix(A, 'b1')],

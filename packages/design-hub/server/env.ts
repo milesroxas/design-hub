@@ -44,6 +44,15 @@ export function writeEnv(dir: string, updates: Record<string, string>): void {
   writeFileSync(file, text, { mode: 0o600 });
 }
 
+/** Takes these keys out of .env, keeping every other line. */
+export function removeEnv(dir: string, names: readonly string[]): void {
+  const file = join(dir, ENV_FILE);
+  if (!existsSync(file)) return;
+  const lines = readFileSync(file, 'utf8').split('\n');
+  const kept = lines.filter((line) => !names.includes(line.match(/^\s*([A-Z0-9_]+)\s*=/)?.[1] ?? ''));
+  writeFileSync(file, kept.join('\n'), { mode: 0o600 });
+}
+
 /** The variables a harness (Conductor, T3 Code, a script) may hand a worktree its port in, first wins. */
 const HARNESS_PORT_VARS = ['DESIGN_HUB_PORT', 'CONDUCTOR_PORT'] as const;
 

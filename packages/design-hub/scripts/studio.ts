@@ -1,0 +1,455 @@
+#!/usr/bin/env node
+/// <reference types="node" />
+// A studio: one hosting team, one review store, one file store, one secret
+// and one apex domain, serving every client of the studio from one site.
+//
+//   studio create   scaffolds the studio folder from templates/studio/,
+//                   installs and builds it here, sets it up on its team,
+//                   deploys it, and lists it on this machine
+//   studio deploy   installs and builds the folder here and deploys it again (a
+//                   package upgrade reaches the site this way), then puts every
+//                   older deployment out of reach
+//   studio link     lists a studio folder that already exists on this machine
+//                   and links it to the studio's project on its team
+//
+// Every step checks before it acts, so a command stopped part way is safe to
+// run again. Secrets go only to the folder's gitignored .env and the site's
+// env; nothing printed here holds one.
+import { randomBytes } from 'node:crypto';
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { readEnv, removeEnv, writeEnv } from '../server/env.ts';
+import { localStudio } from '../server/local.ts';
+import { claimDatabase, MarkError } from '../server/mark.ts';
+import { PACKAGE, TEMPLATES } from '../server/paths.ts';
+import { keepingGitignore } from './bootstrap.ts';
+import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
+import { deployAlone, type Host } from './lib/host.ts';
+import { openReview, realDeps, type StudioDeps } from './lib/studio-deps.ts';
+import {
+  addToList,
+  BLOB_NAME,
+  CLOUDFLARE_NAME,
+  DNS_PROVIDERS,
+  type DnsProvider,
+  findStudio,
+  MODE_OF,
+  readStudio,
+  STORE_NAMES,
+  STUDIO_FILE,
+  type Studio,
+  type StudioConfig,
+  studioProblems,
+  writeStudio,
+} from './lib/studios.ts';
+
+export const spec = {
+  name: 'studio',
+  summary:
+    'Create a studio (its folder, its site on a Vercel team, its stores), deploy it again, or list an existing studio folder on this machine.',
+  positionals: [
+    {
+      name: 'action',
+      required: true,
+      description:
+        'create: scaffold --dir, install and build it here, set it up on --team, deploy, and list it. deploy: install and build the studio folder here, so the site installs the package its package.json names, deploy it again and remove every older deployment. link: list an existing studio folder (--dir) on this machine and link it to the studio’s project.',
+    },
+  ],
+  flags: {
+    dir: { type: 'string', description: 'For create and link: the studio folder.' },
+    slug: { type: 'string', description: 'For create: the studio’s slug, kebab-case.' },
+    apex: {
+      type: 'string',
+      description: 'For create: the apex domain clients are hosted under, such as example.com.',
+    },
+    name: {
+      type: 'string',
+      description: 'For create: the studio’s name, shown beside its people on comments.',
+    },
+    owner: {
+      type: 'string',
+      description:
+        'For create: your name. You are the studio’s first Studio person and get a link on each new client’s host.',
+    },
+    team: {
+      type: 'string',
+      description:
+        'For create: the Vercel team (its slug) the studio lives in. Required: the CLI’s current team is never used.',
+    },
+    project: { type: 'string', description: 'For create: the Vercel project name. Absent, the slug.' },
+    dns: {
+      type: 'string',
+      choices: DNS_PROVIDERS,
+      description:
+        'For create: who serves DNS for the apex. vercel: one wildcard for every client (only *.<apex> reaches certificate logs). cloudflare: a record per client by its API (each host is public in certificate logs). manual: a record per client, printed for you to add.',
+    },
+    zone: {
+      type: 'string',
+      description: 'For create with --dns cloudflare: the zone id. Absent, it is found from the apex.',
+    },
+    'cloudflare-token-file': {
+      type: 'string',
+      description:
+        'For create and link with Cloudflare DNS: a file holding an API token with DNS edit on the apex’s zone. It is copied into the studio’s .env; never pass a token itself.',
+    },
+    region: {
+      type: 'string',
+      default: 'iad1',
+      description: 'For create: the file store’s region, the site’s function region.',
+    },
+    database: {
+      type: 'string',
+      description:
+        'For create: the name of a database (Upstash for Redis) the team already has and no studio uses, connected to the studio in place of a new one. A database serves one studio only: create marks it as this studio’s, and refuses one that is another studio’s or already holds a studio’s data, before writing to it, disconnecting it again and keeping none of its credentials. Absent, a new one is made, only ever on the free plan; a team refused the free plan stops here with nothing bought.',
+    },
+    package: {
+      type: 'string',
+      description:
+        'For create and deploy: a .tgz of @milesroxas/design-hub (pnpm pack in a checkout), copied into the studio folder and installed in place of the package it named, even one packed again at the same version. Without it, deploy installs what the folder’s package.json names: to move to a newer published version, pnpm add @milesroxas/design-hub@<version> in the folder first.',
+    },
+    studio: {
+      type: 'string',
+      description: 'For deploy: the studio’s slug. Absent, the studio folder this runs in.',
+    },
+  },
+  output:
+    'create: { ok, studio, dir, folder, list, package, vercel, env: { GATE_SECRET: set | kept, database: created | connected | kept, files: created | kept, pulled }, mark: claimed | kept (the database marked as this studio’s), dns, owner, deployment, removed, next }. deploy: { ok, studio, package, deployment, removed }. package is what the folder’s package.json names for @milesroxas/design-hub. link: { ok, studio, dir, list, env, warnings }',
+} as const satisfies CommandSpec;
+
+type Flags = Args<typeof spec>['flags'];
+
+const need = (value: string | undefined, flag: string, action: string): string => {
+  if (!value)
+    throw new CliError(`--${flag} is required for studio ${action}.`, { fix: 'design-hub studio --help' });
+  return value;
+};
+
+/** The settings `studio create` is asked for, every problem named at once. */
+function configFrom(flags: Flags): StudioConfig {
+  const provider = need(flags.dns, 'dns', 'create') as DnsProvider;
+  const config: StudioConfig = {
+    id: randomBytes(16).toString('hex'),
+    slug: need(flags.slug, 'slug', 'create'),
+    apex: need(flags.apex, 'apex', 'create').toLowerCase(),
+    name: need(flags.name, 'name', 'create').trim(),
+    vercel: { team: need(flags.team, 'team', 'create'), project: flags.project ?? flags.slug ?? '' },
+    dns: { provider, mode: MODE_OF[provider], zone: flags.zone ?? null },
+    owner: null,
+    providers: { kv: 'upstash', files: 'vercel-blob', host: 'vercel' },
+  };
+  need(flags.owner, 'owner', 'create');
+  const problems = studioProblems(config);
+  if (problems.length) throw new CliError('Some flags are not valid.', { problems });
+  if (provider === 'cloudflare') need(flags['cloudflare-token-file'], 'cloudflare-token-file', 'create');
+  if (provider !== 'cloudflare' && (flags.zone || flags['cloudflare-token-file']))
+    throw new CliError('--zone and --cloudflare-token-file are for --dns cloudflare.');
+  return config;
+}
+
+/** The settings a rerun must agree with: the same studio on the same team, apex and DNS. */
+function sameStudio(kept: StudioConfig, asked: StudioConfig): void {
+  const pairs: [string, string, string][] = [
+    ['slug', kept.slug, asked.slug],
+    ['apex', kept.apex, asked.apex],
+    ['team', kept.vercel.team, asked.vercel.team],
+    ['project', kept.vercel.project, asked.vercel.project],
+    ['dns', kept.dns.provider, asked.dns.provider],
+  ];
+  const differs = pairs.filter(([, a, b]) => a !== b).map(([flag]) => flag);
+  if (differs.length)
+    throw new CliError(`${STUDIO_FILE} in this folder is another studio's.`, {
+      differs,
+      fix: 'Pick an empty --dir for a new studio; run it again with the same flags to finish this one.',
+    });
+}
+
+const HUB = '@milesroxas/design-hub';
+const LOCKFILE = 'pnpm-lock.yaml';
+
+type Manifest = { dependencies: Record<string, string> };
+const manifestOf = (dir: string): Manifest =>
+  JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as Manifest;
+
+/** The --package file, checked before anything is written. */
+function packFile(tgz: string | undefined): string | undefined {
+  if (tgz === undefined) return undefined;
+  if (!tgz.endsWith('.tgz') || !existsSync(tgz))
+    throw new CliError('--package takes a .tgz file that exists.', { got: tgz });
+  return resolve(tgz);
+}
+
+/**
+ * Names the package the studio site installs in its package.json: this one's
+ * published version, or a packed .tgz copied beside it. A pack the folder
+ * named before under another file name is removed, so the deploy uploads one.
+ */
+function namePackage(dir: string, tgz: string | undefined): void {
+  const pkg = manifestOf(dir);
+  const before = pkg.dependencies[HUB] ?? '';
+  let spec = (JSON.parse(readFileSync(join(PACKAGE, 'package.json'), 'utf8')) as { version: string }).version;
+  if (tgz) {
+    const copy = join(dir, basename(tgz));
+    if (copy !== tgz) copyFileSync(tgz, copy);
+    spec = `file:${basename(tgz)}`;
+  }
+  pkg.dependencies[HUB] = spec;
+  writeFileSync(join(dir, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
+  const old = before.match(/^file:([\w.-]+\.tgz)$/)?.[1];
+  if (old && `file:${old}` !== spec) rmSync(join(dir, old), { force: true });
+}
+
+/**
+ * Installs and builds the studio folder here, before any deploy, and returns
+ * the package it installed. The install writes pnpm-lock.yaml, which Vercel's
+ * install needs: without one, Vercel runs pnpm 6, which fails on the Node it
+ * builds with (ERR_INVALID_THIS); with one, it takes pnpm from the lockfile's
+ * version. It also brings the lockfile in step with package.json, so the
+ * site installs what the folder names. A packed package is updated as well:
+ * packed again at the same version it keeps its file name, and the lockfile
+ * would keep the old pack's hash. The build is the one Vercel runs next.
+ */
+function installAndBuild(dir: string, deps: StudioDeps): string {
+  const spec = manifestOf(dir).dependencies[HUB] ?? '';
+  const steps = [
+    ['install', '--no-frozen-lockfile'],
+    ...(spec.startsWith('file:') ? [['update', HUB]] : []),
+    ['run', 'build'],
+  ];
+  for (const args of steps) {
+    const step = `pnpm ${args.join(' ')}`;
+    const out = deps.pnpm(dir, args);
+    if (!out)
+      throw new CliError('pnpm is not installed; nothing was deployed.', {
+        fix: 'npm i -g pnpm, then run this again.',
+      });
+    if (out.status !== 0)
+      throw new CliError(`${step} failed in the studio folder; nothing was deployed.`, {
+        dir,
+        output: `${out.stdout}\n${out.stderr}`.trim().slice(-600),
+        fix: `Run ${step} in ${dir} and fix what it names (most often the @milesroxas/design-hub version in package.json, or the network), then run this again.`,
+      });
+    if (args[0] === 'install' && !existsSync(join(dir, LOCKFILE)))
+      throw new CliError(`pnpm install wrote no ${LOCKFILE}; nothing was deployed.`, {
+        dir,
+        fix: `Vercel needs ${LOCKFILE} to pick its pnpm. Remove lockfile=false from your pnpm or npm config, then run this again.`,
+      });
+  }
+  return spec;
+}
+
+/** The studio folder from the template, or the one already there when it is this studio's. */
+function scaffold(
+  dir: string,
+  config: StudioConfig,
+  tgz: string | undefined,
+): { folder: 'scaffolded' | 'kept'; config: StudioConfig } {
+  if (existsSync(join(dir, STUDIO_FILE))) {
+    const kept = readStudio(dir);
+    sameStudio(kept, config);
+    // A folder made before studios had ids gets one now; one already there never changes.
+    if (!kept.id) writeStudio(dir, Object.assign(kept, { id: config.id }));
+    return { folder: 'kept', config: kept };
+  }
+  if (existsSync(dir) && readdirSync(dir).length)
+    throw new CliError(`${dir} is not empty and holds no ${STUDIO_FILE}.`, {
+      fix: 'Pick an empty or new --dir.',
+    });
+  cpSync(join(TEMPLATES, 'studio'), dir, { recursive: true });
+  renameSync(join(dir, '_gitignore'), join(dir, '.gitignore'));
+  namePackage(dir, tgz);
+  writeStudio(dir, config);
+  return { folder: 'scaffolded', config };
+}
+
+/** A token read from a file, so it never shows in a process list or a shell's history. */
+function tokenFrom(file: string | undefined): string | null {
+  if (!file) return null;
+  let token: string;
+  try {
+    token = readFileSync(resolve(file), 'utf8').trim();
+  } catch {
+    throw new CliError('--cloudflare-token-file could not be read.', { got: file });
+  }
+  if (!/^[\w-]{20,200}$/.test(token))
+    throw new CliError('--cloudflare-token-file does not hold one API token on one line.', { got: file });
+  return token;
+}
+
+/** The store and file credentials the CLI needs, read back from Production into .env where missing. */
+async function pullMissing(dir: string, host: Host): Promise<string[]> {
+  const env = readEnv(dir);
+  const missing = [...STORE_NAMES, BLOB_NAME].filter((n) => !env[n]);
+  if (!missing.length) return [];
+  const values = await host.pullEnv(missing);
+  writeEnv(dir, values);
+  const still = missing.filter((n) => !values[n]);
+  if (still.length)
+    throw new CliError(`Could not read ${still.join(', ')} back from the studio's Production env.`, {
+      fix: 'Copy them from the store’s page on Vercel into the studio’s .env, then run this again.',
+    });
+  return Object.keys(values);
+}
+
+/**
+ * The gate's signing secret: the one in .env, else a new one, set on the
+ * site's Production env once. A site that has one while the folder does not
+ * is refused: a sensitive value cannot be read back, and a new one in the
+ * folder alone would sign links the site never accepts.
+ */
+async function gateSecret(dir: string, host: Host): Promise<'set' | 'kept'> {
+  const current = readEnv(dir).GATE_SECRET ?? '';
+  if (current.length >= 32) return host.setSecret('GATE_SECRET', current);
+  if (await host.hasEnv('GATE_SECRET'))
+    throw new CliError(
+      "The studio site has a GATE_SECRET and this folder's .env has none; nothing was changed.",
+      {
+        fix: "Put the site's GATE_SECRET in the studio's .env, from wherever it was kept, then run this again. If it is lost: remove GATE_SECRET from the studio project's Production env on Vercel and run this again; the new one signs every person out.",
+      },
+    );
+  const secret = randomBytes(32).toString('base64url');
+  writeEnv(dir, { GATE_SECRET: secret });
+  return host.setSecret('GATE_SECRET', secret);
+}
+
+/** The wildcard every client's host falls under, on Vercel DNS; refused when Vercel cannot issue it. */
+async function wildcard(host: Host, apex: string): Promise<'added'> {
+  const name = `*.${apex}`;
+  const state = await host.addDomain(name);
+  if (!state.verified)
+    throw new CliError(`Vercel cannot serve ${name} yet.`, {
+      records: state.verification.map((v) => `${v.type} ${v.domain} ${v.value}`),
+      fix: `A wildcard needs ${apex} on Vercel's nameservers (ns1.vercel-dns.com, ns2.vercel-dns.com). Move it there, or use --dns cloudflare or manual, then run this again.`,
+    });
+  return 'added';
+}
+
+/**
+ * Marks the connected database as this studio's (server/mark.ts). One that
+ * is not this studio's is let go before the refusal: its credentials leave
+ * the folder's .env, and, when this run connected it, it leaves the studio's
+ * project, so nothing of the other studio's is kept here and a rerun with a
+ * database of its own starts clean.
+ */
+async function claimOrLetGo(
+  deps: StudioDeps,
+  host: Host,
+  studio: Studio,
+  connected: string | null,
+): Promise<'claimed' | 'kept'> {
+  try {
+    return await claimDatabase(deps.store(studio), studio);
+  } catch (error) {
+    if (!(error instanceof MarkError)) throw error;
+    removeEnv(studio.dir, STORE_NAMES);
+    const gone = connected !== null && (await host.disconnectDatabase(connected));
+    const { dir, config } = studio;
+    const rerun = `then run design-hub studio create again in ${dir} with the same flags, without --database (a new free one) or with --database <a database no studio uses>.`;
+    throw new CliError(error.message, {
+      ...error.detail,
+      fix: gone
+        ? `It was disconnected from project ${config.vercel.project} and its credentials taken out of ${join(dir, '.env')}. A database serves one studio only: ${rerun}`
+        : `Its credentials were taken out of ${join(dir, '.env')}. A database serves one studio only; never connect one another studio uses. On team ${config.vercel.team}'s Storage page on Vercel, disconnect it from project ${config.vercel.project}, ${rerun}`,
+    });
+  }
+}
+
+async function create(flags: Flags, deps: StudioDeps) {
+  const asked = configFrom(flags);
+  const owner = need(flags.owner, 'owner', 'create').trim();
+  const dir = resolve(need(flags.dir, 'dir', 'create'));
+  const token = tokenFrom(flags['cloudflare-token-file']);
+  const { folder, config } = scaffold(dir, asked, packFile(flags.package));
+  const list = addToList(deps.home, config.slug, dir);
+  if (token) writeEnv(dir, { [CLOUDFLARE_NAME]: token });
+  // Here first, before anything on the team: a folder that cannot install or build is never set up or deployed.
+  const pkg = installAndBuild(dir, deps);
+  const host = deps.host(dir, config);
+  const link = await keepingGitignore(dir, () => host.link(true));
+  const env = {
+    GATE_SECRET: await gateSecret(dir, host),
+    database: await host.provisionDatabase(flags.database),
+    files: await host.provisionFiles(flags.region),
+    pulled: await pullMissing(dir, host),
+  };
+  const studio = { dir, config };
+  // Before anything is written to the database: it serves this studio only, or nothing goes on.
+  const connected = env.database === 'connected' ? (flags.database ?? null) : null;
+  const mark = await claimOrLetGo(deps, host, studio, connected);
+  const dns = { provider: config.dns.provider, mode: config.dns.mode } as Record<string, string>;
+  if (config.dns.mode === 'wildcard') dns.wildcard = await wildcard(host, config.apex);
+  if (!config.owner) {
+    const review = await openReview(deps, studio);
+    const person = await review.addStudioPerson(localStudio('cli', 'CLI'), {
+      name: owner,
+      team: config.name,
+    });
+    config.owner = person.id;
+    writeStudio(dir, config);
+  }
+  const deployed = await deployAlone(host);
+  return {
+    studio: config.slug,
+    dir,
+    folder,
+    list,
+    package: pkg,
+    vercel: { team: config.vercel.team, project: config.vercel.project, link },
+    env,
+    mark,
+    dns,
+    owner: config.owner,
+    ...deployed,
+    next: `design-hub client add <client> --studio ${config.slug} --name "<client name>" --person "<their name>" --team "<their company>"`,
+  };
+}
+
+async function deploy(flags: Flags, deps: StudioDeps) {
+  const { dir, config } = findStudio(deps.home, flags.studio, deps.cwd);
+  const tgz = packFile(flags.package);
+  if (tgz) namePackage(dir, tgz);
+  const pkg = installAndBuild(dir, deps);
+  return { studio: config.slug, package: pkg, ...(await deployAlone(deps.host(dir, config))) };
+}
+
+async function link(flags: Flags, deps: StudioDeps) {
+  const dir = resolve(need(flags.dir, 'dir', 'link'));
+  const config = readStudio(dir);
+  const list = addToList(deps.home, config.slug, dir);
+  const token = tokenFrom(flags['cloudflare-token-file']);
+  if (token) writeEnv(dir, { [CLOUDFLARE_NAME]: token });
+  // Linked every time, credentials or not: `.vercel/` is gitignored, so a copied
+  // folder can hold a full .env and no link, and a deploy follows the link.
+  const host = deps.host(dir, config);
+  await keepingGitignore(dir, () => host.link(false));
+  const pulled = await pullMissing(dir, host);
+  const warnings =
+    config.dns.provider === 'cloudflare' && !readEnv(dir)[CLOUDFLARE_NAME]
+      ? [
+          `No ${CLOUDFLARE_NAME} in .env: client add needs it. Run this again with --cloudflare-token-file <file>.`,
+        ]
+      : [];
+  return { studio: config.slug, dir, list, env: { pulled }, warnings };
+}
+
+const ACTIONS: Record<string, (flags: Flags, deps: StudioDeps) => Promise<Record<string, unknown>>> = {
+  create,
+  deploy,
+  link,
+};
+
+export async function run({ positionals: [action], flags }: Args<typeof spec>, deps: StudioDeps) {
+  const act = Object.hasOwn(ACTIONS, action) ? ACTIONS[action] : undefined;
+  if (!act) throw new CliError(`Unknown action ${action}.`, { fix: 'create, deploy or link' });
+  return act(flags, deps);
+}
+
+export const main = (args: Args<typeof spec>) => run(args, realDeps());

@@ -16,8 +16,13 @@ export const STORE_ENV = ['KV_REST_API_URL', 'KV_REST_API_TOKEN'] as const;
 
 export type Run = { status: number; stdout: string; stderr: string };
 
-export function vercel(cwd: string, args: string[], input?: string): Run | null {
-  const out = spawnSync('vercel', args, { cwd, encoding: 'utf8', input, env: process.env });
+export function vercel(
+  cwd: string,
+  args: string[],
+  input?: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Run | null {
+  const out = spawnSync('vercel', args, { cwd, encoding: 'utf8', input, env });
   if (out.error) return null;
   return { status: out.status ?? 1, stdout: out.stdout ?? '', stderr: out.stderr ?? '' };
 }

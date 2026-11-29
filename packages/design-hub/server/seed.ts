@@ -13,6 +13,7 @@ import { createReview, type Review } from '../core/review/service.ts';
 import { blobFiles } from './blob.ts';
 import { readEnv } from './env.ts';
 import { localStudio } from './local.ts';
+import { type MarkedStudio, mustBeOwnDatabase } from './mark.ts';
 import { storeConfig, upstashKV } from './upstash.ts';
 
 /** What to set up: the studio's apex, the one Studio person, and each client with one person and one project. */
@@ -107,20 +108,26 @@ export async function seedStudio(
 
 /**
  * The seed a studio folder runs: its `.env` (the store's URL and token, the
- * Blob store's read-write token), its `studio.json` (the apex), and `plan`.
- * Whoever holds those credentials can already do anything to the studio, so
- * it acts as Studio, as the CLI does.
+ * Blob store's read-write token), its `studio.json` (the apex, and the id
+ * its database must be marked with), and `plan`. Whoever holds those
+ * credentials can already do anything to the studio, so it acts as Studio,
+ * as the CLI does; but only on this studio's own database (mark.ts), checked
+ * before anything is written.
  */
 export async function seedFolder(dir: string, plan: Omit<SeedPlan, 'apex'>): Promise<Seeded[]> {
   const env = readEnv(dir);
   const store = storeConfig(env);
   if (!store) throw new Error('No review store in .env: KV_REST_API_URL and KV_REST_API_TOKEN.');
   if (!env.BLOB_READ_WRITE_TOKEN) throw new Error('No Blob store in .env: BLOB_READ_WRITE_TOKEN.');
-  const { apex } = JSON.parse(readFileSync(join(dir, 'studio.json'), 'utf8')) as { apex: string };
+  const config = JSON.parse(readFileSync(join(dir, 'studio.json'), 'utf8')) as MarkedStudio['config'] & {
+    apex: string;
+  };
+  const kv = upstashKV(store);
+  await mustBeOwnDatabase(kv, { dir, config });
   const deps = {
-    review: createReview(upstashKV(store)),
+    review: createReview(kv),
     files: blobFiles(env.BLOB_READ_WRITE_TOKEN),
     actor: localStudio('seed', 'Seed'),
   };
-  return seedStudio(deps, { ...plan, apex }, dir);
+  return seedStudio(deps, { ...plan, apex: config.apex }, dir);
 }

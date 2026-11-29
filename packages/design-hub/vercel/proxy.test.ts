@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { afterEach, beforeEach, test } from 'node:test';
 import { type Files, filePath, memoryFiles } from '../core/files.ts';
 import type { Person } from '../core/review/model.ts';
+import { REUSE_SECONDS } from '../core/review/service.ts';
 import { keyOf } from '../core/review/store.ts';
 import { deployedReview } from '../server/api.ts';
 import { blobFiles } from '../server/blob.ts';
@@ -1049,6 +1050,60 @@ test('studio: a host’s answer is kept a minute, so a new or archived client ta
   assert.equal((await site.gate(pageAt(BRAVO, '/'))).status, 503);
 });
 
+test('studio: a slug archived and added again refuses every token from before, fresh ones included', async () => {
+  const site = studioSite();
+  await twoClients(site);
+  const client = await signInAt(site, ACME, 'acme');
+  const studio = await signInAt(site, ACME, 'acme', 'studio');
+  for (const { cookie } of [client, studio])
+    assert.equal((await site.through(at(ACME, '/rebrand/assets/app.js', { cookie }))).status, 200);
+  // Each function's instance now holds acme's record for a minute, and with it accepts these tokens.
+  for (const { cookie } of [client, studio])
+    assert.equal((await site.api.fetch(at(ACME, '/api/review?op=projects', { cookie }))).status, 200);
+  await review().archiveClient({ client: 'acme' }, root);
+  await review().forgetClient({ client: 'acme' }, root);
+  // So the slug and the host stay out of reach until that minute has surely run out on every instance:
+  // were acme added again inside it, an instance would show these tokens the new client's projects.
+  for (const wait of [1000, REUSE_SECONDS * 1000 - 3000]) {
+    clock += wait;
+    for (const input of [
+      { slug: 'acme', host: ACME },
+      { slug: 'acme', host: 'other.studio.test' },
+      { slug: 'other', host: ACME },
+    ])
+      await assert.rejects(review().addClient(root, { ...input, name: 'Acme' }), /archived moments ago/);
+    for (const { cookie } of [client, studio]) {
+      const projects = await site.api.fetch(at(ACME, '/api/review?op=projects', { cookie }));
+      assert.doesNotMatch(await projects.text(), /rebrand/);
+    }
+  }
+  clock += 3000;
+  await review().addClient(root, { slug: 'acme', host: ACME, name: 'Acme' });
+  await review().addProject({ client: 'acme' }, root, { slug: 'rebrand', name: 'Rebrand' });
+  await review().setBuild(REBRAND, root, BUILD_A);
+  // At the first moment the slug comes back, and a minute on, well inside the session's five minutes:
+  // the tokens are still fresh, and never see the new client.
+  for (const { cookie } of [client, studio]) {
+    const projects = await site.api.fetch(at(ACME, '/api/review?op=projects', { cookie }));
+    assert.ok([401, 404].includes(projects.status));
+    assert.doesNotMatch(await projects.text(), /rebrand/);
+  }
+  clock += 61_000;
+  for (const { cookie } of [client, studio]) {
+    await assertSignInPage(await site.gate(pageAt(ACME, '/', { cookie })));
+    for (const path of ['/rebrand/assets/app.js', '/rebrand/api/review?op=me'])
+      assert.equal((await site.through(at(ACME, path, { cookie }))).status, 401, path);
+    assert.equal((await site.fn.fetch(direct(ACME, '/rebrand/assets/app.js', { cookie }))).status, 401);
+    assert.equal((await site.api.fetch(at(ACME, '/api/review?op=me', { cookie }))).status, 401);
+  }
+  // A link of the new client signs in as before.
+  const fresh = await signInAt(site, ACME, 'acme');
+  assert.equal(
+    (await site.through(at(ACME, '/rebrand/assets/app.js', { cookie: fresh.cookie }))).status,
+    200,
+  );
+});
+
 test('studio: a Client’s project page asks about the prototype on every request; hub paths pass without', async () => {
   const site = studioSite();
   await twoClients(site);
@@ -1192,4 +1247,50 @@ test('studio: a site not set up says so in one line on every host, naming no com
   // The single-site gate keeps its own words, which name the command that sets it up.
   delete process.env.KV_REST_API_URL;
   assert.match(await (await proxy(page(`/invite/${'x'.repeat(43)}`))).text(), /bootstrap --vercel/);
+});
+
+test('studio: the host proof answers only its own ask on its own client’s host; anything else is what any hub path answers', async () => {
+  const site = studioSite();
+  await twoClients(site);
+  const { ask, answer } = await review().startProof({ client: 'acme' }, root);
+  const proofAt = (host: string, given: string, init: RequestInit = {}) =>
+    new Request(`https://${host}/_gate/proof/${given}`, { headers: { accept: '*/*' }, ...init });
+  const proved = await site.through(proofAt(ACME, ask));
+  assert.equal(proved.status, 200);
+  assert.equal(await proved.clone().text(), answer);
+  assert.match(proved.headers.get('cache-control') ?? '', /no-store/);
+  assert.equal(proved.headers.get('set-cookie'), null);
+  // Signed out, a wrong ask, another client's host, a HEAD or a POST: the answer any hub path gets.
+  const signedOut = await site.through(at(ACME, '/_gate/nothing-here'));
+  assert.equal(signedOut.status, 401);
+  const other = await site.through(at(BRAVO, '/_gate/nothing-here'));
+  for (const [r, like, what] of [
+    [await site.through(proofAt(ACME, 'x'.repeat(43))), signedOut, 'wrong ask'],
+    [await site.through(proofAt(ACME, answer)), signedOut, 'the answer as an ask'],
+    [await site.through(proofAt(BRAVO, ask)), other, 'another client’s host'],
+    [
+      await site.through(proofAt(ACME, ask, { method: 'POST', body: '' })),
+      await site.through(new Request(`https://${ACME}/_gate/nothing-here`, { method: 'POST', body: '' })),
+      'POST',
+    ],
+  ] as const)
+    await sameAnswer(r, like, what);
+  const head = await site.through(proofAt(ACME, ask, { method: 'HEAD' }));
+  assert.equal(head.status, 401);
+  // A host no client has is the plain 404, the proof's path too.
+  await sameAnswer(
+    await site.through(proofAt(NOWHERE, ask)),
+    await site.through(at(NOWHERE, '/')),
+    'unknown host',
+  );
+  assert.equal((await site.through(proofAt(NOWHERE, ask))).status, 404);
+  // Signed in, a wrong ask goes on as any hub path does.
+  const { cookie } = await signInAt(site, ACME, 'acme');
+  assert.ok(passed(await site.gate(proofAt(ACME, 'x'.repeat(43), { headers: { cookie } }))));
+  // A new proof ends the old one, and an ended proof answers nothing.
+  const next = await review().startProof({ client: 'acme' }, root);
+  await sameAnswer(await site.through(proofAt(ACME, ask)), signedOut, 'replaced ask');
+  assert.equal(await (await site.through(proofAt(ACME, next.ask))).text(), next.answer);
+  await review().endProof({ client: 'acme' }, root);
+  await sameAnswer(await site.through(proofAt(ACME, next.ask)), signedOut, 'ended proof');
 });
