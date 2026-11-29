@@ -22,10 +22,11 @@ exports/
 # Logs
 *.log
 
-# Local state: the Jev log and its labels, the dev review store. checks.json (the thresholds) and project.json (the tracks) stay.
+# Local state: the Jev log and its labels, the dev review store. checks.json (the thresholds), project.json (the tracks) and studio.json (the studio link) stay.
 .design-hub/*
 !.design-hub/checks.json
 !.design-hub/project.json
+!.design-hub/studio.json
 
 # Obsidian per-machine state (docs/ is an Obsidian vault)
 docs/.obsidian/workspace*.json
