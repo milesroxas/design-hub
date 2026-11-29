@@ -3,9 +3,11 @@ import { beforeEach, test } from 'node:test';
 import type { Person } from '../core/review/model.ts';
 import { createReview, type Review } from '../core/review/service.ts';
 import { type KV, keyOf, memoryKV } from '../core/review/store.ts';
-import { actorFrom, deployedHandler, handleReview } from './api.ts';
+import { actorFrom, deployedHandler, handleReview, studioHandler } from './api.ts';
 import { fakeUpstash } from './fake-upstash.ts';
+import { hostCache } from './hosts.ts';
 import { issuePersonToken, PERSON_COOKIE, SITE_SCOPE } from './session.ts';
+import { upstashKV } from './upstash.ts';
 
 const S = SITE_SCOPE;
 
@@ -404,4 +406,77 @@ test('controls and control.audience: a prototype page reads the marks, and only 
   assert.equal((await read(client, 'secret-plan')).status, 404);
   assert.equal((await read(null)).status, 401);
   assert.equal((await call(get('controls'))).status, 422);
+});
+
+test('a client’s hub lists its projects with a build, by slug and name; a project op without a project is 404', async () => {
+  const acme = { client: 'acme' };
+  await review.addClient(studio, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
+  await review.addProject(acme, studio, { slug: 'rebrand', name: 'Rebrand' });
+  await review.addProject(acme, studio, { slug: 'draft', name: 'Draft' });
+  await review.setBuild({ client: 'acme', project: 'rebrand' }, studio, 'a'.repeat(16));
+  const inClient = async (r: Request) => {
+    const res = await handleReview(r, { review, actor: studio, scope: acme });
+    return { status: res.status, body: (await res.json()) as Record<string, any> };
+  };
+  assert.deepEqual((await inClient(get('projects'))).body, {
+    projects: [{ slug: 'rebrand', name: 'Rebrand' }],
+  });
+  assert.equal((await inClient(get('people'))).status, 200);
+  for (const r of [
+    get('comments', '&prototype=sample-list'),
+    get('prototypes'),
+    get('controls', '&prototype=sample-list'),
+    post({ op: 'comment.add', body: 'x' }),
+    post({ op: 'prototype.audience', prototype: 'x', audience: 'client' }),
+  ])
+    assert.deepEqual(await inClient(r), { status: 404, body: { error: 'No such project.', problems: [] } });
+  assert.equal((await inClient(post({ op: 'nope' }))).status, 400);
+});
+
+test('a studio’s review function takes its scope from the host, and the project only when it is the client’s', async () => {
+  const site = 'https://kv-s.test';
+  const env = { GATE_SECRET: gate.secret, KV_REST_API_URL: site, KV_REST_API_TOKEN: 't' };
+  const realFetch = globalThis.fetch;
+  Object.assign(process.env, env);
+  try {
+    globalThis.fetch = fakeUpstash();
+    const deployed = createReview(upstashKV({ url: site, token: 't' }));
+    await deployed.addClient(studio, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
+    await deployed.addProject({ client: 'acme' }, studio, { slug: 'rebrand', name: 'Rebrand' });
+    const rae = await deployed.addPerson({ client: 'acme' }, studio, { name: 'Rae', team: 'Acme' });
+    const token = await issuePersonToken({ ...gate, site, client: 'acme' }, rae.person, null);
+    const hosts = hostCache();
+    const ask = async (host: string, query: string) => {
+      const r = new Request(`https://${host}/api/review?${query}`, {
+        headers: { cookie: `${PERSON_COOKIE}=${token}` },
+      });
+      const res = await studioHandler(r, null, hosts);
+      return { status: res.status, body: (await res.json()) as Record<string, any> };
+    };
+    assert.equal((await ask('acme.studio.test', 'op=me')).body.person.client, 'acme');
+    // A project with no build yet is no project at all, until its pointer is set.
+    assert.deepEqual(await ask('acme.studio.test', 'op=me&project=rebrand'), {
+      status: 404,
+      body: { error: 'Not found.' },
+    });
+    await deployed.setBuild({ client: 'acme', project: 'rebrand' }, studio, 'acmebuild0000001');
+    assert.equal((await ask('acme.studio.test', 'op=prototypes&project=rebrand')).status, 200);
+    assert.equal((await ask('acme.studio.test', 'op=prototypes')).status, 404);
+    for (const project of ['launch', 'invite', 'a:b', 'Rebrand', ''])
+      assert.deepEqual(await ask('acme.studio.test', `op=me&project=${project}`), {
+        status: 404,
+        body: { error: 'Not found.' },
+      });
+    // An unknown host is no scope at all, before anything else is read.
+    assert.equal((await ask('nobody.studio.test', 'op=me')).status, 404);
+    assert.equal((await ask('localhost', 'op=me')).status, 404);
+    globalThis.fetch = (async () =>
+      new Response('{"error":"down"}', { status: 500 })) as unknown as typeof fetch;
+    assert.equal((await ask('bravo.studio.test', 'op=me')).status, 503);
+    delete process.env.GATE_SECRET;
+    assert.equal((await ask('acme.studio.test', 'op=me')).status, 503);
+  } finally {
+    for (const k of Object.keys(env)) delete process.env[k];
+    globalThis.fetch = realFetch;
+  }
 });

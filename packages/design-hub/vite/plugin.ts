@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import react from '@vitejs/plugin-react';
-import { type InlineConfig, type Plugin, type PluginOption, searchForWorkspaceRoot } from 'vite';
+import { build, type InlineConfig, type Plugin, type PluginOption, searchForWorkspaceRoot } from 'vite';
 import { isProjectSlug } from '../core/prototype.ts';
 import { devReview } from '../server/dev.ts';
 import { devPort, readEnv } from '../server/env.ts';
@@ -114,3 +114,37 @@ export function hubConfig({ root, base }: HubOptions, command: 'serve' | 'build'
     build: { outDir: join(root, 'dist'), emptyOutDir: true },
   };
 }
+
+/**
+ * A project's build below a base, as a studio serves it: `share` calls this
+ * in slice 5, and until then a person runs it by hand before seeding a
+ * studio. `outDir` defaults to the project's `dist/`.
+ */
+export async function buildHub(options: HubOptions & { outDir?: string }): Promise<void> {
+  const config = hubConfig(options, 'build');
+  await build({ ...config, build: { ...config.build, outDir: options.outDir ?? config.build?.outDir } });
+}
+
+/**
+ * A studio site's build (its `build.mjs`): the client hub from
+ * `shell/studio/`, the gate's font at the host root where the gate pages ask
+ * for it, and the favicon. `root` is the studio folder; it keeps no kit, so
+ * `@kit/*` is the package's.
+ */
+export function studioConfig(root: string): InlineConfig {
+  return {
+    configFile: false,
+    base: '/',
+    root: join(SHELL, 'studio'),
+    publicDir: join(SHELL, 'public'),
+    envDir: root,
+    cacheDir: join(root, 'node_modules', '.vite'),
+    plugins: [react(), kitResolver(join(root, 'kit'), PACKAGE_KIT), gateFont()],
+    resolve: { dedupe: ['react', 'react-dom'] },
+    build: { outDir: join(root, 'dist'), emptyOutDir: true },
+  };
+}
+
+export const buildStudio = async (root: string): Promise<void> => {
+  await build(studioConfig(root));
+};

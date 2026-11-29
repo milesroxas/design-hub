@@ -1,0 +1,17 @@
+{
+  "studio": { "name": "Your name", "team": "Studio" },
+  "clients": [
+    {
+      "slug": "north",
+      "name": "North",
+      "person": { "name": "A person at North", "team": "North" },
+      "project": { "slug": "rebrand", "name": "Rebrand", "dist": "builds/rebrand" }
+    },
+    {
+      "slug": "south",
+      "name": "South",
+      "person": { "name": "A person at South", "team": "South" },
+      "project": { "slug": "launch", "name": "Launch", "dist": "builds/launch" }
+    }
+  ]
+}

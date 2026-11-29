@@ -1070,6 +1070,9 @@ const outcome = (p: Promise<unknown>) =>
 
 /** Client B's own things: a Client, a client-facing thread with a reply, and a marked dial. */
 async function bravo() {
+  await review.addClient(studio, { slug: 'bravo', host: 'bravo.studio.test', name: 'Bravo' });
+  await review.addProject(B, studio, { slug: 'launch', name: 'Launch' });
+  await review.setBuild(B, studio, 'b'.repeat(16));
   const bee = await review.addPerson(B, studio, { name: 'Bea', team: 'Bravo' });
   await review.setAudience(B, studio, anchor.prototype, 'client');
   const thread = await review.add(B, bee.person, { body: 'Bravo’s note', anchor });
@@ -1124,6 +1127,13 @@ const OPS: [string, (s: Scope, actor: Person, ids: Ids) => Promise<unknown>][] =
   ],
   ['visiblePrototypes', (s, a) => review.visiblePrototypes(s, a)],
   ['locate', (s, a, ids) => review.locate(s, a, ids.thread)],
+  ['listProjects', (s, a) => review.listProjects(s, a)],
+  ['addProject', (s, a) => review.addProject(s, a, { slug: 'next', name: 'Next' })],
+  ['setBuild', (s, a) => review.setBuild(s, a, 'c'.repeat(16))],
+  [
+    'addClient',
+    (s, a) => review.addClient(a, { slug: s.client, host: `${s.client}.elsewhere.test`, name: 'X' }),
+  ],
 ];
 /** The ops that name an id, whose answer to an unknown one is what out of scope must match. */
 const BY_ID = new Set([
@@ -1140,7 +1150,15 @@ const BY_ID = new Set([
 ]);
 const UNKNOWN: Ids = { person: 'nope', thread: 'nope', token: 'b'.repeat(43) };
 /** The ops that take no actor, so the cross-client test cannot run them as client A’s person. */
-const ACTORLESS = ['person', 'sessionPerson', 'peekLink', 'useLink', 'audienceOf'];
+const ACTORLESS = [
+  'person',
+  'sessionPerson',
+  'peekLink',
+  'useLink',
+  'audienceOf',
+  'clientOfHost',
+  'projectOf',
+];
 
 test('every op of the review service is in the cross-client test or named as having no actor', () => {
   const listed = [...OPS.map(([name]) => name), ...ACTORLESS].sort();
@@ -1253,6 +1271,8 @@ test('every record lives under its own scope’s keys, and Studio’s under the 
   });
   await review.setDefaultAccess(A, ed, '6m');
   await review.revoke(A, ed, rae.id);
+  await review.addClient(ed, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
+  await review.addProject(A, ed, { slug: 'rebrand', name: 'Rebrand' });
   assert.deepEqual(Object.keys(seen.hashes).sort(), [
     'hub4:c:acme:epochs',
     'hub4:c:acme:links',
@@ -1261,7 +1281,10 @@ test('every record lives under its own scope’s keys, and Studio’s under the 
     'hub4:c:acme:p:rebrand:controls:sample-list',
     'hub4:c:acme:p:rebrand:counters',
     'hub4:c:acme:people',
+    'hub4:c:acme:projects',
     'hub4:c:acme:revoked',
+    'hub4:clients',
+    'hub4:hosts',
     'hub4:studio:links',
     'hub4:studio:people',
     'hub4:studio:settings',
@@ -1286,4 +1309,90 @@ test('a profile stored at the wrong home is no person: a Client with the studio,
     (await r.listPeople(A, studio)).map((p) => p.id),
     [rae.id],
   );
+});
+
+test('a host names its client while the client is live and its records agree; anything else is no client', async () => {
+  const acme = await review.addClient(studio, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
+  assert.deepEqual(acme, {
+    slug: 'acme',
+    host: 'acme.studio.test',
+    name: 'Acme',
+    access: null,
+    createdAt: acme.createdAt,
+    archivedAt: null,
+  });
+  assert.equal((await review.clientOfHost('acme.studio.test'))?.slug, 'acme');
+  assert.equal((await review.clientOfHost('ACME.studio.test:443'))?.slug, 'acme');
+  for (const host of ['', 'nope.studio.test', 'studio.test', 'acme.studio.test.evil', 'a b'])
+    assert.equal(await review.clientOfHost(host), null, host);
+  // A host table entry the client's own record does not agree with, or an archived client, is no client.
+  const kv = memoryKV();
+  const r = createReview(kv);
+  await r.addClient(studio, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
+  await kv.hset(keyOf('studio', 'hosts'), 'alias.studio.test', 'acme');
+  await kv.hset(keyOf('studio', 'hosts'), 'odd.studio.test', 'ACME:x');
+  assert.equal(await r.clientOfHost('alias.studio.test'), null);
+  assert.equal(await r.clientOfHost('odd.studio.test'), null);
+  const stored = JSON.parse((await kv.hget(keyOf('studio', 'clients'), 'acme')) ?? '{}');
+  await kv.hset(keyOf('studio', 'clients'), 'acme', JSON.stringify({ ...stored, archivedAt: 'then' }));
+  assert.equal(await r.clientOfHost('acme.studio.test'), null);
+  await kv.hset(keyOf('studio', 'clients'), 'acme', 'not json');
+  assert.equal(await r.clientOfHost('acme.studio.test'), null);
+});
+
+test('a client is Studio’s to add, with a slug and a host nobody has, and never a name the studio keeps', async () => {
+  await review.addClient(studio, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
+  await rejects(review.addClient(studio, { slug: 'acme', host: 'other.studio.test', name: 'A' }), 'invalid');
+  await rejects(review.addClient(studio, { slug: 'other', host: 'acme.studio.test', name: 'A' }), 'invalid');
+  for (const slug of ['studio', 'www', 'api', 'Acme', 'a:b', ''])
+    await rejects(
+      review.addClient(studio, { slug, host: `x${slug.length}.studio.test`, name: 'X' }),
+      'invalid',
+    );
+  for (const host of ['ACME2.studio.test', 'nodot', 'a b.test', 5])
+    await rejects(review.addClient(studio, { slug: 'acme-two', host, name: 'X' }), 'invalid');
+  await rejects(review.addClient(client, { slug: 'acme', host: 'z.studio.test', name: 'X' }), 'forbidden');
+  await rejects(review.addClient(null, { slug: 'zeta', host: 'z.studio.test', name: 'X' }), 'unauthorized');
+});
+
+test('a project is its client’s: listed with a build, opened only from its own client', async () => {
+  const acme = { client: 'acme' };
+  await rejects(review.addProject(acme, studio, { slug: 'rebrand', name: 'Rebrand' }), 'not_found');
+  await review.addClient(studio, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
+  const made = await review.addProject(acme, studio, { slug: 'rebrand', name: 'Rebrand' });
+  assert.deepEqual(made, {
+    slug: 'rebrand',
+    client: 'acme',
+    name: 'Rebrand',
+    build: null,
+    createdAt: made.createdAt,
+  });
+  await review.addProject(acme, studio, { slug: 'atlas', name: 'Atlas' });
+  await rejects(review.addProject(acme, studio, { slug: 'rebrand', name: 'Again' }), 'invalid');
+  for (const slug of ['invite', 'api', '_gate', '_p', 'assets', 'guide', 'index.html', 'favicon.svg', 'A'])
+    await rejects(review.addProject(acme, studio, { slug, name: 'X' }), 'invalid');
+  await rejects(review.addProject(acme, client, { slug: 'mine', name: 'X' }), 'forbidden');
+  // Nothing is listed until it has a build; then by name.
+  assert.deepEqual(await review.listProjects(acme, client), []);
+  await rejects(review.setBuild(A, studio, '1'), 'invalid');
+  await rejects(review.setBuild(A, studio, 'B'.repeat(16)), 'invalid');
+  await rejects(review.setBuild({ client: 'acme', project: 'gone' }, studio, 'a'.repeat(16)), 'not_found');
+  await rejects(review.setBuild(A, client, 'a'.repeat(16)), 'forbidden');
+  assert.equal((await review.setBuild(A, studio, 'a'.repeat(16))).build, 'a'.repeat(16));
+  await review.setBuild({ client: 'acme', project: 'atlas' }, studio, 'b'.repeat(16));
+  assert.deepEqual(
+    (await review.listProjects(acme, client)).map((p) => p.slug),
+    ['atlas', 'rebrand'],
+  );
+  await rejects(review.listProjects(acme, null), 'unauthorized');
+  // Another client has none of them, by any name.
+  assert.equal((await review.projectOf(A))?.build, 'a'.repeat(16));
+  for (const scope of [
+    { client: 'bravo', project: 'rebrand' },
+    { client: 'acme', project: 'gone' },
+    { client: 'acme', project: 'a:b' },
+    { client: 'acme' },
+    { client: 'studio', project: 'rebrand' },
+  ])
+    assert.equal(await review.projectOf(scope), null, JSON.stringify(scope));
 });

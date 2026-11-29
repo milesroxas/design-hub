@@ -28,6 +28,10 @@
       "types": "./dist/vercel/index.d.ts",
       "default": "./dist/vercel/index.js"
     },
+    "./studio": {
+      "types": "./dist/server/seed.d.ts",
+      "default": "./dist/server/seed.js"
+    },
     "./core/*": {
       "types": "./dist/core/*.d.ts",
       "default": "./dist/core/*.js"
@@ -72,6 +76,7 @@
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@vercel/blob": "^2.9.0",
     "@vercel/functions": "^3.10.4",
     "@vitejs/plugin-react": "^6.1.2",
     "axe-core": "^4.14.0",

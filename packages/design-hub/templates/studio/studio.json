@@ -1,0 +1,10 @@
+{
+  "slug": "my-studio",
+  "apex": "example.com",
+  "providers": {
+    "kv": "upstash",
+    "files": "vercel-blob",
+    "host": "vercel",
+    "dns": "manual"
+  }
+}

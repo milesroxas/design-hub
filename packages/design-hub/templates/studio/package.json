@@ -1,0 +1,17 @@
+{
+  "name": "design-hub-studio",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "seed": "node seed.mjs"
+  },
+  "dependencies": {
+    "@milesroxas/design-hub": "0.10.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}

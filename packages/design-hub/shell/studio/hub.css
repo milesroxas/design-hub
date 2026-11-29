@@ -1,0 +1,48 @@
+/* The client hub: one column of project rows in the index's measure and
+   rhythm (shell.css, The index), on the hub's neutral system look. A studio
+   site has no tokens.css, so the few motion values the hub and kit/ui read
+   are set here, the same as the template's. */
+:root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-press: cubic-bezier(0.33, 1, 0.68, 1);
+  --ease-hover: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --dur-press: 160ms;
+  --dur-press-in: 90ms;
+  --dur-press-out: 160ms;
+  --dur-hover: 120ms;
+}
+
+body { background: var(--bg-primary); }
+
+.hub { width: min(744px, 100% - 8px); margin: 0 auto; padding: 96px 0 128px; display: flex; flex-direction: column; }
+.hub-head, .hub-empty, .hub-foot { padding-inline: 12px; }
+
+.hub-head { display: flex; flex-direction: column; gap: 8px; margin-bottom: 40px; }
+.hub-head h1 { font-size: 18px; line-height: 28px; font-weight: 600; text-wrap: balance; }
+.hub-voice { font: 400 18px/28px var(--font-voice); letter-spacing: -0.01em; color: var(--text-secondary); max-width: 44ch; text-wrap: pretty; }
+
+.hub-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.hub-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; padding: 12px; border-radius: var(--radius-md); color: var(--text-primary); text-decoration: none; transition: background-color var(--dur-hover) var(--ease-hover), transform var(--dur-press-out) var(--ease-press); }
+.hub-name { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.hub-arrow { color: var(--fg-quaternary); transition: color var(--dur-hover) var(--ease-hover), translate var(--dur-hover) var(--ease-out); }
+@media (hover: hover) and (pointer: fine) {
+  .hub-row:hover { background: var(--bg-primary_hover); }
+  .hub-row:hover .hub-arrow { color: var(--fg-secondary); translate: 2px 0; }
+}
+.hub-row:active { transform: scale(0.97); transition-duration: var(--dur-hover), var(--dur-press-in); }
+
+/* Two rows' worth while the list loads, so the page keeps its shape. Tertiary, so it reads on the page in both modes. */
+.hub-skeleton { height: 56px; border-radius: var(--radius-md); background: var(--bg-tertiary); }
+
+.hub-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 56px; }
+.hub-empty h2 { font-size: 14px; line-height: 20px; font-weight: 600; }
+.hub-empty p { color: var(--text-tertiary); max-width: 52ch; text-wrap: pretty; }
+.hub-empty .btn { position: relative; margin-top: 12px; }
+/* The 38px button reaches 44px to the touch; nothing sits within 3px of it. */
+.hub-empty .btn::before { content: ''; position: absolute; inset: -3px 0; }
+
+.hub-foot { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--border-secondary); color: var(--text-tertiary); }
+
+:root[data-motion="reduce"] .hub-row:active { transform: none; }
+:root[data-motion="reduce"] .hub-row:hover .hub-arrow { translate: none; }

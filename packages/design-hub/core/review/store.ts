@@ -36,13 +36,22 @@ const PREFIX = 'hub4:';
 type StudioName = 'people' | 'revoked' | 'epochs' | 'links' | 'settings';
 
 /**
+ * The studio's clients, outside every scope: `clients`, a client's slug to
+ * its Client; `hosts`, a host name to the slug of the client it serves.
+ */
+type DirectoryName = 'clients' | 'hosts';
+const DIRECTORY: readonly string[] = ['clients', 'hosts'];
+
+/**
  * A client's people, in four records. `people`: a profile, everything but
  * revocation and epoch, which nothing here can overwrite. `revoked`: when a
  * person was revoked, written once by revoke, never cleared. `epochs`: a
  * person's session epoch, only ever raised, by HINCRBY; absent is 0.
- * `links`: one-time sign-in links, hex(sha256(token)) to a Link.
+ * `links`: one-time sign-in links, hex(sha256(token)) to a Link. And
+ * `projects`: the client's projects, a slug to its Project.
  */
 type ClientName = 'people' | 'revoked' | 'epochs' | 'links';
+type ClientOnlyName = 'projects';
 
 /**
  * A project's records. `audiences`: which prototypes are client-facing,
@@ -77,12 +86,12 @@ function part(ok: (v: unknown) => v is string, v: unknown, what: string): string
  * kebab-case prototype), so no value can reach into another client's keys:
  * no part can hold the `:` that joins them.
  */
-export function keyOf(scope: 'studio', name: StudioName): string;
+export function keyOf(scope: 'studio', name: StudioName | DirectoryName): string;
 export function keyOf(scope: 'studio' | Scope, name: ClientName): string;
-export function keyOf(scope: Scope, name: ProjectName): string;
+export function keyOf(scope: Scope, name: ClientOnlyName | ProjectName): string;
 export function keyOf(scope: Scope, name: PrototypeName, prototype: string): string;
 export function keyOf(scope: 'studio' | Scope, name: string, prototype?: string): string {
-  if (scope === 'studio') return `${PREFIX}studio:${name}`;
+  if (scope === 'studio') return DIRECTORY.includes(name) ? `${PREFIX}${name}` : `${PREFIX}studio:${name}`;
   const client = `${PREFIX}c:${part(isClientSlug, scope.client, 'client')}:`;
   if (!PROJECT_NAMES.includes(name)) return `${client}${name}`;
   const project = `${client}p:${part(isProjectSlug, scope.project, 'project')}:${name}`;

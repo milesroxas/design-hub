@@ -11,7 +11,8 @@
 // says what another client holds.
 import { base64url, hex, sha256 } from '../bytes.ts';
 import { type ControlKind, controlField, type Marks, readMarks } from '../controls.ts';
-import { isPrototypeSlug } from '../prototype.ts';
+import { isBuildId } from '../files.ts';
+import { hostName, isClientSlug, isProjectSlug, isPrototypeSlug } from '../prototype.ts';
 import {
   type Access,
   type Anchor,
@@ -19,13 +20,16 @@ import {
   accessEnd,
   authorOf,
   type Checked,
+  type Client,
   type Comment,
   checkAccess,
   checkAnchor,
   checkAudience,
   checkBody,
+  checkClientInput,
   checkControl,
   checkPersonInput,
+  checkProjectInput,
   checkPrototypeAudience,
   checkStates,
   checkTriage,
@@ -39,7 +43,10 @@ import {
   type Person,
   type PersonKind,
   type Profile,
+  type Project,
+  readClient,
   readComment,
+  readProject,
   type Scope,
   type Triage,
 } from './model.ts';
@@ -84,6 +91,8 @@ const linkKey = async (token: string) => hex(await sha256(token));
 const NO_COMMENT = 'No such comment.';
 const NO_PERSON = 'No such person.';
 const NO_PROTOTYPE = 'No such prototype.';
+const NO_CLIENT = 'No such client.';
+export const NO_PROJECT = 'No such project.';
 
 /**
  * Where a person's records live: Studio's with the studio, a Client's with
@@ -339,8 +348,87 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     return { actor: found.actor, root: found.comment };
   }
 
+  const clientAt = async (slug: string): Promise<Client | null> => {
+    const c = readClient(await kv.hget(keyOf('studio', 'clients'), slug));
+    return c?.slug === slug ? c : null;
+  };
+  /** The scope's project, when its record is well formed and its own. */
+  const projectAt = async ({ client, project }: Scope): Promise<Project | null> => {
+    if (!isClientSlug(client) || !isProjectSlug(project)) return null;
+    const p = readProject(await kv.hget(keyOf({ client }, 'projects'), project));
+    return p?.client === client && p.slug === project ? p : null;
+  };
+  const saveProject = (p: Project) =>
+    kv.hset(keyOf({ client: p.client }, 'projects'), p.slug, JSON.stringify(p));
+
   return {
     person,
+
+    /**
+     * The client a host serves, asked by the gate and the studio's functions
+     * with no actor: null for a host no client has, an archived client, or
+     * records that disagree, so an unknown host is never a scope.
+     */
+    async clientOfHost(host: string): Promise<Client | null> {
+      const name = hostName(host);
+      if (!name) return null;
+      const slug = await kv.hget(keyOf('studio', 'hosts'), name);
+      const c = isClientSlug(slug) ? await clientAt(slug) : null;
+      return c && c.host === name && c.archivedAt === null ? c : null;
+    },
+
+    /** One project of the scope's client, asked with no actor: null when the client has none by that name. */
+    projectOf: projectAt,
+
+    /** Every project of the scope's client that has a build to open, by name. */
+    async listProjects(scope: Scope, actor: Person | null): Promise<Project[]> {
+      allow(scope, actor, 'read', NO_PROJECT);
+      const stored = Object.values(await kv.hgetall(keyOf({ client: scope.client }, 'projects')));
+      return stored
+        .map(readProject)
+        .filter((p): p is Project => p?.client === scope.client && p.build !== null)
+        .sort((a, b) => a.name.localeCompare(b.name) || a.slug.localeCompare(b.slug));
+    },
+
+    /** A new client and its host. Studio only; a slug or a host already taken is refused. */
+    async addClient(actor: Person | null, input: unknown): Promise<Client> {
+      const fields = valid(checkClientInput(input));
+      allow({ client: fields.slug }, actor, 'setup', NO_CLIENT);
+      if (await clientAt(fields.slug)) throw new ReviewError('invalid', 'That client exists.');
+      if (await kv.hget(keyOf('studio', 'hosts'), fields.host))
+        throw new ReviewError('invalid', 'That host already serves a client.');
+      const c: Client = { ...fields, access: null, createdAt: now(), archivedAt: null };
+      await kv.hset(keyOf('studio', 'clients'), c.slug, JSON.stringify(c));
+      await kv.hset(keyOf('studio', 'hosts'), c.host, c.slug);
+      return c;
+    },
+
+    /** A new project of the scope's client, with no build yet. Studio only. */
+    async addProject(scope: Scope, actor: Person | null, input: unknown): Promise<Project> {
+      allow(scope, actor, 'setup', NO_CLIENT);
+      const fields = valid(checkProjectInput(input));
+      if (!(await clientAt(scope.client))) throw new ReviewError('not_found', NO_CLIENT);
+      if (await projectAt({ client: scope.client, project: fields.slug }))
+        throw new ReviewError('invalid', 'That project exists.');
+      const p: Project = { ...fields, client: scope.client, build: null, createdAt: now() };
+      await saveProject(p);
+      return p;
+    },
+
+    /**
+     * Points the scope's project at a build whose every file is already in
+     * the file store, so a half-finished upload is never served. Studio only.
+     */
+    async setBuild(scope: Scope, actor: Person | null, build: unknown): Promise<Project> {
+      allow(scope, actor, 'setup', NO_PROJECT);
+      if (!isBuildId(build))
+        throw new ReviewError('invalid', 'Some fields are not valid.', ['build: a build id']);
+      const p = await projectAt(scope);
+      if (!p) throw new ReviewError('not_found', NO_PROJECT);
+      const next = { ...p, build };
+      await saveProject(next);
+      return next;
+    },
 
     /** The person a signed session names, if they still may sign in with it, here. */
     async sessionPerson(scope: Scope, id: string, epoch: number): Promise<Person | null> {

@@ -1,6 +1,6 @@
 // Who may do what. Studio runs the review: it adds and revokes people,
-// deletes any comment, corrects triage and sets which prototypes are
-// client-facing. A Client comments, replies, edits
+// deletes any comment, corrects triage, sets which prototypes are
+// client-facing, and sets up clients, their projects and their builds. A Client comments, replies, edits
 // and deletes what they wrote, and resolves or reopens any client-facing
 // thread, because clients work alongside others in their own organisation.
 // An internal thread does not exist for a Client: every action on one is
@@ -9,7 +9,16 @@
 // their own client, and the service answers anything outside it as not found.
 import type { Audience, Comment, Person, PersonKind, Scope } from './model.ts';
 
-export type Action = 'read' | 'comment' | 'edit' | 'delete' | 'resolve' | 'triage' | 'people' | 'audience';
+export type Action =
+  | 'read'
+  | 'comment'
+  | 'edit'
+  | 'delete'
+  | 'resolve'
+  | 'triage'
+  | 'people'
+  | 'audience'
+  | 'setup';
 
 /** Only what the rules read, so the browser's signed-in person (no epoch) is checked by the same rules. */
 type Actor = Pick<Person, 'id' | 'kind' | 'revokedAt' | 'client'>;
@@ -56,6 +65,7 @@ export function can(
     case 'triage':
     case 'people':
     case 'audience':
+    case 'setup':
       return studio;
   }
 }

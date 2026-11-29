@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   ALL_FILE,
   entryFile,
+  hostName,
   isClientSlug,
   isProjectSlug,
   isPrototypeSlug,
@@ -10,6 +11,7 @@ import {
   prototypeOfPath,
   RESERVED,
   RESERVED_CLIENTS,
+  routeOf,
 } from './prototype.ts';
 
 test('a prototype or project slug is kebab-case and never a first segment the gate answers', () => {
@@ -107,4 +109,86 @@ test('an entry is there on a JavaScript 200, not there on a 404 or the host’s 
   for (const status of [401, 403, 500, 503])
     await assert.rejects(probeEntry('/_p/a/entry.js', answer(status)), new RegExp(`answered ${status}`));
   assert.deepEqual(asked[0], ['/_p/a/entry.js', { method: 'HEAD', credentials: 'same-origin' }]);
+});
+
+test('a host is a lookup key: lower case, no port, no trailing dot, or none at all', () => {
+  assert.equal(hostName('Acme.Studio.test:443'), 'acme.studio.test');
+  assert.equal(hostName('acme.studio.test.'), 'acme.studio.test');
+  for (const host of ['', 'localhost', 'a b.test', 'acme..test', 'acme.test/x', `${'a'.repeat(250)}.test`])
+    assert.equal(hostName(host), '', host);
+});
+
+const H = 'acme.studio.test';
+const route = (path: string) => {
+  const { host, ...where } = routeOf(H, path);
+  assert.equal(host, H);
+  return where;
+};
+
+test('a studio path goes to the link, the gate’s assets, the client’s hub, a function, or a project', () => {
+  const token = 'a'.repeat(43);
+  assert.deepEqual(route(`/invite/${token}`), { kind: 'link', token });
+  assert.deepEqual(route(`/invite/${token}/`), { kind: 'link', token });
+  for (const path of ['/_gate/geist.woff2', '/favicon.svg']) assert.deepEqual(route(path), { kind: 'asset' });
+  for (const path of ['/', '/index.html', '/assets/hub-x.js', '/_gate/other.woff2'])
+    assert.deepEqual(route(path), { kind: 'hub' }, path);
+  for (const path of ['/api/review', '/api/files'])
+    assert.deepEqual(route(path), { kind: 'api', project: null }, path);
+  assert.deepEqual(route('/rebrand/api/review'), { kind: 'api', project: 'rebrand' });
+  assert.deepEqual(route('/rebrand/'), { kind: 'file', project: 'rebrand', file: [], prototype: null });
+  assert.deepEqual(route('/rebrand'), { kind: 'file', project: 'rebrand', file: [], prototype: null });
+  assert.deepEqual(route('/rebrand/assets/index-x.js'), {
+    kind: 'file',
+    project: 'rebrand',
+    file: ['assets', 'index-x.js'],
+    prototype: null,
+  });
+  assert.deepEqual(route('/rebrand/_p/plan/entry.js'), {
+    kind: 'file',
+    project: 'rebrand',
+    file: ['_p', 'plan', 'entry.js'],
+    prototype: 'plan',
+  });
+  assert.deepEqual(route('/rebrand/plan/'), {
+    kind: 'file',
+    project: 'rebrand',
+    file: ['plan'],
+    prototype: 'plan',
+  });
+  assert.deepEqual(route('/rebrand/_p/all.js').kind, 'file');
+  assert.equal((route('/rebrand/_p/all.js') as { prototype: string }).prototype, 'all.js');
+  assert.equal((route('/rebrand/caf%C3%A9.png') as { file: string[] }).file[0], 'café.png');
+});
+
+test('anything else on a studio host goes nowhere: odd paths, the reserved names, and any host that is no name', () => {
+  for (const path of [
+    '/invite/short',
+    '/invite/',
+    '/guide/x/',
+    '/_p/plan/entry.js',
+    '/api/other',
+    '/api/review/x',
+    '/rebrand/api/files',
+    '/rebrand/api/review/x',
+    '/Rebrand/',
+    '/robots.txt',
+    '/rebrand/..%2fother/x.js',
+    '/rebrand//x.js',
+    '/rebrand/%255Fp/x',
+    '/rebrand%5cx',
+    '/%E0%A4%A/',
+    '/rebrand/assets/.%09./_p/all.js',
+    '/rebrand/assets/.%0A./_p/x/entry.js',
+    '/rebrand/assets/.%0D./x.js',
+    '/rebrand/assets/x.js%3Fy',
+    '/rebrand/assets/x.js%23y',
+    '/rebrand/assets/%20x.js',
+    '/rebrand/assets/x.js%20',
+    '/rebrand/assets/x%E2%80%AE.js',
+  ])
+    assert.deepEqual(route(path), { kind: 'none' }, path);
+  // A path that could mean more than one file is refused below a project too, so its prototype is ''.
+  assert.equal((route('/rebrand/_P/plan/x.js') as { prototype: string }).prototype, '');
+  for (const host of ['', 'localhost', 'a b'])
+    assert.deepEqual(routeOf(host, '/rebrand/'), { host: '', kind: 'none' }, host);
 });

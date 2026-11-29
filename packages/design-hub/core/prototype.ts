@@ -43,11 +43,23 @@ export const isClientSlug = (name: unknown): name is string =>
   typeof name === 'string' && SLUG.test(name) && !(RESERVED_CLIENTS as readonly string[]).includes(name);
 
 /**
+ * A path segment that names one file wherever it is read: the characters a
+ * URL path carries as they are (RFC 3986: ASCII letters and digits,
+ * `-._~!$&'()*+,;=:@`), letters, marks and digits of any script, and spaces
+ * inside a name. Never a control character, `%`, `?`, `#`, a backslash or a slash,
+ * which a URL parser drops, cuts at or rewrites (`.<tab>.` becomes `..`), and
+ * never `.` or `..`.
+ */
+const SEGMENT = /^(?! )[\w\p{L}\p{M}\p{N} .~!$&'()*+,;=:@-]+(?<! )$/u;
+export const isSegment = (s: string): boolean => SEGMENT.test(s) && s !== '.' && s !== '..';
+
+/**
  * A path's segments as a file server might read them, or null when the path
- * could mean more than one file: it does not decode, still holds a `%` after
- * decoding (`%255F`), holds a backslash, a `.` or `..` segment, or an empty
- * segment other than the last. The gate refuses those to a Client rather than
- * guess how the server resolves them. An encoded space or letter decodes and passes.
+ * could mean more than one file: it does not decode, or a segment, decoded, is
+ * not `isSegment` (a `%` left after decoding, `%255F`, a backslash, a control
+ * character, `.`, `..`, or empty other than the last). The gate refuses those
+ * to a Client rather than guess how the server resolves them. An encoded
+ * space or letter decodes and passes.
  */
 function segments(pathname: string): string[] | null {
   let decoded: string;
@@ -56,10 +68,9 @@ function segments(pathname: string): string[] | null {
   } catch {
     return null;
   }
-  if (/[%\\]/.test(decoded)) return null;
   const parts = decoded.split('/').slice(1);
   if (parts.at(-1) === '') parts.pop();
-  return parts.some((p) => p === '' || p === '.' || p === '..') ? null : parts;
+  return parts.every(isSegment) ? parts : null;
 }
 
 /**
@@ -83,11 +94,87 @@ const HUB_ROOT: readonly string[] = ['guide', 'api', 'assets', '_gate', 'index.h
  */
 export function prototypeOfPath(pathname: string): string | null {
   const parts = segments(pathname);
-  if (!parts) return '';
-  const [first, second] = parts;
+  return parts ? prototypeOfParts(parts) : '';
+}
+
+function prototypeOfParts([first, second]: readonly string[]): string | null {
   if (first === undefined || HUB_ROOT.includes(first)) return null;
   if (first === PROTOTYPE_DIR) return second ?? '';
   return isPrototypeSlug(first) ? first : '';
+}
+
+/** The one-time link path, matched on the path as sent, as the gate always has. */
+export const LINK_PATH = /^\/invite\/([\w-]{20,100})\/?$/;
+/** What the gate pages load before sign-in, at the host root: the hub's face and the favicon. */
+export const GATE_FONT = '/_gate/geist.woff2';
+export const GATE_ASSETS: readonly string[] = [GATE_FONT, '/favicon.svg'];
+/**
+ * The studio site's functions, at a client host's root: the review API, and
+ * the files function the gate rewrites a project's files to. The gate passes
+ * them to anyone signed in; each checks the request again itself.
+ */
+const FUNCTIONS: readonly string[] = ['review', 'files'];
+
+/**
+ * Where a request on a studio site goes:
+ *
+ * - `none`: nothing; the gate's plain 404, whoever asks.
+ * - `link`: `/invite/<token>`, at the host root only.
+ * - `asset`: the gate's font and the favicon, served before sign-in.
+ * - `hub`: the client's hub page and its own files (`/`, `/index.html`, `/assets/…`, `/_gate/…`).
+ * - `api`: a function at the root (`project` null), or a project's review API, `/<project>/api/review`.
+ * - `file`: a file of a project's build, as its segments ([] for the project's own page), and
+ *   the prototype it belongs to by `prototypeOfPath`'s rules, read below the project.
+ */
+export type Where =
+  | { kind: 'none' }
+  | { kind: 'link'; token: string }
+  | { kind: 'asset' }
+  | { kind: 'hub' }
+  | { kind: 'api'; project: string | null }
+  | { kind: 'file'; project: string; file: string[]; prototype: string | null };
+
+/** Where a request goes, and the host it was sent to: lower case, no port, or '' when it is no host name. */
+export type Route = { host: string } & Where;
+
+/** A host name as a lookup key: lower case, no port, no trailing dot; '' for anything that is not one. */
+export function hostName(host: string): string {
+  const name = host.trim().toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
+  return name.length <= 253 && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(name) ? name : '';
+}
+
+const ROOT_HUB: readonly string[] = ['assets', '_gate', 'index.html'];
+
+/** Below a project: its review API, or one of its build's files. */
+function projectRoute(project: string, rest: string[]): Where {
+  if (rest[0] !== 'api') return { kind: 'file', project, file: rest, prototype: prototypeOfParts(rest) };
+  return rest.length === 2 && rest[1] === 'review' ? { kind: 'api', project } : { kind: 'none' };
+}
+
+function where(pathname: string): Where {
+  const linked = pathname.match(LINK_PATH);
+  if (linked) return { kind: 'link', token: linked[1] };
+  if (GATE_ASSETS.includes(pathname)) return { kind: 'asset' };
+  const parts = segments(pathname);
+  if (!parts) return { kind: 'none' };
+  const [first, ...rest] = parts;
+  if (first === undefined || ROOT_HUB.includes(first)) return { kind: 'hub' };
+  if (first === 'api')
+    return rest.length === 1 && FUNCTIONS.includes(rest[0])
+      ? { kind: 'api', project: null }
+      : { kind: 'none' };
+  return isProjectSlug(first) ? projectRoute(first, rest) : { kind: 'none' };
+}
+
+/**
+ * The one place a studio site reads a request's path. It keeps the fail-closed
+ * rules of `prototypeOfPath`: a path that could mean more than one file goes
+ * nowhere. Which client a host is, is the store's to say (a host may be a
+ * codename): this names the host, never the client.
+ */
+export function routeOf(host: string, pathname: string): Route {
+  const name = hostName(host);
+  return { host: name, ...(name ? where(pathname) : { kind: 'none' }) };
 }
 
 /**

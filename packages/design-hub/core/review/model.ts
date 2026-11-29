@@ -6,6 +6,8 @@
 
 import { CONTROL_KINDS, type ControlKind, isControlId } from '../controls.ts';
 import { SLUG } from '../feature.ts';
+import { isBuildId } from '../files.ts';
+import { hostName, isClientSlug, isProjectSlug } from '../prototype.ts';
 
 /** Which side a person is on: the studio that makes the work, or the client it is for. */
 export const PERSON_KINDS = ['studio', 'client'] as const;
@@ -87,6 +89,24 @@ export type Person = {
  * built from one (store.ts), and a Client acts only inside their own client.
  */
 export type Scope = { client: string; project?: string };
+
+/**
+ * A client of the studio: one host (`<client>.<apex>`, or a codename below
+ * the apex), every project of it, its Client people. An archived client's
+ * host is the plain 404. `access` is its default access length, unused until
+ * clients set one.
+ */
+export type Client = {
+  slug: string;
+  host: string;
+  name: string;
+  access: Access | null;
+  createdAt: string;
+  archivedAt: string | null;
+};
+
+/** A project of one client, served at `/<slug>/` on its host from the build `build` points at, or not at all while it is null. */
+export type Project = { slug: string; client: string; name: string; build: string | null; createdAt: string };
 
 /** A one-time sign-in link, stored under the hash of its token and deleted when used. */
 export type Link = { person: string; expiresAt: string };
@@ -240,6 +260,59 @@ export function checkPersonInput(input: unknown): Checked<PersonInput> {
   return problems.length
     ? { ok: false, problems }
     : { ok: true, value: { name, team, kind: kind as PersonKind, access: access as Access | null } };
+}
+
+export type ClientInput = Pick<Client, 'slug' | 'host' | 'name'>;
+
+/** A new client: a client slug, the host name it is served on (lower case), and its name. */
+export function checkClientInput(input: unknown): Checked<ClientInput> {
+  const i = (input ?? {}) as Record<string, unknown>;
+  const problems: string[] = [];
+  const name = text(i.name, 'name', LIMITS.name, problems);
+  if (!isClientSlug(i.slug)) problems.push('slug: kebab-case, and not studio, www or api');
+  const host = typeof i.host === 'string' ? hostName(i.host) : '';
+  if (!host || host !== i.host) problems.push('host: a host name in lower case, such as acme.example.com');
+  return problems.length
+    ? { ok: false, problems }
+    : { ok: true, value: { slug: i.slug as string, host, name } };
+}
+
+export type ProjectInput = Pick<Project, 'slug' | 'name'>;
+
+/** A new project: a project slug (never a path the gate answers itself) and its name. */
+export function checkProjectInput(input: unknown): Checked<ProjectInput> {
+  const i = (input ?? {}) as Record<string, unknown>;
+  const problems: string[] = [];
+  const name = text(i.name, 'name', LIMITS.name, problems);
+  if (!isProjectSlug(i.slug)) problems.push('slug: kebab-case, and not a path the hub answers itself');
+  return problems.length ? { ok: false, problems } : { ok: true, value: { slug: i.slug as string, name } };
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** A stored client, or null for anything that is not a well-formed one. */
+export function readClient(json: string | null): Client | null {
+  const c = safeJson(json);
+  if (!isRecord(c) || !isClientSlug(c.slug) || typeof c.host !== 'string' || !isText(c.name)) return null;
+  if (!isText(c.createdAt) || !isTextOrNull(c.archivedAt)) return null;
+  return c as Client;
+}
+
+/** A stored project, or null for anything that is not a well-formed one. */
+export function readProject(json: string | null): Project | null {
+  const p = safeJson(json);
+  if (!isRecord(p) || !isProjectSlug(p.slug) || !isClientSlug(p.client) || !isText(p.name)) return null;
+  if (!isText(p.createdAt) || !(p.build === null || isBuildId(p.build))) return null;
+  return p as Project;
+}
+
+function safeJson(json: string | null): unknown {
+  try {
+    return json === null ? null : JSON.parse(json);
+  } catch {
+    return null;
+  }
 }
 
 /** A new thread's audience as asked: one of AUDIENCES, or null when none is given. */

@@ -3,13 +3,18 @@
 // (vercel/review.ts) and the Vite dev server (server/dev.ts); only how each
 // finds the store and the signed-in person differs. A single endpoint keeps
 // the routing in code and out of vercel.json rewrites. Every op runs in the
-// scope the adapter gives it, never one the request names.
+// scope the adapter gives it, never one the request names: on a studio site
+// that is the host's client, and the `project` parameter only when it names
+// one of that client's projects.
 import type { Checks } from '../core/checks.ts';
 import { SLUG } from '../core/feature.ts';
-import type { Person, Scope } from '../core/review/model.ts';
-import { createReview, type Review, ReviewError } from '../core/review/service.ts';
+import { hostName, isProjectSlug } from '../core/prototype.ts';
+import type { Person, Project, Scope } from '../core/review/model.ts';
+import { createReview, NO_PROJECT, type Review, ReviewError } from '../core/review/service.ts';
 import { jevTriager } from '../core/review/triage.ts';
+import { type HostLookup, hostOf } from './hosts.ts';
 import {
+  clearedCookie,
   type Gate,
   PERSON_COOKIE,
   readCookie,
@@ -50,6 +55,15 @@ function prototypeOf(v: unknown): string {
 /** One request: the service, who is signed in, and the scope every op runs in. */
 export type ApiContext = { review: Review; actor: Person | null; scope: Scope };
 
+/** The scope of an op about prototypes and comments, which needs a project: without one, there is none to find. */
+function projectScope(scope: Scope): Scope {
+  if (!scope.project) throw new ReviewError('not_found', NO_PROJECT);
+  return scope;
+}
+
+/** What a client's hub shows of a project: its slug, for the link, and its name. */
+const listed = ({ slug, name }: Project) => ({ slug, name });
+
 async function query(
   op: string,
   params: URLSearchParams,
@@ -62,7 +76,7 @@ async function query(
       // viewAs=client is Studio's Client view; the service checks the value and never widens a Client's view.
       return {
         comments: await review.listComments(
-          scope,
+          projectScope(scope),
           actor,
           prototypeOf(params.get('prototype')),
           params.get('viewAs') ?? undefined,
@@ -70,10 +84,13 @@ async function query(
       };
     case 'prototypes':
       // The index's read: the view the caller gets and the client-facing slugs. viewAs is checked as comments checks it.
-      return await review.visiblePrototypes(scope, actor, params.get('viewAs') ?? undefined);
+      return await review.visiblePrototypes(projectScope(scope), actor, params.get('viewAs') ?? undefined);
     case 'controls':
       // A prototype page's read: the caller's view, and what Studio marked on its dials and variants.
-      return await review.controlsOf(scope, actor, params.get('prototype'));
+      return await review.controlsOf(projectScope(scope), actor, params.get('prototype'));
+    case 'projects':
+      // A client's hub: every project of the scope's client with a build to open.
+      return { projects: (await review.listProjects(scope, actor)).map(listed) };
     case 'people':
       return { people: (await review.listPeople(scope, actor)).map(visible) };
     case 'access':
@@ -114,8 +131,22 @@ async function peopleCommand(
   }
 }
 
+/** The commands about a project's prototypes and comments; the rest are the client's people. */
+const PROJECT_COMMANDS: readonly string[] = [
+  'comment.add',
+  'comment.reply',
+  'comment.edit',
+  'comment.remove',
+  'comment.resolve',
+  'comment.triage',
+  'prototype.audience',
+  'control.audience',
+];
+
 async function command(op: string, b: Record<string, unknown>, ctx: ApiContext): Promise<unknown> {
-  const { review, actor, scope } = ctx;
+  if (!PROJECT_COMMANDS.includes(op)) return peopleCommand(op, b, ctx);
+  const { review, actor } = ctx;
+  const scope = projectScope(ctx.scope);
   const at = () => ({ prototype: prototypeOf(b.prototype), id: str(b.id) });
   switch (op) {
     case 'comment.add':
@@ -160,8 +191,6 @@ async function command(op: string, b: Record<string, unknown>, ctx: ApiContext):
           audience: b.audience,
         })),
       };
-    default:
-      return peopleCommand(op, b, ctx);
   }
 }
 
@@ -240,6 +269,21 @@ export function deployedReview(
   };
 }
 
+/** What a studio site says when it is not set up: every client host sees it, so it names no command, studio or client. */
+const SITE_NOT_SET_UP = 'This site is not set up yet.';
+
+/** `deployedReview` for a studio site: the cause goes to the site's log, and a visitor gets SITE_NOT_SET_UP. */
+export function studioReview(
+  env: Record<string, string | undefined>,
+  checks: Checks | null = null,
+  now?: () => Date,
+): Deployed {
+  const setup = deployedReview(env, checks, now);
+  if (!('error' in setup)) return setup;
+  console.error('[studio]', setup.error);
+  return { error: SITE_NOT_SET_UP };
+}
+
 /** The Vercel function's whole body; `checks` is the project's checks.json, bundled by its api/review.ts. */
 export async function deployedHandler(request: Request, checks: Checks | null): Promise<Response> {
   const setup = deployedReview(process.env, checks);
@@ -254,4 +298,63 @@ export async function deployedHandler(request: Request, checks: Checks | null): 
     return json(503, { error: STORE_DOWN }, { 'retry-after': '30' });
   }
   return handleReview(request, { review: setup.review, actor, scope: SITE_SCOPE });
+}
+
+/** The slug of the client a studio request's host names, from one host lookup; null for a host no client has. */
+async function hostClient(request: Request, review: Review, hosts: HostLookup): Promise<string | null> {
+  const host = hostName(hostOf(request));
+  const client = host ? await hosts(host, (h) => review.clientOfHost(h)) : null;
+  return client ? client.slug : null;
+}
+
+/**
+ * The scope a signed-in studio request runs in: the host's client, and the
+ * `project` parameter only when it is one of that client's projects with a
+ * build. Null for a project the client does not have or has not built yet (a
+ * malformed slug among them, refused before any key is built), so an
+ * unshared project reads as none.
+ */
+async function studioScope(request: Request, review: Review, client: string): Promise<Scope | null> {
+  const project = new URL(request.url).searchParams.get('project');
+  if (project === null) return { client };
+  if (!isProjectSlug(project)) return null;
+  const found = await review.projectOf({ client, project });
+  return found?.build ? { client, project } : null;
+}
+
+/** The gate's answer to no session, in JSON: it names no client (S10), and clears a cookie that does not hold. */
+const signedOut = (request: Request) =>
+  json(
+    401,
+    { error: 'Sign in with the link the studio sent you.' },
+    readCookie(request, PERSON_COOKIE) === undefined ? {} : { 'set-cookie': clearedCookie(PERSON_COOKIE) },
+  );
+
+/**
+ * A studio site's review function: the host's client is the scope, and the
+ * gate's client, of every op. The session is read before any project is
+ * looked up (S5), so a caller signed out, or signed in for another client,
+ * gets one answer whatever project the request names.
+ */
+export async function studioHandler(
+  request: Request,
+  checks: Checks | null,
+  hosts: HostLookup,
+): Promise<Response> {
+  const setup = studioReview(process.env, checks);
+  if ('error' in setup) return json(503, { error: setup.error });
+  let ctx: ApiContext;
+  try {
+    const client = await hostClient(request, setup.review, hosts);
+    if (!client) return json(404, { error: 'Not found.' });
+    const actor = await actorFrom(request, setup.review, { ...setup.gate, client }, { client });
+    if (!actor) return signedOut(request);
+    const scope = await studioScope(request, setup.review, client);
+    if (!scope) return json(404, { error: 'Not found.' });
+    ctx = { review: setup.review, actor, scope };
+  } catch (error) {
+    console.error('[review]', error);
+    return json(503, { error: STORE_DOWN }, { 'retry-after': '30' });
+  }
+  return handleReview(request, ctx);
 }

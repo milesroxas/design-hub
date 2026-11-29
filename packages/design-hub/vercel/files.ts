@@ -1,0 +1,84 @@
+// The studio site's files function (api/files.ts): a project's build, read
+// from the file store by the build its record points at. The gate rewrites
+// `/<project>/<file>` here as `/api/files?path=/<project>/<file>`, but this
+// trusts nothing the gate did or set (S5): it finds the host's client, checks
+// the session and the boundary itself with the gate's own code (`admit`), and
+// answers a refused request exactly as the gate would. Every file goes out
+// `private, no-store` with no ETag, so every view reads it fresh.
+import { type Files, filePath, type StoredFile } from '../core/files.ts';
+import type { Scope } from '../core/review/model.ts';
+import { blobFiles } from '../server/blob.ts';
+import { type HostLookup, hostCache } from '../server/hosts.ts';
+import {
+  admit,
+  type Ctx,
+  DEFAULT_SITE_NAME,
+  findPlace,
+  isRead,
+  notFound,
+  plain,
+  refuse,
+  storeDown,
+} from './proxy.ts';
+
+export type FilesOptions = {
+  /** The file store; the studio's private Vercel Blob store when not given. */
+  files?: Files;
+  /** The function's clock; tests move it instead of waiting. */
+  now?: () => Date;
+};
+
+/** A path's last segment names a file (`app.js`) rather than a page of the hub (`guide`, a prototype). */
+const isFileName = (file: string[]) => (file.at(-1) ?? '').includes('.');
+
+/**
+ * The file a request names in the project's current build. A page of the
+ * project (no file name) is the build's `index.html`, as the hub's own
+ * routes are; a file that is not in this build is not there, whichever
+ * build once held it.
+ */
+async function read(files: Files, scope: Scope, build: string, file: string[]): Promise<StoredFile | null> {
+  const found = file.length ? await files.get(filePath(scope, build, file)) : null;
+  if (found || isFileName(file)) return found;
+  return files.get(filePath(scope, build, ['index.html']));
+}
+
+async function serve(files: Files, hosts: HostLookup, ctx: Ctx): Promise<Response> {
+  const { request, at } = ctx;
+  if (!isRead(request)) return plain(request, 405, 'Method not allowed', { allow: 'GET, HEAD' });
+  const path = new URL(request.url).searchParams.get('path') ?? '';
+  const found = await findPlace(request, path, hosts, at);
+  if ('refused' in found) return refuse(ctx, found);
+  const admitted = await admit(found, request, at);
+  if ('refused' in admitted) return refuse(ctx, admitted);
+  const { route, project } = admitted;
+  if (route.kind !== 'file' || !project?.build) return notFound(request);
+  let file: StoredFile | null;
+  try {
+    file = await read(files, { client: project.client, project: project.slug }, project.build, route.file);
+  } catch (error) {
+    console.error('[files]', error);
+    return storeDown(request);
+  }
+  return file ? sent(request, file) : notFound(request);
+}
+
+function sent(request: Request, { body, type }: StoredFile): Response {
+  if (request.method === 'HEAD' && body instanceof ReadableStream) void body.cancel();
+  return new Response(request.method === 'HEAD' ? null : body, {
+    headers: {
+      'content-type': type,
+      'cache-control': 'private, no-store',
+      'x-content-type-options': 'nosniff',
+      'x-robots-tag': 'noindex, nofollow',
+    },
+  });
+}
+
+/** The function a studio site's api/files.ts default-exports. */
+export function filesFunction({ files = blobFiles(), now = () => new Date() }: FilesOptions = {}) {
+  const hosts = hostCache(now);
+  return {
+    fetch: (request: Request) => serve(files, hosts, { siteName: DEFAULT_SITE_NAME, request, at: now() }),
+  };
+}

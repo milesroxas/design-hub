@@ -51,6 +51,8 @@ const TABLE: [Action, Audience, boolean, boolean, boolean, boolean][] = [
   ['people', 'internal', true, true, false, false],
   ['audience', 'client', true, true, false, false],
   ['audience', 'internal', true, true, false, false],
+  ['setup', 'client', true, true, false, false],
+  ['setup', 'internal', true, true, false, false],
 ];
 
 /** Where the table runs: the Client's own client. */

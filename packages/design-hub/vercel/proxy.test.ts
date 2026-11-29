@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
 import { createHash, createHmac } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { afterEach, beforeEach, test } from 'node:test';
+import { type Files, filePath, memoryFiles } from '../core/files.ts';
 import type { Person } from '../core/review/model.ts';
 import { keyOf } from '../core/review/store.ts';
 import { deployedReview } from '../server/api.ts';
+import { blobFiles } from '../server/blob.ts';
 import { fakeUpstash } from '../server/fake-upstash.ts';
 import { issuePersonToken, readGate, SITE_SCOPE } from '../server/session.ts';
-import { createProxy, gatePreview } from './proxy.ts';
+import { upstashKV } from '../server/upstash.ts';
+import { filesFunction } from './files.ts';
+import { studioReviewFunction } from './index.ts';
+import { createProxy, createStudioProxy, gatePreview } from './proxy.ts';
 
 // The gate's clock: tests move it past CHECK_SECONDS instead of waiting.
 let clock = Date.now();
@@ -653,4 +659,537 @@ test('a HEAD on a prototype path is held to the same rule as a GET', async () =>
   const studio = (await review().addPerson(S, root, { name: 'Ed', team: 'Studio', kind: 'studio' })).person;
   await review().setAudience(S, studio, 'secret-plan', 'client');
   assert.ok(passed(await proxy(head('/_p/secret-plan/entry.js'))));
+});
+
+// ── The studio site: one deployment, a host per client ──────────────────────
+
+const isGet = (r: Request) => r.method === 'GET' || r.method === 'HEAD';
+const ACME = 'acme.studio.test';
+const BRAVO = 'bravo.studio.test';
+const NOWHERE = 'nobody.studio.test';
+const BUILD_A = 'acmebuild0000002';
+const OLD_A = 'acmebuild0000001';
+const BUILD_B = 'bravobuild000001';
+const REBRAND = { client: 'acme', project: 'rebrand' };
+const LAUNCH = { client: 'bravo', project: 'launch' };
+
+/**
+ * A studio site in one process: its gate, its files function and its review function, on the gate's clock.
+ * `files` is where a test puts builds; the function reads `served`, which is that store unless given.
+ */
+function studioSite(served?: Files) {
+  const now = () => new Date(clock);
+  const files = memoryFiles();
+  const gate = createStudioProxy({ now });
+  const fn = filesFunction({ files: served ?? files, now });
+  const api = studioReviewFunction(null, now);
+  /** A request as the deployment runs it: the gate, then the function it rewrites to, if it does. */
+  async function through(request: Request): Promise<Response> {
+    const r = await gate(request);
+    const to = r.headers.get('x-middleware-rewrite');
+    if (!to) return r;
+    const body = isGet(request) ? undefined : await request.arrayBuffer();
+    const onward = new Request(to, { method: request.method, headers: request.headers, body });
+    return new URL(to).pathname === '/api/files' ? fn.fetch(onward) : api.fetch(onward);
+  }
+  return { files, gate, fn, api, through };
+}
+
+const at = (host: string, path: string, headers: Record<string, string> = {}) =>
+  new Request(`https://${host}${path}`, { headers: { accept: '*/*', ...headers } });
+const pageAt = (host: string, path: string, headers: Record<string, string> = {}) =>
+  at(host, path, { 'sec-fetch-dest': 'document', ...headers });
+/** The files function alone, asked for a path the gate would have rewritten to it. */
+const direct = (host: string, path: string, headers: Record<string, string> = {}) =>
+  at(host, `/api/files?path=${encodeURIComponent(path)}`, headers);
+
+/** Two clients with a project each and a build each, acme with an older build beside its current one. */
+async function twoClients(site: ReturnType<typeof studioSite>) {
+  const r = review();
+  await r.addClient(root, { slug: 'acme', host: ACME, name: 'Acme' });
+  await r.addClient(root, { slug: 'bravo', host: BRAVO, name: 'Bravo' });
+  await r.addProject({ client: 'acme' }, root, { slug: 'rebrand', name: 'Rebrand' });
+  await r.addProject({ client: 'bravo' }, root, { slug: 'launch', name: 'Launch' });
+  const put = (scope: typeof REBRAND, build: string, file: string, text: string) =>
+    site.files.put(filePath(scope, build, file.split('/')), new TextEncoder().encode(text), 'text/plain');
+  await put(REBRAND, OLD_A, 'assets/old.js', 'old');
+  await put(REBRAND, OLD_A, 'index.html', 'old page');
+  await put(REBRAND, BUILD_A, 'index.html', 'acme page');
+  await put(REBRAND, BUILD_A, 'assets/app.js', 'acme app');
+  await put(REBRAND, BUILD_A, '_p/open-plan/entry.js', 'open');
+  await put(REBRAND, BUILD_A, '_p/secret-plan/entry.js', 'secret');
+  await put(LAUNCH, BUILD_B, 'index.html', 'bravo page');
+  await put(LAUNCH, BUILD_B, 'assets/app.js', 'bravo app');
+  await r.setBuild(REBRAND, root, BUILD_A);
+  await r.setBuild(LAUNCH, root, BUILD_B);
+  await r.setAudience(REBRAND, root, 'open-plan', 'client');
+}
+
+/** Signs one device in on `host` with a new person's link; returns the cookie. */
+async function signInAt(site: ReturnType<typeof studioSite>, host: string, client: string, kind = 'client') {
+  const { person, token } = await review().addPerson({ client }, root, { name: 'Rae', team: 'Acme', kind });
+  const used = await site.gate(
+    new Request(`https://${host}/invite/${token}`, {
+      method: 'POST',
+      headers: { 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'document' },
+    }),
+  );
+  assert.equal(used.status, 303);
+  assert.equal(used.headers.get('location'), '/');
+  return { person, cookie: cookieOf(used) };
+}
+
+test('studio: a host no client has is the plain 404, the same as an unknown path, before anything else', async () => {
+  const site = studioSite();
+  await twoClients(site);
+  const { cookie } = await signInAt(site, ACME, 'acme');
+  const unknownPath = await site.through(at(ACME, '/robots.txt', { cookie }));
+  assert.equal(unknownPath.status, 404);
+  for (const host of [NOWHERE, 'studio.studio.test', 'www.studio.test'])
+    for (const path of ['/', '/rebrand/', '/_gate/geist.woff2', `/invite/${'a'.repeat(43)}`, '/api/review']) {
+      for (const request of [at(host, path), pageAt(host, path), at(host, path, { cookie })])
+        await sameAnswer(await site.through(request), unknownPath, `${host}${path}`);
+      await sameAnswer(
+        await site.fn.fetch(direct(host, path, { cookie })),
+        unknownPath,
+        `files ${host}${path}`,
+      );
+    }
+  // A known host's gate font passes before sign-in; the site serves it at the host root.
+  assert.ok(passed(await site.gate(at(ACME, '/_gate/geist.woff2'))));
+});
+
+test('studio: signed out on a client host is today’s sign-in page, word for word, with no client name', async () => {
+  const site = studioSite();
+  await twoClients(site);
+  const r = await site.gate(pageAt(ACME, '/rebrand/'));
+  await assertSignInPage(r.clone());
+  const html = await r.text();
+  assert.equal(html, (await gatePreview(null)).html);
+  assert.doesNotMatch(html, /acme|bravo|rebrand/i);
+  const fn = await site.fn.fetch(direct(ACME, '/rebrand/', { 'sec-fetch-dest': 'document' }));
+  assert.equal(await fn.text(), html);
+});
+
+test('studio: a cookie of another client’s host is the sign-in page there, Studio’s too, and is cleared', async () => {
+  const site = studioSite();
+  await twoClients(site);
+  for (const kind of ['client', 'studio']) {
+    const { cookie } = await signInAt(site, ACME, 'acme', kind);
+    assert.ok(passed(await site.gate(at(ACME, '/', { cookie }))), kind);
+    await assertSignInPage(await site.gate(pageAt(BRAVO, '/', { cookie })));
+    for (const path of ['/launch/', '/launch/assets/app.js', '/api/review']) {
+      const r = await site.through(at(BRAVO, path, { cookie }));
+      assert.equal(r.status, 401, `${kind} ${path}`);
+      assert.ok(cleared(r), `${kind} ${path}`);
+      const alone = await site.fn.fetch(direct(BRAVO, path, { cookie }));
+      assert.equal(alone.status, 401, `files ${kind} ${path}`);
+    }
+  }
+});
+
+test('studio: another client’s project is the plain 404, by page, file, API and the files function', async () => {
+  const site = studioSite();
+  await twoClients(site);
+  const { cookie } = await signInAt(site, ACME, 'acme');
+  const studio = (await signInAt(site, ACME, 'acme', 'studio')).cookie;
+  const unknown = await site.through(at(ACME, '/no-such-project/', { cookie }));
+  assert.equal(unknown.status, 404);
+  for (const who of [cookie, studio])
+    for (const path of ['/launch/', '/launch/assets/app.js', '/launch/index.html', '/launch/api/review']) {
+      await sameAnswer(await site.through(at(ACME, path, { cookie: who })), unknown, path);
+      await sameAnswer(await site.fn.fetch(direct(ACME, path, { cookie: who })), unknown, `files ${path}`);
+    }
+  // The review function refuses it whatever the gate did: a project parameter of another client, or a bad slug.
+  for (const project of ['launch', 'no-such', 'invite', 'a:b', 'A'])
+    assert.equal(
+      (await site.api.fetch(at(ACME, `/api/review?op=me&project=${project}`, { cookie }))).status,
+      404,
+    );
+  // The project's own files arrive, and the review API reached below it runs in its scope.
+  assert.equal(await (await site.through(at(ACME, '/rebrand/assets/app.js', { cookie }))).text(), 'acme app');
+  const me = await site.through(at(ACME, '/rebrand/api/review?op=me&project=launch', { cookie }));
+  assert.equal(me.status, 200);
+  assert.equal(((await me.json()) as { person: { client: string } }).person.client, 'acme');
+});
+
+test('studio: only the pointer’s build is served; a file of any other build is 404, and a page is its index.html', async () => {
+  const site = studioSite();
+  await twoClients(site);
+  const { cookie } = await signInAt(site, ACME, 'acme');
+  const old = await site.through(at(ACME, '/rebrand/assets/old.js', { cookie }));
+  assert.equal(old.status, 404);
+  await sameAnswer(await site.fn.fetch(direct(ACME, '/rebrand/assets/old.js', { cookie })), old, 'files');
+  for (const path of ['/rebrand/', '/rebrand', '/rebrand/open-plan/', '/rebrand/guide/x/'])
+    assert.equal(await (await site.through(at(ACME, path, { cookie }))).text(), 'acme page', path);
+  // A build id in the path is just a file name the build does not have.
+  assert.equal((await site.through(at(ACME, `/rebrand/${OLD_A}/assets/old.js`, { cookie }))).status, 404);
+  // A project whose pointer is unset serves nothing.
+  await review().addProject({ client: 'acme' }, root, { slug: 'draft', name: 'Draft' });
+  assert.equal((await site.through(at(ACME, '/draft/', { cookie }))).status, 404);
+});
+
+test('studio: a project with no build answers its review API as an unknown project does, from the gate and the function alone', async () => {
+  const site = studioSite();
+  await twoClients(site);
+  await review().addProject({ client: 'acme' }, root, { slug: 'draft', name: 'Draft' });
+  for (const kind of ['client', 'studio']) {
+    const { cookie } = await signInAt(site, ACME, 'acme', kind);
+    const unknown = await site.through(at(ACME, '/nope/api/review?op=me', { cookie }));
+    assert.equal(unknown.status, 404, kind);
+    await sameAnswer(await site.through(at(ACME, '/draft/api/review?op=me', { cookie })), unknown, kind);
+    await sameAnswer(
+      await site.api.fetch(at(ACME, '/api/review?op=me&project=draft', { cookie })),
+      await site.api.fetch(at(ACME, '/api/review?op=me&project=nope', { cookie })),
+      `function ${kind}`,
+    );
+  }
+  // Once its pointer is set, the same path answers.
+  await review().setBuild({ client: 'acme', project: 'draft' }, root, BUILD_A);
+  const { cookie } = await signInAt(site, ACME, 'acme');
+  assert.equal((await site.through(at(ACME, '/draft/api/review?op=me', { cookie }))).status, 200);
+});
+
+test('studio: the gate and the functions name the client from the forwarded host, not the URL’s', async () => {
+  const site = studioSite();
+  await twoClients(site);
+  const { cookie } = await signInAt(site, ACME, 'acme');
+  // The platform hands a request on with the deployment's own host in its URL and the client's as forwarded.
+  const forwarded = (host: string, path: string) =>
+    new Request(`https://studio-site.vercel.test${path}`, {
+      headers: { accept: '*/*', cookie, 'x-forwarded-host': host },
+    });
+  assert.equal(await (await site.through(forwarded(ACME, '/rebrand/assets/app.js'))).text(), 'acme app');
+  const me = await site.through(forwarded(ACME, '/rebrand/api/review?op=me'));
+  assert.equal(((await me.json()) as { person: { client: string } }).person.client, 'acme');
+  assert.equal(
+    await (await site.fn.fetch(forwarded(ACME, '/api/files?path=%2Frebrand%2Fassets%2Fapp.js'))).text(),
+    'acme app',
+  );
+  // A URL on acme's host forwarded for bravo is bravo's request: acme's cookie holds in none of them.
+  const elsewhere = (path: string) => at(ACME, path, { cookie, 'x-forwarded-host': BRAVO });
+  for (const r of [
+    await site.through(elsewhere('/launch/assets/app.js')),
+    await site.through(elsewhere('/launch/api/review?op=me')),
+    await site.fn.fetch(elsewhere('/api/files?path=%2Flaunch%2Fassets%2Fapp.js')),
+  ])
+    assert.equal(r.status, 401);
+  assert.equal((await site.api.fetch(elsewhere('/api/review?op=me&project=launch'))).status, 401);
+});
+
+test('studio: the review function alone reads the session first, so a project that exists answers as one that does not', async () => {
+  const site = studioSite();
+  await twoClients(site);
+  const acme = (await signInAt(site, ACME, 'acme')).cookie;
+  const callers: [string, Record<string, string>][] = [
+    ['signed out', {}],
+    ['acme on bravo', { cookie: acme }],
+  ];
+  for (const [who, headers] of callers) {
+    const files = await site.fn.fetch(direct(BRAVO, '/launch/assets/app.js', headers));
+    assert.equal(files.status, 401, `files ${who}`);
+    for (const op of ['me', 'prototypes', 'projects']) {
+      const known = await site.api.fetch(at(BRAVO, `/api/review?op=${op}&project=launch`, headers));
+      assert.equal(known.status, files.status, `${who} ${op}`);
+      assert.equal(known.headers.get('set-cookie'), files.headers.get('set-cookie'), `${who} ${op}`);
+      for (const project of ['nope', 'a:b'])
+        await sameAnswer(
+          known,
+          await site.api.fetch(at(BRAVO, `/api/review?op=${op}&project=${project}`, headers)),
+          `${who} ${op} ${project}`,
+        );
+    }
+  }
+  // Signed in on bravo's own host, the same two projects answer apart: the one that exists, and the plain 404.
+  const bravo = (await signInAt(site, BRAVO, 'bravo')).cookie;
+  const own = (project: string) => at(BRAVO, `/api/review?op=me&project=${project}`, { cookie: bravo });
+  assert.equal((await site.api.fetch(own('launch'))).status, 200);
+  assert.equal((await site.api.fetch(own('nope'))).status, 404);
+});
+
+test('studio: a file is sent private, no-store, with no ETag, from the gate’s rewrite and from the function alone', async () => {
+  const site = studioSite();
+  await twoClients(site);
+  const { cookie } = await signInAt(site, ACME, 'acme');
+  const rewritten = await site.gate(at(ACME, '/rebrand/assets/app.js', { cookie }));
+  assert.equal(
+    rewritten.headers.get('x-middleware-rewrite'),
+    `https://${ACME}/api/files?path=%2Frebrand%2Fassets%2Fapp.js`,
+  );
+  for (const r of [
+    await site.through(at(ACME, '/rebrand/assets/app.js', { cookie })),
+    await site.fn.fetch(direct(ACME, '/rebrand/assets/app.js', { cookie })),
+  ]) {
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('cache-control'), 'private, no-store');
+    assert.equal(r.headers.get('etag'), null);
+    assert.equal(r.headers.get('content-type'), 'text/plain');
+    assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+  }
+  const head = await site.fn.fetch(
+    new Request(`https://${ACME}/api/files?path=%2Frebrand%2Fassets%2Fapp.js`, {
+      method: 'HEAD',
+      headers: { cookie },
+    }),
+  );
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), '');
+  const post = await site.fn.fetch(new Request(direct(ACME, '/rebrand/', { cookie }), { method: 'POST' }));
+  assert.equal(post.status, 405);
+});
+
+test('studio: the files function alone refuses what the gate refuses, the same way', async () => {
+  const site = studioSite();
+  await twoClients(site);
+  const { cookie } = await signInAt(site, ACME, 'acme');
+  const bravo = (await signInAt(site, BRAVO, 'bravo')).cookie;
+  const cases: [string, string, Record<string, string>][] = [
+    [ACME, '/rebrand/assets/app.js', {}],
+    [ACME, '/rebrand/', { 'sec-fetch-dest': 'document' }],
+    [ACME, '/rebrand/assets/app.js', { cookie: bravo }],
+    [ACME, '/rebrand/_p/secret-plan/entry.js', { cookie }],
+    [ACME, '/rebrand/_p/all.js', { cookie }],
+    [ACME, '/rebrand/_p/open-plan/..%2fsecret-plan/entry.js', { cookie }],
+    [ACME, '/launch/assets/app.js', { cookie }],
+    [ACME, '/rebrand/assets/old.js', { cookie }],
+    [BRAVO, '/rebrand/assets/app.js', { cookie }],
+    [NOWHERE, '/rebrand/assets/app.js', { cookie }],
+  ];
+  for (const [host, path, headers] of cases) {
+    const gated = await site.through(at(host, path, headers));
+    assert.ok(gated.status >= 400, `${host}${path}`);
+    await sameAnswer(await site.fn.fetch(direct(host, path, headers)), gated, `${host}${path}`);
+  }
+  // Only the function's own path counts: whatever a request adds, the session and the boundary are its own checks.
+  const forged = await site.fn.fetch(
+    direct(ACME, '/rebrand/_p/secret-plan/entry.js', {
+      cookie,
+      'x-middleware-next': '1',
+      'x-gate': 'passed',
+    }),
+  );
+  assert.equal(forged.status, 404);
+  assert.equal(
+    await (await site.fn.fetch(direct(ACME, '/rebrand/_p/open-plan/entry.js', { cookie }))).text(),
+    'open',
+  );
+  // A Studio person of the same client is held to nothing but the session.
+  const studio = (await signInAt(site, ACME, 'acme', 'studio')).cookie;
+  const secret = await site.fn.fetch(direct(ACME, '/rebrand/_p/secret-plan/entry.js', { cookie: studio }));
+  assert.equal(await secret.text(), 'secret');
+});
+
+test('studio: a stale session is asked of the store in the gate and again in the function, and a revoke holds in both', async () => {
+  const site = studioSite();
+  await twoClients(site);
+  const { person, cookie } = await signInAt(site, ACME, 'acme');
+  goStale();
+  const reissued = await site.gate(at(ACME, '/rebrand/assets/app.js', { cookie }));
+  assert.match(cookieOf(reissued), /^__Host-hub_person=p5\.[a-z0-9]+\.0\.client\.acme\./);
+  await review().revoke({ client: 'acme' }, root, person.id);
+  for (const r of [
+    await site.through(at(ACME, '/rebrand/assets/app.js', { cookie })),
+    await site.fn.fetch(direct(ACME, '/rebrand/assets/app.js', { cookie })),
+  ]) {
+    assert.equal(r.status, 401);
+    assert.ok(cleared(r));
+  }
+  // A store that does not answer is 503 and signs nobody out.
+  const { cookie: fresh } = await signInAt(site, ACME, 'acme');
+  goStale();
+  globalThis.fetch = storeDown;
+  for (const r of [
+    await site.gate(at(ACME, '/rebrand/', { cookie: fresh })),
+    await site.fn.fetch(direct(ACME, '/rebrand/', { cookie: fresh })),
+  ]) {
+    assert.equal(r.status, 503);
+    assert.equal(r.headers.get('set-cookie'), null);
+  }
+});
+
+test('studio: a link is answered at the host root, only on its own client’s host', async () => {
+  const site = studioSite();
+  await twoClients(site);
+  const { token } = await review().addPerson({ client: 'bravo' }, root, { name: 'Bea', team: 'Bravo' });
+  const elsewhere = await site.gate(pageAt(ACME, `/invite/${token}`));
+  assert.equal(elsewhere.status, 404);
+  assert.match(await elsewhere.text(), /data-gate="used"/);
+  assert.equal((await site.gate(pageAt(BRAVO, `/rebrand/invite/${token}`))).status, 401);
+  const shown = await site.gate(pageAt(BRAVO, `/invite/${token}`));
+  assert.equal(shown.status, 200);
+  assert.match(await shown.text(), /Bea/);
+  // The API's link for a new person is that root path, whichever project it was asked from.
+  const { cookie } = await signInAt(site, ACME, 'acme', 'studio');
+  const made = await site.through(
+    new Request(`https://${ACME}/rebrand/api/review`, {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+      body: JSON.stringify({ op: 'people.add', name: 'Oz', team: 'Acme' }),
+    }),
+  );
+  assert.match(((await made.json()) as { link: string }).link, /^\/invite\/[\w-]{43}$/);
+});
+
+test('studio: a host’s answer is kept a minute, so a new or archived client takes effect within 60 seconds', async () => {
+  const site = studioSite();
+  assert.equal((await site.gate(pageAt(ACME, '/'))).status, 404);
+  await twoClients(site);
+  assert.equal((await site.gate(pageAt(ACME, '/'))).status, 404);
+  clock += 60_000;
+  assert.equal((await site.gate(pageAt(ACME, '/'))).status, 401);
+  // Archived in the store, as `client archive` will do it.
+  const kv = upstashKV({ url: env.KV_REST_API_URL, token: env.KV_REST_API_TOKEN });
+  const stored = JSON.parse((await kv.hget(keyOf('studio', 'clients'), 'acme')) ?? '{}');
+  await kv.hset(keyOf('studio', 'clients'), 'acme', JSON.stringify({ ...stored, archivedAt: 'now' }));
+  assert.equal((await site.gate(pageAt(ACME, '/'))).status, 401);
+  clock += 60_000;
+  assert.equal((await site.gate(pageAt(ACME, '/'))).status, 404);
+  // A store that does not answer is never kept: the next request asks again.
+  globalThis.fetch = storeDown;
+  assert.equal((await site.gate(pageAt(BRAVO, '/'))).status, 503);
+});
+
+test('studio: a Client’s project page asks about the prototype on every request; hub paths pass without', async () => {
+  const site = studioSite();
+  await twoClients(site);
+  const { cookie } = await signInAt(site, ACME, 'acme');
+  const refused = await site.through(at(ACME, '/rebrand/secret-plan/', { cookie }));
+  assert.equal(refused.status, 404);
+  assert.equal(await (await site.through(at(ACME, '/rebrand/open-plan/', { cookie }))).text(), 'acme page');
+  await review().setAudience(REBRAND, root, 'open-plan', 'internal');
+  assert.equal((await site.through(at(ACME, '/rebrand/open-plan/', { cookie }))).status, 404);
+  for (const path of ['/', '/index.html', '/assets/hub.js', '/api/review'])
+    assert.ok(passed(await site.gate(at(ACME, path, { cookie }))), path);
+});
+
+// A tab, a newline or a carriage return is dropped by a URL parser, so `.<tab>.` reaches a store as `..`;
+// `?` and `#` cut the URL. Each path below would, read that way, leave the pointer's build of rebrand.
+const OUT_OF_BUILD = [
+  '/rebrand/assets/.%09./_p/all.js',
+  '/rebrand/assets/.%09./_p/secret-plan/entry.js',
+  '/rebrand/assets/.%0A./_p/secret-plan/entry.js',
+  '/rebrand/assets/.%0D./_p/secret-plan/entry.js',
+  `/rebrand/assets/.%09./.%09./.%09./.%09./bravo/launch/${BUILD_B}/index.html`,
+  `/rebrand/assets/.%09./.%09./${OLD_A}/assets/old.js`,
+  '/rebrand/assets/app.js%3Fx',
+  '/rebrand/assets/app.js%23x',
+  '/rebrand/assets/%20app.js',
+];
+
+test('studio: a path segment a URL parser would rewrite is the plain 404, from the gate itself and the function alone', async () => {
+  const site = studioSite();
+  await twoClients(site);
+  const { cookie } = await signInAt(site, ACME, 'acme');
+  const unknown = await site.through(at(ACME, '/rebrand/_p/all.js', { cookie }));
+  assert.equal(unknown.status, 404);
+  for (const path of OUT_OF_BUILD) {
+    const gated = await site.gate(at(ACME, path, { cookie }));
+    assert.equal(gated.headers.get('x-middleware-rewrite'), null, path);
+    await sameAnswer(gated, unknown, path);
+    await sameAnswer(await site.fn.fetch(direct(ACME, path, { cookie })), unknown, `files ${path}`);
+  }
+  const raw = await site.fn.fetch(at(ACME, '/api/files?path=/rebrand/assets/.%09./_p/all.js', { cookie }));
+  await sameAnswer(raw, unknown, 'files, the tab sent raw');
+});
+
+/** The SDK's own undici, so a faked store sits under the fetch `@vercel/blob` really calls. */
+type Undici = {
+  MockAgent: new () => {
+    disableNetConnect(): void;
+    get(origin: string): {
+      intercept(o: { path: () => boolean; method: string }): {
+        reply(cb: (o: { path: string }) => { statusCode: number; data: string; responseOptions: object }): {
+          persist(): void;
+        };
+      };
+    };
+  };
+  getGlobalDispatcher(): unknown;
+  setGlobalDispatcher(d: unknown): void;
+};
+const undici = createRequire(import.meta.resolve('@vercel/blob'))('undici') as Undici;
+
+test('studio: over the Blob adapter, the store is asked for nothing outside the pointer’s build', async () => {
+  const site = studioSite(blobFiles('vercel_blob_rw_storeid_secret'));
+  await twoClients(site);
+  await site.files.put(
+    filePath(REBRAND, BUILD_A, ['_p', 'all.js']),
+    new TextEncoder().encode('all'),
+    'text/plain',
+  );
+  // The store answers by the path its URL names, after the URL parser has read it, as the real one does.
+  const stored = new Map<string, string>();
+  for (const path of await site.files.list('c/'))
+    stored.set(path, await new Response((await site.files.get(path))?.body).text());
+  const asked: string[] = [];
+  const before = undici.getGlobalDispatcher();
+  const agent = new undici.MockAgent();
+  agent.disableNetConnect();
+  agent
+    .get('https://storeid.private.blob.vercel-storage.com')
+    .intercept({ path: () => true, method: 'GET' })
+    .reply(({ path }) => {
+      asked.push(path);
+      const text = stored.get(decodeURIComponent(path.slice(1)));
+      const headers = { 'content-type': 'text/plain' };
+      return { statusCode: text === undefined ? 404 : 200, data: text ?? '', responseOptions: { headers } };
+    })
+    .persist();
+  undici.setGlobalDispatcher(agent);
+  try {
+    const { cookie } = await signInAt(site, ACME, 'acme');
+    assert.equal(
+      await (await site.through(at(ACME, '/rebrand/assets/app.js', { cookie }))).text(),
+      'acme app',
+    );
+    assert.equal(
+      await (await site.through(at(ACME, '/rebrand/_p/open-plan/entry.js', { cookie }))).text(),
+      'open',
+    );
+    const unknown = await site.through(at(ACME, '/rebrand/_p/all.js', { cookie }));
+    assert.equal(unknown.status, 404);
+    for (const path of OUT_OF_BUILD) {
+      await sameAnswer(await site.through(at(ACME, path, { cookie })), unknown, path);
+      await sameAnswer(await site.fn.fetch(direct(ACME, path, { cookie })), unknown, `files ${path}`);
+    }
+    const raw = await site.fn.fetch(at(ACME, '/api/files?path=/rebrand/assets/.%09./_p/all.js', { cookie }));
+    await sameAnswer(raw, unknown, 'files, the tab sent raw');
+    // Only the two plain files were ever asked for: every trick was refused before the store.
+    assert.deepEqual(asked, [
+      `/c/acme/rebrand/${BUILD_A}/assets/app.js`,
+      `/c/acme/rebrand/${BUILD_A}/_p/open-plan/entry.js`,
+    ]);
+  } finally {
+    undici.setGlobalDispatcher(before);
+  }
+});
+
+test('studio: a site not set up says so in one line on every host, naming no command, studio or client', async () => {
+  const site = studioSite();
+  await twoClients(site);
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    for (const missing of ['KV_REST_API_URL', 'GATE_SECRET']) {
+      delete process.env[missing];
+      for (const r of [
+        await site.gate(pageAt(ACME, '/')),
+        await site.gate(at(BRAVO, '/launch/')),
+        await site.gate(at(NOWHERE, '/')),
+        await site.fn.fetch(direct(ACME, '/rebrand/index.html')),
+      ]) {
+        assert.equal(r.status, 503);
+        assert.equal(await r.text(), 'This site is not set up yet.');
+      }
+      const api = await site.api.fetch(at(ACME, '/api/review?op=me'));
+      assert.equal(api.status, 503);
+      assert.deepEqual(await api.json(), { error: 'This site is not set up yet.' });
+      Object.assign(process.env, env);
+    }
+  } finally {
+    console.error = quiet;
+  }
+  // The single-site gate keeps its own words, which name the command that sets it up.
+  delete process.env.KV_REST_API_URL;
+  assert.match(await (await proxy(page(`/invite/${'x'.repeat(43)}`))).text(), /bootstrap --vercel/);
 });
