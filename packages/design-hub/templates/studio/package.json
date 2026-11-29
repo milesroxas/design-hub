@@ -6,8 +6,7 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "build": "node build.mjs",
-    "seed": "node seed.mjs"
+    "build": "node build.mjs"
   },
   "dependencies": {
     "@milesroxas/design-hub": "0.10.0",

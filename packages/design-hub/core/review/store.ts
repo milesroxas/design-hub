@@ -88,12 +88,22 @@ type ClientOnlyName = 'projects' | 'proof';
  * (core/controls.ts): field `dial:<id>` is `client` or `internal`, overruling
  * the code either way; field `variant:<name>` is `client`, and internal is
  * its absence. One field per control, so two people marking at once never
- * undo each other.
+ * undo each other. `builds`: every build a share started for the project,
+ * field `<build>` to `{ n, live }`: `n` is the order it was started in, from
+ * field `next` (HINCRBY), and `live` whether the project ever pointed at it
+ * (startBuild and setBuild in service.ts).
  */
-type ProjectName = 'audiences' | 'counters' | 'prototypes';
+type ProjectName = 'audiences' | 'counters' | 'prototypes' | 'builds';
 type PrototypeName = 'comments' | 'controls';
 
-const PROJECT_NAMES: readonly string[] = ['audiences', 'counters', 'prototypes', 'comments', 'controls'];
+const PROJECT_NAMES: readonly string[] = [
+  'audiences',
+  'counters',
+  'prototypes',
+  'builds',
+  'comments',
+  'controls',
+];
 const PER_PROTOTYPE: readonly string[] = ['comments', 'controls'];
 
 function part(ok: (v: unknown) => v is string, v: unknown, what: string): string {

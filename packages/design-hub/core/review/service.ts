@@ -99,6 +99,19 @@ const linkKey = async (token: string) => hex(await sha256(token));
  */
 export const REUSE_SECONDS = 2 * HOST_SECONDS;
 
+/** A started build of a project: the order it was started in, and whether the project ever pointed at it. */
+type BuildEntry = { n: number; live: boolean };
+export type Build = BuildEntry & { build: string };
+
+function readBuildEntry(json: string | null): BuildEntry | null {
+  try {
+    const v = json === null ? null : JSON.parse(json);
+    return v && Number.isSafeInteger(v.n) && typeof v.live === 'boolean' ? { n: v.n, live: v.live } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** What an archive answers: the archived record, and whether its host is the client's own to take off the site. */
 export type Archived = { client: Client; ownHost: boolean };
 
@@ -545,7 +558,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       // A new client starts clean: whatever an earlier client of the slug left, or a write that landed
       // after its archive swept, goes before the record makes the client live.
       await sweep({ client: fields.slug });
-      const c: Client = { ...fields, access: null, createdAt: now(), archivedAt: null };
+      const c: Client = { ...fields, access: null, createdAt: now(), archivedAt: null, provenAt: null };
       const clients = keyOf('studio', 'clients');
       await kv.hset(clients, c.slug, JSON.stringify(c));
       const hostHeld = await claim(host);
@@ -589,16 +602,21 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       return { ask, answer };
     },
 
-    /** Whether the scope's client has a host proof under way: an add that has not made its links yet. Studio only. */
-    async proofPending(scope: Scope, actor: Person | null): Promise<boolean> {
+    /**
+     * Ends the scope's client's host proof, once its host has answered it,
+     * and marks the client proven: it has finished being added (isAdded).
+     * The mark goes on first, so a run stopped between the two leaves a
+     * proven client with a stale proof, which answers nothing anyone holds.
+     * Studio only.
+     */
+    async endProof(scope: Scope, actor: Person | null): Promise<Client> {
       await allow(scope, actor, 'setup', NO_CLIENT);
-      return Object.keys(await kv.hgetall(keyOf({ client: scope.client }, 'proof'))).length > 0;
-    },
-
-    /** Ends the scope's client's host proof, once its host has answered it. Studio only. */
-    async endProof(scope: Scope, actor: Person | null): Promise<void> {
-      await allow(scope, actor, 'setup', NO_CLIENT);
+      const c = await clientAt(scope.client);
+      if (!c) throw new ReviewError('not_found', NO_CLIENT);
+      const proven = c.provenAt ? c : { ...c, provenAt: now() };
+      if (proven !== c) await kv.hset(keyOf('studio', 'clients'), c.slug, JSON.stringify(proven));
       await kv.del(keyOf({ client: scope.client }, 'proof'));
+      return proven;
     },
 
     /** The answer to a host proof's ask in the scope's client, asked by the gate with no actor: null for any other ask. */
@@ -688,8 +706,36 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     },
 
     /**
-     * Points the scope's project at a build whose every file is already in
-     * the file store, so a half-finished upload is never served. Studio only.
+     * Starts a build of the scope's project, before any of its files go up:
+     * it takes the next number in the project's own order of builds, from
+     * the store, never a clock. Only a started build can go live, and setBuild
+     * refuses one while a build started after it is live. A build started for
+     * a project that was archived and made again was started for none of
+     * the new one's. Studio only.
+     */
+    async startBuild(scope: Scope, actor: Person | null, build: unknown): Promise<void> {
+      await allow(scope, actor, 'setup', NO_PROJECT);
+      if (!isBuildId(build))
+        throw new ReviewError('invalid', 'Some fields are not valid.', ['build: a build id']);
+      if (!(await projectAt(scope))) throw new ReviewError('not_found', NO_PROJECT);
+      const key = keyOf(scope, 'builds');
+      const n = await kv.hincrby(key, 'next', 1);
+      if (!(await kv.hsetnx(key, build, JSON.stringify({ n, live: false } satisfies BuildEntry))))
+        throw new ReviewError('invalid', 'That build was started already.', ['build: a new build id']);
+    },
+
+    /**
+     * Points the scope's project at a build. The caller has checked that
+     * every file of it is in the file store. Refused for a build never
+     * started for this project, or one started before the build the pointer
+     * names when this call reads it: a share overtaken by a newer one does
+     * not take the project back, which is what lets pruning remove the
+     * builds before the live one. The check reads and then writes, with no
+     * lock, so of two calls for one project within the same few store calls
+     * both can pass and the older build's write can land last; and a build
+     * pruned meanwhile, not yet marked live, is still pointed at, with no
+     * files. The next share's call puts either right. The build is marked
+     * live before the pointer moves. Studio only.
      */
     async setBuild(scope: Scope, actor: Person | null, build: unknown): Promise<Project> {
       await allow(scope, actor, 'setup', NO_PROJECT);
@@ -697,9 +743,42 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
         throw new ReviewError('invalid', 'Some fields are not valid.', ['build: a build id']);
       const p = await projectAt(scope);
       if (!p) throw new ReviewError('not_found', NO_PROJECT);
+      const key = keyOf(scope, 'builds');
+      const entry = readBuildEntry(await kv.hget(key, build));
+      if (!entry)
+        throw new ReviewError('invalid', 'That build was never started for this project.', [
+          'build: one started for this project',
+        ]);
+      const live = p.build && p.build !== build ? readBuildEntry(await kv.hget(key, p.build)) : null;
+      if (live && live.n > entry.n)
+        throw new ReviewError('invalid', 'A build started after this one is live.', [
+          'build: started after the live one',
+        ]);
+      await kv.hset(key, build, JSON.stringify({ ...entry, live: true } satisfies BuildEntry));
       const next = { ...p, build };
       await saveProject(next);
       return next;
+    },
+
+    /** The scope's project's live build and every build started for it, in the order they were started. Studio only. */
+    async buildsOf(scope: Scope, actor: Person | null): Promise<{ live: string | null; builds: Build[] }> {
+      await allow(scope, actor, 'setup', NO_PROJECT);
+      const p = await projectAt(scope);
+      if (!p) throw new ReviewError('not_found', NO_PROJECT);
+      const builds = Object.entries(await kv.hgetall(keyOf(scope, 'builds')))
+        .map(([build, json]) => ({ build, entry: readBuildEntry(json) }))
+        .filter((b): b is { build: string; entry: BuildEntry } => isBuildId(b.build) && b.entry !== null)
+        .map(({ build, entry }) => ({ build, ...entry }))
+        .sort((a, b) => a.n - b.n);
+      return { live: p.build, builds };
+    },
+
+    /** Forgets builds of the scope's project, once their files are gone; never the live one. Studio only. */
+    async forgetBuilds(scope: Scope, actor: Person | null, builds: string[]): Promise<void> {
+      await allow(scope, actor, 'setup', NO_PROJECT);
+      const live = (await projectAt(scope))?.build;
+      for (const build of builds)
+        if (isBuildId(build) && build !== live) await kv.hdel(keyOf(scope, 'builds'), build);
     },
 
     /** The person a signed session names, if they still may sign in with it, here. */

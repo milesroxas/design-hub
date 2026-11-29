@@ -381,7 +381,7 @@ test('client add makes no link until the host proves it is the studio site, and 
   });
   // The client waits for its proof: in the store, so the gate knows the host, with nobody to sign in.
   assert.equal((await s.review.clientOfHost('acme.example.com'))?.slug, 'acme');
-  assert.equal(await s.review.proofPending({ client: 'acme' }, localStudio('cli', 'CLI')), true);
+  assert.equal((await s.review.clientRecord({ client: 'acme' }, localStudio('cli', 'CLI'))).provenAt, null);
   assert.deepEqual(await s.kv.hgetall(keyOf({ client: 'acme' }, 'links')), {});
   // Run again before the record: the same answer, never a claim error.
   await assert.rejects(s.add('acme'), /no sign-in link was made/);
@@ -391,7 +391,7 @@ test('client add makes no link until the host proves it is the studio site, and 
   assert.deepEqual(out.dns, { record: 'CNAME acme.example.com abc123.vercel-dns-016.com' });
   assert.match(out.notice, /certificate logs/);
   assert.match(out.next, /opens within a minute/);
-  assert.equal(await s.review.proofPending({ client: 'acme' }, localStudio('cli', 'CLI')), false);
+  assert.ok((await s.review.clientRecord({ client: 'acme' }, localStudio('cli', 'CLI'))).provenAt);
   assert.deepEqual(await s.kv.hgetall(keyOf({ client: 'acme' }, 'proof')), {});
   // Waiting under another host is not this add: refused, as any client that exists.
   s.fake.up = new Set();
@@ -553,7 +553,15 @@ test('a host claim an add left with no host entry is freed by client archive of 
       s.kv.hset(
         keyOf('studio', 'clients'),
         slug,
-        JSON.stringify({ slug, host, name: slug, access: null, createdAt: 'x', archivedAt: null }),
+        JSON.stringify({
+          slug,
+          host,
+          name: slug,
+          access: null,
+          createdAt: 'x',
+          archivedAt: null,
+          provenAt: null,
+        }),
       ),
     ]);
   // An add of acme that stopped after its claims and its record, before its host entry.
@@ -578,6 +586,7 @@ test('a host claim an add left with no host entry is freed by client archive of 
       access: null,
       createdAt: 'x',
       archivedAt: null,
+      provenAt: null,
     }),
   );
   s.fake.calls.length = 0;
@@ -605,9 +614,74 @@ test('client add run again on a waiting client refuses another --name, and finis
       return true;
     },
   );
-  assert.equal(await s.review.proofPending({ client: 'acme' }, localStudio('cli', 'CLI')), true);
+  assert.equal((await s.review.clientRecord({ client: 'acme' }, localStudio('cli', 'CLI'))).provenAt, null);
   const out = (await s.add('acme')) as Record<string, any>;
   assert.deepEqual(out.client, { slug: 'acme', name: 'Acme' });
+});
+
+test('client add run again on an add that stopped before its host entry says to archive it, and the add after the archive finishes', async () => {
+  const s = await aStudio('cloudflare');
+  // The add stopped inside addClient: its claims and its record are in, its host entry is not.
+  await s.kv.hincrby(keyOf('studio', 'claims'), 'client:acme', 1);
+  await s.kv.hincrby(keyOf('studio', 'claims'), 'host:acme.example.com', 1);
+  await s.kv.hset(
+    keyOf('studio', 'clients'),
+    'acme',
+    JSON.stringify({
+      slug: 'acme',
+      host: 'acme.example.com',
+      name: 'Acme',
+      access: null,
+      createdAt: 'x',
+      archivedAt: null,
+      provenAt: null,
+    }),
+  );
+  for (let i = 0; i < 2; i++)
+    await assert.rejects(s.add('acme'), (e: Error & { detail?: Record<string, unknown> }) => {
+      assert.match(e.message, /left part way through being added, before its host was set up/);
+      assert.match(
+        String(e.detail?.fix),
+        /^design-hub client archive acme --studio north, then add it again/,
+      );
+      assert.doesNotMatch(String(e.detail?.fix), /run this again/i);
+      return true;
+    });
+  // Refused before any DNS or domain call.
+  assert.deepEqual(s.ensured, []);
+  assert.deepEqual(s.fake.calls, []);
+  await client({ positionals: ['archive', 'acme'], flags: flags({ studio: 'north' }) }, s.deps);
+  s.clock.at += REUSE_SECONDS * 1000;
+  const out = (await s.add('acme')) as Record<string, any>;
+  assert.match(out.links.client, /^https:\/\/acme\.example\.com\/invite\//);
+});
+
+test('client add run again clears the client’s files only if it is still not added once its host is set up', async () => {
+  const s = await aStudio('cloudflare');
+  s.fake.up = new Set();
+  await assert.rejects(s.add('acme'), /no sign-in link was made/);
+  s.fake.up = 'all';
+  const live = filePath({ client: 'acme', project: 'rebrand' }, 'a'.repeat(16), ['index.html']);
+  const dns = s.deps.dns;
+  let raced = false;
+  s.deps.dns = (studio, host) => {
+    const d = dns(studio, host);
+    return {
+      ...d,
+      async ensure(name) {
+        // While this run sets the host up, another run finishes the client and a share goes live.
+        if (!raced) {
+          raced = true;
+          await s.add('acme');
+          await s.files.put(live, new TextEncoder().encode('live'), 'text/html');
+        }
+        return d.ensure(name);
+      },
+    };
+  };
+  await s.add('acme');
+  assert.ok(raced);
+  assert.deepEqual(await s.files.list(clientPrefix('acme')), [live]);
 });
 
 test('client archive on a wildcard studio leaves the wildcard alone', async () => {

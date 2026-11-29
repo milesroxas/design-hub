@@ -17,6 +17,7 @@ import { type CommandSpec, schema } from './lib/cli.ts';
 import * as create from './new.ts';
 import * as people from './people.ts';
 import * as preflight from './preflight.ts';
+import * as project from './project.ts';
 import * as releaseCheck from './release-check.ts';
 import * as share from './share.ts';
 import * as signin from './signin.ts';
@@ -49,6 +50,7 @@ export const COMMANDS: CommandSpec[] = [
   people.spec,
   studio.spec,
   client.spec,
+  project.spec,
   comments.spec,
   calibrate.spec,
   fixturesPull.spec,

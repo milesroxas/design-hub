@@ -22,6 +22,7 @@ import { type CommandSpec, type Result, runCommand } from './lib/cli.ts';
 import * as create from './new.ts';
 import * as people from './people.ts';
 import * as preflight from './preflight.ts';
+import * as project from './project.ts';
 import * as releaseCheck from './release-check.ts';
 import * as share from './share.ts';
 import * as signin from './signin.ts';
@@ -54,6 +55,7 @@ const COMMANDS: Record<string, Command> = {
   people,
   studio,
   client,
+  project,
   comments,
   calibrate,
   'fixtures-pull': fixturesPull,

@@ -37,18 +37,40 @@ function checked(ok: boolean, what: string, v: unknown): void {
 /** A file inside a build, as a list of path segments, each one `isSegment`: the rule the studio gate reads a path by. */
 const isFile = (segments: readonly string[]) => segments.length > 0 && segments.every(isSegment);
 
+/**
+ * Removes every file under a prefix, in the store's batches of 1,000, and
+ * says how many there were. Takes a prefix one of the functions below built,
+ * so it never reaches past its scope.
+ */
+export async function clearPrefix(files: Files, prefix: string): Promise<number> {
+  const paths = await files.list(prefix);
+  await removeAll(files, paths);
+  return paths.length;
+}
+
+/** Removes these paths, in the store's batches of 1,000. */
+export async function removeAll(files: Files, paths: string[]): Promise<void> {
+  for (let i = 0; i < paths.length; i += 1000) await files.remove(paths.slice(i, i + 1000));
+}
+
 /** Every file of one client, every project and build: what archiving the client removes. Ends in `/`. */
 export function clientPrefix(client: string): string {
   checked(isClientSlug(client), 'client', client);
   return `c/${client}/`;
 }
 
-/** The folder of one build of a project, ending in `/`. */
-export function buildPrefix(scope: Scope, build: string): string {
+/** Every build of one project, ending in `/`, so `c/acme/rebrand/` never lists `c/acme/rebrand-2/`. */
+export function projectPrefix(scope: Scope): string {
   checked(isClientSlug(scope.client), 'client', scope.client);
   checked(isProjectSlug(scope.project), 'project', scope.project);
+  return `c/${scope.client}/${scope.project}/`;
+}
+
+/** The folder of one build of a project, ending in `/`. */
+export function buildPrefix(scope: Scope, build: string): string {
+  const prefix = projectPrefix(scope);
   checked(isBuildId(build), 'build', build);
-  return `c/${scope.client}/${scope.project}/${build}/`;
+  return `${prefix}${build}/`;
 }
 
 /** One file of one build: `c/<client>/<project>/<build>/<file>`, with `file` given as its segments. */

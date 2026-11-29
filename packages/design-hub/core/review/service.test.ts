@@ -43,6 +43,7 @@ const live = (...slugs: string[]): Snapshot => ({
           access: null,
           createdAt: '2030-01-01T00:00:00.000Z',
           archivedAt: null,
+          provenAt: null,
         }),
       ]),
     ),
@@ -1098,6 +1099,7 @@ const outcome = (p: Promise<unknown>) =>
 async function bravo() {
   await review.addClient(studio, { slug: 'bravo', host: 'bravo.studio.test', name: 'Bravo' });
   await review.addProject(B, studio, { slug: 'launch', name: 'Launch' });
+  await review.startBuild(B, studio, 'b'.repeat(16));
   await review.setBuild(B, studio, 'b'.repeat(16));
   const bee = await review.addPerson(B, studio, { name: 'Bea', team: 'Bravo' });
   await review.setAudience(B, studio, anchor.prototype, 'client');
@@ -1155,7 +1157,10 @@ const OPS: [string, (s: Scope, actor: Person, ids: Ids) => Promise<unknown>][] =
   ['locate', (s, a, ids) => review.locate(s, a, ids.thread)],
   ['listProjects', (s, a) => review.listProjects(s, a)],
   ['addProject', (s, a) => review.addProject(s, a, { slug: 'next', name: 'Next' })],
+  ['startBuild', (s, a) => review.startBuild(s, a, 'c'.repeat(16))],
   ['setBuild', (s, a) => review.setBuild(s, a, 'c'.repeat(16))],
+  ['buildsOf', (s, a) => review.buildsOf(s, a)],
+  ['forgetBuilds', (s, a) => review.forgetBuilds(s, a, ['c'.repeat(16)])],
   [
     'addClient',
     (s, a) => review.addClient(a, { slug: s.client, host: `${s.client}.elsewhere.test`, name: 'X' }),
@@ -1165,7 +1170,6 @@ const OPS: [string, (s: Scope, actor: Person, ids: Ids) => Promise<unknown>][] =
   ['archiveClient', (s, a) => review.archiveClient(s, a)],
   ['forgetClient', (s, a) => review.forgetClient(s, a)],
   ['startProof', (s, a) => review.startProof(s, a)],
-  ['proofPending', (s, a) => review.proofPending(s, a)],
   ['endProof', (s, a) => review.endProof(s, a)],
 ];
 /** The ops on the studio as a whole, which name no client: Studio's alone, refused to a Client before anything is read. */
@@ -1280,6 +1284,7 @@ test('a client added over keys an earlier client of its slug left starts clean, 
   // its keys, keys of a project no record names, its own default access, a host proof under way.
   await r.addClient(ed, { slug: 'acme', host: 'acme.studio.test', name: 'Old' });
   await r.addProject({ client: 'acme' }, ed, { slug: 'rebrand', name: 'Rebrand' });
+  await r.startBuild(A, ed, 'a'.repeat(16));
   await r.setBuild(A, ed, 'a'.repeat(16));
   const bob = await r.addPerson(A, ed, { name: 'Bob', team: 'Old' });
   const gone = await r.addPerson(A, ed, { name: 'Gone', team: 'Old' });
@@ -1326,7 +1331,7 @@ test('a client added over keys an earlier client of its slug left starts clean, 
   assert.deepEqual(await r.listProjects({ client: 'acme' }, ed), []);
   assert.equal(await r.projectOf(A), null);
   assert.equal(await r.defaultAccess(A, ed), '3m');
-  assert.equal(await r.proofPending(A, ed), false);
+  assert.deepEqual(await kv.hgetall(keyOf({ client: 'acme' }, 'proof')), {});
   await r.addProject({ client: 'acme' }, ed, { slug: 'rebrand', name: 'Rebrand' });
   await r.addProject({ client: 'acme' }, ed, { slug: 'atlas', name: 'Atlas' });
   assert.deepEqual(
@@ -1493,6 +1498,7 @@ test('a host names its client while the client is live and its records agree; an
     access: null,
     createdAt: acme.createdAt,
     archivedAt: null,
+    provenAt: null,
   });
   assert.equal((await review.clientOfHost('acme.studio.test'))?.slug, 'acme');
   assert.equal((await review.clientOfHost('ACME.studio.test:443'))?.slug, 'acme');
@@ -1549,11 +1555,17 @@ test('a project is its client’s: listed with a build, opened only from its own
   await rejects(review.addProject(acme, client, { slug: 'mine', name: 'X' }), 'forbidden');
   // Nothing is listed until it has a build; then by name.
   assert.deepEqual(await review.listProjects(acme, client), []);
+  await rejects(review.startBuild(A, studio, '1'), 'invalid');
   await rejects(review.setBuild(A, studio, '1'), 'invalid');
+  await rejects(review.startBuild(A, studio, 'B'.repeat(16)), 'invalid');
   await rejects(review.setBuild(A, studio, 'B'.repeat(16)), 'invalid');
+  await rejects(review.startBuild({ client: 'acme', project: 'gone' }, studio, 'a'.repeat(16)), 'not_found');
   await rejects(review.setBuild({ client: 'acme', project: 'gone' }, studio, 'a'.repeat(16)), 'not_found');
+  await rejects(review.startBuild(A, client, 'a'.repeat(16)), 'forbidden');
   await rejects(review.setBuild(A, client, 'a'.repeat(16)), 'forbidden');
+  await review.startBuild(A, studio, 'a'.repeat(16));
   assert.equal((await review.setBuild(A, studio, 'a'.repeat(16))).build, 'a'.repeat(16));
+  await review.startBuild({ client: 'acme', project: 'atlas' }, studio, 'b'.repeat(16));
   await review.setBuild({ client: 'acme', project: 'atlas' }, studio, 'b'.repeat(16));
   assert.deepEqual(
     (await review.listProjects(acme, client)).map((p) => p.slug),
@@ -1692,6 +1704,7 @@ test('archiving a client removes every key it has, so the slug and host start cl
   const acme = await r.addClient(ed, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
   await r.addClient(ed, { slug: 'bravo', host: 'bravo.studio.test', name: 'Bravo' });
   await r.addProject({ client: 'acme' }, ed, { slug: 'rebrand', name: 'Rebrand' });
+  await r.startBuild(A, ed, 'a'.repeat(16));
   await r.setBuild(A, ed, 'a'.repeat(16));
   const rae = await r.addPerson(A, ed, { name: 'Rae', team: 'Acme' });
   await r.setAudience(A, ed, anchor.prototype, 'client');
@@ -1779,7 +1792,15 @@ test('an archive keeps a host another client has, and frees a slug or host whose
     kv.hset(
       keyOf('studio', 'clients'),
       slug,
-      JSON.stringify({ slug, host, name: slug, access: null, createdAt: 'x', archivedAt: null }),
+      JSON.stringify({
+        slug,
+        host,
+        name: slug,
+        access: null,
+        createdAt: 'x',
+        archivedAt: null,
+        provenAt: null,
+      }),
     );
   const claims = keyOf('studio', 'claims');
   await r.addClient(studio, { slug: 'bravo', host: 'shared.studio.test', name: 'Bravo' });
@@ -1832,11 +1853,9 @@ test('a host proof is Studio’s to start and end, answers only its own ask in i
   const rae = await r.addPerson(A, studio, { name: 'Rae', team: 'Acme' });
   await rejects(r.startProof(A, rae.person), 'forbidden');
   await rejects(r.startProof(A, null), 'unauthorized');
-  assert.equal(await r.proofPending(A, studio), false);
   const { ask, answer } = await r.startProof(A, studio);
   assert.match(ask, /^[\w-]{43}$/);
   assert.notEqual(ask, answer);
-  assert.equal(await r.proofPending(A, studio), true);
   assert.equal(await r.proofAnswer(A, ask), answer);
   // The store holds the ask's hash, never the ask.
   assert.doesNotMatch(JSON.stringify(await kv.hgetall(keyOf(A, 'proof'))), new RegExp(ask));
@@ -1849,9 +1868,14 @@ test('a host proof is Studio’s to start and end, answers only its own ask in i
   ] as const)
     assert.equal(await r.proofAnswer(scope, given), null, `${scope.client} ${given}`);
   await rejects(r.endProof(A, rae.person), 'forbidden');
-  await r.endProof(A, studio);
+  // Started, the client is still being added; ended, it is marked proven, once.
+  assert.equal((await r.clientRecord(A, studio)).provenAt, null);
+  const proven = await r.endProof(A, studio);
+  assert.ok(proven.provenAt);
   assert.equal(await r.proofAnswer(A, ask), null);
-  assert.equal(await r.proofPending(A, studio), false);
+  assert.deepEqual(await r.clientRecord(A, studio), proven);
+  assert.deepEqual(await r.endProof(A, studio), proven);
+  assert.equal((await r.clientRecord(B, studio)).provenAt, null);
 });
 
 /**
@@ -1907,6 +1931,7 @@ for (const lands of ['during the archive', 'after the forget'] as const)
     const company = async (name: string) => {
       await cli.addClient(ed, { slug: 'acme', host: 'acme.studio.test', name });
       await cli.addProject({ client: 'acme' }, ed, { slug: 'rebrand', name: 'Rebrand' });
+      await cli.startBuild(A, ed, 'a'.repeat(16));
       await cli.setBuild(A, ed, 'a'.repeat(16));
       await cli.setAudience(A, ed, anchor.prototype, 'client');
       return (await cli.addPerson(A, ed, { name: `${name} person`, team: name })).person;
@@ -2067,4 +2092,35 @@ test('a client default set while the client’s record goes is refused, and neve
   assert.equal(await kv.hget(keyOf('studio', 'settings'), 'access'), null);
   assert.equal(await r.studioAccess(studio), '3m');
   assert.equal((await r.clientRecord(A, studio)).access, null);
+});
+
+test('a project points only at a build started for it, never one started before the live one, and pruning never forgets the live one', async () => {
+  const acme = { client: 'acme' };
+  await review.addProject(acme, studio, { slug: 'rebrand', name: 'Rebrand' });
+  const [first, slow, fast] = ['1', '2', '3'].map((d) => d.repeat(16));
+  // Not started for this project: refused.
+  await rejects(review.setBuild(A, studio, first), 'invalid');
+  for (const b of [first, slow, fast]) await review.startBuild(A, studio, b);
+  // An id is started once.
+  await rejects(review.startBuild(A, studio, first), 'invalid');
+  await review.setBuild(A, studio, first);
+  // The share started last goes live first; the one started before it then can never.
+  await review.setBuild(A, studio, fast);
+  await rejects(review.setBuild(A, studio, slow), 'invalid');
+  assert.equal((await review.projectOf(A))?.build, fast);
+  // The same build again is no move back.
+  assert.equal((await review.setBuild(A, studio, fast)).build, fast);
+  assert.deepEqual(await review.buildsOf(A, studio), {
+    live: fast,
+    builds: [
+      { build: first, n: 1, live: true },
+      { build: slow, n: 2, live: false },
+      { build: fast, n: 3, live: true },
+    ],
+  });
+  await review.forgetBuilds(A, studio, [first, slow, fast]);
+  assert.deepEqual((await review.buildsOf(A, studio)).builds, [{ build: fast, n: 3, live: true }]);
+  // A build of another project, or of this one before it was made again, is none of its own.
+  await review.addProject(acme, studio, { slug: 'atlas', name: 'Atlas' });
+  await rejects(review.setBuild({ client: 'acme', project: 'atlas' }, studio, fast), 'invalid');
 });

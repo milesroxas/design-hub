@@ -2,11 +2,12 @@
 /// <reference types="node" />
 // Review comments from the deployed prototypes, brought into the repo where
 // Claude works from them. `pull` writes a generated file per feature; the
-// panel or `resolve` is where a comment is closed, never the file.
+// panel or `resolve` is where a comment is closed, never the file. In a
+// project linked to a studio they are that project's comments in the studio.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { featureTitle } from '../core/feature.ts';
-import { type Comment, KINDS, threadLabel } from '../core/review/model.ts';
+import { type Comment, KINDS, type Scope, threadLabel } from '../core/review/model.ts';
 import type { Review } from '../core/review/service.ts';
 import { jevTriager } from '../core/review/triage.ts';
 import { checks } from '../server/checks.ts';
@@ -14,7 +15,8 @@ import { readEnv } from '../server/env.ts';
 import { DOCS, ROOT } from '../server/paths.ts';
 import { prototypes } from './lib/catalog.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
-import { type CliReview, cliActor, cliReview, cliScope } from './lib/review.ts';
+import { type ProjectDeps, realProjectDeps } from './lib/linked.ts';
+import { type CliReview, cliActor, cliReview } from './lib/review.ts';
 
 export const spec = {
   name: 'comments',
@@ -34,7 +36,8 @@ export const spec = {
       description: 'Use the local dev store even when the deployed one is configured.',
     },
   },
-  output: '{ ok, store, ... } per action',
+  output:
+    '{ ok, store, studio?, ... } per action; store is studio in a linked project, with studio: { studio, client, host, project }',
 } as const satisfies CommandSpec;
 
 const NO_STATE = 'No state';
@@ -96,7 +99,13 @@ export function renderComments(feature: string, comments: Comment[], stateOrder:
   return `${out.join('\n')}\n`;
 }
 
-type Context = { review: Review; store: CliReview['store']; all: Comment[]; roots: Comment[] };
+type Context = {
+  review: Review;
+  store: CliReview['store'];
+  scope: Scope;
+  all: Comment[];
+  roots: Comment[];
+};
 
 /** Threads per prototype: open and resolved, and internal and client-facing. */
 export function summary({ store, roots }: Pick<Context, 'store' | 'roots'>) {
@@ -132,19 +141,19 @@ function pull({ store, all, roots }: Context, includeResolved: boolean) {
   return { store, threads: keep.size, written };
 }
 
-async function setStatus({ review, store }: Context, id: string | undefined, resolved: boolean) {
+async function setStatus({ review, store, scope }: Context, id: string | undefined, resolved: boolean) {
   const action = resolved ? 'resolve' : 'reopen';
   if (!id)
     throw new CliError(`Name the comment: pnpm comments ${action} <id>.`, {
       fix: 'pnpm comments pull lists ids.',
     });
-  const found = await review.locate(cliScope, cliActor(), id);
+  const found = await review.locate(scope, cliActor(), id);
   if (!found) throw new CliError('No comment has that id.', { id });
-  const comment = await review.resolve(cliScope, cliActor(), { prototype: found.prototype, id, resolved });
+  const comment = await review.resolve(scope, cliActor(), { prototype: found.prototype, id, resolved });
   return { store, comment: { id: comment.id, status: comment.status } };
 }
 
-async function triage({ review, store, roots }: Context) {
+async function triage({ review, store, scope, roots }: Context) {
   const triager = jevTriager(readEnv(ROOT).TYPESAFE_API_KEY ?? '', checks);
   if (!triager)
     throw new CliError('TypeSafe is off.', {
@@ -157,7 +166,7 @@ async function triage({ review, store, roots }: Context) {
     const states = statesOf.get(c.anchor.prototype) ?? [];
     const t = await triager({ body: c.body, prototype: c.anchor.prototype, url: c.anchor.url, states });
     if (!t) continue;
-    await review.retriage(cliScope, cliActor(), {
+    await review.retriage(scope, cliActor(), {
       prototype: c.anchor.prototype,
       id: c.id,
       triage: t,
@@ -168,15 +177,12 @@ async function triage({ review, store, roots }: Context) {
   return { store, sorted };
 }
 
-export async function main({ positionals: [action = 'summary', id], flags }: Args<typeof spec>) {
-  const { review, store } = await cliReview(flags.local);
-  const all = await review.allComments(cliScope, cliActor());
-  const ctx: Context = { review, store, all, roots: all.filter(isRoot) };
+function act(ctx: Context, action: string, id: string | undefined, all: boolean) {
   switch (action) {
     case 'summary':
       return summary(ctx);
     case 'pull':
-      return pull(ctx, flags.all);
+      return pull(ctx, all);
     case 'resolve':
     case 'reopen':
       return setStatus(ctx, id, action === 'resolve');
@@ -186,3 +192,16 @@ export async function main({ positionals: [action = 'summary', id], flags }: Arg
       throw new CliError(`Unknown action ${action}.`, { fix: 'summary, pull, resolve, reopen or triage' });
   }
 }
+
+export async function run(
+  { positionals: [action = 'summary', id], flags }: Args<typeof spec>,
+  deps: ProjectDeps,
+): Promise<Record<string, unknown>> {
+  const found = await cliReview(flags.local, deps);
+  const { review, store, scope } = found;
+  const all = await review.allComments(scope, cliActor());
+  const done = await act({ review, store, scope, all, roots: all.filter(isRoot) }, action, id, flags.all);
+  return found.studio ? { ...done, studio: found.studio } : done;
+}
+
+export const main = (args: Args<typeof spec>) => run(args, realProjectDeps());

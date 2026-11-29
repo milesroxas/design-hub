@@ -3,14 +3,14 @@
 One deployment serves every client of a studio: the sign-in gate, the review
 API, each client's hub at `<client>.<apex>`, and every project's build at
 `<client>.<apex>/<project>/`, read from a private Vercel Blob store. Projects
-stay in their own repos and publish their builds here.
+stay in their own repos: each is linked to a client once (`design-hub project
+link`), and `design-hub share` run in it uploads its build here.
 
 | File | What it is |
 | --- | --- |
 | `studio.json` | The studio's id, slug, apex, name, Vercel team and project, and DNS mode. No secrets. |
 | `proxy.ts`, `api/review.ts`, `api/files.ts` | One-line entries from `@milesroxas/design-hub/vercel`. |
 | `build.mjs` | Builds the client hub page and the gate's font into `dist/`. |
-| `seed.mjs`, `seed.example.json` | Sets a project and its build up by hand, until `design-hub share` publishes into a studio. |
 | `.env` | The studio's secrets, gitignored. `.env.example` names them. |
 | `pnpm-lock.yaml` | Written by the install `studio create` and `studio deploy` run here. Kept and deployed: Vercel picks its pnpm from it, and without one its install fails. |
 
@@ -29,6 +29,14 @@ design-hub studio deploy --studio <studio>     # installs and builds here, deplo
 design-hub studio link --dir <folder>          # this folder on another machine
 ```
 
+In a project, once its studio is listed on the machine:
+
+```bash
+design-hub project link --studio <studio> --client <client> --project <project>   # commit .design-hub/studio.json
+design-hub share                                                                   # prints https://<client host>/<project>/
+design-hub people add --name "<name>" --team "<team>"                              # a link on the client's host
+```
+
 - **DNS.** `vercel`: the apex is on Vercel's nameservers and one wildcard serves
   every client; only `*.<apex>` reaches certificate logs. `cloudflare`: a
   DNS-only record per client through Cloudflare's API, from a token with DNS
@@ -40,9 +48,15 @@ design-hub studio link --dir <folder>          # this folder on another machine
   with the id in `studio.json`, and refuses one that is another studio's or
   already holds a studio's data, before writing to it; refused, it takes the
   database's credentials out of `.env` and disconnects it again if it
-  connected it. Every `client` command, `seed.mjs`, and `design-hub people`
-  or `comments` run in this folder check the mark first. Never connect one
-  database to two studios (`--database` names one no studio uses).
+  connected it. Every `client` and `project` command, `share`, and
+  `design-hub people` or `comments` run in this folder or in a linked project
+  check the mark first. Never connect one database to two studios
+  (`--database` names one no studio uses).
+- **Shares.** `share` builds the project at `/<project>/`, uploads every file
+  (dotfiles skipped) under a new random build id, and only then points the
+  project at it, so a half-finished upload is never served; one that fails is
+  removed. The live build and the two newest others are kept. The address it
+  prints is the client's own host, never a deployment.
 - **Links.** `client add` prints one link for the client's first person and one
   for you, both on the client's own host. Each signs in one device, then stops
   working.

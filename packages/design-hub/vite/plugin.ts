@@ -116,13 +116,18 @@ export function hubConfig({ root, base }: HubOptions, command: 'serve' | 'build'
 }
 
 /**
- * A project's build below a base, as a studio serves it: `share` calls this
- * in slice 5, and until then a person runs it by hand before seeding a
- * studio. `outDir` defaults to the project's `dist/`.
+ * A project's build below a base, as a studio serves it: what `design-hub
+ * share` uploads. `outDir` defaults to the project's `dist/`. Vite logs only
+ * warnings and errors, both to stderr, so a command's stdout stays its one
+ * JSON object.
  */
 export async function buildHub(options: HubOptions & { outDir?: string }): Promise<void> {
   const config = hubConfig(options, 'build');
-  await build({ ...config, build: { ...config.build, outDir: options.outDir ?? config.build?.outDir } });
+  await build({
+    ...config,
+    logLevel: 'warn',
+    build: { ...config.build, outDir: options.outDir ?? config.build?.outDir },
+  });
 }
 
 /**

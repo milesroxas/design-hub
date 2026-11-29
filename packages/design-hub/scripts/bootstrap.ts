@@ -14,7 +14,7 @@ import { ROOT, TEMPLATES } from '../server/paths.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
 import { gitConnected, restoreGitignore, upstashTerms } from './lib/deploy.ts';
 import { holderOf, pickPort, readClaims, writeClaim } from './lib/ports.ts';
-import { cliActor, cliReview, cliScope } from './lib/review.ts';
+import { cliActor, cliScope, siteReview } from './lib/review.ts';
 import {
   ENVIRONMENTS,
   envNames,
@@ -391,7 +391,7 @@ export function gateValues(env: Record<string, string>): { GATE_SECRET: string }
  * store instead, so it says how to set it later rather than set the wrong one.
  */
 async function setDefaultAccess(access: string, warnings: string[]): Promise<string | undefined> {
-  const { review, store } = await cliReview(false);
+  const { review, store } = await siteReview(false);
   if (store !== 'deployed') {
     warnings.push(
       `Could not set the default access length: the store's credentials are not in .env. Once they are, run design-hub people access --access ${access}.`,

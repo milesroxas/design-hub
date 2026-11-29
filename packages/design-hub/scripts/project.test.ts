@@ -1,0 +1,830 @@
+// A project linked into a studio, on a fake host, DNS and file store:
+// `project link`, `share`, and `people`, `comments` and the pre-flight's gate
+// step acting in the linked project's scope.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { Files } from '../core/files.ts';
+import { REUSE_SECONDS } from '../core/review/service.ts';
+import { keyOf, memoryKV } from '../core/review/store.ts';
+import { localStudio } from '../server/local.ts';
+import { run as client, spec as clientSpec } from './client.ts';
+import { run as comments } from './comments.ts';
+import { newBuildId } from './lib/builds.ts';
+import type { Args } from './lib/cli.ts';
+import { fakeDeps } from './lib/fake-host.ts';
+import { LINK_FILE, readLink, writeLink } from './lib/linked.ts';
+import { readStudio } from './lib/studios.ts';
+import { run as people } from './people.ts';
+import { studioGate } from './preflight.ts';
+import { run as project } from './project.ts';
+import { type ShareDeps, run as share } from './share.ts';
+import { run as studio, spec as studioSpec } from './studio.ts';
+
+const tmp = (name: string) => realpathSync(mkdtempSync(join(tmpdir(), `${name}-`)));
+const none = (spec: { flags: object }) =>
+  Object.fromEntries(Object.keys(spec.flags).map((k) => [k, undefined]));
+const sharp = { title: 'List', path: 'sample-list/', guide: 'guide/sample/' };
+
+/**
+ * Studio north on the fakes with clients acme and bravo, and an empty project
+ * folder. The project's build writes two files and two dotfiles, and records
+ * the base it was given.
+ */
+async function aProject() {
+  const f = fakeDeps(tmp('home'));
+  const dir = join(tmp('parent'), 'north');
+  await studio(
+    {
+      positionals: ['create'],
+      flags: {
+        ...none(studioSpec),
+        region: 'iad1',
+        dir,
+        slug: 'north',
+        apex: 'example.com',
+        name: 'North Studio',
+        owner: 'Ed Example',
+        team: 'north-team',
+        dns: 'vercel',
+      } as Args<typeof studioSpec>['flags'],
+    },
+    f.deps,
+  );
+  for (const [slug, name] of [
+    ['acme', 'Acme'],
+    ['bravo', 'Bravo'],
+  ])
+    await client(
+      {
+        positionals: ['add', slug],
+        flags: { ...none(clientSpec), studio: 'north', name, person: 'Rae Example' } as Args<
+          typeof clientSpec
+        >['flags'],
+      },
+      f.deps,
+    );
+  f.fake.calls.length = 0;
+  const root = tmp('project');
+  const bases: string[] = [];
+  const deps: ShareDeps = {
+    ...f.deps,
+    root,
+    async build(base, out) {
+      bases.push(base);
+      mkdirSync(join(out, 'assets'), { recursive: true });
+      mkdirSync(join(out, '.vite'), { recursive: true });
+      writeFileSync(join(out, 'index.html'), `<p>${base}</p>`);
+      writeFileSync(join(out, 'assets', 'app.js'), 'console.log(1)');
+      writeFileSync(join(out, '.DS_Store'), 'x');
+      writeFileSync(join(out, '.vite', 'manifest.json'), '{}');
+    },
+    preflight: async () => ({ ok: true, steps: [] }),
+    opens: () => [sharp],
+  };
+  const link = (given: Record<string, string> = {}) =>
+    project(
+      {
+        positionals: ['link'],
+        flags: { studio: 'north', client: 'acme', project: 'rebrand', name: 'Rebrand', ...given },
+      },
+      deps,
+    );
+  // Any share's answer, the pre-flight's refusal included, read by field.
+  const shareNow = async (): Promise<Record<string, unknown>> =>
+    share({ positionals: [], flags: { skip: [] } }, deps);
+  /** client add of another client, as a person runs it, through the same fakes. */
+  const addClient = (slug: string, name: string) =>
+    client(
+      {
+        positionals: ['add', slug],
+        flags: { ...none(clientSpec), studio: 'north', name, person: 'Rae Example' } as Args<
+          typeof clientSpec
+        >['flags'],
+      },
+      deps,
+    );
+  const archiveClient = (slug: string) =>
+    client(
+      {
+        positionals: ['archive', slug],
+        flags: { ...none(clientSpec), studio: 'north' } as Args<typeof clientSpec>['flags'],
+      },
+      deps,
+    );
+  return {
+    ...f,
+    dir,
+    root,
+    deps,
+    bases,
+    link,
+    share: shareNow,
+    addClient,
+    archiveClient,
+    id: String(readStudio(dir).id),
+  };
+}
+
+const scope = { client: 'acme', project: 'rebrand' };
+const builds = async (files: Files) => [
+  ...new Set((await files.list('c/acme/rebrand/')).map((p) => p.split('/')[3])),
+];
+const code = (want: string) => (e: Error & { detail?: Record<string, unknown> }) => {
+  assert.equal(e.detail?.code, want, e.message);
+  return true;
+};
+
+test('project link makes the project under its client and writes a committed link with no secret', async () => {
+  const p = await aProject();
+  spawnSync('git', ['init', '-q', p.root]);
+  writeFileSync(join(p.root, '.gitignore'), '.design-hub/*\n!.design-hub/checks.json');
+  const linked = await p.link();
+  assert.equal(linked.record, 'created');
+  assert.equal(linked.address, 'https://acme.example.com/rebrand/');
+  assert.deepEqual(linked.project, { slug: 'rebrand', name: 'Rebrand' });
+  assert.deepEqual(readLink(p.root), { studio: 'north', id: p.id, client: 'acme', project: 'rebrand' });
+  const text = readFileSync(join(p.root, LINK_FILE), 'utf8');
+  for (const secret of ['kv-token', 'vercel_blob', 'GATE_SECRET', 'KV_REST'])
+    assert.ok(!text.includes(secret));
+  const record = await p.review.projectOf(scope);
+  assert.equal(record?.build, null);
+  assert.equal(record?.name, 'Rebrand');
+  // git ignored the link, so the project's .gitignore now names it, and git no longer ignores it.
+  assert.equal(linked.gitignore, 'added');
+  assert.equal(spawnSync('git', ['-C', p.root, 'check-ignore', '-q', LINK_FILE]).status, 1);
+  // Again, from this machine or another that lists the studio, it keeps both.
+  const again = await p.link({ name: 'Another name' });
+  assert.equal(again.record, 'kept');
+  assert.equal(again.gitignore, 'kept');
+  assert.equal((await p.review.projectOf(scope))?.name, 'Rebrand');
+  // No deployment, domain or DNS change: a project has none of its own.
+  assert.deepEqual(p.fake.calls, []);
+});
+
+test('project link refuses a reserved name, an unknown client and a link elsewhere, and changes nothing', async () => {
+  const p = await aProject();
+  for (const name of ['invite', 'api', 'assets', 'guide', 'Rebrand'])
+    await assert.rejects(p.link({ project: name }), /cannot be a project/);
+  await assert.rejects(p.link({ client: 'site' }), /cannot be a client/);
+  await assert.rejects(p.link({ client: 'delta' }), code('client_unknown'));
+  await assert.rejects(p.link({ studio: 'south' }), /No studio south on this machine/);
+  assert.equal(existsSync(join(p.root, LINK_FILE)), false);
+  assert.equal(await p.review.projectOf({ client: 'delta', project: 'rebrand' }), null);
+  await p.link();
+  await assert.rejects(p.link({ client: 'bravo' }), code('linked_elsewhere'));
+  await assert.rejects(p.link({ project: 'refresh' }), code('linked_elsewhere'));
+  assert.equal(await p.review.projectOf({ client: 'bravo', project: 'rebrand' }), null);
+  assert.equal(readLink(p.root)?.client, 'acme');
+});
+
+test('share needs a link, and stops before any build when the studio disagrees with it', async () => {
+  const p = await aProject();
+  await assert.rejects(p.share(), code('not_linked'));
+  const link = { studio: 'north', id: p.id, client: 'acme', project: 'rebrand' };
+  // Written by hand: a project the studio does not have, a client it does not have, another studio's id.
+  writeLink(p.root, link);
+  await assert.rejects(p.share(), code('project_unknown'));
+  writeLink(p.root, { ...link, client: 'delta' });
+  await assert.rejects(p.share(), code('client_unknown'));
+  writeLink(p.root, { ...link, id: 'f'.repeat(32) });
+  await assert.rejects(p.share(), code('studio_not_linked'));
+  // The listed folder's database is not this studio's.
+  rmSync(join(p.root, LINK_FILE));
+  await p.link();
+  p.deps.store = () => memoryKV();
+  await assert.rejects(p.share(), code('database_not_marked'));
+  assert.deepEqual(p.bases, []);
+  assert.deepEqual(await p.files.list('c/'), []);
+});
+
+test('share uploads the build at /<project>/ without dotfiles, then points the project at it, and prints the client’s address', async () => {
+  const p = await aProject();
+  await p.link();
+  const shared = await p.share();
+  assert.deepEqual(p.bases, ['/rebrand/']);
+  assert.match(String(shared.build), /^[a-z0-9]{16,64}$/);
+  assert.deepEqual(await p.files.list('c/'), [
+    `c/acme/rebrand/${shared.build}/assets/app.js`,
+    `c/acme/rebrand/${shared.build}/index.html`,
+  ]);
+  assert.equal(shared.files, 2);
+  assert.equal((await p.review.projectOf(scope))?.build, shared.build);
+  assert.equal(shared.address, 'https://acme.example.com/rebrand/');
+  assert.deepEqual(shared.open, [
+    {
+      title: 'List',
+      url: 'https://acme.example.com/rebrand/sample-list/',
+      guide: 'https://acme.example.com/rebrand/guide/sample/',
+    },
+  ]);
+  assert.doesNotMatch(JSON.stringify(shared), /vercel\.app|vercel_blob|kv-token/);
+  // Nothing was deployed: the studio site serves the build from the store.
+  assert.deepEqual(p.fake.calls, []);
+});
+
+test('share gives each build a new random id and keeps the live one and the two before it', async () => {
+  const p = await aProject();
+  await p.link();
+  const ids: string[] = [];
+  for (let i = 0; i < 5; i++) {
+    const shared = await p.share();
+    ids.push(String(shared.build));
+    assert.deepEqual(shared.removed, ids.slice(0, Math.max(0, ids.length - 3)).slice(-1));
+  }
+  assert.equal(new Set(ids).size, 5);
+  assert.deepEqual((await builds(p.files)).sort(), ids.slice(-3).sort());
+  assert.equal((await p.review.projectOf(scope))?.build, ids[4]);
+  // The store forgets each build it removed, so its list stays as short as the builds kept.
+  const { builds: started } = await p.review.buildsOf(scope, localStudio('cli', 'CLI'));
+  assert.deepEqual(
+    started.map((b) => b.build),
+    ids.slice(-3),
+  );
+  // Ids never repeat and never count.
+  const many = Array.from({ length: 200 }, () => newBuildId());
+  assert.equal(new Set(many).size, 200);
+  for (const id of many) assert.match(id, /^[a-f0-9]{32}$/);
+});
+
+test('pruning keeps a build started after the live one, which then goes live with all its files', async () => {
+  const p = await aProject();
+  await p.link();
+  const cli = localStudio('cli', 'CLI');
+  const ids: string[] = [];
+  for (let i = 0; i < 3; i++) ids.push(String((await p.share()).build));
+  const real = p.files;
+  const later = newBuildId();
+  const file = (f: string) => `c/acme/rebrand/${later}/${f}`;
+  const body = (f: string) => new TextEncoder().encode(f);
+  let started = false;
+  p.deps.files = () => ({
+    ...real,
+    async list(prefix) {
+      // As this share's prune begins, another share has started its build and put its first file.
+      if (prefix === 'c/acme/rebrand/' && !started) {
+        started = true;
+        await p.review.startBuild(scope, cli, later);
+        await real.put(file(WHOLE[0]), body(WHOLE[0]), 'text/plain');
+      }
+      return real.list(prefix);
+    },
+  });
+  const shared = await p.share();
+  assert.ok(started);
+  assert.deepEqual(shared.removed, [ids[0]]);
+  assert.deepEqual(await real.list(`c/acme/rebrand/${later}/`), [file(WHOLE[0])]);
+  // That share finishes: the store still holds its build as started, and the project points at it.
+  await real.put(file(WHOLE[1]), body(WHOLE[1]), 'text/plain');
+  await p.review.setBuild(scope, cli, later);
+  assert.equal((await p.review.projectOf(scope))?.build, later);
+  assert.deepEqual((await filesOf(real))[later], WHOLE);
+});
+
+test('a failed upload is removed and the pointer stays on the build before it', async () => {
+  const p = await aProject();
+  await p.link();
+  const first = await p.share();
+  const real = p.files;
+  let puts = 0;
+  p.deps.files = () => ({
+    ...real,
+    async put(path, body, type) {
+      if (++puts === 2) {
+        // The second file lands and the store answers with an error anyway.
+        await real.put(path, body, type);
+        throw new Error('network went away');
+      }
+      return real.put(path, body, type);
+    },
+  });
+  await assert.rejects(p.share(), (e: Error & { detail?: Record<string, unknown> }) => {
+    assert.match(e.message, /The upload failed: network went away/);
+    assert.equal(e.detail?.stage, 'upload');
+    assert.equal(e.detail?.pointer, 'unchanged');
+    assert.equal(e.detail?.files, 'removed');
+    return true;
+  });
+  assert.equal((await p.review.projectOf(scope))?.build, first.build);
+  assert.deepEqual(await builds(real), [first.build]);
+});
+
+/** Each build's files in the store, by build id. */
+const filesOf = async (files: Files) => {
+  const by: Record<string, string[]> = {};
+  for (const path of await files.list('c/acme/rebrand/')) {
+    const [, , , build, ...rest] = path.split('/');
+    by[build] = [...(by[build] ?? []), rest.join('/')];
+  }
+  return by;
+};
+const WHOLE = ['assets/app.js', 'index.html'];
+const fails =
+  (want: Record<string, unknown>, message?: RegExp) => (e: Error & { detail?: Record<string, unknown> }) => {
+    // The message and what it says to do, read as one.
+    if (message) assert.match(`${e.message} ${e.detail?.fix ?? ''}`, message);
+    for (const [k, v] of Object.entries(want)) assert.equal(e.detail?.[k], v, `${k}: ${e.message}`);
+    return true;
+  };
+
+test('a share overlapped by three newer ones never moves the pointer, and every build left whole keeps its files', async () => {
+  const p = await aProject();
+  await p.link();
+  const real = p.files;
+  const newer: string[] = [];
+  let overlapped = false;
+  p.deps.files = () => ({
+    ...real,
+    async put(path, body, type) {
+      await real.put(path, body, type);
+      if (overlapped) return;
+      overlapped = true;
+      // While this share uploads, three others start and finish.
+      for (let i = 0; i < 3; i++) newer.push(String((await p.share()).build));
+    },
+  });
+  await assert.rejects(p.share(), fails({ pointer: 'unchanged', files: 'removed' }));
+  const live = (await p.review.projectOf(scope))?.build;
+  assert.equal(live, newer[2]);
+  const by = await filesOf(real);
+  assert.deepEqual(Object.keys(by).sort(), [...newer].sort());
+  for (const build of newer) assert.deepEqual(by[build], WHOLE, build);
+});
+
+test('a share from a machine whose clock is behind, overlapped by one newer share, never moves the pointer', async () => {
+  const p = await aProject();
+  await p.link();
+  const older = [String((await p.share()).build), String((await p.share()).build)];
+  const real = p.files;
+  const clock = Date.now;
+  let newer = '';
+  let overlapped = false;
+  p.deps.files = () => ({
+    ...real,
+    async put(path, body, type) {
+      await real.put(path, body, type);
+      if (overlapped) return;
+      overlapped = true;
+      Date.now = clock;
+      newer = String((await p.share()).build);
+    },
+  });
+  // This machine's clock reads long ago when its upload begins.
+  const build = p.deps.build;
+  p.deps.build = async (base, out) => {
+    await build(base, out);
+    if (!overlapped) Date.now = () => 1;
+  };
+  try {
+    await assert.rejects(p.share(), fails({ pointer: 'unchanged' }));
+  } finally {
+    Date.now = clock;
+  }
+  assert.equal((await p.review.projectOf(scope))?.build, newer);
+  const by = await filesOf(real);
+  assert.deepEqual(Object.keys(by).sort(), [...older, newer].sort());
+  for (const build of [...older, newer]) assert.deepEqual(by[build], WHOLE, build);
+});
+
+test('the pointer never moves to a build the store does not hold whole', async () => {
+  const p = await aProject();
+  await p.link();
+  const first = await p.share();
+  const real = p.files;
+  // The store answers every put, and keeps all but index.html.
+  p.deps.files = () => ({
+    ...real,
+    async put(path, body, type) {
+      if (!path.endsWith('/index.html')) await real.put(path, body, type);
+    },
+  });
+  await assert.rejects(
+    p.share(),
+    fails({ pointer: 'unchanged', files: 'removed' }, /could not be pointed at it/),
+  );
+  assert.equal((await p.review.projectOf(scope))?.build, first.build);
+  assert.deepEqual(Object.keys(await filesOf(real)), [first.build]);
+});
+
+test('the share after one whose cleanup failed removes that partial build and keeps the live one and the two before it', async () => {
+  const p = await aProject();
+  await p.link();
+  const ids: string[] = [];
+  for (let i = 0; i < 3; i++) ids.push(String((await p.share()).build));
+  const real = p.files;
+  let puts = 0;
+  p.deps.files = () => ({
+    ...real,
+    async put(path, body, type) {
+      if (++puts === 2) throw new Error('network went away');
+      return real.put(path, body, type);
+    },
+    async remove() {
+      throw new Error('network went away');
+    },
+  });
+  await assert.rejects(
+    p.share(),
+    fails({ pointer: 'unchanged', files: 'left' }, /the next share removes them/),
+  );
+  const partial = Object.keys(await filesOf(real)).find((b) => !ids.includes(b)) as string;
+  assert.equal((await filesOf(real))[partial].length, 1);
+  p.deps.files = () => real;
+  const next = await p.share();
+  assert.deepEqual((next.removed as string[]).sort(), [ids[0], partial].sort());
+  const by = await filesOf(real);
+  assert.deepEqual(Object.keys(by).sort(), [ids[1], ids[2], String(next.build)].sort());
+  for (const build of Object.keys(by)) assert.deepEqual(by[build], WHOLE, build);
+});
+
+test('a share that began before its client was archived never points the client added again at its upload', async () => {
+  const p = await aProject();
+  await p.link();
+  const real = p.files;
+  let once = false;
+  p.deps.files = () => ({
+    ...real,
+    async put(path, body, type) {
+      if (!once) {
+        once = true;
+        // Between the share's start and its first file: acme archived, added again and the project linked again.
+        await p.archiveClient('acme');
+        p.clock.at += REUSE_SECONDS * 1000;
+        await p.addClient('acme', 'Acme');
+        await p.link();
+      }
+      return real.put(path, body, type);
+    },
+  });
+  // Refused: the build was started for the project before the archive, never for the one linked since.
+  await assert.rejects(
+    p.share(),
+    fails({ pointer: 'unchanged', files: 'removed' }, /could not be pointed at it/),
+  );
+  assert.equal((await p.review.projectOf(scope))?.build, null);
+  assert.deepEqual(await real.list('c/acme/'), []);
+});
+
+test('client add clears the client’s files, and only its own', async () => {
+  const p = await aProject();
+  const put = (path: string) => p.files.put(path, new TextEncoder().encode('old'), 'text/plain');
+  // Left by an archive that raced a share: files of carol with no client, and carol-two's own.
+  await put(`c/carol/rebrand/${'a'.repeat(16)}/index.html`);
+  await put(`c/carol-two/rebrand/${'b'.repeat(16)}/index.html`);
+  await p.addClient('carol', 'Carol');
+  assert.deepEqual(await p.files.list('c/carol/'), []);
+  assert.deepEqual(await p.files.list('c/carol-two/'), [`c/carol-two/rebrand/${'b'.repeat(16)}/index.html`]);
+});
+
+test('a symlink in the build is skipped and never followed out of the folder', async () => {
+  const p = await aProject();
+  await p.link();
+  const outside = tmp('outside');
+  writeFileSync(join(outside, 'secret.txt'), 'secret');
+  const build = p.deps.build;
+  p.deps.build = async (base, out) => {
+    await build(base, out);
+    symlinkSync(join(outside, 'secret.txt'), join(out, 'secret.txt'));
+    symlinkSync(outside, join(out, 'linked'));
+  };
+  const shared = await p.share();
+  assert.deepEqual(
+    await p.files.list('c/'),
+    WHOLE.map((f) => `c/acme/rebrand/${shared.build}/${f}`),
+  );
+  assert.equal(shared.files, 2);
+});
+
+test('pruning rebrand leaves rebrand-two alone', async () => {
+  const p = await aProject();
+  await p.link();
+  const other = `c/acme/rebrand-two/${'b'.repeat(16)}/index.html`;
+  await p.files.put(other, new TextEncoder().encode('two'), 'text/plain');
+  for (let i = 0; i < 5; i++) await p.share();
+  assert.deepEqual(await p.files.list('c/acme/rebrand-two/'), [other]);
+  assert.equal(Object.keys(await filesOf(p.files)).length, 3);
+});
+
+test('a client archived while its share builds or uploads gets none of it', async () => {
+  const p = await aProject();
+  await p.link();
+  const cli = localStudio('cli', 'CLI');
+  const build = p.deps.build;
+  // Archived while the build runs: the studio starts no build, so nothing goes up.
+  p.deps.build = async (base, out) => {
+    await build(base, out);
+    await p.review.archiveClient({ client: 'acme' }, cli);
+  };
+  await assert.rejects(p.share(), /The studio did not start the build; nothing was uploaded/);
+  assert.deepEqual(await p.files.list('c/'), []);
+  // Archived after its first file: the pointer is refused and what went up is removed.
+  const q = await aProject();
+  await q.link();
+  const real = q.files;
+  let once = false;
+  q.deps.files = () => ({
+    ...real,
+    async put(path, body, type) {
+      await real.put(path, body, type);
+      if (once) return;
+      once = true;
+      await q.review.archiveClient({ client: 'acme' }, cli);
+    },
+  });
+  await assert.rejects(
+    q.share(),
+    fails({ pointer: 'unchanged', files: 'removed' }, /could not be pointed at it/),
+  );
+  assert.deepEqual(await real.list('c/'), []);
+});
+
+test('a failed pre-flight uploads nothing', async () => {
+  const p = await aProject();
+  await p.link();
+  p.deps.preflight = async () => ({ ok: false, steps: [{ ok: true }, { ok: false }] });
+  const stopped = await p.share();
+  assert.equal(stopped.ok, false);
+  assert.equal(stopped.stage, 'preflight');
+  assert.deepEqual(p.bases, []);
+  assert.deepEqual(await p.files.list('c/'), []);
+});
+
+const peopleFlags = (given: Record<string, unknown> = {}) =>
+  ({
+    name: 'Bo Example',
+    team: 'Acme',
+    kind: 'client',
+    access: undefined,
+    site: undefined,
+    local: false,
+    ...given,
+  }) as Parameters<typeof people>[0]['flags'];
+
+test('people in a linked project are its client’s, and each link is on the client’s host and signs in once', async () => {
+  const p = await aProject();
+  await p.link();
+  const added = await people({ positionals: ['add'], flags: peopleFlags() }, p.deps);
+  assert.equal(added.store, 'studio');
+  assert.deepEqual(added.studio, {
+    studio: 'north',
+    client: 'acme',
+    host: 'acme.example.com',
+    project: 'rebrand',
+  });
+  const link = String(added.link);
+  assert.match(link, /^https:\/\/acme\.example\.com\/invite\/[\w-]{43}$/);
+  const token = link.split('/invite/')[1];
+  // Not on another client's host; on its own, once.
+  assert.equal(await p.review.useLink({ client: 'bravo' }, token), null);
+  assert.equal((await p.review.useLink({ client: 'acme' }, token))?.name, 'Bo Example');
+  assert.equal(await p.review.useLink({ client: 'acme' }, token), null);
+  const { id } = added.person as { id: string };
+  const listed = await people({ positionals: ['list'], flags: peopleFlags() }, p.deps);
+  assert.ok(
+    (listed.people as { id: string; client: string }[]).some((x) => x.id === id && x.client === 'acme'),
+  );
+  // bravo's people are not acme's.
+  const bravo = await p.review.listPeople({ client: 'bravo' }, localStudio('cli', 'CLI'));
+  assert.ok(!bravo.some((x) => x.id === id));
+  const again = await people({ positionals: ['link', id], flags: peopleFlags() }, p.deps);
+  assert.match(String(again.link), /^https:\/\/acme\.example\.com\/invite\//);
+  // A link is never printed under another address.
+  await assert.rejects(
+    people({ positionals: ['add'], flags: peopleFlags({ site: 'https://other.example' }) }, p.deps),
+    /linked to a studio/,
+  );
+});
+
+test('people refuse to act when the link and the studio disagree', async () => {
+  const p = await aProject();
+  writeLink(p.root, { studio: 'north', id: p.id, client: 'acme', project: 'rebrand' });
+  await assert.rejects(
+    people({ positionals: ['list'], flags: peopleFlags() }, p.deps),
+    code('project_unknown'),
+  );
+  await p.link();
+  await p.review.archiveClient({ client: 'acme' }, localStudio('cli', 'CLI'));
+  await assert.rejects(
+    people({ positionals: ['add'], flags: peopleFlags() }, p.deps),
+    code('client_unknown'),
+  );
+  assert.deepEqual(await p.kv.hgetall(keyOf({ client: 'acme' }, 'people')), {});
+});
+
+test('a client still waiting for its host’s proof gets no project, build or sign-in link, until client add finishes it', async () => {
+  const p = await aProject();
+  const cli = localStudio('cli', 'CLI');
+  const addCarol = () =>
+    client(
+      {
+        positionals: ['add', 'carol'],
+        flags: { ...none(clientSpec), studio: 'north', name: 'Carol', person: 'Rae Example' } as Args<
+          typeof clientSpec
+        >['flags'],
+      },
+      p.deps,
+    );
+  // Another server answers carol's host, so client add stops before any link.
+  p.fake.up = new Set();
+  await assert.rejects(addCarol(), /does not answer from the studio site yet; no sign-in link was made/);
+  assert.equal((await p.review.clientRecord({ client: 'carol' }, cli)).provenAt, null);
+  const links = async () => ({
+    carol: Object.keys(await p.kv.hgetall(keyOf({ client: 'carol' }, 'links'))).length,
+    studio: Object.keys(await p.kv.hgetall(keyOf('studio', 'links'))).length,
+  });
+  const before = await links();
+  assert.equal(before.carol, 0);
+  const waiting = code('client_not_added');
+  await assert.rejects(p.link({ client: 'carol' }), waiting);
+  assert.equal(await p.review.projectOf({ client: 'carol', project: 'rebrand' }), null);
+  assert.equal(existsSync(join(p.root, LINK_FILE)), false);
+  // A link written by hand changes nothing either: every linked command is refused before it acts.
+  writeLink(p.root, { studio: 'north', id: p.id, client: 'carol', project: 'rebrand' });
+  const owner = String(readStudio(p.dir).owner);
+  await assert.rejects(people({ positionals: ['add'], flags: peopleFlags() }, p.deps), waiting);
+  await assert.rejects(people({ positionals: ['link', owner], flags: peopleFlags() }, p.deps), waiting);
+  await assert.rejects(people({ positionals: ['sign-out', owner], flags: peopleFlags() }, p.deps), waiting);
+  await assert.rejects(people({ positionals: ['list'], flags: peopleFlags() }, p.deps), waiting);
+  await assert.rejects(
+    comments({ positionals: ['summary'], flags: { all: false, local: false } }, p.deps),
+    waiting,
+  );
+  await assert.rejects(p.share(), waiting);
+  const gate = await studioGate(p.deps);
+  assert.equal(gate?.ok, false);
+  assert.match(String(gate?.fix), /design-hub client add carol --studio north --name "Carol"/);
+  assert.deepEqual(await links(), before);
+  assert.deepEqual(p.bases, []);
+  assert.deepEqual(await p.files.list('c/carol/'), []);
+  // Once the host answers, the same client add finishes it, and the same commands work.
+  rmSync(join(p.root, LINK_FILE));
+  p.fake.up = 'all';
+  await addCarol();
+  assert.equal((await p.link({ client: 'carol' })).record, 'created');
+  const added = await people({ positionals: ['add'], flags: peopleFlags() }, p.deps);
+  assert.match(String(added.link), /^https:\/\/carol\.example\.com\/invite\//);
+  const studioLink = await people({ positionals: ['link', owner], flags: peopleFlags() }, p.deps);
+  assert.match(String(studioLink.link), /^https:\/\/carol\.example\.com\/invite\//);
+  assert.equal((await p.share()).address, 'https://carol.example.com/rebrand/');
+  assert.equal((await studioGate(p.deps))?.ok, true);
+});
+
+test('a client whose add stopped before its proof began is still being added, and client add with the same flags finishes it', async () => {
+  const p = await aProject();
+  // The run stopped right after the client's record went in: no proof was ever started.
+  await p.review.addClient(localStudio('cli', 'CLI'), {
+    slug: 'carol',
+    host: 'carol.example.com',
+    name: 'Carol',
+  });
+  await assert.rejects(p.link({ client: 'carol' }), code('client_not_added'));
+  assert.equal(existsSync(join(p.root, LINK_FILE)), false);
+  writeLink(p.root, { studio: 'north', id: p.id, client: 'carol', project: 'rebrand' });
+  await assert.rejects(
+    people({ positionals: ['add'], flags: peopleFlags() }, p.deps),
+    code('client_not_added'),
+  );
+  rmSync(join(p.root, LINK_FILE));
+  const added = (await p.addClient('carol', 'Carol')) as Record<string, any>;
+  assert.match(added.links.client, /^https:\/\/carol\.example\.com\/invite\//);
+  assert.equal((await p.link({ client: 'carol' })).record, 'created');
+  // Finished, it is a client that exists.
+  await assert.rejects(p.addClient('carol', 'Carol'), /Client carol exists/);
+});
+
+test('people add --kind studio in a linked project makes a Studio person, links them on the client’s host and says they see every client', async () => {
+  const p = await aProject();
+  await p.link();
+  const added = await people(
+    { positionals: ['add'], flags: peopleFlags({ kind: 'studio', name: 'Sam Example', team: 'North' }) },
+    p.deps,
+  );
+  assert.match(String(added.link), /^https:\/\/acme\.example\.com\/invite\//);
+  assert.equal((added.person as { client: string | null }).client, null);
+  assert.match(String(added.notice), /A Studio person sees every client of studio north, not only acme/);
+  // A Client person gets no such word.
+  const rae = await people({ positionals: ['add'], flags: peopleFlags() }, p.deps);
+  assert.equal(rae.notice, undefined);
+});
+
+test('project link names the link in .gitignore only where git can then include it, once, and says what to change otherwise', async () => {
+  const p = await aProject();
+  spawnSync('git', ['init', '-q', p.root]);
+  const ignore = join(p.root, '.gitignore');
+  const ignored = () => spawnSync('git', ['-C', p.root, 'check-ignore', '-q', LINK_FILE]).status === 0;
+  // A rule that ignores the whole folder: git never takes a file back from inside an ignored folder.
+  writeFileSync(ignore, 'node_modules/\n.design-hub/\n');
+  for (let i = 0; i < 2; i++) {
+    const linked = await p.link();
+    assert.equal(linked.gitignore, 'ignored');
+    assert.match(
+      String(linked.fix),
+      /^\.gitignore line 2 \(\.design-hub\/\) ignores \.design-hub\/studio\.json/,
+    );
+    assert.match(String(linked.fix), /ignores the whole folder: make it \.design-hub\/\*/);
+    assert.equal(readFileSync(ignore, 'utf8'), 'node_modules/\n.design-hub/\n');
+  }
+  // A later line of the same file, or a .gitignore nearer the link: the rule git reports, by name.
+  const blamed = async (rule: RegExp) => {
+    const linked = await p.link();
+    assert.equal(linked.gitignore, 'ignored');
+    assert.match(String(linked.fix), rule);
+    assert.doesNotMatch(String(linked.fix), /whole folder/);
+  };
+  writeFileSync(ignore, `!${LINK_FILE}\n${LINK_FILE}\n`);
+  await blamed(/^\.gitignore line 2 \(\.design-hub\/studio\.json\) ignores \.design-hub\/studio\.json/);
+  assert.equal(readFileSync(ignore, 'utf8'), `!${LINK_FILE}\n${LINK_FILE}\n`);
+  writeFileSync(ignore, 'node_modules/\n');
+  mkdirSync(join(p.root, '.design-hub'), { recursive: true });
+  writeFileSync(join(p.root, '.design-hub', '.gitignore'), 'studio.json\n');
+  await blamed(/^\.design-hub\/\.gitignore line 1 \(studio\.json\) ignores \.design-hub\/studio\.json/);
+  assert.equal(readFileSync(ignore, 'utf8'), 'node_modules/\n');
+  rmSync(join(p.root, '.design-hub', '.gitignore'));
+  // Changed as it says, the next run names the link, once.
+  writeFileSync(ignore, 'node_modules/\n.design-hub/*');
+  assert.equal((await p.link()).gitignore, 'added');
+  assert.equal((await p.link()).gitignore, 'kept');
+  assert.equal(readFileSync(ignore, 'utf8'), `node_modules/\n.design-hub/*\n!${LINK_FILE}\n`);
+  assert.equal(ignored(), false);
+  // Ignored only by this clone's own exclude file: the project's .gitignore is made to name it.
+  rmSync(ignore);
+  writeFileSync(join(p.root, '.git', 'info', 'exclude'), '.design-hub/*\n');
+  assert.equal((await p.link()).gitignore, 'added');
+  assert.equal(readFileSync(ignore, 'utf8'), `!${LINK_FILE}\n`);
+  assert.equal(ignored(), false);
+  // Ignored by nothing: no .gitignore is made.
+  rmSync(ignore);
+  writeFileSync(join(p.root, '.git', 'info', 'exclude'), '');
+  assert.equal((await p.link()).gitignore, 'kept');
+  assert.equal(existsSync(ignore), false);
+});
+
+const anchor = (prototype: string) => ({
+  prototype,
+  feature: 'sample',
+  url: `/rebrand/${prototype}/`,
+  dials: {},
+  target: 'main',
+  offset: null,
+  viewport: { width: 1440, height: 900 },
+});
+
+test('comments in a linked project are that project’s, and resolve there', async () => {
+  const p = await aProject();
+  await p.link();
+  const cli = localStudio('cli', 'CLI');
+  await p.review.addProject({ client: 'acme' }, cli, { slug: 'refresh', name: 'Refresh' });
+  const mine = await p.review.add(scope, cli, { body: 'Spacing off', anchor: anchor('sample-list') });
+  await p.review.add({ client: 'acme', project: 'refresh' }, cli, {
+    body: 'Not this one',
+    anchor: anchor('sample-list'),
+  });
+  const flags = { all: false, local: false };
+  const summary = await comments({ positionals: ['summary'], flags }, p.deps);
+  assert.equal(summary.store, 'studio');
+  assert.deepEqual(summary.prototypes, {
+    'sample-list': { open: 1, resolved: 0, internal: 1, client: 0 },
+  });
+  const resolved = await comments({ positionals: ['resolve', mine.id], flags }, p.deps);
+  assert.deepEqual(resolved.comment, { id: mine.id, status: 'resolved' });
+  const after = await p.review.allComments({ client: 'acme', project: 'refresh' }, cli);
+  assert.equal(after[0].status, 'open');
+});
+
+test('the pre-flight’s gate step checks the studio link', async () => {
+  const p = await aProject();
+  assert.equal(await studioGate(p.deps), null);
+  await p.link();
+  const ok = await studioGate(p.deps);
+  assert.equal(ok?.ok, true);
+  assert.deepEqual(ok?.detail, {
+    studio: 'north',
+    client: 'acme',
+    project: 'rebrand',
+    address: 'https://acme.example.com/rebrand/',
+  });
+  p.deps.files = () => {
+    throw Object.assign(new Error('No BLOB_READ_WRITE_TOKEN in the studio’s .env.'), {
+      detail: { fix: 'design-hub studio link --dir <dir> reads it back.' },
+    });
+  };
+  const noToken = await studioGate(p.deps);
+  assert.equal(noToken?.ok, false);
+  assert.match(String(noToken?.fix), /studio link/);
+  writeFileSync(join(p.root, LINK_FILE), '{"studio":"north"}');
+  const bad = await studioGate(p.deps);
+  assert.equal(bad?.ok, false);
+  assert.match(String(bad?.detail), /is not a studio link/);
+});

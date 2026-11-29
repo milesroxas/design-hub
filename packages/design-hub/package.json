@@ -28,10 +28,6 @@
       "types": "./dist/vercel/index.d.ts",
       "default": "./dist/vercel/index.js"
     },
-    "./studio": {
-      "types": "./dist/server/seed.d.ts",
-      "default": "./dist/server/seed.js"
-    },
     "./core/*": {
       "types": "./dist/core/*.d.ts",
       "default": "./dist/core/*.js"

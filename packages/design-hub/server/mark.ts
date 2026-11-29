@@ -6,10 +6,10 @@
 // with the studio's id (studio.json `id`), once and atomically, before it
 // writes anything else to it, and only when it holds no studio's data; and
 // every other way into a studio's store from its folder checks the mark
-// before it acts: the studio and client commands (openReview in
-// scripts/lib/studio-deps.ts), the review commands run in a studio folder
-// (cliReview in scripts/lib/review.ts) and the folder's seed (seed.ts). Here,
-// in server/, so the seed reaches the same check the commands do.
+// before it acts: the studio, client and project commands, and share,
+// people and comments in a linked project (openReview in
+// scripts/lib/studio-deps.ts), and the review commands run in a studio
+// folder (siteReview in scripts/lib/review.ts).
 import { join } from 'node:path';
 import { type KV, keyOf } from '../core/review/store.ts';
 

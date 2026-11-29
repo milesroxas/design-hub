@@ -10,6 +10,7 @@ const acme: Client = {
   access: null,
   createdAt: '',
   archivedAt: null,
+  provenAt: null,
 };
 
 test('a host’s answer is kept for 60 seconds, an unknown one too, and a failed lookup never', async () => {

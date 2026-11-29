@@ -8,10 +8,12 @@
 // this studio's (server/mark.ts).
 import { spawnSync } from 'node:child_process';
 import type { Files } from '../../core/files.ts';
-import { createReview, type Review } from '../../core/review/service.ts';
+import type { Client } from '../../core/review/model.ts';
+import { createReview, type Review, ReviewError } from '../../core/review/service.ts';
 import type { KV } from '../../core/review/store.ts';
 import { blobFiles } from '../../server/blob.ts';
 import { readEnv } from '../../server/env.ts';
+import { localStudio } from '../../server/local.ts';
 import { mustBeOwnDatabase } from '../../server/mark.ts';
 import { storeConfig, upstashKV } from '../../server/upstash.ts';
 import { CliError } from './cli.ts';
@@ -89,3 +91,10 @@ export async function openReview(deps: StudioDeps, studio: Studio): Promise<Revi
   await mustBeOwnDatabase(kv, studio);
   return createReview(kv, deps.now ? { now: deps.now } : {});
 }
+
+/** The client's record, or null when the studio has none; a store that does not answer is an error, never "none". */
+export const recordOf = (review: Review, slug: string): Promise<Client | null> =>
+  review.clientRecord({ client: slug }, localStudio('cli', 'CLI')).catch((error: unknown) => {
+    if (error instanceof ReviewError && error.code === 'not_found') return null;
+    throw error;
+  });

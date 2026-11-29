@@ -19,14 +19,14 @@
 // so no resolver is left keeping "no such host" for it. A run that stops part way
 // (a record to add, a certificate still coming) leaves the client waiting for
 // its proof, and the same command run again with the same flags finishes it.
-import { clientPrefix } from '../core/files.ts';
-import { ACCESS, type Client, isStudioClient, STUDIO_CLIENT_SLUG } from '../core/review/model.ts';
-import { type Review, ReviewError } from '../core/review/service.ts';
+import { clearPrefix, clientPrefix } from '../core/files.ts';
+import { ACCESS, type Client, isAdded, isStudioClient, STUDIO_CLIENT_SLUG } from '../core/review/model.ts';
+import { REUSE_SECONDS, type Review } from '../core/review/service.ts';
 import { localStudio } from '../server/local.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
 import type { Dns, Ensured, Released } from './lib/dns.ts';
 import type { Host } from './lib/host.ts';
-import { openReview, realDeps, type StudioDeps } from './lib/studio-deps.ts';
+import { openReview, realDeps, recordOf, type StudioDeps } from './lib/studio-deps.ts';
 import { clientHost, findStudio, type Studio } from './lib/studios.ts';
 
 /** S9: what a per-host or manual record makes public. */
@@ -85,25 +85,21 @@ function needSlug(action: string, slug: string | undefined): string {
   return slug;
 }
 
-/** The client's record, or null when the studio has none; a store that does not answer is an error, never "none". */
-const recordOf = (review: Review, slug: string): Promise<Client | null> =>
-  review.clientRecord({ client: slug }, actor()).catch((error: unknown) => {
-    if (error instanceof ReviewError && error.code === 'not_found') return null;
-    throw error;
-  });
-
 /**
- * The client an earlier run of this add left waiting for its host's proof, or
- * null when the slug and the host are free. Anything else the studio already
- * has is refused early, before any DNS or domain change. Not the claim:
- * addClient makes that.
+ * The client an earlier run of this add left still being added (a record
+ * not yet marked proven, isAdded), or null when the slug and the host are
+ * free. Anything else the studio already has is refused early, before any
+ * DNS or domain change. Not the claim: addClient makes that.
  */
-async function free({ review, flags }: Ctx, slug: string, host: string): Promise<Client | null> {
+async function free({ review, flags, studio }: Ctx, slug: string, host: string): Promise<Client | null> {
   const existing = await recordOf(review, slug);
-  const waiting =
-    existing?.host === host &&
-    existing.archivedAt === null &&
-    (await review.proofPending({ client: slug }, actor()));
+  const waiting = existing?.host === host && existing.archivedAt === null && !isAdded(existing);
+  // An add that stopped inside addClient left the record without the host's entry, so the site never
+  // answers the host's proof, and a run again cannot finish it: only an archive frees the slug and host.
+  if (existing && waiting && (await review.clientOfHost(host))?.slug !== slug)
+    throw new CliError(`Client ${slug} was left part way through being added, before its host was set up.`, {
+      fix: `design-hub client archive ${slug} --studio ${studio.config.slug}, then add it again: the slug and host can be added again ${REUSE_SECONDS / 60} minutes after the archive.`,
+    });
   if (existing && waiting) {
     if (existing.name !== flags.name)
       throw new CliError(`Client ${slug} is waiting for its host under another --name.`, {
@@ -189,9 +185,9 @@ async function served(ctx: Ctx, host: string, ensured: Ensured, stop: string): P
  * Proves, before any link exists, that the client's host is this studio's
  * site: a new proof in the store, whose answer the host must send back for
  * its ask. Only the gate reading this store has it, so a host that another
- * server answers fails, whatever that server sends. The proof starts before
- * the host is served, so a run that stops on the way is one the same command
- * finishes.
+ * server answers fails, whatever that server sends. Answered, the client is
+ * marked proven (endProof), and only then is it added. A run that stops on
+ * the way leaves it unmarked, which the same command finishes.
  */
 async function prove(ctx: Ctx, host: Host, client: Client, ensured: Ensured): Promise<void> {
   const { review } = ctx;
@@ -199,7 +195,10 @@ async function prove(ctx: Ctx, host: Host, client: Client, ensured: Ensured): Pr
   const proof = await review.startProof(scope, actor());
   const stop = `To drop it instead: design-hub client archive ${client.slug} --studio ${ctx.studio.config.slug}.`;
   await served(ctx, client.host, ensured, stop);
-  if (await host.reaches(client.host, proof)) return review.endProof(scope, actor());
+  if (await host.reaches(client.host, proof)) {
+    await review.endProof(scope, actor());
+    return;
+  }
   throw new CliError(`${client.host} does not answer from the studio site yet; no sign-in link was made.`, {
     ...(typeof ensured === 'object' ? { record: ensured.record } : {}),
     fix:
@@ -223,6 +222,12 @@ async function add(ctx: Ctx) {
   // The client goes in before the host is asked anything, so the gate never keeps the host as unknown
   // (server/hosts.ts) and the links open at once; nobody can sign in until the proof passes.
   const client = waiting ?? (await review.addClient(actor(), { slug, host: name, name: flags.name }));
+  // Its files start clean too, now the slug is its own: whatever a share that raced an archive of an
+  // earlier client of the slug left. Again on a run that finishes one, in case the last stopped first;
+  // but only while the client is still not added, read again now: another run may have finished it
+  // while this one waited on the host, and its projects' builds are live.
+  const current = await recordOf(review, slug);
+  if (current && !isAdded(current)) await clearPrefix(deps.files(studio), clientPrefix(slug));
   await prove(ctx, host, client, dns);
   const at = (token: string) => `https://${client.host}/invite/${token}`;
   try {
@@ -293,9 +298,7 @@ async function archive(ctx: Ctx) {
   // leaves the client readable; the record stays, archived, until they are done, so a run again
   // still knows the host and each step finds what is left.
   const archived = await review.archiveClient(scope, actor());
-  const files = deps.files(studio);
-  const paths = await files.list(clientPrefix(slug));
-  for (let i = 0; i < paths.length; i += 1000) await files.remove(paths.slice(i, i + 1000));
+  const files = await clearPrefix(deps.files(studio), clientPrefix(slug));
   const record = archived?.client ?? null;
   const wildcard = studio.config.dns.mode === 'wildcard';
   // Another client's host, or one a live client's record names, is never taken off.
@@ -314,7 +317,7 @@ async function archive(ctx: Ctx) {
     client: slug,
     host: record?.host ?? null,
     domain,
-    files: paths.length,
+    files,
     ...(dns ? { dns } : {}),
   };
 }

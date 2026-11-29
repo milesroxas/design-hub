@@ -18,6 +18,7 @@ import * as elyxCommand from './elyx.ts';
 import { type OnDisk, prototypes } from './lib/catalog.ts';
 import type { Args, CommandSpec } from './lib/cli.ts';
 import { judge } from './lib/judge.ts';
+import { addressOf, openLinked, type ProjectDeps, readLink, realProjectDeps } from './lib/linked.ts';
 import { NOULS } from './lib/rules.ts';
 import { gateEnvMissing } from './lib/vercel.ts';
 
@@ -194,7 +195,34 @@ function elyx(): Step {
   }
 }
 
-function gate(): Step {
+/**
+ * In a project linked to a studio: the studio agrees with the link (its
+ * database, the client, the project) and its file store's token is in the
+ * studio folder, so a share can go up. Null in a project with no link.
+ */
+export async function studioGate(deps: ProjectDeps): Promise<Step | null> {
+  try {
+    const link = readLink(deps.root);
+    if (!link) return null;
+    const { studio, client } = await openLinked(deps, link);
+    deps.files(studio);
+    const { project } = link;
+    const address = addressOf(client, project);
+    return { step: 'gate', ok: true, detail: { studio: link.studio, client: client.slug, project, address } };
+  } catch (error) {
+    const fix = (error as { detail?: { fix?: unknown } }).detail?.fix;
+    return {
+      step: 'gate',
+      ok: false,
+      detail: error instanceof Error ? error.message : String(error),
+      fix: typeof fix === 'string' ? fix : 'Check the studio this project is linked to, then run this again.',
+    };
+  }
+}
+
+async function gate(deps: ProjectDeps): Promise<Step> {
+  const linked = await studioGate(deps);
+  if (linked) return linked;
   if (!existsSync(join(ROOT, '.vercel', 'project.json')))
     return {
       step: 'gate',
@@ -241,7 +269,7 @@ function allowContacts(values: string[]): Set<string> {
   return allow;
 }
 
-export async function main({ flags }: Args<typeof spec>) {
+export async function main({ flags }: Args<typeof spec>, deps: ProjectDeps = realProjectDeps()) {
   const skip = new Set(flags.skip);
   const all = prototypes();
   const allow = allowContacts(flags['allow-contact']);
@@ -262,7 +290,7 @@ export async function main({ flags }: Args<typeof spec>) {
     guides: () => guides(all),
     states: () => states(all),
     contacts: () => contacts(all, allow),
-    gate,
+    gate: () => gate(deps),
     secrets,
   };
   const steps: Step[] = [];

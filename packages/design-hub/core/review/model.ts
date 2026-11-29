@@ -111,7 +111,9 @@ export const STUDIO_CLIENT_SLUG = 'slug: kebab-case, and not studio, www, api or
  * A client of the studio: one host (`<client>.<apex>`, or a codename below
  * the apex), every project of it, its Client people. An archived client's
  * host is the plain 404. `access` is its default access length, unused until
- * clients set one.
+ * clients set one. `provenAt` is when its host proved it is this studio's
+ * site (endProof in service.ts); until then the client is still being added
+ * (isAdded).
  */
 export type Client = {
   slug: string;
@@ -120,7 +122,16 @@ export type Client = {
   access: Access | null;
   createdAt: string;
   archivedAt: string | null;
+  provenAt: string | null;
 };
+
+/**
+ * Whether a client has finished being added: its host has proved it is this
+ * studio's site. A record with no such mark is still being added, whatever
+ * became of its proof, so nothing of a project and no sign-in link goes to
+ * its host, and `client add` with the same flags finishes it.
+ */
+export const isAdded = (client: Client): boolean => client.provenAt !== null;
 
 /** A project of one client, served at `/<slug>/` on its host from the build `build` points at, or not at all while it is null. */
 export type Project = { slug: string; client: string; name: string; build: string | null; createdAt: string };
@@ -312,7 +323,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 export function readClient(json: string | null): Client | null {
   const c = safeJson(json);
   if (!isRecord(c) || !isClientSlug(c.slug) || typeof c.host !== 'string' || !isText(c.name)) return null;
-  if (!isText(c.createdAt) || !isTextOrNull(c.archivedAt)) return null;
+  if (!isText(c.createdAt) || !isTextOrNull(c.archivedAt) || !isTextOrNull(c.provenAt)) return null;
   return c as Client;
 }
 

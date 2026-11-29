@@ -414,6 +414,7 @@ test('a client’s hub lists its projects with a build, by slug and name; a proj
   await review.addClient(studio, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
   await review.addProject(acme, studio, { slug: 'rebrand', name: 'Rebrand' });
   await review.addProject(acme, studio, { slug: 'draft', name: 'Draft' });
+  await review.startBuild({ client: 'acme', project: 'rebrand' }, studio, 'a'.repeat(16));
   await review.setBuild({ client: 'acme', project: 'rebrand' }, studio, 'a'.repeat(16));
   const inClient = async (r: Request) => {
     const res = await handleReview(r, { review, actor: studio, scope: acme });
@@ -488,6 +489,7 @@ test('a studio’s review function takes its scope from the host, and the projec
       status: 404,
       body: { error: 'Not found.' },
     });
+    await deployed.startBuild({ client: 'acme', project: 'rebrand' }, studio, 'acmebuild0000001');
     await deployed.setBuild({ client: 'acme', project: 'rebrand' }, studio, 'acmebuild0000001');
     assert.equal((await ask('acme.studio.test', 'op=prototypes&project=rebrand')).status, 200);
     assert.equal((await ask('acme.studio.test', 'op=prototypes')).status, 404);

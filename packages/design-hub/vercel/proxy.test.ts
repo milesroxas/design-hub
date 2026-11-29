@@ -721,7 +721,9 @@ async function twoClients(site: ReturnType<typeof studioSite>) {
   await put(REBRAND, BUILD_A, '_p/secret-plan/entry.js', 'secret');
   await put(LAUNCH, BUILD_B, 'index.html', 'bravo page');
   await put(LAUNCH, BUILD_B, 'assets/app.js', 'bravo app');
+  await r.startBuild(REBRAND, root, BUILD_A);
   await r.setBuild(REBRAND, root, BUILD_A);
+  await r.startBuild(LAUNCH, root, BUILD_B);
   await r.setBuild(LAUNCH, root, BUILD_B);
   await r.setAudience(REBRAND, root, 'open-plan', 'client');
 }
@@ -846,6 +848,7 @@ test('studio: a project with no build answers its review API as an unknown proje
     );
   }
   // Once its pointer is set, the same path answers.
+  await review().startBuild({ client: 'acme', project: 'draft' }, root, BUILD_A);
   await review().setBuild({ client: 'acme', project: 'draft' }, root, BUILD_A);
   const { cookie } = await signInAt(site, ACME, 'acme');
   assert.equal((await site.through(at(ACME, '/draft/api/review?op=me', { cookie }))).status, 200);
@@ -1080,6 +1083,7 @@ test('studio: a slug archived and added again refuses every token from before, f
   clock += 3000;
   await review().addClient(root, { slug: 'acme', host: ACME, name: 'Acme' });
   await review().addProject({ client: 'acme' }, root, { slug: 'rebrand', name: 'Rebrand' });
+  await review().startBuild(REBRAND, root, BUILD_A);
   await review().setBuild(REBRAND, root, BUILD_A);
   // At the first moment the slug comes back, and a minute on, well inside the session's five minutes:
   // the tokens are still fresh, and never see the new client.

@@ -57,6 +57,7 @@ export const SCRIPTS: Record<string, string> = {
   preflight: 'design-hub preflight',
   signin: 'design-hub signin',
   share: 'design-hub share',
+  project: 'design-hub project',
   comments: 'design-hub comments',
   people: 'design-hub people',
   calibrate: 'design-hub calibrate',
