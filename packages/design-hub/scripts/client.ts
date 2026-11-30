@@ -29,7 +29,7 @@ import { localStudio } from '../server/local.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
 import { type Ensured, pointHost, type Released, waitServed } from './lib/dns.ts';
 import type { Host } from './lib/host.ts';
-import { openReview, realDeps, recordOf, type StudioDeps } from './lib/studio-deps.ts';
+import { openFiles, openReview, realDeps, recordOf, type StudioDeps } from './lib/studio-deps.ts';
 import { clientHost, findStudio, type Studio, studioHost } from './lib/studios.ts';
 
 /** S9: what a per-host or manual record makes public. */
@@ -189,7 +189,7 @@ async function add(ctx: Ctx) {
   // but only while the client is still not added, read again now: another run may have finished it
   // while this one waited on the host, and its projects' builds are live.
   const current = await recordOf(review, slug);
-  if (current && !isAdded(current)) await clearPrefix(deps.files(studio), clientPrefix(slug));
+  if (current && !isAdded(current)) await clearPrefix(await openFiles(deps, studio), clientPrefix(slug));
   await prove(ctx, host, client, dns);
   const at = (token: string) => `https://${client.host}/invite/${token}`;
   try {
@@ -256,7 +256,7 @@ async function archive(ctx: Ctx) {
   // leaves the client readable; the record stays, archived, until they are done, so a run again
   // still knows the host and each step finds what is left.
   const archived = await review.archiveClient(scope, actor());
-  const files = await clearPrefix(deps.files(studio), clientPrefix(slug));
+  const files = await clearPrefix(await openFiles(deps, studio), clientPrefix(slug));
   const record = archived?.client ?? null;
   const wildcard = studio.config.dns.mode === 'wildcard';
   // Another client's host, or one a live client's record names, is never taken off.

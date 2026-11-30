@@ -54,7 +54,8 @@ pnpm studio create --dir <folder outside any project> --slug <studio> --apex <do
 - `--dns cloudflare`: one record per client through Cloudflare's API. Pass `--cloudflare-token-file <file>` holding a token with DNS edit on the zone, never the token itself.
 - `--dns manual`: `client add` prints the record for the owner to add.
 - With `cloudflare` or `manual`, each client's address is public in certificate logs from the moment it is added. To keep a client's name out of them, add it with `--host <codename>`.
-- The first time on a team it can stop on the Upstash terms. Send the owner the message in its `fix` as written, then run it again when they say it is done.
+- `--kv upstash` (the default) makes a free Upstash for Redis database. `--kv postgres` makes a free Neon Postgres database, or with `--database <name>` connects a Postgres database the team already has on Vercel (Neon or Supabase). Ask the owner which only if they named Postgres; the choice is kept in `studio.json` and never changes.
+- The first time on a team it can stop on the Upstash or Neon terms. Send the owner the message in its `fix` as written, then run it again when they say it is done.
 
 It makes the folder, sets up the site on the team with its own database and file store, deploys it, adds `studio.<apex>` and lists it on this machine. The owner is its first Studio person. `link` is the owner's sign-in link on `studio.<apex>`, printed once, by the run that first finds the host answering: send it to the owner only. Until then `studioHost.state` is `waiting` with a `fix`, and `pnpm studio deploy --studio <slug>` prints the link once the host answers. Commit the folder to a private repo if the owner wants it on another machine; its `.env` stays out of git.
 

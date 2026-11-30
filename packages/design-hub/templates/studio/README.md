@@ -55,6 +55,15 @@ design-hub people add --name "<name>"                                           
   `client add` prints the record to add, then is run again. With either of the
   last two a client's host is public in certificate logs: `--host <codename>`
   keeps its name out.
+- **The database.** Upstash for Redis (`--kv upstash`, the default) or
+  Postgres (`--kv postgres`): a new Neon database on its free plan, or any
+  Postgres the team has on Vercel (Neon, Supabase) with `--database <name>`.
+  The site finds it from its env: `KV_REST_API_URL` and `KV_REST_API_TOKEN`
+  for Upstash, `DATABASE_URL` or `POSTGRES_URL` for Postgres. If both kinds
+  are set, the site says it is not set up and every command stops: remove
+  the one the studio does not use. Postgres keeps everything in one table,
+  `design_hub_kv`, which `studio create` and `studio deploy` make. The table
+  is closed to every role but its owner, so a Supabase anon key reads nothing.
 - **One database per studio.** `studio create` marks the studio's database
   with the id in `studio.json`, and refuses one that is another studio's or
   already holds a studio's data, before writing to it; refused, it takes the
@@ -64,6 +73,10 @@ design-hub people add --name "<name>"                                           
   not run in this folder: it acts for a linked project's client. Never
   connect one database to two studios (`--database` names one no studio
   uses).
+- **One file store per studio.** `studio create` marks the file store with
+  the same id (`studio/id.txt`), and refuses one another studio marked.
+  `share`, `client add` and `client archive` check it before they write or
+  remove a file; a store from before the mark gets it on first use.
 - **Shares.** `share` builds the project at `/<project>/`, uploads every file
   (dotfiles skipped) under a new random build id, and only then points the
   project at it, so a half-finished upload is never served; one that fails is

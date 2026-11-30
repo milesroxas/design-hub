@@ -5,11 +5,11 @@ import { can } from '../core/review/policy.ts';
 import { createReview, REUSE_SECONDS, type Review } from '../core/review/service.ts';
 import { type KV, keyOf, memoryKV } from '../core/review/store.ts';
 import { actorFrom, handleReview, studioHandler } from './api.ts';
-import { fakeUpstash } from './fake-upstash.ts';
 import { hostCache } from './hosts.ts';
 import { LOCAL_SCOPE } from './local.ts';
 import { issuePersonToken, PERSON_COOKIE } from './session.ts';
-import { upstashKV } from './upstash.ts';
+import { fakeUpstash } from './stores/fake-upstash.ts';
+import { upstashKV } from './stores/upstash.ts';
 
 /** The handler runs in whatever scope its adapter gives it; these tests give it the dev server's. */
 const S = LOCAL_SCOPE;

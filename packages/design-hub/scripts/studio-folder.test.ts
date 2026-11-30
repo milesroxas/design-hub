@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { keyOf } from '../core/review/store.ts';
-import { fakeUpstash } from '../server/fake-upstash.ts';
+import { fakeUpstash } from '../server/stores/fake-upstash.ts';
 
 const tmp = (name: string) => realpathSync(mkdtempSync(join(tmpdir(), `${name}-`)));
 const dir = join(tmp('parent'), 'south');
@@ -31,7 +31,7 @@ globalThis.fetch = (async (url: string, init?: RequestInit) => {
 const { readEnv, removeEnv, writeEnv } = await import('../server/env.ts');
 const { localStudio } = await import('../server/local.ts');
 const { claimDatabase } = await import('../server/mark.ts');
-const { storeConfig, upstashKV } = await import('../server/upstash.ts');
+const { storeConfig, upstashKV } = await import('../server/stores/upstash.ts');
 const { createReview } = await import('../core/review/service.ts');
 const { fakeDeps } = await import('./lib/fake-host.ts');
 const { readStudio } = await import('./lib/studios.ts');
@@ -53,7 +53,7 @@ function south() {
   // The site's gate reads the database the folder names, so the studio host's proof is answered from it.
   f.fake.gate = async (_host, ask) =>
     createReview(f.deps.store({ dir } as Parameters<typeof f.deps.store>[0])).studioProofAnswer(ask);
-  f.fake.host.provisionDatabase = async (name) => {
+  f.fake.host.provisionDatabase = async (_kind, name) => {
     f.fake.calls.push(`provisionDatabase ${name}`);
     if (f.fake.env.has('KV_REST_API_URL')) return 'kept';
     f.fake.env.set('KV_REST_API_URL', URLS[name as keyof typeof URLS]);

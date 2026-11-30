@@ -1,15 +1,42 @@
 // The KV conformance suite: what the review service needs of any store,
 // run on every adapter. A new adapter passes this before anything runs on it.
+// Postgres runs on the embedded one (its own SQL, no server), and also on a
+// real server through the driver when DESIGN_HUB_TEST_POSTGRES holds a
+// connection string: each test on a table of its own, named for this run,
+// dropped at the end, so a run never touches a studio's rows.
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { type KV, memoryKV } from '../core/review/store.ts';
+import { randomBytes } from 'node:crypto';
+import { after, test } from 'node:test';
+import { type KV, memoryKV } from '../../core/review/store.ts';
 import { fakeUpstash } from './fake-upstash.ts';
+import { deferredKV, pgliteKV } from './pglite.ts';
+import { createTable, driverQuery, postgresKV } from './postgres.ts';
 import { upstashKV } from './upstash.ts';
 
 const ADAPTERS: [string, () => KV][] = [
   ['the memory store', () => memoryKV()],
   ['Upstash (fake)', () => upstashKV({ url: 'https://kv.test', token: 't' }, fakeUpstash())],
+  ['Postgres (embedded)', () => pgliteKV()],
 ];
+
+const REAL = process.env.DESIGN_HUB_TEST_POSTGRES;
+if (REAL) {
+  const query = driverQuery(REAL);
+  const run = randomBytes(4).toString('hex');
+  const made: string[] = [];
+  ADAPTERS.push([
+    'Postgres (DESIGN_HUB_TEST_POSTGRES)',
+    () => {
+      const table = `design_hub_kv_test_${run}_${made.length + 1}`;
+      made.push(table);
+      return deferredKV(createTable(query, table).then(() => postgresKV(query, table)));
+    },
+  ]);
+  after(async () => {
+    for (const table of made) await query(`DROP TABLE IF EXISTS ${table}`, []);
+    await query.end();
+  });
+}
 
 for (const [name, make] of ADAPTERS) {
   test(`${name}: a hash field reads back what was written, and nothing is there before`, async () => {
@@ -70,6 +97,35 @@ for (const [name, make] of ADAPTERS) {
     assert.deepEqual((await Promise.all([kv.hincrby('k', 'n', 1), kv.hincrby('k', 'n', 1)])).sort(), [7, 8]);
     assert.equal(await kv.hget('k', 'n'), '8');
     assert.equal(await kv.hincrby('k', 'other', 2), 2);
+  });
+
+  test(`${name}: of many hsetnx at once on one field, exactly one sets it`, async () => {
+    const kv = make();
+    const won = await Promise.all(Array.from({ length: 12 }, (_, i) => kv.hsetnx('k', 'race', `v${i}`)));
+    assert.equal(won.filter(Boolean).length, 1);
+    assert.equal(await kv.hget('k', 'race'), `v${won.indexOf(true)}`);
+  });
+
+  test(`${name}: many hincrby at once on a field not there yet lose no add`, async () => {
+    const kv = make();
+    const sums = await Promise.all(Array.from({ length: 20 }, () => kv.hincrby('k', 'race', 1)));
+    assert.deepEqual(
+      sums.sort((a, b) => a - b),
+      Array.from({ length: 20 }, (_, i) => i + 1),
+    );
+    assert.equal(await kv.hget('k', 'race'), '20');
+    assert.equal(await kv.hincrby('k', 'race', -25), -5);
+  });
+
+  test(`${name}: of many hdel at once on one field, exactly one removes it`, async () => {
+    const kv = make();
+    await kv.hset('k', 'link', 'v');
+    const removed = await Promise.all(Array.from({ length: 12 }, () => kv.hdel('k', 'link')));
+    assert.equal(
+      removed.reduce((a, b) => a + b, 0),
+      1,
+    );
+    assert.equal(await kv.hget('k', 'link'), null);
   });
 
   test(`${name}: a set holds each member once`, async () => {

@@ -32,8 +32,9 @@ import { basename, join, resolve } from 'node:path';
 import type { Review } from '../core/review/service.ts';
 import { readEnv, removeEnv, writeEnv } from '../server/env.ts';
 import { localStudio } from '../server/local.ts';
-import { claimDatabase, MarkError } from '../server/mark.ts';
+import { claimDatabase, claimFiles, MarkError } from '../server/mark.ts';
 import { PACKAGE, TEMPLATES } from '../server/paths.ts';
+import type { StoreKind } from '../server/stores/index.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
 import { keepingGitignore } from './lib/deploy.ts';
 import { pointHost, waitServed } from './lib/dns.ts';
@@ -46,6 +47,8 @@ import {
   DNS_PROVIDERS,
   type DnsProvider,
   findStudio,
+  hasStore,
+  KV_PROVIDERS,
   MODE_OF,
   readStudio,
   STORE_NAMES,
@@ -111,10 +114,17 @@ export const spec = {
       default: 'iad1',
       description: 'For create: the file store’s region, the site’s function region.',
     },
+    kv: {
+      type: 'string',
+      choices: KV_PROVIDERS,
+      default: 'upstash',
+      description:
+        'For create: the studio’s database. upstash: Upstash for Redis. postgres: Postgres, a new Neon database on its free plan, or with --database any Postgres the team has from the Vercel Marketplace (Neon, Supabase). Kept in studio.json; a rerun must give the same.',
+    },
     database: {
       type: 'string',
       description:
-        'For create: the name of a database (Upstash for Redis) the team already has and no studio uses, connected to the studio in place of a new one. A database serves one studio only: create marks it as this studio’s, and refuses one that is another studio’s or already holds a studio’s data, before writing to it, disconnecting it again and keeping none of its credentials. Absent, a new one is made, only ever on the free plan; a team refused the free plan stops here with nothing bought.',
+        'For create: the name of a database (of the --kv kind) the team already has and no studio uses, connected to the studio in place of a new one. A database serves one studio only: create marks it as this studio’s, and refuses one that is another studio’s or already holds a studio’s data, before writing to it, disconnecting it again and keeping none of its credentials. Absent, a new one is made, only ever on the free plan; a team refused the free plan stops here with nothing bought.',
     },
     package: {
       type: 'string',
@@ -127,7 +137,7 @@ export const spec = {
     },
   },
   output:
-    'create: { ok, studio, dir, folder, list, package, vercel, env: { GATE_SECRET: set | kept, database: created | connected | kept, files: created | kept, pulled }, mark: claimed | kept (the database marked as this studio’s), dns, owner, deployment, removed, studioHost: { host, state: ready | waiting, error?, fix?, record? }, link? (the owner’s, on the studio’s host, the run it first answers), next }. deploy: { ok, studio, package, deployment, removed, studioHost, link? }. The deploy is done whatever studioHost says; while it is waiting, its fix says what to do (a record to add, a certificate still coming) and the next deploy finishes it. package is what the folder’s package.json names for @milesroxas/design-hub. link: { ok, studio, dir, list, env, warnings }',
+    'create: { ok, studio, dir, folder, list, package, vercel, env: { GATE_SECRET: set | kept, database: created | connected | kept, files: created | kept, pulled }, mark: claimed | kept (the database marked as this studio’s), filesMark: claimed | kept (the file store, the same), dns, owner, deployment, removed, studioHost: { host, state: ready | waiting, error?, fix?, record? }, link? (the owner’s, on the studio’s host, the run it first answers), next }. deploy: { ok, studio, package, deployment, removed, studioHost, link? }. The deploy is done whatever studioHost says; while it is waiting, its fix says what to do (a record to add, a certificate still coming) and the next deploy finishes it. package is what the folder’s package.json names for @milesroxas/design-hub. link: { ok, studio, dir, list, env, warnings }',
 } as const satisfies CommandSpec;
 
 type Flags = Args<typeof spec>['flags'];
@@ -149,7 +159,7 @@ function configFrom(flags: Flags): StudioConfig {
     vercel: { team: need(flags.team, 'team', 'create'), project: flags.project ?? flags.slug ?? '' },
     dns: { provider, mode: MODE_OF[provider], zone: flags.zone ?? null },
     owner: null,
-    providers: { kv: 'upstash', files: 'vercel-blob', host: 'vercel' },
+    providers: { kv: (flags.kv ?? 'upstash') as StoreKind, files: 'vercel-blob', host: 'vercel' },
   };
   need(flags.owner, 'owner', 'create');
   const problems = studioProblems(config);
@@ -168,6 +178,7 @@ function sameStudio(kept: StudioConfig, asked: StudioConfig): void {
     ['team', kept.vercel.team, asked.vercel.team],
     ['project', kept.vercel.project, asked.vercel.project],
     ['dns', kept.dns.provider, asked.dns.provider],
+    ['kv', kept.providers.kv, asked.providers.kv],
   ];
   const differs = pairs.filter(([, a, b]) => a !== b).map(([flag]) => flag);
   if (differs.length)
@@ -289,14 +300,21 @@ function tokenFrom(file: string | undefined): string | null {
   return token;
 }
 
-/** The store and file credentials the CLI needs, read back from Production into .env where missing. */
-async function pullMissing(dir: string, host: Host): Promise<string[]> {
+/**
+ * The store and file credentials the CLI needs, read back from Production
+ * into .env where missing: the database's names of the studio's kind (for
+ * Postgres, whichever of DATABASE_URL and POSTGRES_URL the site has) and the
+ * file store's token.
+ */
+async function pullMissing(dir: string, host: Host, kind: StoreKind): Promise<string[]> {
   const env = readEnv(dir);
-  const missing = [...STORE_NAMES, BLOB_NAME].filter((n) => !env[n]);
+  const store = hasStore(kind, (n) => !!env[n]) ? [] : STORE_NAMES[kind].filter((n) => !env[n]);
+  const missing = [...store, ...(env[BLOB_NAME] ? [] : [BLOB_NAME])];
   if (!missing.length) return [];
   const values = await host.pullEnv(missing);
   writeEnv(dir, values);
-  const still = missing.filter((n) => !values[n]);
+  const now = { ...env, ...values };
+  const still = [...(hasStore(kind, (n) => !!now[n]) ? [] : store), ...(now[BLOB_NAME] ? [] : [BLOB_NAME])];
   if (still.length)
     throw new CliError(`Could not read ${still.join(', ')} back from the studio's Production env.`, {
       fix: 'Copy them from the store’s page on Vercel into the studio’s .env, then run this again.',
@@ -350,12 +368,13 @@ async function claimOrLetGo(
   studio: Studio,
   connected: string | null,
 ): Promise<'claimed' | 'kept'> {
+  const kind = studio.config.providers.kv;
   try {
     return await claimDatabase(deps.store(studio), studio);
   } catch (error) {
     if (!(error instanceof MarkError)) throw error;
-    removeEnv(studio.dir, STORE_NAMES);
-    const gone = connected !== null && (await host.disconnectDatabase(connected));
+    removeEnv(studio.dir, STORE_NAMES[kind]);
+    const gone = connected !== null && (await host.disconnectDatabase(kind, connected));
     const { dir, config } = studio;
     const rerun = `then run design-hub studio create again in ${dir} with the same flags, without --database (a new free one) or with --database <a database no studio uses>.`;
     throw new CliError(error.message, {
@@ -458,16 +477,21 @@ async function create(flags: Flags, deps: StudioDeps) {
   const pkg = installAndBuild(dir, deps);
   const host = deps.host(dir, config);
   const link = await keepingGitignore(dir, () => host.link(true));
+  const kind = config.providers.kv;
   const env = {
     GATE_SECRET: await gateSecret(dir, host),
-    database: await host.provisionDatabase(flags.database),
+    database: await host.provisionDatabase(kind, flags.database),
     files: await host.provisionFiles(flags.region),
-    pulled: await pullMissing(dir, host),
+    pulled: await pullMissing(dir, host, kind),
   };
   const studio = { dir, config };
+  // Postgres's table, made here and only here, never by a visitor's request.
+  await deps.prepareStore(studio);
   // Before anything is written to the database: it serves this studio only, or nothing goes on.
   const connected = env.database === 'connected' ? (flags.database ?? null) : null;
   const mark = await claimOrLetGo(deps, host, studio, connected);
+  // The file store too: one marked as another studio's is refused before a file is written.
+  const filesMark = await claimFiles(deps.files(studio), studio);
   const dns = { provider: config.dns.provider, mode: config.dns.mode } as Record<string, string>;
   if (config.dns.mode === 'wildcard') dns.wildcard = await wildcard(host, config.apex);
   const review = await openReview(deps, studio);
@@ -490,6 +514,7 @@ async function create(flags: Flags, deps: StudioDeps) {
     vercel: { team: config.vercel.team, project: config.vercel.project, link },
     env,
     mark,
+    filesMark,
     dns,
     owner: config.owner,
     ...deployed,
@@ -505,6 +530,8 @@ async function deploy(flags: Flags, deps: StudioDeps) {
   if (tgz) namePackage(dir, tgz);
   const pkg = installAndBuild(dir, deps);
   const studio = { dir, config };
+  // A Postgres studio's table, made or closed to other roles again, so an upgrade applies what a newer package needs.
+  if (config.providers.kv === 'postgres') await deps.prepareStore(studio);
   const host = deps.host(dir, config);
   const deployed = await deployAlone(host);
   // For a studio made before it had one, the owner's first link on the studio's host comes the run it answers.
@@ -528,7 +555,7 @@ async function link(flags: Flags, deps: StudioDeps) {
   // folder can hold a full .env and no link, and a deploy follows the link.
   const host = deps.host(dir, config);
   await keepingGitignore(dir, () => host.link(false));
-  const pulled = await pullMissing(dir, host);
+  const pulled = await pullMissing(dir, host, config.providers.kv);
   const warnings =
     config.dns.provider === 'cloudflare' && !readEnv(dir)[CLOUDFLARE_NAME]
       ? [

@@ -27,11 +27,21 @@ const sign = (message: string) => createHmac('sha256', gate.secret).update(messa
 test('the gate’s keys are the secret and the store it signs to; a short secret fails closed', () => {
   assert.equal(readGate({}), null);
   assert.equal(readGate({ GATE_SECRET: 'short' }), null);
-  assert.deepEqual(readGate({ GATE_SECRET: 's'.repeat(32), KV_REST_API_URL: `${SITE}/` }), {
-    secret: 's'.repeat(32),
+  const secret = 's'.repeat(32);
+  assert.deepEqual(readGate({ GATE_SECRET: secret, KV_REST_API_URL: `${SITE}/`, KV_REST_API_TOKEN: 't' }), {
+    secret,
     site: SITE,
   });
-  assert.equal(readGate({ GATE_SECRET: 's'.repeat(32), UPSTASH_REDIS_REST_URL: SITE })?.site, SITE);
+  const upstash = { UPSTASH_REDIS_REST_URL: SITE, UPSTASH_REDIS_REST_TOKEN: 't' };
+  assert.equal(readGate({ GATE_SECRET: secret, ...upstash })?.site, SITE);
+  // Postgres: the host, port and database, never the password.
+  const pg = readGate({ GATE_SECRET: secret, DATABASE_URL: 'postgres://u:pw@db.test/hub?sslmode=require' });
+  assert.equal(pg?.site, 'postgres://db.test:5432/hub');
+  // Two stores named: no site, so no token verifies until one is removed.
+  assert.equal(
+    readGate({ GATE_SECRET: secret, ...upstash, DATABASE_URL: 'postgres://db.test/hub' })?.site,
+    '',
+  );
 });
 
 test('a person token names its person, epoch, kind, client and when the store last said yes, and nothing forged verifies', async () => {

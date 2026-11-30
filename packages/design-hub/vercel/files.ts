@@ -8,7 +8,6 @@
 import { type Files, filePath, type StoredFile } from '../core/files.ts';
 import type { Scope } from '../core/review/model.ts';
 import { blobFiles } from '../server/blob.ts';
-import { type HostLookup, hostCache } from '../server/hosts.ts';
 import {
   admit,
   type Ctx,
@@ -19,7 +18,8 @@ import {
   plain,
   refuse,
   storeDown,
-} from './proxy.ts';
+} from '../server/gate.ts';
+import { type HostLookup, hostCache } from '../server/hosts.ts';
 
 export type FilesOptions = {
   /** The file store; the studio's private Vercel Blob store when not given. */

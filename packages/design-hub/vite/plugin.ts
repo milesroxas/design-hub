@@ -13,8 +13,8 @@ import { build, type InlineConfig, type Plugin, type PluginOption, searchForWork
 import { isProjectSlug, STUDIO_DIR, STUDIO_PAGE } from '../core/prototype.ts';
 import { devReview } from '../server/dev.ts';
 import { devPort, readEnv } from '../server/env.ts';
+import { GATE_FONT, gatePreview } from '../server/gate.ts';
 import { PACKAGE, PACKAGE_KIT, SHELL } from '../server/paths.ts';
-import { GATE_FONT, gatePreview } from '../vercel/proxy.ts';
 import { kitResolver } from './kit.ts';
 import { lapse } from './lapse.ts';
 import { markdownDocs } from './markdown.ts';

@@ -6,6 +6,7 @@
 // schema, so an agent discovers the commands without reading their source.
 import { parseArgs } from 'node:util';
 import { MarkError } from '../../server/mark.ts';
+import { closeStores } from '../../server/stores/index.ts';
 
 export type Flag =
   | { type: 'string'; description: string; required?: boolean; default?: string; choices?: readonly string[] }
@@ -135,5 +136,8 @@ export async function runCommand<S extends CommandSpec>(
           : {};
     print({ ok: false, error: error instanceof Error ? error.message : String(error), ...detail });
     process.exitCode = 1;
+  } finally {
+    // A Postgres store's idle connections would keep the process up after its one JSON object.
+    await closeStores();
   }
 }

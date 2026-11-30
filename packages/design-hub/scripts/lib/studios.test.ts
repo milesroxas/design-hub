@@ -7,6 +7,7 @@ import {
   addToList,
   clientHost,
   findStudio,
+  hasStore,
   homeDir,
   readStudio,
   type StudioConfig,
@@ -124,4 +125,33 @@ test('a studio slug that names an Object property, such as constructor, is liste
   }
   const fresh = mkdtempSync(join(tmpdir(), 'home-'));
   assert.throws(() => findStudio(fresh, 'constructor', fresh), /No studio constructor/);
+});
+
+test('a studio’s database is upstash or postgres, and a database of one kind is whichever names it has', () => {
+  const north = folder('north');
+  writeStudio(north, {
+    ...config('north'),
+    providers: { kv: 'postgres', files: 'vercel-blob', host: 'vercel' },
+  });
+  assert.equal(readStudio(north).providers.kv, 'postgres');
+  writeFileSync(
+    join(north, 'studio.json'),
+    JSON.stringify({ ...config('north'), providers: { kv: 'mysql', files: 'vercel-blob', host: 'vercel' } }),
+  );
+  assert.throws(
+    () => readStudio(north),
+    (e: Error & { detail?: { problems?: string[] } }) => {
+      assert.deepEqual(e.detail?.problems, ['providers.kv: one of upstash, postgres']);
+      return true;
+    },
+  );
+  const has =
+    (...names: string[]) =>
+    (n: string) =>
+      names.includes(n);
+  assert.equal(hasStore('upstash', has('KV_REST_API_URL', 'KV_REST_API_TOKEN')), true);
+  assert.equal(hasStore('upstash', has('KV_REST_API_URL')), false);
+  assert.equal(hasStore('postgres', has('POSTGRES_URL')), true);
+  assert.equal(hasStore('postgres', has('DATABASE_URL')), true);
+  assert.equal(hasStore('postgres', has('KV_REST_API_URL', 'KV_REST_API_TOKEN')), false);
 });

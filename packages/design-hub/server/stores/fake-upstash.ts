@@ -1,7 +1,7 @@
 /// <reference types="node" />
 // A fetch that answers like Upstash's REST API from memory, for tests that
 // exercise a studio site's code path (its gate and functions) without an account.
-import { memoryKV, type Snapshot } from '../core/review/store.ts';
+import { memoryKV, type Snapshot } from '../../core/review/store.ts';
 
 /** How many keys one SCAN call looks at: few, so a walk takes many calls, some of them finding nothing. */
 const SCAN_PAGE = 2;

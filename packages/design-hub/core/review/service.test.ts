@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { type Anchor, accessEnd, type Comment, type Person, type Scope, threadLabel } from './model.ts';
 import { createReview, REUSE_SECONDS, type Review, ReviewError } from './service.ts';
-import { type KV, keyOf, memoryKV, type Snapshot } from './store.ts';
+import { type KV, keyOf, type Snapshot } from './store.ts';
+import { suiteKV } from './suite-kv.ts';
 
 const anchor: Anchor = {
   prototype: 'sample-list',
@@ -55,7 +56,7 @@ const LIVE = live('acme', 'bravo');
 
 beforeEach(async () => {
   clock = Date.parse('2030-01-01T00:00:00Z');
-  review = createReview(memoryKV(LIVE), {
+  review = createReview(suiteKV(LIVE), {
     now: () => {
       clock += 1000;
       return new Date(clock);
@@ -144,7 +145,7 @@ test('a revoke ends every session and link, and a revoked person gets no new lin
 });
 
 test('a store failure before the claim leaves the link usable', async () => {
-  const kv = memoryKV(LIVE);
+  const kv = suiteKV(LIVE);
   let failPeople = false;
   const flaky: KV = {
     ...kv,
@@ -165,7 +166,7 @@ test('a store failure before the claim leaves the link usable', async () => {
 test('the store never holds a link token in clear', async () => {
   let seen: Snapshot = { hashes: {}, sets: {} };
   const r = createReview(
-    memoryKV(LIVE, (snapshot) => {
+    suiteKV(LIVE, (snapshot) => {
       seen = snapshot;
     }),
   );
@@ -183,7 +184,7 @@ test('the store never holds a link token in clear', async () => {
 
 test('a revoke writes revocation and epoch, never the profile, before it drops their links', async () => {
   const writes: string[] = [];
-  const kv = memoryKV(LIVE);
+  const kv = suiteKV(LIVE);
   const watched: KV = {
     ...kv,
     hset: async (key, field, value) => {
@@ -216,7 +217,7 @@ test('a revoke writes revocation and epoch, never the profile, before it drops t
  * until the test releases it: a real interleaving, not two calls in a row.
  */
 function pausingKV() {
-  const kv = memoryKV(LIVE);
+  const kv = suiteKV(LIVE);
   let arm = false;
   let reached = () => {};
   let release = () => {};
@@ -330,7 +331,7 @@ for (const [what, run] of [
   ['a sign out everywhere', (r: Review, root: Person, id: string) => r.signOutEverywhere(A, root, id)],
 ] as const)
   test(`a link used while ${what} lands signs nobody in`, async () => {
-    const { store, arm, pauses } = pausing(memoryKV(LIVE), {
+    const { store, arm, pauses } = pausing(suiteKV(LIVE), {
       claim: { method: 'hdel', key: keyOf(A, 'links') },
       drop: { method: 'hgetall', key: keyOf(A, 'links') },
     });
@@ -353,7 +354,7 @@ for (const [what, run] of [
   });
 
 test('any revocation record means revoked, and an access end that does not parse means no access', async () => {
-  const kv = memoryKV(LIVE);
+  const kv = suiteKV(LIVE);
   const r = createReview(kv);
   const root = { ...studio, id: 'cli' };
   const a = (await r.addPerson(A, root, { name: 'Rae', team: 'Acme' })).person;
@@ -369,7 +370,7 @@ test('any revocation record means revoked, and an access end that does not parse
 });
 
 test('a profile that is not a well-formed person is no person, and listPeople skips it', async () => {
-  const kv = memoryKV(LIVE);
+  const kv = suiteKV(LIVE);
   const r = createReview(kv);
   const root = { ...studio, id: 'cli' };
   const { person } = await r.addPerson(A, root, { name: 'Rae', team: 'Acme' });
@@ -411,7 +412,7 @@ test('two sign outs everywhere at once both end the earlier sessions', async () 
 });
 
 test('a profile write never carries revocation or epoch', async () => {
-  const kv = memoryKV(LIVE);
+  const kv = suiteKV(LIVE);
   const r = createReview(kv);
   const root = { ...studio, id: 'cli' };
   const { person } = await r.addPerson(A, root, { name: 'Rae', team: 'Acme' });
@@ -543,7 +544,7 @@ test('records under an older key prefix are never read: the unscoped hub3 store 
   );
   const link = JSON.stringify({ person: 'old', expiresAt: '2999-01-01T00:00:00Z' });
   const comment = JSON.stringify({ id: 'x', thread: 'x', audience: 'client', anchor });
-  const kv = memoryKV({
+  const kv = suiteKV({
     hashes: {
       ...LIVE.hashes,
       'hub3:people': { old: JSON.stringify(profile) },
@@ -615,7 +616,7 @@ test('bad input names every problem', async () => {
 
 test('triage runs on add, and a failing triager never loses the comment', async () => {
   const seen: string[][] = [];
-  const triaged = createReview(memoryKV(LIVE), {
+  const triaged = createReview(suiteKV(LIVE), {
     triage: async ({ states }) => {
       seen.push(states);
       return { kind: 'bug', state: states[0] ?? null, by: 'jev', confidence: 0.9 };
@@ -629,7 +630,7 @@ test('triage runs on add, and a failing triager never loses the comment', async 
   });
   assert.deepEqual(seen, [['Empty', 'Real list']]);
   assert.equal(c.triage?.kind, 'bug');
-  const failing = createReview(memoryKV(LIVE), { triage: async () => Promise.reject(new Error('down')) });
+  const failing = createReview(suiteKV(LIVE), { triage: async () => Promise.reject(new Error('down')) });
   await failing.setAudience(A, studio, anchor.prototype, 'client');
   assert.equal((await failing.add(A, client, { body: 'Still saved', anchor })).triage, null);
 });
@@ -795,7 +796,7 @@ test('numbers count per prototype', async () => {
 });
 
 test('the internal count starts past internal threads numbered while the two shared one count', async () => {
-  const kv = memoryKV(LIVE);
+  const kv = suiteKV(LIVE);
   const r = createReview(kv);
   const root = { ...studio, id: 'cli' };
   // Under one shared count: internal 1, client-facing 2, internal 3.
@@ -830,7 +831,7 @@ test('the internal count starts past internal threads numbered while the two sha
 });
 
 test('a stored comment without an audience is internal, and one without a number has none', async () => {
-  const kv = memoryKV(LIVE);
+  const kv = suiteKV(LIVE);
   const r = createReview(kv);
   const root = { ...studio, id: 'cli' };
   const rae = (await r.addPerson(A, root, { name: 'Rae', team: 'Acme' })).person;
@@ -878,7 +879,7 @@ test('a prototype is internal until Studio marks it client-facing, and internal 
 });
 
 test('only client-facing is stored: internal deletes the field, and absent or garbage reads as internal', async () => {
-  const kv = memoryKV(LIVE);
+  const kv = suiteKV(LIVE);
   const own = createReview(kv);
   await own.setAudience(A, studio, 'secret-plan', 'client');
   assert.deepEqual(await kv.hgetall(keyOf(A, 'audiences')), { 'secret-plan': 'client' });
@@ -1011,7 +1012,7 @@ test('a Client acting on a client-facing thread of an internal prototype is told
 
 // Slice 6: what Studio marks on a prototype's dials and variants.
 test('controls: Studio marks a dial either way and a variant on or off, one field each', async () => {
-  const kv = memoryKV(LIVE);
+  const kv = suiteKV(LIVE);
   const own = createReview(kv);
   const mark = (kind: string, id: string, audience: string) =>
     own.setControl(A, studio, { prototype: 'sample-list', kind, id, audience });
@@ -1234,13 +1235,13 @@ const ACTORLESS = [
 
 test('every op of the review service is in the cross-client test or named as having no actor', () => {
   const listed = [...OPS.map(([name]) => name), ...STUDIO_WIDE.map(([name]) => name), ...ACTORLESS].sort();
-  assert.deepEqual(Object.keys(createReview(memoryKV())).sort(), listed);
+  assert.deepEqual(Object.keys(createReview(suiteKV())).sort(), listed);
 });
 
 test('every op from client A’s person on client B’s scope answers as an unknown id does, and changes nothing', async () => {
   let snapshot = '';
   review = createReview(
-    memoryKV(live('acme'), (s) => {
+    suiteKV(live('acme'), (s) => {
       snapshot = JSON.stringify(s);
     }),
   );
@@ -1274,7 +1275,7 @@ const ON_RECORD = new Set(['addClient', 'clientRecord', 'archiveClient', 'forget
 test('every op in a client archived, forgotten or never added answers as an unknown id, and writes nothing', async () => {
   let snapshot = '';
   review = createReview(
-    memoryKV(undefined, (s) => {
+    suiteKV(undefined, (s) => {
       snapshot = JSON.stringify(s);
     }),
   );
@@ -1301,7 +1302,7 @@ test('every op in a client archived, forgotten or never added answers as an unkn
 
 test('a client added over keys an earlier client of its slug left starts clean, every kind of key', async () => {
   let seen: Snapshot = { hashes: {}, sets: {} };
-  const kv = memoryKV(undefined, (s) => {
+  const kv = suiteKV(undefined, (s) => {
     seen = s;
   });
   const r = createReview(kv);
@@ -1373,7 +1374,7 @@ test('a client added over keys an earlier client of its slug left starts clean, 
 });
 
 test('the local store’s client, which has no record, runs every op as before, and no studio may add a client by its name', async () => {
-  const kv = memoryKV();
+  const kv = suiteKV();
   const r = createReview(kv);
   const SITE: Scope = { client: 'site', project: 'site' };
   const ed = (
@@ -1454,7 +1455,7 @@ test('a project’s comments, numbers, marks and audiences are its own, the same
 test('every record lives under its own scope’s keys, and Studio’s under the studio’s', async () => {
   let seen: Snapshot = { hashes: {}, sets: {} };
   review = createReview(
-    memoryKV(undefined, (s) => {
+    suiteKV(undefined, (s) => {
       seen = s;
     }),
   );
@@ -1498,7 +1499,7 @@ test('every record lives under its own scope’s keys, and Studio’s under the 
 });
 
 test('a profile stored at the wrong home is no person: a Client with the studio, Studio with a client', async () => {
-  const kv = memoryKV(LIVE);
+  const kv = suiteKV(LIVE);
   const r = createReview(kv);
   const rae = (await r.addPerson(A, studio, { name: 'Rae', team: 'Acme' })).person;
   const profile = JSON.parse((await kv.hget(keyOf(A, 'people'), rae.id)) ?? '{}');
@@ -1515,7 +1516,7 @@ test('a profile stored at the wrong home is no person: a Client with the studio,
 });
 
 test('a host names its client while the client is live and its records agree; anything else is no client', async () => {
-  review = createReview(memoryKV());
+  review = createReview(suiteKV());
   const acme = await review.addClient(studio, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
   assert.deepEqual(acme, {
     slug: 'acme',
@@ -1531,7 +1532,7 @@ test('a host names its client while the client is live and its records agree; an
   for (const host of ['', 'nope.studio.test', 'studio.test', 'acme.studio.test.evil', 'a b'])
     assert.equal(await review.clientOfHost(host), null, host);
   // A host table entry the client's own record does not agree with, or an archived client, is no client.
-  const kv = memoryKV();
+  const kv = suiteKV();
   const r = createReview(kv);
   await r.addClient(studio, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
   await kv.hset(keyOf('studio', 'hosts'), 'alias.studio.test', 'acme');
@@ -1546,7 +1547,7 @@ test('a host names its client while the client is live and its records agree; an
 });
 
 test('a client is Studio’s to add, with a slug and a host nobody has, and never a name the studio keeps', async () => {
-  review = createReview(memoryKV());
+  review = createReview(suiteKV());
   await review.addClient(studio, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
   await rejects(review.addClient(studio, { slug: 'acme', host: 'other.studio.test', name: 'A' }), 'invalid');
   await rejects(review.addClient(studio, { slug: 'other', host: 'acme.studio.test', name: 'A' }), 'invalid');
@@ -1562,7 +1563,7 @@ test('a client is Studio’s to add, with a slug and a host nobody has, and neve
 });
 
 test('a project is its client’s: listed with a build, opened only from its own client', async () => {
-  review = createReview(memoryKV());
+  review = createReview(suiteKV());
   const acme = { client: 'acme' };
   await rejects(review.addProject(acme, studio, { slug: 'rebrand', name: 'Rebrand' }), 'not_found');
   await review.addClient(studio, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
@@ -1613,7 +1614,7 @@ test('a project is its client’s: listed with a build, opened only from its own
 test('a Client is refused every studio-wide op, and a signed-out caller is unauthorized, with nothing written', async () => {
   let snapshot = '';
   review = createReview(
-    memoryKV(LIVE, (x) => {
+    suiteKV(LIVE, (x) => {
       snapshot = JSON.stringify(x);
     }),
   );
@@ -1698,7 +1699,7 @@ test('the People tab’s default access reads and sets the same value: the clien
 });
 
 test('of two adds at once, one gets the slug and one the host; the other is refused and holds nothing', async () => {
-  review = createReview(memoryKV());
+  review = createReview(suiteKV());
   const make = (slug: string, host: string) => outcome(review.addClient(studio, { slug, host, name: slug }));
   const sameSlug = await Promise.all([make('acme', 'one.studio.test'), make('acme', 'two.studio.test')]);
   assert.equal(sameSlug.filter((o) => 'value' in o).length, 1);
@@ -1720,7 +1721,7 @@ test('of two adds at once, one gets the slug and one the host; the other is refu
 });
 
 test('archiving a client removes every key it has, so the slug and host start clean when added again', async () => {
-  const kv = memoryKV();
+  const kv = suiteKV();
   const tick = () => {
     clock += 1000;
     return new Date(clock);
@@ -1811,7 +1812,7 @@ test('archiving a client removes every key it has, so the slug and host start cl
 });
 
 test('an archive keeps a host another client has, and frees a slug or host whose add stopped part way', async () => {
-  const kv = memoryKV();
+  const kv = suiteKV();
   let now = Date.parse('2030-01-01T00:00:00Z');
   const r = createReview(kv, { now: () => new Date(now) });
   const record = (slug: string, host: string) =>
@@ -1871,7 +1872,7 @@ test('an archive keeps a host another client has, and frees a slug or host whose
 });
 
 test('a host proof is Studio’s to start and end, answers only its own ask in its own client, and keeps no ask', async () => {
-  const kv = memoryKV();
+  const kv = suiteKV();
   const r = createReview(kv);
   await r.addClient(studio, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
   await r.addClient(studio, { slug: 'bravo', host: 'bravo.studio.test', name: 'Bravo' });
@@ -1949,7 +1950,7 @@ for (const lands of ['during the archive', 'after the forget'] as const)
         return new Date(at);
       },
     };
-    const kv = memoryKV();
+    const kv = suiteKV();
     const held = holdingKV(kv);
     const site = createReview(held.kv, deps);
     const cli = createReview(kv, deps);
@@ -1993,7 +1994,7 @@ for (const lands of ['during the archive', 'after the forget'] as const)
 test('a sweep reaches its own scope’s keys only: never acme-two’s, a sibling project’s, the studio’s or the directory’s', async () => {
   let at = Date.parse('2030-01-01T00:00:00Z');
   let seen: Snapshot = { hashes: {}, sets: {} };
-  const kv = memoryKV(undefined, (s) => {
+  const kv = suiteKV(undefined, (s) => {
     seen = s;
   });
   const r = createReview(kv, {
@@ -2078,7 +2079,7 @@ test('a sweep reaches its own scope’s keys only: never acme-two’s, a sibling
 
 test('the local store is never swept: archive and forget of its client change nothing, and a project added in it deletes nothing', async () => {
   let snapshot = '';
-  const kv = memoryKV(undefined, (s) => {
+  const kv = suiteKV(undefined, (s) => {
     snapshot = JSON.stringify(s);
   });
   const r = createReview(kv);
@@ -2104,7 +2105,7 @@ test('the local store is never swept: archive and forget of its client change no
 });
 
 test('a client default set while the client’s record goes is refused, and never lands as the studio’s', async () => {
-  const kv = memoryKV();
+  const kv = suiteKV();
   const r = createReview(kv);
   await r.addClient(studio, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
   // The record is there for the live check, and gone by the time the default is written: a forget landed between.
@@ -2155,7 +2156,7 @@ test('a project points only at a build started for it, never one started before 
 
 /** A store with acme added (its host proven) and bravo still waiting for its host, on a clock a test moves. */
 async function handoffStudio() {
-  const kv = memoryKV();
+  const kv = suiteKV();
   let t = Date.parse('2030-01-01T00:00:00Z');
   const r = createReview(kv, { now: () => new Date(t) });
   const ed = await r.addStudioPerson({ ...studio, id: 'cli' }, { name: 'Ed', team: 'Studio' });

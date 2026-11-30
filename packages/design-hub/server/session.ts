@@ -16,6 +16,7 @@
 import { base64url } from '../core/bytes.ts';
 import { SLUG } from '../core/feature.ts';
 import { PERSON_KINDS, type PersonKind, STUDIO_SITE } from '../core/review/model.ts';
+import { storeSite } from './stores/index.ts';
 
 export const PERSON_COOKIE = '__Host-hub_person';
 const MAX_SESSION_SECONDS = 60 * 60 * 24 * 400;
@@ -23,7 +24,8 @@ const MAX_SESSION_SECONDS = 60 * 60 * 24 * 400;
 export const CHECK_SECONDS = 5 * 60;
 
 /**
- * `site` is the review store's URL. It is signed into every token, so two
+ * `site` is the review store's address: Upstash's URL, or Postgres's host,
+ * port and database with no credential (server/stores/). It is signed into every token, so two
  * studios that share one GATE_SECRET (a copied folder keeps its .env) never
  * accept each other's cookies.
  * `client` is the client of the host the gate answers, or `studio` for the
@@ -49,8 +51,7 @@ export const studioGate = (keys: GateKeys): Gate => ({ ...keys, client: STUDIO_S
 /** The gate's keys, or null when GATE_SECRET is missing or short (the gate then fails closed). */
 export function readGate(env: Record<string, string | undefined>): GateKeys | null {
   const secret = env.GATE_SECRET ?? '';
-  const site = (env.KV_REST_API_URL ?? env.UPSTASH_REDIS_REST_URL ?? '').replace(/\/$/, '');
-  return secret.length >= 32 ? { secret, site } : null;
+  return secret.length >= 32 ? { secret, site: storeSite(env) } : null;
 }
 
 const encoder = new TextEncoder();

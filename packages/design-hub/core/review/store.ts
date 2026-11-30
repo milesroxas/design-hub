@@ -1,6 +1,6 @@
 // The one storage port the review service needs: a few Redis-shaped hash
-// and set operations. Production is Upstash Redis over REST
-// (server/upstash.ts); dev and tests use the in-memory store below, which
+// and set operations. A studio's is Upstash Redis over REST or Postgres
+// (server/stores/); dev and tests use the in-memory store below, which
 // the dev server persists to a file (server/file-kv.ts).
 import { SLUG } from '../feature.ts';
 import { isClientSlug, isProjectSlug } from '../prototype.ts';

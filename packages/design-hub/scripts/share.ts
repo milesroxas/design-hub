@@ -24,6 +24,7 @@ import {
   realProjectDeps,
 } from './lib/linked.ts';
 import { cliActor } from './lib/review.ts';
+import { openFiles } from './lib/studio-deps.ts';
 import * as preflight from './preflight.ts';
 
 export const spec = {
@@ -86,9 +87,9 @@ export async function run({ flags }: Args<typeof spec>, deps: ShareDeps) {
       code: 'not_linked',
       fix: 'design-hub project link --studio <slug> --client <slug> --project <slug>, then share again.',
     });
-  // The studio must agree with the link before anything is built, and its file store's token is the studio folder's.
+  // The studio must agree with the link before anything is built, and its file store must be its own (its mark).
   const { review, scope, client, studio } = await openLinked(deps, link);
-  const files = deps.files(studio);
+  const files = await openFiles(deps, studio);
   const checked = await deps.preflight(flags.skip);
   if (!checked.ok)
     return {

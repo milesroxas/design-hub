@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { type Files, memoryFiles } from '../core/files.ts';
 import { type KV, keyOf, memoryKV } from '../core/review/store.ts';
-import { claimDatabase, type MarkedStudio, mustBeOwnDatabase } from './mark.ts';
+import { claimDatabase, claimFiles, FILES_MARK, type MarkedStudio, mustBeOwnDatabase } from './mark.ts';
 
 const studio = (slug: string, id: string | undefined, owner: string | null = null): MarkedStudio => ({
   dir: `/studios/${slug}`,
@@ -130,4 +131,39 @@ test('a studio made before ids takes back its own database: its owner the only S
     await assert.rejects(claimDatabase(kv, NORTH), refused('database_not_this_studios'), name);
     assert.equal(await mark(kv), null, name);
   }
+});
+
+test('the file store is marked once with the studio’s id, kept for it, and refused to any other studio', async () => {
+  const files = memoryFiles();
+  assert.equal(await claimFiles(files, NORTH), 'claimed');
+  assert.equal(await claimFiles(files, NORTH), 'kept');
+  const text = async () => new Response((await files.get(FILES_MARK))?.body).text();
+  assert.equal(await text(), NORTH.config.id);
+  await assert.rejects(claimFiles(files, SOUTH), (e: Error & { detail?: Record<string, unknown> }) => {
+    assert.match(e.message, /file store in studio south's \.env is another studio's; nothing was changed/);
+    assert.equal(e.detail?.code, 'files_not_this_studios');
+    assert.match(String(e.detail?.fix), /BLOB_READ_WRITE_TOKEN in \/studios\/south\/\.env/);
+    return true;
+  });
+  assert.equal(await text(), NORTH.config.id);
+  // Never under a client's folder, so no share or archive reaches it.
+  assert.equal(FILES_MARK.startsWith('c/'), false);
+  await assert.rejects(claimFiles(memoryFiles(), studio('old', undefined)), /given its id/);
+});
+
+test('two studios marking one empty file store at once: one claims it, the other is refused', async () => {
+  const files = memoryFiles();
+  const [north, south] = await Promise.allSettled([claimFiles(files, NORTH), claimFiles(files, SOUTH)]);
+  const won = [north, south].filter((r) => r.status === 'fulfilled');
+  assert.equal(won.length, 1);
+  assert.equal((won[0] as PromiseFulfilledResult<string>).value, 'claimed');
+  // The same studio twice at once: both hold, one claimed and one kept.
+  const again = memoryFiles();
+  assert.deepEqual((await Promise.all([claimFiles(again, NORTH), claimFiles(again, NORTH)])).sort(), [
+    'claimed',
+    'kept',
+  ]);
+  // A store whose write fails for its own reason says so, and claims nothing.
+  const broken: Files = { ...memoryFiles(), put: async () => Promise.reject(new Error('store down')) };
+  await assert.rejects(claimFiles(broken, NORTH), /store down/);
 });

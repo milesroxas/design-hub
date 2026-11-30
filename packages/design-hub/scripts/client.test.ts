@@ -10,8 +10,8 @@ import { localStudio } from '../server/local.ts';
 import { run as client, spec } from './client.ts';
 import type { Args } from './lib/cli.ts';
 import { fakeDeps, fakeSite } from './lib/fake-host.ts';
-import { vercelHost } from './lib/host.ts';
 import { readStudio } from './lib/studios.ts';
+import { vercelHost } from './lib/vercel-host.ts';
 import { run as studio, spec as studioSpec } from './studio.ts';
 
 type Flags = Args<typeof spec>['flags'];

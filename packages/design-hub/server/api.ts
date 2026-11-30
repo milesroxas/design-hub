@@ -37,7 +37,7 @@ import {
   sameOrigin,
   studioGate,
 } from './session.ts';
-import { storeConfig, upstashKV } from './upstash.ts';
+import { chooseStore } from './stores/index.ts';
 
 export const API_PATH = '/api/review';
 const MAX_BODY_BYTES = 64 * 1024;
@@ -366,11 +366,12 @@ export type Deployed = { review: Review; keys: GateKeys } | { error: string };
 const SITE_NOT_SET_UP = 'This site is not set up yet.';
 
 /**
- * A studio site's review service: Upstash for the store, Jev for triage
- * when its key is set and `checks` is given. `now` is the clock, so the gate
- * and the service it asks run on one (the gate's tests move it). Without the
- * gate's secret or the store, the cause goes to the site's log and a visitor
- * gets SITE_NOT_SET_UP.
+ * A studio site's review service: the store its env names (chooseStore:
+ * Upstash or Postgres, never a guess between them), Jev for triage when its
+ * key is set and `checks` is given. `now` is the clock, so the gate and the
+ * service it asks run on one (the gate's tests move it). Without the gate's
+ * secret or one store, the cause goes to the site's log and a visitor gets
+ * SITE_NOT_SET_UP.
  */
 export function studioReview(
   env: Record<string, string | undefined>,
@@ -378,17 +379,15 @@ export function studioReview(
   now?: () => Date,
 ): Deployed {
   const keys = readGate(env);
-  const store = storeConfig(env);
-  if (!keys || !store) {
-    console.error(
-      '[studio]',
-      keys ? 'The review store is not configured.' : 'GATE_SECRET is missing or short.',
-    );
+  const store = chooseStore(env);
+  if (!keys || !store || 'error' in store) {
+    const why = !store ? 'The review store is not configured.' : 'error' in store ? store.error : '';
+    console.error('[studio]', keys ? why : 'GATE_SECRET is missing or short.');
     return { error: SITE_NOT_SET_UP };
   }
   return {
     keys,
-    review: createReview(upstashKV(store), {
+    review: createReview(store.open(), {
       triage: jevTriager(env.TYPESAFE_API_KEY ?? '', checks),
       ...(now ? { now } : {}),
     }),

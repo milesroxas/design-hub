@@ -3,7 +3,7 @@
 // KV_REST_API_URL and KV_REST_API_TOKEN (`design-hub studio create` adds it);
 // UPSTASH_REDIS_REST_* are the names the Upstash console uses.
 // API: https://upstash.com/docs/redis/features/restapi
-import type { KV } from '../core/review/store.ts';
+import type { KV } from '../../core/review/store.ts';
 
 export type StoreConfig = { url: string; token: string };
 

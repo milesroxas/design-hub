@@ -11,6 +11,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { SLUG } from '../../core/feature.ts';
 import { hostName } from '../../core/prototype.ts';
+import type { StoreKind } from '../../server/stores/index.ts';
 import { CliError } from './cli.ts';
 
 /** Who serves DNS for the apex, and so how a client's host gets its record. */
@@ -42,12 +43,27 @@ export type StudioConfig = {
   dns: { provider: DnsProvider; mode: DnsMode; zone: string | null };
   /** The first Studio person, who gets the first link, on the studio's own host. */
   owner: string | null;
-  providers: { kv: 'upstash'; files: 'vercel-blob'; host: 'vercel' };
+  /** The database's kind, chosen at `studio create` (`--kv`), and the host the adapter is picked by (host.ts, hostFor). */
+  providers: { kv: StoreKind; files: 'vercel-blob'; host: string };
 };
 
 export const STUDIO_FILE = 'studio.json';
-/** The secrets a studio folder's `.env` holds. Studios share none of them. */
-export const STORE_NAMES = ['KV_REST_API_URL', 'KV_REST_API_TOKEN'] as const;
+/** The kinds of database a studio can have. */
+export const KV_PROVIDERS = ['upstash', 'postgres'] as const satisfies readonly StoreKind[];
+
+/**
+ * The names a studio's database comes in as, by kind, in its `.env` and the
+ * site's env. Studios share none of them. Upstash needs both; Postgres
+ * either, since Neon's integration sets both and Supabase's POSTGRES_URL only.
+ */
+export const STORE_NAMES: Record<StoreKind, readonly string[]> = {
+  upstash: ['KV_REST_API_URL', 'KV_REST_API_TOKEN'],
+  postgres: ['DATABASE_URL', 'POSTGRES_URL'],
+};
+
+/** Whether the names `has` says are there make a database of this kind. */
+export const hasStore = (kind: StoreKind, has: (name: string) => boolean): boolean =>
+  kind === 'upstash' ? STORE_NAMES.upstash.every(has) : STORE_NAMES.postgres.some(has);
 export const BLOB_NAME = 'BLOB_READ_WRITE_TOKEN';
 export const CLOUDFLARE_NAME = 'CLOUDFLARE_API_TOKEN';
 
@@ -72,13 +88,20 @@ export function studioProblems(c: Partial<StudioConfig> | null): string[] {
   if (!isText(c.name)) problems.push('name: the studio’s name');
   if (!isVercelName(c.vercel?.team)) problems.push('vercel.team: the Vercel team slug');
   if (!isVercelName(c.vercel?.project)) problems.push('vercel.project: the Vercel project name');
-  const provider = c.dns?.provider;
+  if (!KV_PROVIDERS.includes(c.providers?.kv as StoreKind))
+    problems.push(`providers.kv: one of ${KV_PROVIDERS.join(', ')}`);
+  return [...problems, ...dnsProblems(c.dns)];
+}
+
+/** The problems with a studio.json's `dns`. */
+function dnsProblems(dns: Partial<StudioConfig['dns']> | undefined): string[] {
+  const provider = dns?.provider;
+  const problems: string[] = [];
   if (!DNS_PROVIDERS.includes(provider as DnsProvider))
     problems.push(`dns.provider: one of ${DNS_PROVIDERS.join(', ')}`);
-  else if (c.dns?.mode !== MODE_OF[provider as DnsProvider])
+  else if (dns?.mode !== MODE_OF[provider as DnsProvider])
     problems.push(`dns.mode: ${MODE_OF[provider as DnsProvider]} for ${provider}`);
-  if (c.dns?.zone != null && !/^[a-f0-9]{32}$/.test(c.dns.zone))
-    problems.push('dns.zone: a Cloudflare zone id');
+  if (dns?.zone != null && !/^[a-f0-9]{32}$/.test(dns.zone)) problems.push('dns.zone: a Cloudflare zone id');
   return problems;
 }
 

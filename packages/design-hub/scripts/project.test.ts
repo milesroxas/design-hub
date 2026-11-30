@@ -21,6 +21,7 @@ import type { Person } from '../core/review/model.ts';
 import { REUSE_SECONDS } from '../core/review/service.ts';
 import { keyOf, memoryKV } from '../core/review/store.ts';
 import { localStudio } from '../server/local.ts';
+import { FILES_MARK } from '../server/mark.ts';
 import { run as client, spec as clientSpec } from './client.ts';
 import { run as comments } from './comments.ts';
 import { newBuildId } from './lib/builds.ts';
@@ -209,6 +210,23 @@ test('share needs a link, and stops before any build when the studio disagrees w
   await assert.rejects(p.share(), code('database_not_marked'));
   assert.deepEqual(p.bases, []);
   assert.deepEqual(await p.files.list('c/'), []);
+});
+
+test('share refuses a file store another studio marked, before any build, and marks one that has no mark', async () => {
+  const p = await aProject();
+  await p.link();
+  // A studio made before the file mark: its store has none, and the first share marks it as this studio's.
+  await p.files.remove([FILES_MARK]);
+  await p.share();
+  assert.equal(await new Response((await p.files.get(FILES_MARK))?.body).text(), p.id);
+  // The folder's token now names another studio's store.
+  await p.files.remove([FILES_MARK]);
+  await p.files.put(FILES_MARK, new TextEncoder().encode('f'.repeat(32)), 'text/plain');
+  const before = await p.files.list('c/');
+  p.bases.length = 0;
+  await assert.rejects(p.share(), code('files_not_this_studios'));
+  assert.deepEqual(p.bases, []);
+  assert.deepEqual(await p.files.list('c/'), before);
 });
 
 test('share uploads the build at /<project>/ without dotfiles, then points the project at it, and prints the client’s address', async () => {

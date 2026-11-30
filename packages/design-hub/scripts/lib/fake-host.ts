@@ -16,6 +16,16 @@ import { type Dns, manualDns, wildcardDns } from './dns.ts';
 import type { Deployment, DomainState, Host } from './host.ts';
 import type { Names } from './names.ts';
 import type { StudioDeps } from './studio-deps.ts';
+import { hasStore, STORE_NAMES } from './studios.ts';
+
+/** What a new or connected database of each kind puts on the fake team's Production env. */
+const DATABASES = {
+  upstash: { KV_REST_API_URL: 'https://kv.studio.test', KV_REST_API_TOKEN: 'kv-token-xxxxxxxx' },
+  postgres: {
+    DATABASE_URL: 'postgres://user:pg-secret-xxxxxxxx@db.studio.test/hub?sslmode=require',
+    POSTGRES_URL: 'postgres://user:pg-secret-xxxxxxxx@db.studio.test/hub?sslmode=require',
+  },
+};
 
 export type FakeHost = {
   host: Host;
@@ -76,16 +86,15 @@ export function fakeHost(older = ['dpl_old1', 'dpl_old2']): FakeHost {
         names.filter((n) => fake.env.has(n)).map((n) => [n, fake.env.get(n) as string]),
       );
     },
-    async provisionDatabase(existing) {
-      log(`provisionDatabase${existing ? ` ${existing}` : ''}`);
-      if (fake.env.has('KV_REST_API_URL')) return 'kept';
-      store({ KV_REST_API_URL: 'https://kv.studio.test', KV_REST_API_TOKEN: 'kv-token-xxxxxxxx' });
+    async provisionDatabase(kind, existing) {
+      log(`provisionDatabase${kind === 'upstash' ? '' : ` ${kind}`}${existing ? ` ${existing}` : ''}`);
+      if (hasStore(kind, (n) => fake.env.has(n))) return 'kept';
+      store(DATABASES[kind]);
       return existing ? 'connected' : 'created';
     },
-    async disconnectDatabase(name) {
+    async disconnectDatabase(kind, name) {
       log(`disconnectDatabase ${name}`);
-      fake.env.delete('KV_REST_API_URL');
-      fake.env.delete('KV_REST_API_TOKEN');
+      for (const n of STORE_NAMES[kind]) fake.env.delete(n);
       return true;
     },
     async provisionFiles(region) {
@@ -139,8 +148,7 @@ const text = (status: number, body: string) =>
 
 /**
  * The studio site as a fetch from outside meets it, over the commands' own
- * store, answering as the gate does (vercel/proxy.ts, which `pnpm quality`
- * keeps scripts from importing): a host no client has is the plain 404, the
+ * store, answering as the gate does (server/gate.ts), in short: a host no client has is the plain 404, the
  * host proof's path answers the proof's answer for its ask, a link page is
  * 200 while the link is live and a POST uses it up, anything else is the
  * signed-out 401. It keeps each host's answer a minute, unknown hosts too,
@@ -244,6 +252,9 @@ export function fakeDeps(home: string, cwd = home) {
           : perHost,
     names,
     store: () => kv,
+    prepareStore: async () => {
+      fake.calls.push('prepareStore');
+    },
     now: () => new Date(clock.at),
     files: () => files,
     // Installs nothing: an install that passes writes the lockfile, as pnpm does.

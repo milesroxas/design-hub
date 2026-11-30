@@ -15,13 +15,14 @@ import { test } from 'node:test';
 import { keyOf } from '../core/review/store.ts';
 import { readEnv } from '../server/env.ts';
 import { localStudio } from '../server/local.ts';
+import { FILES_MARK } from '../server/mark.ts';
 import type { Args } from './lib/cli.ts';
 import { classify } from './lib/dns.ts';
 import { fakeDeps } from './lib/fake-host.ts';
-import { vercelHost } from './lib/host.ts';
 import { openReview, realDeps } from './lib/studio-deps.ts';
 import { readStudio } from './lib/studios.ts';
 import type { Run } from './lib/vercel.ts';
+import { vercelHost } from './lib/vercel-host.ts';
 import { run, spec } from './studio.ts';
 
 type Flags = Args<typeof spec>['flags'];
@@ -63,6 +64,7 @@ test('studio create scaffolds the folder, sets it up on its own team, deploys it
   assert.match(String(id), /^[a-f0-9]{32}$/);
   assert.equal(out.mark, 'claimed');
   assert.equal(await kv.hget(keyOf('studio', 'mark'), 'id'), id);
+  assert.equal(out.filesMark, 'claimed');
   assert.deepEqual(
     { ...config, owner: null },
     {
@@ -83,7 +85,7 @@ test('studio create scaffolds the folder, sets it up on its own team, deploys it
   // call was for this folder, in this order, and the site holds the same secret as .env.
   assert.ok(existsSync(join(dir, 'pnpm-lock.yaml')));
   assert.deepEqual(new Set(hosts), new Set([dir]));
-  assert.deepEqual(fake.calls.slice(0, 11), [
+  assert.deepEqual(fake.calls.slice(0, 12), [
     'pnpm install --no-frozen-lockfile',
     'pnpm run build',
     'link true',
@@ -92,6 +94,7 @@ test('studio create scaffolds the folder, sets it up on its own team, deploys it
     'provisionDatabase',
     'provisionFiles iad1',
     'pullEnv KV_REST_API_URL,KV_REST_API_TOKEN,BLOB_READ_WRITE_TOKEN',
+    'prepareStore',
     'addDomain *.example.com',
     'deploy',
     'deployments',
@@ -155,7 +158,13 @@ test('studio create runs again to finish, keeping what is there; another studio 
       `^studio\\.example\\.com already answers, so no new sign-in link was made\\. For a new one: design-hub people link ${owner} --studio north\\.`,
     ),
   );
-  for (const other of [{ team: 'other-team' }, { apex: 'example.net' }, { slug: 'south' }, { dns: 'manual' }])
+  for (const other of [
+    { team: 'other-team' },
+    { apex: 'example.net' },
+    { slug: 'south' },
+    { dns: 'manual' },
+    { kv: 'postgres' },
+  ])
     await assert.rejects(
       run({ positionals: ['create'], flags: flags({ ...CREATE, dir: first.dir, ...other }) }, first.deps),
       /another studio's/,
@@ -214,6 +223,60 @@ test('studio create --database connects the team’s existing database in place 
   assert.match(String(spec.flags.database.description), /A database serves one studio only/);
 });
 
+test('studio create --kv postgres records it, connects a Postgres database, makes its table before the mark, and prints no secret', async () => {
+  const { dir, out, fake } = await created({ kv: 'postgres' });
+  assert.equal(readStudio(dir).providers.kv, 'postgres');
+  const calls = fake.calls;
+  assert.ok(calls.includes('provisionDatabase postgres'));
+  assert.ok(calls.includes('pullEnv DATABASE_URL,POSTGRES_URL,BLOB_READ_WRITE_TOKEN'));
+  assert.ok(
+    calls.indexOf('prepareStore') > calls.indexOf('pullEnv DATABASE_URL,POSTGRES_URL,BLOB_READ_WRITE_TOKEN'),
+  );
+  assert.equal(out.mark, 'claimed');
+  const env = readEnv(dir);
+  assert.match(env.DATABASE_URL, /^postgres:\/\//);
+  assert.equal(env.KV_REST_API_URL, undefined);
+  const printed = JSON.stringify(out);
+  assert.equal(printed.includes('pg-secret'), false);
+  for (const value of secrets(dir)) assert.equal(printed.includes(value), false);
+  assert.match(String(spec.flags.kv.description), /free plan/);
+  // On another machine, studio link reads back whichever Postgres name the site has.
+  const elsewhere = fakeDeps(tmp('other-home'));
+  for (const [k, v] of fake.env) if (k !== 'DATABASE_URL') elsewhere.fake.env.set(k, v);
+  writeFileSync(join(dir, '.env'), `GATE_SECRET=${env.GATE_SECRET}\n`);
+  const linked = await run({ positionals: ['link'], flags: flags({ dir }) }, elsewhere.deps);
+  assert.deepEqual((linked.env as { pulled: string[] }).pulled.sort(), [
+    'BLOB_READ_WRITE_TOKEN',
+    'POSTGRES_URL',
+  ]);
+  assert.equal(readEnv(dir).POSTGRES_URL, env.POSTGRES_URL);
+  // A database of neither name on the site stops the link, naming both.
+  const none = fakeDeps(tmp('third-home'));
+  none.fake.env.set('BLOB_READ_WRITE_TOKEN', 'vercel_blob_rw_xxxxxxxx');
+  writeFileSync(join(dir, '.env'), `GATE_SECRET=${env.GATE_SECRET}\n`);
+  await assert.rejects(
+    run({ positionals: ['link'], flags: flags({ dir }) }, none.deps),
+    /Could not read DATABASE_URL, POSTGRES_URL back/,
+  );
+});
+
+test('studio create refuses a file store another studio marked, before it writes a file or deploys', async () => {
+  const f = fakeDeps(tmp('home'));
+  await f.files.put(FILES_MARK, new TextEncoder().encode('f'.repeat(32)), 'text/plain');
+  const dir = join(tmp('parent'), 'north');
+  await assert.rejects(
+    run({ positionals: ['create'], flags: flags({ ...CREATE, dir }) }, f.deps),
+    (e: Error & { detail?: Record<string, string> }) => {
+      assert.match(e.message, /file store in studio north's \.env is another studio's; nothing was changed/);
+      assert.equal(e.detail?.code, 'files_not_this_studios');
+      assert.match(String(e.detail?.fix), /BLOB_READ_WRITE_TOKEN/);
+      return true;
+    },
+  );
+  assert.equal(f.fake.calls.includes('deploy'), false);
+  assert.deepEqual(await f.files.list(''), [FILES_MARK]);
+});
+
 test('a studio made before ids is refused by every command until studio create run again adopts its own database', async () => {
   const first = await created();
   const owner = readStudio(first.dir).owner;
@@ -221,7 +284,8 @@ test('a studio made before ids is refused by every command until studio create r
   const { id, ...before } = readStudio(first.dir);
   writeFileSync(join(first.dir, 'studio.json'), JSON.stringify(before));
   await first.kv.del(keyOf('studio', 'mark'));
-  // Nor had it a host of its own then: that came after ids.
+  // Nor a file store mark, nor a host of its own: both came after ids.
+  await first.files.remove([FILES_MARK]);
   await first.kv.del(keyOf('studio', 'hosts'));
   await assert.rejects(
     openReview(first.deps, { dir: first.dir, config: readStudio(first.dir) }),
@@ -360,13 +424,14 @@ test('studio create on the folder a failed deploy left behind finishes it, makin
   assert.equal(readStudio(dir).owner, owner);
   assert.equal(readEnv(dir).GATE_SECRET, secret);
   assert.ok(existsSync(join(dir, 'pnpm-lock.yaml')));
-  assert.deepEqual(f.fake.calls.slice(0, 9), [
+  assert.deepEqual(f.fake.calls.slice(0, 10), [
     'pnpm install --no-frozen-lockfile',
     'pnpm run build',
     'link true',
     'setSecret GATE_SECRET',
     'provisionDatabase hub-e2e-review',
     'provisionFiles iad1',
+    'prepareStore',
     'addDomain *.example.com',
     'deploy',
     'deployments',
@@ -460,6 +525,18 @@ test('studio deploy installs what package.json names, and --package swaps in a p
   );
   assert.deepEqual(fake.calls, []);
   assert.equal(hubIn(dir), '9.9.9');
+});
+
+test('studio deploy prepares a Postgres studio’s table before it deploys, so an upgrade closes one made before; an Upstash studio has nothing to prepare', async () => {
+  const pg = await created({ kv: 'postgres' });
+  pg.fake.calls.length = 0;
+  await run({ positionals: ['deploy'], flags: flags({ studio: 'north' }) }, pg.deps);
+  assert.ok(pg.fake.calls.includes('prepareStore'));
+  assert.ok(pg.fake.calls.indexOf('prepareStore') < pg.fake.calls.indexOf('deploy'));
+  const kv = await created();
+  kv.fake.calls.length = 0;
+  await run({ positionals: ['deploy'], flags: flags({ studio: 'north' }) }, kv.deps);
+  assert.equal(kv.fake.calls.includes('prepareStore'), false);
 });
 
 test('studio deploy acts on the studio it is named, or the folder it runs in, and leaves no older deployment', async () => {
