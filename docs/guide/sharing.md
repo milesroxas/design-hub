@@ -8,6 +8,8 @@ Claude checks the work, puts it on your studio's private site, and writes you a 
 
 A studio is one private site for all your clients. Each client gets an address of its own, such as `acme.example.com`, and every project you share with that client sits below it, such as `acme.example.com/rebrand/`. A client signs in once on their address and sees every project you have shared with them. They never see another client's anything.
 
+You and your team sign in at `studio.example.com`. That page lists every client with its projects. **Open hub** beside a client, or a project's row, takes you into it with one click, already signed in. You manage people there too: each client's, and your studio's own. A client never reaches this page.
+
 You set up a studio once. Claude needs from you:
 
 1. **A Vercel account.** Claude gives you a sign-in link. Open it, choose **Allow**, and Claude carries on by itself. No Terminal.
@@ -20,7 +22,7 @@ Claude asks before anything that creates or deletes something on your account, o
 
 > Add Acme as a client. Their first person is Dana.
 
-Claude adds the client's address and gives you two links: one for Dana, and one for you on Acme's address. Claude asks how long access lasts for the client: three months, six months, or open-ended. You can change it for one person later.
+Claude adds the client's address and gives you one link, for Dana. You need none: Acme is on your studio page, and you open it from there. Claude asks how long access lasts for the client: three months, six months, or open-ended. You can change it for one person later.
 
 Each project is then put under its client once:
 
@@ -55,7 +57,7 @@ The switches on your own computer (while you work with Claude, before sharing) o
 
 ## What to send
 
-Add each person in the People tab, or ask Claude:
+Add each person on your studio page: press **People** beside the client, type their name and press **Create link**. The People tab in a project's comments does the same. Or ask Claude:
 
 > Add Dana from Acme as a client.
 
@@ -67,10 +69,19 @@ They open it and press **Continue**. That signs in the device they are on, and i
 
 ## Getting back in
 
-- **Another device**, such as a phone as well as a laptop: they ask you for a new link. Press **New link** on their row in the People tab, or ask Claude: "A new link for Dana." Their other devices stay signed in.
+- **Another device**, such as a phone as well as a laptop: they ask you for a new link. Press **New link** on their row, under the client's **People** on your studio page or in the People tab, or ask Claude: "A new link for Dana." Their other devices stay signed in.
 - **A link that stopped working**, or that they lost: the same, a new link.
 - **A lost or shared device:** press **Sign out everywhere** on their row. Every device they had signs out within five minutes, and you get one new link to send.
 - **Their access ended:** change their access on their row, then send a new link.
+
+## Your own link
+
+Setting up the studio gives you your first link, for `studio.example.com`. It signs in one device, like everyone's. Your own row on the studio page has no buttons, so you cannot make yourself a link there. For another device, or if you lost it:
+
+- **Ask Claude:** "A new studio link for me." Claude makes one from your computer and gives it to you. It finds you in your studio's list of people (your id is also `owner` in the studio folder's `studio.json`).
+- **Ask someone else in your studio:** on the studio page they press **People** under **Studio people**, then **New link** on your row.
+
+Your studio's people are added the same way, under **Studio people**. They sign in at `studio.example.com` and see every client, so add only people from your own studio there. Someone from a client is added under that client.
 
 ## Updating the link
 
