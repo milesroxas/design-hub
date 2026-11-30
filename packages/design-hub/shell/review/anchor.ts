@@ -3,7 +3,7 @@
 // tag:nth-of-type steps, stopping at a stable id, because prototype markup
 // rarely carries test ids and a pin must survive a reload.
 import { restoreDials, snapshotDials } from '@kit/dials';
-import type { Anchor } from '../../core/review/model';
+import { type Anchor, isSitePath } from '../../core/review/model';
 
 const RESTORE_KEY = 'hub-review-restore';
 const RESTORE_WAIT_MS = 3000;
@@ -104,6 +104,11 @@ function settleDials(dials: Anchor['dials'], then: (missing: string[]) => void) 
  */
 export function openAnchor(anchor: Anchor, commentId: string, done: (missing: string[]) => void): void {
   const url = new URL(anchor.url, location.origin);
+  // Someone else wrote the URL: open it only on this site, inside this project's base.
+  if (!isSitePath(anchor.url) || !url.pathname.startsWith(import.meta.env.BASE_URL)) {
+    done([]);
+    return;
+  }
   if (url.pathname !== location.pathname || url.search !== location.search) {
     try {
       sessionStorage.setItem(RESTORE_KEY, JSON.stringify({ id: commentId, dials: anchor.dials }));

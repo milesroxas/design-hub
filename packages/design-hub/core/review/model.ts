@@ -430,14 +430,29 @@ const isSlug = (v: unknown) => typeof v === 'string' && SLUG.test(v);
 const isObject = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);
 
+const PATH_BASE = 'https://path.invalid';
+/**
+ * A path on the page's own site. Starting with `/` is not enough: a browser
+ * reads `//host`, `/\host` and `/<tab>/host` as another site, so the path is
+ * resolved the way a browser would and must stay on the same origin.
+ */
+export function isSitePath(v: unknown): v is string {
+  if (typeof v !== 'string' || !v.startsWith('/')) return false;
+  try {
+    return new URL(v, PATH_BASE).origin === PATH_BASE;
+  } catch {
+    return false;
+  }
+}
+
 /** One rule per field: the field, whether a value passes, and what the field must be. */
 const ANCHOR_RULES: [keyof Anchor, (v: unknown) => boolean, string][] = [
   ['prototype', isSlug, 'a prototype slug'],
   ['feature', (v) => v === '' || isSlug(v), 'a feature slug or empty'],
   [
     'url',
-    (v) => typeof v === 'string' && v.startsWith('/') && v.length <= LIMITS.url,
-    `a path starting with /, ${LIMITS.url} characters at most`,
+    (v) => isSitePath(v) && v.length <= LIMITS.url,
+    `a path on this site starting with /, ${LIMITS.url} characters at most`,
   ],
   [
     'dials',

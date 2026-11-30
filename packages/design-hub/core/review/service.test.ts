@@ -614,6 +614,27 @@ test('bad input names every problem', async () => {
   );
 });
 
+test('an anchor URL that a browser would read as another site is refused', async () => {
+  for (const url of [
+    '//other.example/x',
+    '/\\other.example/x',
+    '/\t/other.example/x',
+    'https://other.example/',
+  ]) {
+    await assert.rejects(review.add(A, client, { body: 'x', anchor: { ...anchor, url } }), (e: unknown) => {
+      assert.ok(e instanceof ReviewError);
+      assert.deepEqual(
+        e.problems.map((p) => p.split(':')[0]),
+        ['anchor.url'],
+        JSON.stringify(url),
+      );
+      return true;
+    });
+  }
+  const ok = await review.add(A, client, { body: 'x', anchor: { ...anchor, url: '/p/?a=//b#/c' } });
+  assert.equal(ok.anchor?.url, '/p/?a=//b#/c');
+});
+
 test('triage runs on add, and a failing triager never loses the comment', async () => {
   const seen: string[][] = [];
   const triaged = createReview(suiteKV(LIVE), {
