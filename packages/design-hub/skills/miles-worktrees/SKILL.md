@@ -14,9 +14,9 @@ pnpm install
 pnpm dev
 ```
 
-Nothing else is needed, in any harness. On its first start `pnpm dev` claims a free port for the folder and writes it to `.env` and `.claude/launch.json`; later starts reuse it. Both files are gitignored because they belong to the folder, so worktrees never conflict on them. `pnpm bootstrap` remains the full setup (TypeSafe key, Vercel) but is not needed to run.
+Nothing else is needed, in any harness. On its first start `pnpm dev` claims a free port for the folder and writes it to `.env` and `.claude/launch.json`; later starts reuse it. Both files are gitignored because they belong to the folder, so worktrees never conflict on them. `pnpm bootstrap` remains the full setup (the TypeSafe key, Conductor) but is not needed to run.
 
-Some harnesses copy `.env` from the main checkout. That is fine: the copied `PORT` is claimed by the other folder, so this folder gets its own and the dev server says so on stderr. The copied `GATE_SECRET` and `TYPESAFE_API_KEY` keep working.
+Some harnesses copy `.env` from the main checkout. That is fine: the copied `PORT` is claimed by the other folder, so this folder gets its own and the dev server says so on stderr. The copied `TYPESAFE_API_KEY` keeps working.
 
 ## Ports
 
@@ -51,6 +51,6 @@ On a taken port, `pnpm dev` refuses to start (`strictPort`) and `pnpm bootstrap`
 
 ## Nothing shared
 
-Checkouts share no database and no container. The review store's local copy is a file in each checkout's `.design-hub/`, and the deployed store is remote, so two checkouts never see each other's local comments.
+Checkouts share no database and no container. The dev review store is a file in each checkout's `.design-hub/`, and a studio's store is remote, so two checkouts never see each other's local comments.
 
 When the user keeps their own record of which project owns which port, add this folder's port to it too.

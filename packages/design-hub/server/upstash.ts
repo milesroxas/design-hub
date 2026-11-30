@@ -1,6 +1,6 @@
 // The review store in production: Upstash Redis over its REST API, on plain
 // fetch, so nothing is installed. The Vercel Marketplace integration injects
-// KV_REST_API_URL and KV_REST_API_TOKEN (`pnpm bootstrap --review` adds it);
+// KV_REST_API_URL and KV_REST_API_TOKEN (`design-hub studio create` adds it);
 // UPSTASH_REDIS_REST_* are the names the Upstash console uses.
 // API: https://upstash.com/docs/redis/features/restapi
 import type { KV } from '../core/review/store.ts';

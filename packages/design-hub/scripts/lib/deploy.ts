@@ -1,21 +1,16 @@
 /// <reference types="node" />
-// What `design-hub signin` and `design-hub bootstrap` decide, kept apart from
-// the vercel and git calls that feed them so every branch is tested: the
-// sign-in link in the CLI's log, whether a project deploys from its repo,
-// where the Upstash terms are accepted, and the .gitignore `vercel link` edits.
+// What `design-hub signin` and the studio commands decide around the Vercel
+// CLI, kept apart from the calls that feed them so every branch is tested:
+// the sign-in link in the CLI's log, where the Upstash terms are accepted,
+// and the .gitignore `vercel link` edits in a studio folder.
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 /** The device sign-in `vercel login` prints and then waits on. */
 export function deviceLink(log: string): { url: string; code: string } | null {
   const m = log.match(/https:\/\/vercel\.com\/oauth\/device\?user_code=([A-Z0-9-]+)/);
   return m ? { url: m[0], code: m[1] } : null;
 }
-
-/** The part of `GET /v9/projects/<name>` bootstrap reads. */
-export type ProjectInfo = {
-  link?: { type?: string; repo?: string; org?: string; productionBranch?: string } | null;
-};
-
-export const gitConnected = (info: ProjectInfo | null): boolean => Boolean(info?.link?.repo);
 
 /**
  * Where the user accepts the Upstash Marketplace terms for one team: the link the
@@ -48,4 +43,21 @@ export function restoreGitignore(before: string, after: string): string | null {
   if (after === before) return null;
   if (/^\/?\.vercel\/?$/m.test(before)) return before;
   return `${before}${before.endsWith('\n') || !before ? '' : '\n'}.vercel/\n`;
+}
+
+/**
+ * Runs `steps` and then puts .gitignore back as `restoreGitignore` says, even
+ * when a step throws: `vercel link` appends to it, and a later failure (the
+ * Upstash terms, most often) would otherwise leave the tree dirty.
+ */
+export async function keepingGitignore<T>(dir: string, steps: () => T | Promise<T>): Promise<T> {
+  const file = join(dir, '.gitignore');
+  const read = () => (existsSync(file) ? readFileSync(file, 'utf8') : '');
+  const before = read();
+  try {
+    return await steps();
+  } finally {
+    const kept = restoreGitignore(before, read());
+    if (kept !== null) writeFileSync(file, kept);
+  }
 }

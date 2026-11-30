@@ -15,15 +15,18 @@ import { join } from 'node:path';
 import { readEnv } from '../server/env.ts';
 import { ROOT } from '../server/paths.ts';
 import type { Args, CommandSpec } from './lib/cli.ts';
+import { isStudioFolder } from './lib/studios.ts';
 import {
   type Cached,
   cachedLatest,
   decide,
   type Facts,
   type Outcome,
+  ownDeployment,
   PACKAGE_NAME,
   report,
 } from './lib/update.ts';
+import { notInStudioFolder, ownDeploymentIn } from './skills.ts';
 
 export const spec = {
   name: 'upgrade',
@@ -32,7 +35,8 @@ export const spec = {
   flags: {
     check: { type: 'boolean', description: 'Only report whether a newer version exists.' },
   },
-  output: '{ ok, installed, latest, decision, outcome? }',
+  output:
+    '{ ok, installed, latest, decision, outcome?, error?, fix? }; ok is false, with error and fix, while the project still has its own deployment files. In a studio folder: { ok: false, code: studio_folder, error, fix }, with nothing changed.',
 } as const satisfies CommandSpec;
 
 const LOCK_STALE_MS = 10 * 60_000;
@@ -123,13 +127,18 @@ function run(cmd: string, argv: string[]): string | null {
   return null;
 }
 
-/** Installs `to` and runs that version's own `skills`, so the newest skills, scripts and hooks land. */
+/**
+ * Installs `to` and runs that version's own `skills`, so the newest skills,
+ * scripts and hooks land. A `skills` that installed everything and stopped
+ * only on the project's own deployment files is no failed upgrade: the
+ * caller says what is left (ownDeployment).
+ */
 function install(from: string, to: string): Outcome {
   const before = dirtyPaths();
-  const error =
-    run('pnpm', ['add', `${PACKAGE_NAME}@^${to}`]) ??
-    run(join(ROOT, 'node_modules', '.bin', 'design-hub'), ['skills']);
-  if (error) return { kind: 'failed', from, to, error };
+  const added = run('pnpm', ['add', `${PACKAGE_NAME}@^${to}`]);
+  if (added) return { kind: 'failed', from, to, error: added };
+  const skills = run(join(ROOT, 'node_modules', '.bin', 'design-hub'), ['skills']);
+  if (skills && !ownDeploymentIn().length) return { kind: 'failed', from, to, error: skills };
   const now = facts(to).installed;
   if (now !== to)
     return { kind: 'failed', from, to, error: `node_modules has ${now ?? 'nothing'} after the install` };
@@ -158,26 +167,48 @@ async function attempt(fresh: boolean, checkOnly: boolean) {
   }
 }
 
-/** SessionStart: says nothing unless something changed or is waiting. */
+/** The version the project is on after an attempt. */
+const nowOn = (f: Facts, outcome: Outcome | null) =>
+  (outcome?.kind === 'upgraded' ? outcome.to : f.installed) ?? undefined;
+
+/**
+ * SessionStart: says nothing unless something changed or is waiting, or the
+ * project still has its own deployment files, which it says every session
+ * until they are gone. In a studio folder it does nothing and says nothing:
+ * a studio upgrades by `studio deploy`, never by this hook.
+ */
 export async function upgradeHook(): Promise<void> {
-  const { outcome } = await attempt(false, false);
-  if (!outcome) return;
-  const { systemMessage, additionalContext } = report(outcome);
+  if (isStudioFolder(ROOT)) return;
+  const { f, outcome } = await attempt(false, false);
+  const left = ownDeploymentIn();
+  const said = [
+    outcome ? report(outcome) : null,
+    left.length ? ownDeployment(left, nowOn(f, outcome)) : null,
+  ].filter((r) => r !== null);
+  if (!said.length) return;
   console.log(
     JSON.stringify({
-      systemMessage,
-      hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext },
+      systemMessage: said.map((r) => r.systemMessage).join(' '),
+      hookSpecificOutput: {
+        hookEventName: 'SessionStart',
+        additionalContext: said.map((r) => r.additionalContext).join('\n\n'),
+      },
     }),
   );
 }
 
+/** Says what `skills` and the session hook say while the project still has its own deployment files, and fails the same way. */
 export async function main({ flags }: Args<typeof spec>) {
+  notInStudioFolder();
   const { f, decision, outcome } = await attempt(true, flags.check);
+  const left = ownDeploymentIn();
+  const own = left.length ? ownDeployment(left, nowOn(f, outcome)) : null;
   return {
-    ok: outcome?.kind !== 'failed',
+    ok: outcome?.kind !== 'failed' && !own,
     installed: f.installed,
     latest: f.latest,
     decision,
     ...(outcome ? { outcome, ...report(outcome) } : {}),
+    ...(own ? { error: own.error, fix: own.fix } : {}),
   };
 }

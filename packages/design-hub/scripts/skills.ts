@@ -10,8 +10,9 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PACKAGE_SKILLS, ROOT, SKILLS } from '../server/paths.ts';
-import type { Args, CommandSpec } from './lib/cli.ts';
-import { withSessionHook } from './lib/update.ts';
+import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
+import { isStudioFolder } from './lib/studios.ts';
+import { OWN_DEPLOYMENT, ownDeployment, STUDIO_FOLDER, withSessionHook } from './lib/update.ts';
 
 export const spec = {
   name: 'skills',
@@ -19,7 +20,7 @@ export const spec = {
     "Install or update the project's miles-* skills from this package into .claude/skills/, add any package.json script they call that the project lacks, and the session-start upgrade hook.",
   flags: {},
   output:
-    '{ ok, installed: [name], into, scripts: { added: [name] }, hooks: { sessionStart: added | kept } }',
+    '{ ok, installed: [name], into, scripts: { added: [name] }, hooks: { sessionStart: added | kept }, error?, fix? }; ok is false while the project still has its own deployment files, after everything else is installed. In a studio folder: { ok: false, code: studio_folder, error, fix }, with nothing changed.',
 } as const satisfies CommandSpec;
 
 const GLOBAL_ONLY = new Set(['miles-design-hub']);
@@ -58,6 +59,8 @@ export const SCRIPTS: Record<string, string> = {
   signin: 'design-hub signin',
   share: 'design-hub share',
   project: 'design-hub project',
+  studio: 'design-hub studio',
+  client: 'design-hub client',
   comments: 'design-hub comments',
   people: 'design-hub people',
   calibrate: 'design-hub calibrate',
@@ -91,11 +94,26 @@ export function addSessionHook(file = join(ROOT, '.claude', 'settings.json')): '
   return 'added';
 }
 
+/** The files of a project's own deployment it still has (OWN_DEPLOYMENT); none in a studio folder, whose site they are. */
+export const ownDeploymentIn = (root = ROOT): string[] =>
+  isStudioFolder(root) ? [] : OWN_DEPLOYMENT.filter((f) => existsSync(join(root, f)));
+
+/** Stops `skills` and `upgrade` in a studio folder before either changes anything there. */
+export function notInStudioFolder(root = ROOT): void {
+  const { error, ...detail } = STUDIO_FOLDER;
+  if (isStudioFolder(root)) throw new CliError(error, detail);
+}
+
 export function main(_args: Args<typeof spec>) {
-  return {
+  notInStudioFolder();
+  const done = {
     installed: installSkills(),
     into: SKILLS,
     scripts: { added: addScripts() },
     hooks: { sessionStart: addSessionHook() },
   };
+  const left = ownDeploymentIn();
+  if (!left.length) return done;
+  const { error, fix } = ownDeployment(left);
+  return { ok: false, ...done, error, fix };
 }

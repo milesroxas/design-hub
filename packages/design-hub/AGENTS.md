@@ -12,7 +12,7 @@ From the inside out, enforced by `pnpm quality` (`.fallowrc.jsonc`, boundaries):
 | `kit/` | What prototypes import through `@kit/*`: dials, Variants, Space, ViewTools, Icon, fixtures, format, hooks, motion, prefs, ui/. Every export is public API: a project may shadow any file by name. | `core` |
 | `shell/` | The browser hub: index, loader, walkthroughs, the review panel. Its `index.html` is the Vite root. | `core`, `kit` |
 | `server/` | Node and HTTP: the review API, signed sessions, the stores, env, paths, the dev server adapter. | `core` |
-| `vercel/` | The deployed entries a project's `api/review.ts` and `proxy.ts` import. | `core`, `server` |
+| `vercel/` | A studio site's entries, which its `proxy.ts` and `api/` files import (`templates/studio/`). A project has none. | `core`, `server` |
 | `vite/` | The plugin: the registry module, the `@kit` resolver, the Markdown compiler, the gate's font. | `core`, `server`, `vercel` |
 | `scripts/` | The `design-hub` CLI, one file per command. | `core`, `server`, `vite` |
 

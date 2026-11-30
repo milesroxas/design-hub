@@ -27,7 +27,7 @@ import type { Args } from './lib/cli.ts';
 import { fakeDeps } from './lib/fake-host.ts';
 import { LINK_FILE, readLink, writeLink } from './lib/linked.ts';
 import { readStudio } from './lib/studios.ts';
-import { run as people } from './people.ts';
+import { run as people, spec as peopleSpec } from './people.ts';
 import { studioGate } from './preflight.ts';
 import { run as project } from './project.ts';
 import { type ShareDeps, run as share } from './share.ts';
@@ -567,7 +567,6 @@ const peopleFlags = (given: Record<string, unknown> = {}) =>
     team: 'Acme',
     kind: 'client',
     access: undefined,
-    site: undefined,
     local: false,
     ...given,
   }) as Parameters<typeof people>[0]['flags'];
@@ -600,11 +599,8 @@ test('people in a linked project are its client’s, and each link is on the cli
   assert.ok(!bravo.some((x) => x.id === id));
   const again = await people({ positionals: ['link', id], flags: peopleFlags() }, p.deps);
   assert.match(String(again.link), /^https:\/\/acme\.example\.com\/invite\//);
-  // A link is never printed under another address.
-  await assert.rejects(
-    people({ positionals: ['add'], flags: peopleFlags({ site: 'https://other.example' }) }, p.deps),
-    /linked to a studio/,
-  );
+  // A link is never printed under another address: no flag names one.
+  assert.deepEqual(Object.keys(peopleSpec.flags).sort(), ['access', 'kind', 'local', 'name', 'team']);
 });
 
 test('people refuse to act when the link and the studio disagree', async () => {

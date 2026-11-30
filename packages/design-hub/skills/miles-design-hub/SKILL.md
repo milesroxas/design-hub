@@ -52,18 +52,21 @@ The tracks decide everything a shell question used to: product draws `AppShell`,
 
 | Header | Question | Options |
 |---|---|---|
-| Share | Put the prototypes on a private link now? Each person signs in with their own link. | Yes (Recommended) · Later. Why now: everything it needs is answered in one sitting, and the first link proves the deploy works before there is client work on it. |
+| Share | Share the prototypes through a studio now? Each person signs in with their own link on their client's address. | Yes (Recommended) · Later. Why now: everything it needs is answered in one sitting, and the first link proves the share works before there is client work on it. Ask it only when this machine lists a studio. No command lists them: read `~/.design-hub/studios.json`, which holds each studio's slug and folder and no secret. With none, it is Later, and `miles-deploy` sets one up with its owner. |
+| Studio | Which studio shares this project? | One option per slug in the list. Asked only with Share a yes and more than one studio listed; with one, it is that one. Every command below names it with `--studio`. |
+| Client | Which client is this project for? | A client the studio has (its slug, typed) · A new client. Asked only with Share a yes. A new client needs the studio owner's word, since it adds an address and a DNS record: ask for it in the same round. |
 | Front end | Which front end will the site use? | Astro (Recommended) · Next.js |
 
 **Round 4: typed answers, one short chat message each, only for what was chosen.**
 
+- A new client: its slug and name, and the name and company of the client's first person, who gets the client's first link.
 - Paper: the link to the Paper frame or page, and which frames hold the shell of each track: the sidebar and top bar for product, the header, footer and any pre-footer for website.
 - TypeSafe on: the API key. If the host has a secret field (such as `request_secret`), use it instead of chat, because a key typed in chat stays in the transcript.
 - Always, last: "Anything about the product for `PRODUCT.md`? Reply 'skip' to leave it empty."
 
 Without a question tool (another agent, or a host that lacks one), ask everything in one message with defaults in brackets, and wait for every answer. Nothing in steps 3 to 6 runs until every round is answered.
 
-With Share answered Later, comments and the share link come later, with `miles-deploy`.
+With Share answered Later, sharing comes later, with `miles-deploy`.
 
 ## 3. Create the project
 
@@ -82,17 +85,16 @@ pnpm --dir <path> bootstrap [--typesafe-key <key>] [--conductor --branch <branch
 
 It picks a port nothing holds and no other project claims, writes it to `.env` and `.claude/launch.json`, and applies the flags. Read the JSON's `warnings`. With the skills answered globally: `npx skills add milesroxas/design-hub -g -y`.
 
-## 4b. Put it on a link, when Share was a yes
+## 4b. Share it, when Share was a yes
 
 The user does nothing in a terminal here; each step that needs them is one link to click.
 
-1. `pnpm --dir <path> signin`. Signed out, it prints a `url`: send it to the user to approve, then `pnpm --dir <path> signin --wait 300`.
-2. `vercel teams ls`; with more than one team, ask which with the question tool (personal account first when it is listed).
-3. `pnpm --dir <path> bootstrap --vercel <name> --team <team-slug> --review`. It links the project, connects the GitHub repo, sets the gate's secret, turns Vercel's own login off and adds the review store, which keeps the people and their sign-in links. A first `--review` on a team can stop on the Marketplace terms: send the user the message in `fix` as written (it names **Upstash for Redis** as the product to pick), then rerun.
-4. `pnpm --dir <path> share --cli`. `--cli` uploads the folder, since the setup may have left files uncommitted; later deploys push `main`. On `ok: false`, follow `stage` and `fix` (the pre-flight steps are in `miles-deploy`).
-5. `pnpm --dir <path> people add --name "<user>" --team "<studio>" --kind studio --site <share.url>`.
+1. A new client, with the owner's word: `pnpm --dir <path> signin` first (signed out, it prints a `url`: send it to the user, then `pnpm --dir <path> signin --wait 300`), then `pnpm --dir <path> client add <client> --studio <studio> --name "<client name>" --person "<client's first person>" --team "<their company>"`. `links.client` is for that person only: put it in a message addressed to them, and tell the user not to open it, since it signs in whoever opens it first. `links.studio` is the studio owner's link on the client's address: it is the user's when they are the owner. `miles-deploy` has the rest.
+2. `pnpm --dir <path> project link --studio <studio> --client <client> --project <name>`, then commit `.design-hub/studio.json`.
+3. `pnpm --dir <path> share`. On `ok: false`, follow `stage` and `fix` (the pre-flight steps are in `miles-deploy`).
+4. The user's own Studio link, unless `links.studio` was theirs: when `pnpm --dir <path> people` lists them, `pnpm --dir <path> people link <id>`; else `pnpm --dir <path> people add --name "<user>" --team "<studio name>" --kind studio`.
 
-Give the user `share.url` and their own `link` in the closing message, say the link signs in one device and then stops working, and say the link shows the samples until the first feature replaces them.
+Give the user the `address` and their own `link` in the closing message, say the link signs in one device and then stops working, that each prototype is internal until they switch it to client-facing, and that the address shows the samples until the first feature replaces them.
 
 ## 5. Record what was answered
 

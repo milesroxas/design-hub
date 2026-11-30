@@ -57,9 +57,9 @@ export const isSegment = (s: string): boolean => SEGMENT.test(s) && s !== '.' &&
  * A path's segments as a file server might read them, or null when the path
  * could mean more than one file: it does not decode, or a segment, decoded, is
  * not `isSegment` (a `%` left after decoding, `%255F`, a backslash, a control
- * character, `.`, `..`, or empty other than the last). The gate refuses those
- * to a Client rather than guess how the server resolves them. An encoded
- * space or letter decodes and passes.
+ * character, `.`, `..`, or empty other than the last). The gate sends those
+ * nowhere, for anyone, rather than guess how a server resolves them. An
+ * encoded space or letter decodes and passes.
  */
 function segments(pathname: string): string[] | null {
   let decoded: string;
@@ -83,20 +83,14 @@ function segments(pathname: string): string[] | null {
 const HUB_ROOT: readonly string[] = ['guide', 'api', 'assets', '_gate', 'index.html', 'favicon.svg'];
 
 /**
- * Which prototype a request path belongs to, for the gate: the name a
- * prototype path carries, or null for a hub path (`/`, or a first segment in
- * HUB_ROOT). The first segment, decoded, must be one of those, `_p`, or a
- * prototype slug; anything else (`_P`, `_p;x`, `_p.`, a full-width `＿p`)
- * belongs to `''`, refused like an internal prototype. A path under `/_p/`
- * always belongs to one, so its name may be no slug at all (`all.js`), which
- * no audience makes client-facing. A path that could mean more than one file
- * belongs to `''` too.
+ * Which prototype a project's file belongs to, for the gate, from the path's
+ * segments below the project: null for a hub path (none, or a first segment
+ * in HUB_ROOT). The first segment must be one of those, `_p`, or a prototype
+ * slug; anything else (`_P`, `_p;x`, `_p.`, a full-width `＿p`) belongs to
+ * `''`, refused like an internal prototype. A path under `_p/` always
+ * belongs to one, so its name may be no slug at all (`all.js`), which no
+ * audience makes client-facing.
  */
-export function prototypeOfPath(pathname: string): string | null {
-  const parts = segments(pathname);
-  return parts ? prototypeOfParts(parts) : '';
-}
-
 function prototypeOfParts([first, second]: readonly string[]): string | null {
   if (first === undefined || HUB_ROOT.includes(first)) return null;
   if (first === PROTOTYPE_DIR) return second ?? '';
@@ -107,7 +101,7 @@ function prototypeOfParts([first, second]: readonly string[]): string | null {
 export const LINK_PATH = /^\/invite\/([\w-]{20,100})\/?$/;
 /** What the gate pages load before sign-in, at the host root: the hub's face and the favicon. */
 export const GATE_FONT = '/_gate/geist.woff2';
-export const GATE_ASSETS: readonly string[] = [GATE_FONT, '/favicon.svg'];
+const GATE_ASSETS: readonly string[] = [GATE_FONT, '/favicon.svg'];
 /**
  * The host proof `client add` asks a new client's host for: the studio gate
  * answers a GET of it with the proof's answer only when the store holds that
@@ -131,7 +125,7 @@ const FUNCTIONS: readonly string[] = ['review', 'files'];
  * - `hub`: the client's hub page and its own files (`/`, `/index.html`, `/assets/…`, `/_gate/…`).
  * - `api`: a function at the root (`project` null), or a project's review API, `/<project>/api/review`.
  * - `file`: a file of a project's build, as its segments ([] for the project's own page), and
- *   the prototype it belongs to by `prototypeOfPath`'s rules, read below the project.
+ *   the prototype it belongs to (`prototypeOfParts`), read below the project.
  */
 export type Where =
   | { kind: 'none' }
@@ -174,9 +168,8 @@ function where(pathname: string): Where {
 }
 
 /**
- * The one place a studio site reads a request's path. It keeps the fail-closed
- * rules of `prototypeOfPath`: a path that could mean more than one file goes
- * nowhere. Which client a host is, is the store's to say (a host may be a
+ * The one place a studio site reads a request's path. It fails closed: a
+ * path that could mean more than one file (`segments`) goes nowhere. Which client a host is, is the store's to say (a host may be a
  * codename): this names the host, never the client.
  */
 export function routeOf(host: string, pathname: string): Route {

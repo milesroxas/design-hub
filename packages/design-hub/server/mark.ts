@@ -8,8 +8,7 @@
 // every other way into a studio's store from its folder checks the mark
 // before it acts: the studio, client and project commands, and share,
 // people and comments in a linked project (openReview in
-// scripts/lib/studio-deps.ts), and the review commands run in a studio
-// folder (siteReview in scripts/lib/review.ts).
+// scripts/lib/studio-deps.ts).
 import { join } from 'node:path';
 import { type KV, keyOf } from '../core/review/store.ts';
 
@@ -53,12 +52,11 @@ function ownDatabase({ dir, config }: MarkedStudio): string {
  * taken over.
  *
  * Only the studio-level keys are read, on purpose. An unmarked database that
- * holds only a single site's records (every one under the fixed `site`
- * client) or an older published hub's keys holds no studio record, so it
- * reads as free and is claimed. That is meant: studios start clean, with no
- * migration (S11), and are the only deployed mode from slice 5 (S12); and
- * `site` is a reserved client slug (SITE_CLIENT), so no studio's client ever
- * reads those records as its own.
+ * holds only records under the fixed `site` client, or an older published
+ * hub's keys, holds no studio record, so it reads as free and is claimed. That is meant:
+ * studios start clean, with no migration (S11); and `site` is a reserved
+ * client slug (LOCAL_CLIENT), so no studio's client ever reads those records
+ * as its own.
  */
 async function freeFor(kv: KV, owner: string | null): Promise<boolean> {
   const fields = async (name: 'people' | (typeof CLIENT_RECORDS)[number] | (typeof STUDIO_RECORDS)[number]) =>

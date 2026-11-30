@@ -48,9 +48,10 @@ design-hub people add --name "<name>" --team "<team>"                           
   with the id in `studio.json`, and refuses one that is another studio's or
   already holds a studio's data, before writing to it; refused, it takes the
   database's credentials out of `.env` and disconnects it again if it
-  connected it. Every `client` and `project` command, `share`, and
-  `design-hub people` or `comments` run in this folder or in a linked project
-  check the mark first. Never connect one database to two studios
+  connected it. Every `client` and `project` command, and `share`,
+  `design-hub people` and `comments` in a linked project, check the mark
+  first. `people` and `comments` do not run in this folder: they act for a
+  linked project's client. Never connect one database to two studios
   (`--database` names one no studio uses).
 - **Shares.** `share` builds the project at `/<project>/`, uploads every file
   (dotfiles skipped) under a new random build id, and only then points the
@@ -59,7 +60,8 @@ design-hub people add --name "<name>" --team "<team>"                           
   prints is the client's own host, never a deployment.
 - **Links.** `client add` prints one link for the client's first person and one
   for you, both on the client's own host. Each signs in one device, then stops
-  working.
+  working. A session works on its own client's host only, a Studio person's
+  too, and is checked against the store again every five minutes.
 - **Access.** A person's own length, else the client's (`client access`), else
   the studio's (`client access` with no client), else three months.
 - **Archive.** First everything of the client that can be read: its host stops

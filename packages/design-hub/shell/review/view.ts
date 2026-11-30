@@ -145,3 +145,28 @@ export const scopeOf = (card: Card | null): Scope => {
   const d = draftOf(card);
   return d && !d.target ? 'page' : 'pin';
 };
+
+/**
+ * The store once the session has ended: signed out, with nothing of the
+ * person's left in it. A load and an action that meet a 401 both set it, so
+ * the panel shows the same signed-out card whichever found out first.
+ */
+export const signedOutState = () => ({
+  status: 'guest' as const,
+  me: null,
+  comments: [] as never[],
+  people: null,
+  error: null,
+});
+
+/** A failed call, as the store reads it. `status` is absent when no answer came back at all. */
+export type Failure = { status?: number; message: string; problems?: string[] };
+
+/**
+ * What an action's failure leaves in the store. A 401 is the session that
+ * ended, whether the review API sent it in JSON or the gate in front of it
+ * sent its plain text: read by status, never by body. Anything else is the
+ * error the panel shows, its problems when the server named them.
+ */
+export const afterFailure = (f: Failure) =>
+  f.status === 401 ? signedOutState() : { error: f.problems?.length ? f.problems.join('. ') : f.message };

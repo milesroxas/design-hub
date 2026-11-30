@@ -1,36 +1,22 @@
 #!/usr/bin/env node
 /// <reference types="node" />
-// The mechanical setup of a project: what a prose step would skip or
-// improvise on some runs, where the failure is silent (a port another project
-// owns, a missing env var). Judgment stays in the skills.
+// The mechanical setup of a project on this machine: what a prose step would
+// skip or improvise on some runs, where the failure is silent (a port another
+// project owns, a .env that is not ignored). Judgment stays in the skills. A
+// project has no deployment of its own: it is shared into a studio
+// (`design-hub project link`, `design-hub share`).
 import { execFileSync, spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ACCESS } from '../core/review/model.ts';
 import { harnessPort, readEnv, writeEnv } from '../server/env.ts';
 import { ROOT, TEMPLATES } from '../server/paths.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
-import { gitConnected, restoreGitignore, upstashTerms } from './lib/deploy.ts';
 import { holderOf, pickPort, readClaims, writeClaim } from './lib/ports.ts';
-import { cliActor, cliScope, siteReview } from './lib/review.ts';
-import {
-  ENVIRONMENTS,
-  envNames,
-  linkedOrg,
-  linkedProject,
-  projectInfo,
-  STORE_ENV,
-  setEnv,
-  type Target,
-  vercel,
-  whoami,
-} from './lib/vercel.ts';
 
 export const spec = {
   name: 'bootstrap',
-  summary: 'Set the project up on this machine, and optionally on Vercel. Safe to run again.',
+  summary:
+    'Set the project up on this machine: Node, its own port, the install, TypeSafe and Conductor. Safe to run again.',
   flags: {
     port: {
       type: 'number',
@@ -40,32 +26,11 @@ export const spec = {
     'typesafe-key': { type: 'string', description: "Turn TypeSafe's Jev checks on with this API key." },
     conductor: { type: 'boolean', description: 'Write .conductor/settings.toml for Conductor workspaces.' },
     branch: { type: 'string', default: 'main', description: 'The branch Conductor workspaces land on.' },
-    vercel: {
-      type: 'string',
-      description: 'Link this Vercel project and set the gate’s signing secret on it.',
-    },
-    team: {
-      type: 'string',
-      description:
-        'The Vercel team (its slug) the project lives in or is created in. Absent, the CLI’s current team.',
-    },
-    review: {
-      type: 'boolean',
-      description: 'Provision the review store (Upstash Redis) on the Vercel project.',
-    },
-    access: {
-      type: 'string',
-      choices: ACCESS,
-      description:
-        'With --review: how long a new client keeps access by default, 3m, 6m or open. Absent, the store keeps what it has (3m when unset).',
-    },
   },
-  output:
-    '{ ok, node, port, install, typesafe, conductor?, vercel: { project, linked, git, protection, env }?, review: { store, local, access? }?, warnings }',
+  output: '{ ok, node, port, install, typesafe, conductor?, warnings }',
 } as const satisfies CommandSpec;
 
 const MIN_NODE = [22, 18] as const;
-const UPSTASH = 'upstash/upstash-kv';
 
 function run(cmd: string, argv: string[], cwd = ROOT): string {
   const out = spawnSync(cmd, argv, { cwd, encoding: 'utf8', env: process.env });
@@ -196,173 +161,6 @@ function writeConductor(branch: string, warnings: string[]): 'written' | 'kept' 
   return 'written';
 }
 
-function cli(args: string[], input?: string): string {
-  const out = vercel(ROOT, args, input);
-  if (!out)
-    throw new CliError('The Vercel CLI is not installed.', { fix: 'npm i -g vercel, then vercel login.' });
-  if (out.status !== 0)
-    throw new CliError(`vercel ${args.slice(0, 2).join(' ')} failed.`, {
-      stderr: out.stderr.trim().slice(-600),
-      fix: /log ?in|credentials|token/i.test(out.stderr)
-        ? 'design-hub signin, send the user its url, then run this again.'
-        : undefined,
-    });
-  return out.stdout;
-}
-
-function link(project: string, team: string | undefined, warnings: string[]): 'ran' | 'kept' {
-  const current = linkedProject(ROOT);
-  if (current === project) return 'kept';
-  if (current) warnings.push(`.vercel/project.json pointed at ${current}; relinked to ${project}.`);
-  // A new project is created in the scope given; without one the CLI's current team wins, which
-  // is whichever team the user last switched to, not necessarily where this project belongs.
-  cli(['link', '--yes', '--project', project, ...(team ? ['--scope', team] : [])]);
-  return 'ran';
-}
-
-/**
- * Runs `steps` and then puts .gitignore back as `restoreGitignore` says, even
- * when a step throws: `vercel link` appends to it, and a later failure (the
- * Upstash terms, most often) would otherwise leave the tree dirty.
- */
-export async function keepingGitignore<T>(dir: string, steps: () => T | Promise<T>): Promise<T> {
-  const file = join(dir, '.gitignore');
-  const read = () => (existsSync(file) ? readFileSync(file, 'utf8') : '');
-  const before = read();
-  try {
-    return await steps();
-  } finally {
-    const kept = restoreGitignore(before, read());
-    if (kept !== null) writeFileSync(file, kept);
-  }
-}
-
-/** The `origin` remote, or null when the project has none. */
-function origin(): string | null {
-  const out = spawnSync('git', ['-C', ROOT, 'remote', 'get-url', 'origin'], { encoding: 'utf8' });
-  return out.status === 0 ? out.stdout.trim() || null : null;
-}
-
-/**
- * Connects the Vercel project to the repo, so pushing the production branch
- * deploys it. Without a remote, or when Vercel cannot reach the repo, it stays
- * unconnected and `design-hub share` uploads the folder instead.
- */
-function connectGit(
-  project: string,
-  team: string | undefined,
-  warnings: string[],
-): 'connected' | 'kept' | 'none' {
-  const remote = origin();
-  if (!remote) return 'none';
-  if (gitConnected(projectInfo(ROOT, project, team ?? linkedOrg(ROOT)))) return 'kept';
-  const out = vercel(ROOT, ['git', 'connect', remote, '--yes']);
-  if (out?.status === 0) return 'connected';
-  warnings.push(
-    `Could not connect ${remote} to the Vercel project, so design-hub share will upload the folder instead of deploying on push. ` +
-      'To deploy on push, the user gives Vercel access to the repo at https://github.com/apps/vercel/installations/new, then run this again. ' +
-      (out?.stderr.trim().split('\n').pop() ?? ''),
-  );
-  return 'none';
-}
-
-/** Sets each value where it is missing, and keeps the ones already there. */
-function ensureEnv(values: Record<string, string>): Record<string, 'set' | 'kept'> {
-  const state: Record<string, 'set' | 'kept'> = {};
-  for (const target of ENVIRONMENTS) {
-    const names = envNames(ROOT, target);
-    if (!names)
-      throw new CliError(`vercel env ls ${target} failed.`, {
-        fix: 'design-hub signin, then run this again.',
-      });
-    for (const [name, value] of Object.entries(values)) {
-      const key = `${name}:${target}`;
-      if (names.has(name)) {
-        state[key] = 'kept';
-        continue;
-      }
-      const out = setEnv(ROOT, name, target, value);
-      if (out?.status !== 0)
-        throw new CliError(`vercel env add ${name} ${target} failed.`, { stderr: out?.stderr.trim() });
-      state[key] = 'set';
-    }
-  }
-  return state;
-}
-
-/** Reads one environment's values into memory and deletes the file, keeping only `names`. */
-function pullValues(target: Target, names: readonly string[]): Record<string, string> {
-  const dir = mkdtempSync(join(tmpdir(), 'hub-env-'));
-  try {
-    const file = join(dir, '.env');
-    cli(['env', 'pull', file, `--environment=${target}`, '--yes']);
-    const pulled = readEnv(dir);
-    return Object.fromEntries(names.filter((n) => pulled[n]).map((n) => [n, pulled[n]]));
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-/** `--scope` for the commands that name the project instead of reading the link. */
-const scopeArgs = (team: string | undefined) => {
-  const scope = team ?? linkedOrg(ROOT);
-  return scope ? ['--scope', scope] : [];
-};
-
-/**
- * Vercel Authentication is on for every new project on a team, and it sends each
- * visitor to a Vercel login before the gate. The gate is the protection, so it goes
- * off. Idempotent: disabling twice is fine.
- */
-function protection(project: string, team: string | undefined): 'off' {
-  cli(['project', 'protection', 'disable', project, '--sso', ...scopeArgs(team)]);
-  return 'off';
-}
-
-function provisionReview(project: string, team: string | undefined, warnings: string[]) {
-  const names = envNames(ROOT, 'production');
-  let store: 'created' | 'kept' = 'kept';
-  if (!names || !STORE_ENV.every((n) => names.has(n))) {
-    const out = vercel(ROOT, [
-      'integration',
-      'add',
-      UPSTASH,
-      '--name',
-      `${project}-review`,
-      '-e',
-      'production',
-      '-e',
-      'preview',
-      '-e',
-      'development',
-      '--no-env-pull',
-      // Unlike env and deploy, this command ignores the project link and takes the CLI's current team.
-      ...scopeArgs(team),
-    ]);
-    if (out?.status !== 0) {
-      const terms = upstashTerms(out?.stderr ?? '', team);
-      throw new CliError(
-        'Could not add the Upstash for Redis store; most often the team has not accepted the Upstash terms yet.',
-        {
-          stderr: out?.stderr.trim().slice(-600),
-          terms: terms.url,
-          fix: `Tell the user, word for word: "${terms.say}" Then run this again.`,
-        },
-      );
-    }
-    store = 'created';
-  }
-  // The local commands (design-hub people, design-hub comments) read the same store.
-  const values = pullValues('production', STORE_ENV);
-  const missing = STORE_ENV.filter((n) => !values[n]);
-  if (missing.length)
-    warnings.push(
-      `Could not read ${missing.join(', ')} back; copy them from the store's page on Vercel into .env.`,
-    );
-  writeEnv(ROOT, values);
-  return { store, local: missing.length ? 'partial' : 'written' };
-}
-
 function install(skip: boolean): 'ran' | 'skipped' {
   if (skip) return 'skipped';
   run('pnpm', existsSync(join(ROOT, 'pnpm-lock.yaml')) ? ['install', '--frozen-lockfile'] : ['install']);
@@ -375,70 +173,6 @@ function typesafe(given: string | undefined, current: string | undefined): strin
   if (!/^[\w.-]{16,}$/.test(given)) throw new CliError('--typesafe-key does not look like an API key.');
   writeEnv(ROOT, { TYPESAFE_API_KEY: given });
   return given;
-}
-
-/**
- * The gate's env: the signing secret, kept when .env has one and made once
- * otherwise. Nothing else: people sign in with their own one-time links.
- */
-export function gateValues(env: Record<string, string>): { GATE_SECRET: string } {
-  return { GATE_SECRET: env.GATE_SECRET || randomBytes(32).toString('base64') };
-}
-
-/**
- * Sets the project default access length in the deployed store. When the
- * store's credentials did not reach .env, the CLI would reach the local
- * store instead, so it says how to set it later rather than set the wrong one.
- */
-async function setDefaultAccess(access: string, warnings: string[]): Promise<string | undefined> {
-  const { review, store } = await siteReview(false);
-  if (store !== 'deployed') {
-    warnings.push(
-      `Could not set the default access length: the store's credentials are not in .env. Once they are, run design-hub people access --access ${access}.`,
-    );
-    return undefined;
-  }
-  return review.setDefaultAccess(cliScope, cliActor(), access);
-}
-
-async function setUpVercel(
-  project: string,
-  flags: Args<typeof spec>['flags'],
-  env: Record<string, string>,
-  typesafeKey: string,
-  warnings: string[],
-) {
-  if (!whoami(ROOT))
-    throw new CliError('The Vercel CLI is not installed or not signed in.', {
-      fix: 'design-hub signin, send the user its url, then run this again.',
-    });
-  const linked = link(project, flags.team, warnings);
-  const gate = gateValues(env);
-  writeEnv(ROOT, gate);
-  const values: Record<string, string> = { ...gate };
-  // Comment triage runs on the server, so with the review store on, the key goes to Vercel too.
-  if (flags.review && typesafeKey) values.TYPESAFE_API_KEY = typesafeKey;
-  const result: Record<string, unknown> = {
-    vercel: {
-      project,
-      linked,
-      git: connectGit(project, flags.team, warnings),
-      protection: protection(project, flags.team),
-      env: ensureEnv(values),
-    },
-  };
-  if (!flags.review) {
-    warnings.push(
-      'Nobody can sign in yet: each person signs in with a one-time link the review store keeps. Run this again with --review.',
-    );
-    return result;
-  }
-  const review = provisionReview(project, flags.team, warnings);
-  const access = flags.access ? await setDefaultAccess(flags.access, warnings) : undefined;
-  warnings.push(
-    'Run design-hub share so the new env reaches the site; then design-hub people add --name "<you>" --team "<studio>" --kind studio --site <url>.',
-  );
-  return { ...result, review: access ? { ...review, access } : review };
 }
 
 function envIgnored(warnings: string[]): void {
@@ -457,12 +191,7 @@ function envIgnored(warnings: string[]): void {
     );
 }
 
-export async function main({ flags }: Args<typeof spec>) {
-  if (flags.review && !flags.vercel) throw new CliError('--review needs --vercel <project>.');
-  if (flags.access && !flags.review)
-    throw new CliError('--access needs --review.', {
-      fix: 'Or set it later: design-hub people access --access <3m|6m|open>.',
-    });
+export function main({ flags }: Args<typeof spec>) {
   const warnings: string[] = [];
   const node = checkNode();
   const env = readEnv(ROOT);
@@ -476,12 +205,6 @@ export async function main({ flags }: Args<typeof spec>) {
     typesafe: typesafeKey ? 'on' : 'off',
   };
   if (flags.conductor) result.conductor = writeConductor(flags.branch, warnings);
-  const project = flags.vercel;
-  if (project)
-    Object.assign(
-      result,
-      await keepingGitignore(ROOT, () => setUpVercel(project, flags, env, typesafeKey, warnings)),
-    );
   envIgnored(warnings);
   return { ...result, warnings };
 }

@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /// <reference types="node" />
-// Review comments from the deployed prototypes, brought into the repo where
+// Review comments on a project's prototypes, brought into the repo where
 // Claude works from them. `pull` writes a generated file per feature; the
 // panel or `resolve` is where a comment is closed, never the file. In a
-// project linked to a studio they are that project's comments in the studio.
+// project linked to a studio they are that project's comments in the studio;
+// otherwise, and with --local, the dev server's.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { featureTitle } from '../core/feature.ts';
@@ -33,11 +34,11 @@ export const spec = {
     all: { type: 'boolean', description: 'For pull: include resolved threads.' },
     local: {
       type: 'boolean',
-      description: 'Use the local dev store even when the deployed one is configured.',
+      description: 'Use this machine’s dev store, even in a project linked to a studio.',
     },
   },
   output:
-    '{ ok, store, studio?, ... } per action; store is studio in a linked project, with studio: { studio, client, host, project }',
+    '{ ok, store, studio?, ... } per action; store is studio in a linked project, with studio: { studio, client, host, project }, and local otherwise',
 } as const satisfies CommandSpec;
 
 const NO_STATE = 'No state';

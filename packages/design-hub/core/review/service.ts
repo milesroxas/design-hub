@@ -42,6 +42,7 @@ import {
   isStudioClient,
   LINK_DAYS,
   type Link,
+  LOCAL_CLIENT,
   type Person,
   type PersonKind,
   type Profile,
@@ -50,7 +51,6 @@ import {
   readComment,
   readProject,
   type Scope,
-  SITE_CLIENT,
   type Triage,
 } from './model.ts';
 import { type Action, audienceFor, can, inScope, viewOf, visibleTo } from './policy.ts';
@@ -163,10 +163,10 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
 
   /**
    * Whether ops may run in a client: its record is there and not archived,
-   * or it is the single site's, which never has one (SITE_CLIENT).
+   * or it is the local store's, which never has one (LOCAL_CLIENT).
    */
   const isLive = async (client: string) =>
-    client === SITE_CLIENT || (await clientAt(client))?.archivedAt === null;
+    client === LOCAL_CLIENT || (await clientAt(client))?.archivedAt === null;
 
   /**
    * The first check of every op with an actor that runs in a client: signed
@@ -364,7 +364,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
    * Removes everything stored under a client's keys, or one project's, by
    * their prefix: whatever an index names and whatever none does, such as a
    * write that passed the live check before an archive and landed after it.
-   * Never the single site's (sweepPrefix refuses it). Run only on a client
+   * Never the local store's (sweepPrefix refuses it). Run only on a client
    * that is not live: one being added, once its slug is claimed, or one
    * archived; or on a project not yet added.
    */
@@ -372,7 +372,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
 
   /**
    * The client an op on a client's record names (archive, forget): a slug a
-   * studio client can have. Never the single site's, which has no record and
+   * studio client can have. Never the local store's, which has no record and
    * is never archived; it answers as a client that is not there.
    */
   function recordSlug(scope: Scope): string {
@@ -867,14 +867,14 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
 
     /**
      * Sets what defaultAccess reads for the scope: the client's own default
-     * on a studio site's client host, the studio's on the single site, whose
+     * on a studio site's client host, the studio's in the local store, whose
      * client has no record. Never the studio's for a client whose record is
      * gone. Studio only.
      */
     async setDefaultAccess(scope: Scope, actor: Person | null, access: unknown): Promise<Access> {
       await allow(scope, actor, 'people', NO_PERSON);
       const length = valid(checkAccess(access));
-      if (scope.client === SITE_CLIENT) {
+      if (scope.client === LOCAL_CLIENT) {
         await kv.hset(keyOf('studio', 'settings'), 'access', length);
         return length;
       }

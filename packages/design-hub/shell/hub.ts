@@ -11,7 +11,11 @@ import { call, type Me, noApi } from './review/client';
 /** `failed` counts entries that did not load for a reason other than not being there. */
 export type Hub = HubAnswer & { me: Me | null; entries: Entry[]; failed: number };
 
-/** Who is signed in and the index read. With no review API at all (a local preview of the build), Studio's view. */
+/**
+ * Who is signed in and the index read. With no review API at all (a local
+ * preview of the build), Studio's view. Signed out (the gate's 401) is
+ * thrown like any other failure, for the index to say so: never Studio's view.
+ */
 export async function readHub(viewAs?: PersonKind): Promise<HubAnswer & { me: Me | null }> {
   try {
     const { person } = await call<{ person: Me | null }>('me');

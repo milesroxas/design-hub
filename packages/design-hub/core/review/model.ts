@@ -96,14 +96,15 @@ export type Person = {
 export type Scope = { client: string; project?: string };
 
 /**
- * The one client of the single site (SITE_SCOPE in server/session.ts). It
- * has no record and is never added or archived, so ops in it need none
- * (`allow` in service.ts), and no studio may add a client by this name.
+ * The one client of this machine's own store, which `design-hub dev` and
+ * `--local` commands use (LOCAL_SCOPE in server/local.ts). It has no record
+ * and is never added or archived, so ops in it need none (`allow` in
+ * service.ts), and no studio may add a client by this name.
  */
-export const SITE_CLIENT = 'site';
+export const LOCAL_CLIENT = 'site';
 
-/** A slug a studio's client can have: a client slug, and never the single site's. */
-export const isStudioClient = (slug: unknown): slug is string => isClientSlug(slug) && slug !== SITE_CLIENT;
+/** A slug a studio's client can have: a client slug, and never the local store's. */
+export const isStudioClient = (slug: unknown): slug is string => isClientSlug(slug) && slug !== LOCAL_CLIENT;
 /** What a slug that cannot be a studio's client is told. */
 export const STUDIO_CLIENT_SLUG = 'slug: kebab-case, and not studio, www, api or site';
 

@@ -3,7 +3,15 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { PACKAGE } from '../../server/paths.ts';
-import { cachedLatest, decide, newer, report, SESSION_HOOK, withSessionHook } from './update.ts';
+import {
+  cachedLatest,
+  decide,
+  newer,
+  ownDeployment,
+  report,
+  SESSION_HOOK,
+  withSessionHook,
+} from './update.ts';
 
 test('only a higher release counts as newer', () => {
   assert.equal(newer('0.5.0', '0.4.3'), true);
@@ -78,4 +86,19 @@ test('the cached latest is used for an hour, then npm is asked again', () => {
   assert.equal(cachedLatest(cached, 1_000_000 + 59 * 60_000), '0.5.0');
   assert.equal(cachedLatest(cached, 1_000_000 + 61 * 60_000), null);
   assert.equal(cachedLatest(null, 0), null);
+});
+
+test('a project with its own deployment files hears what to remove, what needs the user first, and what to run', () => {
+  const said = ownDeployment(['proxy.ts', 'vercel.json'], '0.11.0');
+  for (const text of [said.error, said.fix, said.systemMessage, said.additionalContext])
+    assert.match(text, /proxy\.ts, vercel\.json/);
+  // An older hook calls that session's upgrade failed: the message says first that it is installed.
+  assert.match(said.fix, /^The upgrade is installed; one thing is left\./);
+  assert.match(said.fix, /follow miles-deploy, A project that still has its own site, in order/);
+  assert.match(
+    said.fix,
+    /With their word, disconnect or delete the project's own Vercel project before deleting/,
+  );
+  assert.match(said.additionalContext, /pnpm check fails on them/);
+  assert.match(said.additionalContext, /git status lists them .*"Upgrade Design Hub to 0\.11\.0"/);
 });

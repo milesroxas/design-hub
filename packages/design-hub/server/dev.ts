@@ -1,8 +1,9 @@
 /// <reference types="node" />
-// The review API in `design-hub dev`: the same handler as on Vercel, over a local
-// store at .design-hub/review.json, with no gate. Whoever runs the dev
-// server is a local Studio person (named from git config), so the whole review UI,
-// people panel included, works offline and needs no account.
+// The review API in `design-hub dev`: the same handler as a studio site's, over
+// a local store at .design-hub/review.json, in its one scope, with no gate.
+// Whoever runs the dev server is a local Studio person (named from git
+// config), so the whole review UI, people panel included, works offline and
+// needs no account.
 import type { ServerResponse } from 'node:http';
 import type { Connect, Plugin } from 'vite';
 import { createReview } from '../core/review/service.ts';
@@ -12,9 +13,8 @@ import { API_PATH, handleReview } from './api.ts';
 import { checks } from './checks.ts';
 import { readEnv } from './env.ts';
 import { fileKV } from './file-kv.ts';
-import { LOCAL_STORE, localStudio } from './local.ts';
+import { LOCAL_SCOPE, LOCAL_STORE, localStudio } from './local.ts';
 import { ROOT } from './paths.ts';
-import { SITE_SCOPE } from './session.ts';
 
 // Connect strips the mount path from req.url; originalUrl keeps the query the handler reads.
 async function toRequest(req: Connect.IncomingMessage): Promise<Request> {
@@ -53,7 +53,7 @@ export function devReview(): Plugin {
       void kv.hset(keyOf('studio', 'people'), actor.id, JSON.stringify(actor));
       server.middlewares.use(API_PATH, (req, res, nextMiddleware) => {
         toRequest(req)
-          .then((request) => handleReview(request, { review, actor, scope: SITE_SCOPE }))
+          .then((request) => handleReview(request, { review, actor, scope: LOCAL_SCOPE }))
           .then((response) => send(res, response))
           .catch(nextMiddleware);
       });

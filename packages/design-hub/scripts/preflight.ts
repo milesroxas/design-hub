@@ -20,7 +20,6 @@ import type { Args, CommandSpec } from './lib/cli.ts';
 import { judge } from './lib/judge.ts';
 import { addressOf, openLinked, type ProjectDeps, readLink, realProjectDeps } from './lib/linked.ts';
 import { NOULS } from './lib/rules.ts';
-import { gateEnvMissing } from './lib/vercel.ts';
 
 export const STEPS = [
   'checks',
@@ -223,23 +222,12 @@ export async function studioGate(deps: ProjectDeps): Promise<Step | null> {
 async function gate(deps: ProjectDeps): Promise<Step> {
   const linked = await studioGate(deps);
   if (linked) return linked;
-  if (!existsSync(join(ROOT, '.vercel', 'project.json')))
-    return {
-      step: 'gate',
-      ok: true,
-      skipped: 'not linked to Vercel yet',
-      fix: 'design-hub bootstrap --vercel <project> --review',
-    };
-  const missing = gateEnvMissing(ROOT);
-  if (missing === null) return { step: 'gate', ok: true, skipped: 'vercel CLI unavailable or signed out' };
-  return missing.length
-    ? {
-        step: 'gate',
-        ok: false,
-        detail: { missing },
-        fix: 'pnpm bootstrap --vercel <project> --review sets GATE_SECRET and adds the review store, which keeps the people and their links: without it nobody can sign in.',
-      }
-    : { step: 'gate', ok: true };
+  return {
+    step: 'gate',
+    ok: true,
+    skipped: 'not linked to a studio yet',
+    fix: 'design-hub project link --studio <slug> --client <slug> --project <slug>',
+  };
 }
 
 function secrets(): Step {

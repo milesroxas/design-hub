@@ -20,7 +20,7 @@ export async function loadControls(prototype: string) {
     setControls({ studio: view === 'studio', marks: { dials, variants }, save });
   } catch (error) {
     // No review API at all (a local preview of the build) is Studio's view, as on the index, with nowhere to keep a mark.
-    // Any other failure leaves the narrowest view: a Client's, with nothing marked.
+    // Any other failure, a session that ended (the gate's 401) among them, leaves the narrowest view: a Client's, with nothing marked.
     setControls({ studio: noApi(error), marks: NO_MARKS, save: null });
   }
 }

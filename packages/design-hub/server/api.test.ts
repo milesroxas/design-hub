@@ -3,16 +3,18 @@ import { beforeEach, test } from 'node:test';
 import type { Person } from '../core/review/model.ts';
 import { createReview, REUSE_SECONDS, type Review } from '../core/review/service.ts';
 import { type KV, keyOf, memoryKV } from '../core/review/store.ts';
-import { actorFrom, deployedHandler, handleReview, studioHandler } from './api.ts';
+import { actorFrom, handleReview, studioHandler } from './api.ts';
 import { fakeUpstash } from './fake-upstash.ts';
 import { hostCache } from './hosts.ts';
-import { issuePersonToken, PERSON_COOKIE, SITE_SCOPE } from './session.ts';
+import { LOCAL_SCOPE } from './local.ts';
+import { issuePersonToken, PERSON_COOKIE } from './session.ts';
 import { upstashKV } from './upstash.ts';
 
-const S = SITE_SCOPE;
+/** The handler runs in whatever scope its adapter gives it; these tests give it the dev server's. */
+const S = LOCAL_SCOPE;
 
 const origin = 'https://hub.example';
-const gate = { secret: 's'.repeat(32), site: 'https://kv-a.test', client: SITE_SCOPE.client, since: '' };
+const gate = { secret: 's'.repeat(32), site: 'https://kv-a.test', client: LOCAL_SCOPE.client, since: '' };
 let review: Review;
 let memory: KV;
 let studio: Person;
@@ -203,33 +205,44 @@ test('every command runs through the same handler', async () => {
   assert.equal((await call(post({ op: 'nope' }))).status, 400);
 });
 
-test('the deployed function answers JSON 503 when the store is down or missing, never a bare 500', async () => {
-  const env = { GATE_SECRET: gate.secret, KV_REST_API_URL: gate.site, KV_REST_API_TOKEN: 't' };
+test('a studio’s review function answers JSON 503 when the store is down or missing, never a bare 500', async () => {
+  const site = 'https://kv-down.test';
+  const env = { GATE_SECRET: gate.secret, KV_REST_API_URL: site, KV_REST_API_TOKEN: 't' };
   const realFetch = globalThis.fetch;
+  const quiet = console.error;
   Object.assign(process.env, env);
   try {
     globalThis.fetch = fakeUpstash();
-    const token = await issuePersonToken(gate, { id: 'abc123', epoch: 0, kind: 'client' }, null);
-    const signedIn = new Request(`${origin}/api/review?op=me`, {
+    console.error = () => {};
+    const deployed = createReview(upstashKV({ url: site, token: 't' }));
+    const acme = await deployed.addClient(studio, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
+    const signed = { ...gate, site, client: 'acme', since: acme.createdAt };
+    const token = await issuePersonToken(signed, { id: 'abc123', epoch: 0, kind: 'client' }, null);
+    const signedIn = new Request('https://acme.studio.test/api/review?op=me', {
       headers: { cookie: `${PERSON_COOKIE}=${token}` },
     });
-    // Working store, unknown person: an answer, not an error.
-    assert.equal((await deployedHandler(signedIn.clone(), null)).status, 200);
+    // A fresh instance each time, so the host is asked of the store, as on a cold start.
+    const answer = () => studioHandler(signedIn.clone(), null, hostCache());
+    // Working store, a token for a person the store does not have: signed out, in JSON.
+    const nobody = await answer();
+    assert.equal(nobody.status, 401);
+    assert.match(nobody.headers.get('content-type') ?? '', /application\/json/);
     globalThis.fetch = (async () =>
       new Response('{"error":"down"}', { status: 500 })) as unknown as typeof fetch;
-    const down = await deployedHandler(signedIn.clone(), null);
+    const down = await answer();
     assert.equal(down.status, 503);
     assert.match(down.headers.get('content-type') ?? '', /application\/json/);
     assert.equal(down.headers.get('retry-after'), '30');
     assert.deepEqual(await down.json(), { error: 'The review store did not answer. Try again.' });
     delete process.env.KV_REST_API_URL;
-    const missing = await deployedHandler(signedIn.clone(), null);
+    const missing = await answer();
     assert.equal(missing.status, 503);
-    assert.match((await missing.json()).error, /not set up/);
+    assert.deepEqual(await missing.json(), { error: 'This site is not set up yet.' });
     assert.equal(missing.headers.get('retry-after'), null);
   } finally {
     for (const k of Object.keys(env)) delete process.env[k];
     globalThis.fetch = realFetch;
+    console.error = quiet;
   }
 });
 

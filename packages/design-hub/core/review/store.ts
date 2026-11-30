@@ -4,7 +4,7 @@
 // the dev server persists to a file (server/file-kv.ts).
 import { SLUG } from '../feature.ts';
 import { isClientSlug, isProjectSlug } from '../prototype.ts';
-import { type Scope, SITE_CLIENT } from './model.ts';
+import { LOCAL_CLIENT, type Scope } from './model.ts';
 
 /** A comment's or a control's prototype: any kebab-case name, so reading one that is reserved finds nothing, as before. */
 const isKebab = (v: unknown): v is string => typeof v === 'string' && SLUG.test(v);
@@ -139,11 +139,11 @@ export function keyOf(scope: 'studio' | Scope, name: string, prototype?: string)
  * scope names one: what `delPrefix` takes to sweep that scope clean, whatever
  * index names its keys or not. Built by the parts keyOf builds keys from, and
  * ending in the `:` no part can hold, so `acme` never reaches `acme-two` and
- * no client reaches the studio's keys. Never the single site's client: its
- * records are the site's own, and nothing archives or reuses it.
+ * no client reaches the studio's keys. Never the local store's client: its
+ * records are this machine's own, and nothing archives or reuses it.
  */
 export function sweepPrefix(scope: Scope): string {
-  if (scope.client === SITE_CLIENT) throw new Error('Not a scope to sweep: the single site’s records stay.');
+  if (scope.client === LOCAL_CLIENT) throw new Error('Not a scope to sweep: the local store’s records stay.');
   return scope.project === undefined ? clientPrefix(scope.client) : projectPrefix(scope);
 }
 

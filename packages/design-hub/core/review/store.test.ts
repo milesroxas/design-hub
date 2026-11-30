@@ -34,7 +34,7 @@ test('a key is never built from a part that could reach another scope’s keys',
   for (const [what, build] of bad) assert.throws(build, /Not a store key/, what);
 });
 
-test('a sweep prefix holds every key of its scope and no other scope’s, the studio’s or the single site’s', () => {
+test('a sweep prefix holds every key of its scope and no other scope’s, the studio’s or the local store’s', () => {
   const acme = sweepPrefix({ client: 'acme' });
   const rebrand = sweepPrefix(A);
   assert.equal(acme, 'hub4:c:acme:');
@@ -78,9 +78,9 @@ test('a sweep prefix holds every key of its scope and no other scope’s, the st
   for (const key of notAcme) assert.ok(!key.startsWith(acme), key);
   for (const key of ofProject({ client: 'acme', project: 'rebrand-two' }))
     assert.ok(!key.startsWith(rebrand), key);
-  // The single site's records are its own: no prefix is ever built to sweep them.
-  assert.throws(() => sweepPrefix({ client: 'site' }), /single site/);
-  assert.throws(() => sweepPrefix({ client: 'site', project: 'site' }), /single site/);
+  // The local store's records are this machine's own: no prefix is ever built to sweep them.
+  assert.throws(() => sweepPrefix({ client: 'site' }), /local store/);
+  assert.throws(() => sweepPrefix({ client: 'site', project: 'site' }), /local store/);
   for (const bad of [
     { client: 'acme:p:x' },
     { client: '' },

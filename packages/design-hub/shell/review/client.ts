@@ -6,6 +6,7 @@
 // what the server sent for this person: nothing here filters it.
 import { useSyncExternalStore } from 'react';
 import type { Access, Anchor, Audience, Comment, Person, PersonKind, Scope } from '../../core/review/model';
+import { afterFailure, signedOutState } from './view';
 
 export type Me = Omit<Person, 'epoch'>;
 
@@ -86,8 +87,19 @@ export async function call<T>(
 const isOff = (error: unknown) =>
   error instanceof ApiError && !error.retry && (error.status === 503 || error.status === 404);
 
-/** No review API at all: none set up (`isOff`), or an answer that is not the API's (a static preview's page). */
-export const noApi = (error: unknown) => isOff(error) || (error instanceof ApiError && error.notJson);
+/**
+ * Signed out: a 401, whether the review API sent it in JSON or the gate in
+ * front of it sent its plain text. Read by status, never by body.
+ */
+export const signedOut = (error: unknown) => error instanceof ApiError && error.status === 401;
+
+/**
+ * No review API at all: none set up (`isOff`), or an answer that is not the
+ * API's (a static preview's page). The gate's text 401 is not one: it is a
+ * session that ended (`signedOut`).
+ */
+export const noApi = (error: unknown) =>
+  isOff(error) || (error instanceof ApiError && error.notJson && !signedOut(error));
 
 export function createReviewStore(prototype: string) {
   let state: State = { status: 'loading', me: null, comments: [], people: null, access: null, error: null };
@@ -116,16 +128,12 @@ export function createReviewStore(prototype: string) {
     return p;
   };
   // Every action reports its failure in the store, and rethrows so the caller keeps the user's input.
+  // A 401 signs the panel out, as a load that meets one does (afterFailure).
   const attempt = async <T>(run: () => Promise<T>): Promise<T> => {
     try {
       return await run();
     } catch (error) {
-      set({
-        error:
-          error instanceof ApiError && error.problems.length
-            ? error.problems.join('. ')
-            : String((error as Error).message),
-      });
+      set(afterFailure(error instanceof ApiError ? error : { message: String((error as Error).message) }));
       throw error;
     }
   };
@@ -156,7 +164,9 @@ export function createReviewStore(prototype: string) {
         if (n !== loads) return;
         set({ status: 'ready', me: person, comments, error: null });
       } catch (error) {
-        if (isOff(error)) set({ status: 'off' });
+        if (n !== loads) return;
+        if (signedOut(error)) set(signedOutState());
+        else if (isOff(error)) set({ status: 'off' });
         else set({ status: 'ready', error: String((error as Error).message) });
       }
     },

@@ -1,8 +1,9 @@
-// Every way into a studio's store from its folder checks the database's mark:
-// `studio create` and the review commands run there (people, comments,
-// through siteReview). ROOT is fixed when
-// paths.ts loads, so this file runs in the studio folder it makes, and every
-// module that reads ROOT is imported once that folder is named.
+// Every way into a studio's store from its folder checks the database's mark,
+// `studio create` first; and the review commands (people, comments), whose
+// place is a linked project, never open a store from a studio folder at all.
+// ROOT is fixed when paths.ts loads, so this file runs in the studio folder
+// it makes, and every module that reads ROOT is imported once that folder is
+// named.
 import assert from 'node:assert/strict';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -85,7 +86,6 @@ const addStudioPerson = () =>
       team: 'South Studio',
       kind: 'studio',
       access: undefined,
-      site: undefined,
       local: false,
     },
   });
@@ -93,6 +93,11 @@ const summary = () => comments.main({ positionals: ['summary'], flags: { all: fa
 const notSouths = (e: Error & { detail?: Record<string, unknown> }) => {
   assert.match(e.message, /another studio's; nothing was (written to it|changed)/);
   assert.equal(e.detail?.code, 'database_not_this_studios');
+  return true;
+};
+const aStudioFolder = (e: Error & { detail?: Record<string, unknown> }) => {
+  assert.match(e.message, /This is a studio folder/);
+  assert.equal(e.detail?.code, 'studio_folder');
   return true;
 };
 
@@ -133,23 +138,21 @@ test('a create refused another studio’s database keeps none of it, and nothing
   assert.equal(readStudio(dir).owner, null);
 
   // North's credentials back in the folder, as a create before this check left them or a copy by hand:
-  // the review commands run there are refused before they write anything.
+  // the review commands run there open no store, so they write nothing.
   writeEnv(dir, { KV_REST_API_URL: URLS['north-review'], KV_REST_API_TOKEN: 'token-north-review' });
-  await assert.rejects(addStudioPerson(), notSouths);
-  await assert.rejects(summary(), notSouths);
+  await assert.rejects(addStudioPerson(), aStudioFolder);
+  await assert.rejects(summary(), aStudioFolder);
   assert.deepEqual(northWrites, []);
   assert.deepEqual(Object.keys(await northKV.hgetall(keyOf('studio', 'people'))), [owner.id]);
   assert.deepEqual(Object.keys(await northKV.hgetall(keyOf('studio', 'clients'))), ['acme']);
 
-  // Run again with a database of its own, the folder runs people on it.
+  // Run again with a database of its own, the create claims it; the review commands still open no store here.
   removeEnv(dir, ['KV_REST_API_URL', 'KV_REST_API_TOKEN']);
   const again = await s.create('south-review');
   assert.equal(again.mark, 'claimed');
   assert.equal(readEnv(dir).KV_REST_API_URL, URLS['south-review']);
-  const added = await addStudioPerson();
-  assert.equal(added.store, 'deployed');
-  assert.equal((await summary()).store, 'deployed');
+  await assert.rejects(addStudioPerson(), aStudioFolder);
   const southKV = upstashKV({ url: URLS['south-review'], token: 'token-south-review' });
-  assert.equal(Object.keys(await southKV.hgetall(keyOf('studio', 'people'))).length, 2);
+  assert.equal(Object.keys(await southKV.hgetall(keyOf('studio', 'people'))).length, 1);
   assert.deepEqual(northWrites, []);
 });

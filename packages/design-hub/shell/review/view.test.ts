@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  afterFailure,
   type Draft,
   draftOf,
   filtered,
@@ -9,6 +10,7 @@ import {
   lensOf,
   roundOf,
   scopeOf,
+  signedOutState,
   stepFrom,
   stepTarget,
   threadOf,
@@ -224,4 +226,21 @@ test('the bar names a narrowing filter, and says nothing with All or in Client v
     { type: 'clientView', on: false },
   );
   assert.equal(filterNote(left), null);
+});
+
+test('an action that meets the end of the session signs the panel out, as a load does; any other failure is shown', () => {
+  // The gate's plain-text 401, which call() reads as an answer that is not JSON, and the API's own.
+  for (const message of ['The review API did not answer with JSON (401).', 'Sign in first.'])
+    assert.deepEqual(afterFailure({ status: 401, message, problems: [] }), signedOutState());
+  assert.equal(signedOutState().status, 'guest');
+  assert.deepEqual(
+    afterFailure({ status: 400, message: 'Bad request.', problems: ['body: empty', 'too long'] }),
+    {
+      error: 'body: empty. too long',
+    },
+  );
+  assert.deepEqual(afterFailure({ status: 403, message: 'Not yours.', problems: [] }), {
+    error: 'Not yours.',
+  });
+  assert.deepEqual(afterFailure({ message: 'Failed to fetch' }), { error: 'Failed to fetch' });
 });

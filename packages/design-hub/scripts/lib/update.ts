@@ -105,3 +105,56 @@ export function report(o: Outcome): { systemMessage: string; additionalContext: 
     additionalContext: `Design Hub ${o.to} is available; this project has ${o.from} and DESIGN_HUB_AUTO_UPDATE=0. Mention it once; upgrade with \`${MANUAL}\` only if the user asks.`,
   };
 }
+
+/**
+ * What `skills` and `upgrade` say in a studio folder, and why they stop
+ * there: its proxy.ts, api/ and vercel.json are the studio's site, not a
+ * project's leftover deployment, and a studio takes a new version by its
+ * own deploy (templates/studio/README.md, Upgrade).
+ */
+export const STUDIO_FOLDER = {
+  code: 'studio_folder',
+  error: 'This is a studio folder, not a project: skills, upgrade and the session hook leave it as it is.',
+  fix: `Upgrade a studio in its folder: pnpm add ${PACKAGE_NAME}@<version>, then design-hub studio deploy, which installs, builds and deploys it. Run skills and upgrade in a project.`,
+} as const;
+
+/**
+ * A project's own deployment, from before every project was shared into a
+ * studio: entry files that import what the package no longer exports, and
+ * the config that deployed them. A project keeps none of them.
+ */
+export const OWN_DEPLOYMENT = ['proxy.ts', 'api/review.ts', 'vercel.json'] as const;
+
+/** The heading of the miles-deploy section that walks a project off its own deployment, in order. */
+export const OWN_DEPLOYMENT_SECTION = 'A project that still has its own site';
+
+/**
+ * What the agent is told while a project still has them, by `design-hub
+ * skills` (which then fails, so the session it upgrades in hears it), by
+ * `design-hub upgrade`, and by the session hook after. An older hook calls
+ * that first session's upgrade failed and passes on only the last 400
+ * characters of what `skills` printed, so `fix` is short and starts by
+ * saying the upgrade is installed. `version`, when known, names the commit.
+ */
+export function ownDeployment(
+  files: readonly string[],
+  version?: string,
+): {
+  error: string;
+  fix: string;
+  systemMessage: string;
+  additionalContext: string;
+} {
+  const list = files.join(', ');
+  const error = `This project still has its own deployment (${list}), which imports what Design Hub no longer has: a project is shared into a studio.`;
+  const fix = `The upgrade is installed; one thing is left. Tell the user, then follow miles-deploy, ${OWN_DEPLOYMENT_SECTION}, in order. With their word, disconnect or delete the project's own Vercel project before deleting ${list} or pushing: a push without them publishes the prototypes with no sign-in.`;
+  const commit = version ? `"Upgrade Design Hub to ${version}"` : '"Upgrade Design Hub"';
+  return {
+    error,
+    fix,
+    systemMessage: `This project still has its own deployment files (${list}); Design Hub shares through a studio.`,
+    additionalContext:
+      `${error} ${fix} Until they are gone, pnpm check fails on them and pnpm skills stops with this message. ` +
+      `Once they are gone, the upgrade's changes and the removal are not committed: git status lists them (package.json, pnpm-lock.yaml, .claude/, AGENTS.md, the removed files). Include them in the next commit the user asks for, as their own commit ${commit}.`,
+  };
+}

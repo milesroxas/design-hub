@@ -27,26 +27,27 @@ catch (error) { process.stdout.write(JSON.stringify({ error: error.message, fix:
 const project = () => realpathSync(mkdtempSync(join(tmpdir(), 'people-')));
 const base = { kind: 'client', name: 'Rae', team: 'Acme', local: false };
 
-test('--site with only the local store refuses to print a link the site would not know', () => {
-  const dir = project();
-  const refused = people(dir, ['add'], { ...base, site: 'https://hub.example' });
-  assert.match(String(refused.error), /store is not configured here/);
-  assert.match(String(refused.fix), /KV_REST_API_URL.*--review/);
-  const both = people(dir, ['add'], { ...base, local: true, site: 'https://hub.example' });
-  assert.match(String(both.error), /--local and --site do not go together/);
-  const local = people(dir, ['add'], { ...base, local: true });
+test('without a studio link, people is the dev store’s, and its links sign in nowhere', () => {
+  const local = people(project(), ['add'], base);
   assert.equal(local.store, 'local');
   assert.match(String(local.link), /^\/invite\/[\w-]{43}$/);
+  assert.match(String(local.next), /signs in nowhere/);
 });
 
-test('an ordinary project folder (no studio.json) uses its deployed store with no mark check', () => {
+test('an unlinked project with a store’s credentials in its .env never reaches that store', () => {
   const dir = project();
   writeFileSync(join(dir, '.env'), 'KV_REST_API_URL=https://kv.site.test\nKV_REST_API_TOKEN=t\n');
-  // The deployed store, in memory, unmarked: a studio folder would be refused it.
-  const upstash = JSON.stringify(join(import.meta.dirname, '..', 'server', 'fake-upstash.ts'));
-  const preamble = `import { fakeUpstash } from ${upstash}; globalThis.fetch = fakeUpstash();`;
+  // Any store call fails the run: the credentials are a project's own store, which nothing reads.
+  const preamble = `globalThis.fetch = () => { throw new Error('a store was asked'); };`;
   const added = people(dir, ['add'], { ...base, kind: 'studio' }, preamble);
   assert.equal(added.error, undefined);
-  assert.equal(added.store, 'deployed');
-  assert.match(String(added.link), /^\/invite\/[\w-]{43}$/);
+  assert.equal(added.store, 'local');
+});
+
+test('in a studio folder, people opens no store and says where it belongs', () => {
+  const dir = project();
+  writeFileSync(join(dir, 'studio.json'), '{}\n');
+  const refused = people(dir, ['add'], base);
+  assert.match(String(refused.error), /This is a studio folder/);
+  assert.match(String(refused.fix), /project link/);
 });

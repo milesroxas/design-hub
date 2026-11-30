@@ -1,5 +1,5 @@
-// The signed session cookie for the deployed prototypes, on Web Crypto only,
-// so the gate (proxy.ts), the review function (api/review.ts) and their tests
+// The signed session cookie for a studio site, on Web Crypto only, so the
+// gate (proxy.ts), the review and files functions (api/) and their tests
 // share one implementation. There is one session: a person who used their
 // one-time link. It names the person and their epoch, which a sign out
 // everywhere or a revoke bumps, so either ends every session they hold. It
@@ -15,7 +15,7 @@
 
 import { base64url } from '../core/bytes.ts';
 import { SLUG } from '../core/feature.ts';
-import { PERSON_KINDS, type PersonKind, type Scope, SITE_CLIENT } from '../core/review/model.ts';
+import { PERSON_KINDS, type PersonKind } from '../core/review/model.ts';
 
 export const PERSON_COOKIE = '__Host-hub_person';
 const MAX_SESSION_SECONDS = 60 * 60 * 24 * 400;
@@ -23,30 +23,26 @@ const MAX_SESSION_SECONDS = 60 * 60 * 24 * 400;
 export const CHECK_SECONDS = 5 * 60;
 
 /**
- * The one client and project a site serves until sites are routed by host:
- * the gate signs every token to this client, and the API, the gate and the
- * CLI act in this scope.
- */
-export const SITE_SCOPE: Scope = { client: SITE_CLIENT, project: 'site' };
-
-/**
  * `site` is the review store's URL. It is signed into every token, so two
- * projects that share one GATE_SECRET (a copied folder keeps its .env) never
- * accept each other's cookies. Empty without a store, when nobody can sign in anyway.
- * `client` is the client this gate serves, or `studio` for the studio's own
- * host: a token is signed to it and verifies only where it is the same.
- * `since` is when that client was added (its record's `createdAt`), signed
- * in beside the client: archiving a client and adding the slug again gives
- * a new `since`, so no token from before verifies, fresh or not. '' for the
- * single-site gate, whose one client is never added or archived.
+ * studios that share one GATE_SECRET (a copied folder keeps its .env) never
+ * accept each other's cookies.
+ * `client` is the client of the host the gate answers, or `studio` for the
+ * studio's own host: a token is signed to it and verifies only where it is
+ * the same. `since` is when that client was added (its record's
+ * `createdAt`), signed in beside the client: archiving a client and adding
+ * the slug again gives a new `since`, so no token from before verifies,
+ * fresh or not.
  */
 export type Gate = { secret: string; site: string; client: string | 'studio'; since: string };
 
-/** The gate's settings, or null when GATE_SECRET is missing or short (the gate then fails closed). */
-export function readGate(env: Record<string, string | undefined>): Gate | null {
+/** What the studio's env gives every gate: the secret and the store it signs to. The host gives the rest. */
+export type GateKeys = Pick<Gate, 'secret' | 'site'>;
+
+/** The gate's keys, or null when GATE_SECRET is missing or short (the gate then fails closed). */
+export function readGate(env: Record<string, string | undefined>): GateKeys | null {
   const secret = env.GATE_SECRET ?? '';
   const site = (env.KV_REST_API_URL ?? env.UPSTASH_REDIS_REST_URL ?? '').replace(/\/$/, '');
-  return secret.length >= 32 ? { secret, site, client: SITE_SCOPE.client, since: '' } : null;
+  return secret.length >= 32 ? { secret, site } : null;
 }
 
 const encoder = new TextEncoder();

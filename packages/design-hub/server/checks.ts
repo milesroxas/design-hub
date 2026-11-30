@@ -1,8 +1,8 @@
 /// <reference types="node" />
 // The project's checks, read once: .design-hub/checks.json when the project
 // has one, the package defaults when it does not. The scripts and the dev
-// server import `checks` from here; the Vercel function gets its copy bundled
-// by the project's api/review.ts.
+// server import `checks` from here; a studio site's review function runs on
+// the package defaults.
 import { existsSync, readFileSync } from 'node:fs';
 import { type Checks, DEFAULT_CHECKS, type Loaded, loadChecks } from '../core/checks.ts';
 import { CHECKS_FILE } from './paths.ts';

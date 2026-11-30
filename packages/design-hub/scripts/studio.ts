@@ -31,8 +31,8 @@ import { readEnv, removeEnv, writeEnv } from '../server/env.ts';
 import { localStudio } from '../server/local.ts';
 import { claimDatabase, MarkError } from '../server/mark.ts';
 import { PACKAGE, TEMPLATES } from '../server/paths.ts';
-import { keepingGitignore } from './bootstrap.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
+import { keepingGitignore } from './lib/deploy.ts';
 import { deployAlone, type Host } from './lib/host.ts';
 import { openReview, realDeps, type StudioDeps } from './lib/studio-deps.ts';
 import {

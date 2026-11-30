@@ -1,6 +1,6 @@
 ---
 name: miles-review
-description: "Work from review comments on the deployed prototypes: pull them into the repo, sort them by state and kind, act on each, resolve them, and manage who may comment. Load when the user mentions comments, feedback, review notes, a reviewer, a sign-in link, or asks what the client said. Triggers on: comments, feedback, review notes, client notes, what did they say, reviewer, add someone, invite, sign-in link, new link, people, revoke, resolve, triage, pnpm comments, pnpm people."
+description: "Work from review comments on the shared prototypes: pull them into the repo, sort them by state and kind, act on each, resolve them, and manage who may comment. Load when the user mentions comments, feedback, review notes, a reviewer, a sign-in link, or asks what the client said. Triggers on: comments, feedback, review notes, client notes, what did they say, reviewer, add someone, invite, sign-in link, new link, people, revoke, resolve, triage, pnpm comments, pnpm people."
 ---
 
 # Review
@@ -11,7 +11,7 @@ Each thread line starts with its label and its audience: `- #I3 (internal) Ed (S
 
 ## Working from comments
 
-1. **Pull**, from the project root: `pnpm comments pull`. The JSON's `store` says which store it read: `deployed` when `.env` holds the store's credentials, `local` otherwise. Say which to the user, because local comments are only yours.
+1. **Pull**, from the project root: `pnpm comments pull`. The JSON's `store` says which store it read: `studio` in a project linked to a studio (`.design-hub/studio.json`), `local` otherwise. Say which to the user, because local comments are only yours.
 2. **Sort what is unsorted.** With TypeSafe on, `pnpm comments triage` first. Without it, sort by reading, and set the kind and state in the panel so the next pull agrees.
 3. **Walk each open thread.** The first match wins:
    ```
@@ -19,8 +19,8 @@ Each thread line starts with its label and its audience: `- #I3 (internal) Ed (S
    └── Yes → the table is missing a state. Add the row (miles-prototype) before acting on the comment.
    kind?
    ├── bug   → reproduce it in that state: the line's URL, or Show state in the panel, which restores the dials.
-   │           Fix it under miles-prototype. Resolve after the fix is deployed.
-   ├── copy  → change fixtures.json or the copy. Resolve after it is deployed.
+   │           Fix it under miles-prototype. Resolve after the fix is shared.
+   ├── copy  → change fixtures.json or the copy. Resolve after it is shared.
    └── taste → change nothing. List it for the user with what each option costs.
                 Build an --alternate only when the user chooses to explore it.
    ```
@@ -32,11 +32,9 @@ Each thread line starts with its label and its audience: `- #I3 (internal) Ed (S
 
 - Every person is **Studio** or **Client**. Both comment, reply, edit their own words, and resolve or reopen any thread they can see. A Client sees client-facing threads only; Studio sees all, internal ones included. A thread's audience never changes: to tell the client what an internal thread says, Studio writes a new client-facing comment in the panel. Never paste internal words into a client-facing one without the user's say. Studio also deletes any comment, sorts comments and manages people; a Client deletes only their own. The studio's team are Studio; everyone on the client's side is Client, the default.
 - **Team** is the company: `Studio`, or the client's name. It shows beside every name, so a reviewer reads who said what.
-- The first Studio person comes from `pnpm people add --name <n> --team <t> --kind studio --site <url>`; after that, Studio adds people from the People tab.
+- People belong to the linked project's client. The studio's owner gets a link on each new client's address from `client add`; anyone else comes from `pnpm people add --name <n> --team <t> [--kind studio]`, or from the People tab.
 - A link signs in one device, then stops working; unused, it lasts 14 days. `pnpm people link <id>` gives another for another device, `sign-out <id>` ends every session and gives one new link, and `revoke <id>` ends their access everywhere within five minutes. `miles-deploy` holds the rest: access length, the handover.
 - Never paste a link into a commit, a document, a ticket or a comment. Why: whoever opens it first signs in as that person.
-
-- A project that shared before one-time links lost its people and comments in the move: the new store starts empty. `miles-deploy` has the steps; comments pulled before stay in `comments.md`.
 
 ## The words in comments
 

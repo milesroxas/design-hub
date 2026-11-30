@@ -22,6 +22,7 @@ import { AUDIENCE_LABEL, audienceIn, emptyState, lensOf, withAudience } from './
 import { ClientViewNote } from './ClientViewNote';
 import { type Hub, loadHub, saveAudience } from './hub';
 import { type Entry, guides } from './registry';
+import { signedOut } from './review/client';
 import './shell.css';
 
 // The index is built from the server's answer (shell/hub.ts): Studio's view
@@ -100,7 +101,10 @@ function useIndexFilter(entries: Entry[]) {
 const RISE_CAP = 8;
 const rise = (i: number) => ({ '--i': Math.min(i, RISE_CAP) }) as CSSProperties;
 
-type Loaded = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; hub: Hub };
+type Loaded =
+  | { status: 'loading' }
+  | { status: 'error'; message: string; signedOut: boolean }
+  | { status: 'ready'; hub: Hub };
 
 /**
  * The index as the server answers it for this view, and Studio's switch.
@@ -117,7 +121,8 @@ function useHub(clientView: boolean) {
     setLoaded({ status: 'loading' });
     loadHub(clientView).then(
       (hub) => current && setLoaded({ status: 'ready', hub }),
-      (error: Error) => current && setLoaded({ status: 'error', message: error.message }),
+      (error: Error) =>
+        current && setLoaded({ status: 'error', message: error.message, signedOut: signedOut(error) }),
     );
     return () => {
       current = false;
@@ -217,12 +222,25 @@ function IndexPage({ loaded, controls, head }: { loaded: Loaded; controls: Contr
   return (
     <main className="index" aria-busy={loaded.status === 'loading'}>
       <IndexHead>{head}</IndexHead>
-      {loaded.status === 'error' ? (
-        <p className="index-none" role="alert">
-          The prototypes did not load: {loaded.message}
-        </p>
-      ) : null}
+      {loaded.status === 'error' ? <LoadFailed loaded={loaded} /> : null}
     </main>
+  );
+}
+
+/** The index did not load: signed out says how to sign in again, as the client's hub does; anything else says why. */
+function LoadFailed({ loaded }: { loaded: Extract<Loaded, { status: 'error' }> }) {
+  if (!loaded.signedOut)
+    return (
+      <p className="index-none" role="alert">
+        The prototypes did not load: {loaded.message}
+      </p>
+    );
+  return (
+    <section className="index-empty index-signed-out" role="alert">
+      <h2>You are signed out</h2>
+      <p>Reload the page to see how to sign in again.</p>
+      <Button kind="secondary" size="sm" label="Reload" onClick={() => location.reload()} />
+    </section>
   );
 }
 

@@ -1346,7 +1346,7 @@ test('a client added over keys an earlier client of its slug left starts clean, 
   }
 });
 
-test('the single site’s client, which has no record, runs every op as before, and no studio may add a client by its name', async () => {
+test('the local store’s client, which has no record, runs every op as before, and no studio may add a client by its name', async () => {
   const kv = memoryKV();
   const r = createReview(kv);
   const SITE: Scope = { client: 'site', project: 'site' };
@@ -1648,7 +1648,7 @@ test('access resolves the person’s own, then the client’s, then the studio�
   assert.equal((await review.clientRecord(A, studio)).access, null);
 });
 
-test('the People tab’s default access reads and sets the same value: the client’s on its host, the studio’s on the single site', async () => {
+test('the People tab’s default access reads and sets the same value: the client’s on its host, the studio’s in the local store', async () => {
   await review.setStudioAccess(studio, '6m');
   assert.equal(await review.defaultAccess(A, studio), '6m');
   // Set on the client's scope, it is the client's own: what defaultAccess reads there, and no other client's.
@@ -1660,7 +1660,7 @@ test('the People tab’s default access reads and sets the same value: the clien
   // A new Client of the client gets it.
   const p = await review.addPerson(A, studio, { name: 'Q', team: 'Acme' });
   assert.equal(p.person.accessEndsAt, null);
-  // A scope with no client record (the single site) reads and sets the studio's.
+  // A scope with no client record (the local store's) reads and sets the studio's.
   const SITE = { client: 'site', project: 'site' };
   assert.equal(await review.setDefaultAccess(SITE, studio, '3m'), '3m');
   assert.equal(await review.defaultAccess(SITE, studio), '3m');
@@ -2050,7 +2050,7 @@ test('a sweep reaches its own scope’s keys only: never acme-two’s, a sibling
   assert.equal(outside(), before);
 });
 
-test('the single site is never swept: archive and forget of its client change nothing, and a project added in it deletes nothing', async () => {
+test('the local store is never swept: archive and forget of its client change nothing, and a project added in it deletes nothing', async () => {
   let snapshot = '';
   const kv = memoryKV(undefined, (s) => {
     snapshot = JSON.stringify(s);
@@ -2068,7 +2068,7 @@ test('the single site is never swept: archive and forget of its client change no
   await rejects(r.archiveClient({ client: 'site' }, ed), 'not_found');
   await rejects(r.forgetClient(SITE, ed), 'not_found');
   for (const slug of ['site', 'other'])
-    await assert.rejects(r.addProject({ client: 'site' }, ed, { slug, name: slug }), /single site/);
+    await assert.rejects(r.addProject({ client: 'site' }, ed, { slug, name: slug }), /local store/);
   assert.equal(snapshot, before);
   assert.deepEqual(
     (await r.listComments(SITE, rae.person, anchor.prototype)).map((c) => c.body),

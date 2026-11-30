@@ -8,7 +8,6 @@ import {
   isProjectSlug,
   isPrototypeSlug,
   probeEntry,
-  prototypeOfPath,
   RESERVED,
   RESERVED_CLIENTS,
   routeOf,
@@ -40,7 +39,7 @@ test('a client slug is kebab-case and never the studio’s own host names', () =
   for (const bad of ['Acme', 'a_b', 'a:b', '', 'a.b', null, 3]) assert.equal(isClientSlug(bad), false);
 });
 
-test('a path names its prototype, or none for the hub’s own', () => {
+test("below a project, a path names its prototype, null for the hub’s own, or '' for nothing a Client may have", () => {
   const cases: [string, string | null][] = [
     ['/', null],
     ['/assets/index-abc.js', null],
@@ -89,7 +88,7 @@ test('a path names its prototype, or none for the hub’s own', () => {
     ['/%73ample-list/', 'sample-list'],
     ['/%E0%A4%A/', ''],
   ];
-  for (const [path, owner] of cases) assert.equal(prototypeOfPath(path), owner, path);
+  for (const [path, owner] of cases) assert.equal(ownerBelow(path), owner, path);
 });
 
 test('an entry is there on a JavaScript 200, not there on a 404 or the host’s page, and an error otherwise', async () => {
@@ -124,6 +123,13 @@ const route = (path: string) => {
   assert.equal(host, H);
   return where;
 };
+
+/** What a path below project `rebrand` belongs to: a prototype, the hub (null), or '' when it goes nowhere. */
+function ownerBelow(path: string): string | null {
+  const where = route(`/rebrand${path}`);
+  if (where.kind === 'file') return where.prototype;
+  return where.kind === 'api' ? null : '';
+}
 
 test('a studio path goes to the link, the gate’s assets, the client’s hub, a function, or a project', () => {
   const token = 'a'.repeat(43);

@@ -9,7 +9,6 @@ import {
   readCookie,
   readGate,
   readPersonToken,
-  SITE_SCOPE,
   sameOrigin,
   sessionCookie,
   sessionSeconds,
@@ -24,22 +23,12 @@ const t0 = T0.getTime() / 1000;
 const inDays = (days: number) => at(days * DAY).toISOString();
 const sign = (message: string) => createHmac('sha256', gate.secret).update(message).digest('base64url');
 
-test('the gate needs only the secret, fails closed on a short one, and serves the site’s one client', () => {
+test('the gate’s keys are the secret and the store it signs to; a short secret fails closed', () => {
   assert.equal(readGate({}), null);
   assert.equal(readGate({ GATE_SECRET: 'short' }), null);
-  const client = SITE_SCOPE.client;
-  // Without a store the site is empty: the gate still answers, and its 503 paths say why nobody can sign in.
-  assert.deepEqual(readGate({ GATE_SECRET: 's'.repeat(32) }), {
-    secret: 's'.repeat(32),
-    site: '',
-    client,
-    since: '',
-  });
   assert.deepEqual(readGate({ GATE_SECRET: 's'.repeat(32), KV_REST_API_URL: `${SITE}/` }), {
     secret: 's'.repeat(32),
     site: SITE,
-    client,
-    since: '',
   });
   assert.equal(readGate({ GATE_SECRET: 's'.repeat(32), UPSTASH_REDIS_REST_URL: SITE })?.site, SITE);
 });

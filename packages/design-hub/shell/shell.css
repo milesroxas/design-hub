@@ -112,6 +112,10 @@
 .index-empty { display: flex; flex-direction: column; gap: 4px; min-height: 56px; }
 .index-empty h2 { font-size: 14px; font-weight: 600; }
 .index-empty p { color: var(--text-tertiary); max-width: 52ch; text-wrap: pretty; }
+.index-signed-out { align-items: flex-start; }
+.index-signed-out .btn { position: relative; margin-top: 12px; }
+/* The 38px button reaches 44px to the touch, as on the client's hub; nothing sits within 3px of it. */
+.index-signed-out .btn::before { content: ''; position: absolute; inset: -3px 0; }
 
 .index-foot { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--border-secondary); color: var(--text-primary); }
 

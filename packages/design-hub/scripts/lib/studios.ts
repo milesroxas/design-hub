@@ -82,6 +82,9 @@ export function studioProblems(c: Partial<StudioConfig> | null): string[] {
   return problems;
 }
 
+/** The folder is a studio's: it holds a studio.json. A studio folder is never a project. */
+export const isStudioFolder = (dir: string): boolean => existsSync(join(dir, STUDIO_FILE));
+
 export function readStudio(dir: string): StudioConfig {
   const file = join(dir, STUDIO_FILE);
   if (!existsSync(file))
