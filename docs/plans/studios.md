@@ -102,7 +102,7 @@ Archiving a client or deleting a project removes its keys and its files, so a sl
 
 ## 5. Slices
 
-Each slice works end to end and leaves `pnpm check`, `pnpm test` and `pnpm quality` green. One commit per package, on main. A slice over 3,000 changed lines is split before it is built. Test deployments go in `sas-team` only, never `o-linn-team`.
+Each slice works end to end and leaves `pnpm check`, `pnpm test` and `pnpm quality` green. One commit per package, on main. A slice over 3,000 changed lines is cut into parts before it is built (section 6, step 0). Test deployments go in `sas-team` only, never `o-linn-team`.
 
 Releases: slices 2 to 4 are committed but not published, since each alone would sign every deployed person out for no gain. Publish after slice 5 (the first release a project can use), after 6, and after 7. Both packages publish at one version.
 
@@ -142,12 +142,13 @@ For slice 7:
 
 ## 6. How it is built
 
-One orchestrator (Fable 5.2, medium) runs one slice at a time and writes no product code itself. It starts by pulling main, so the plan and the code are current, and it tells Miles one line at each phase: build, each review round, fixes, commit.
+One orchestrator (Fable 5.2, medium) runs one slice at a time and writes no product code itself. It starts by pulling main, so the plan and the code are current, and it tells Miles one line at each phase, with the minutes the phase took.
 
-1. **Build.** Spawn one builder (Opus 5.5, high) with: this file, the slice's row, and the sections of `collaboration.md` it changes. The builder runs the three checks and reports what it built and what it could not.
-2. **Review.** Spawn one reviewer (Fable 5.2, high) in fresh context with the slice's diff and this file, not the builder's report. It hunts for the slice's risk below and reports two lists. **Findings:** only what crosses a client or security boundary, or fails one of the slice's checks in section 5, ranked by harm, each with a failing input. **Notes:** everything else, one line each.
-3. **Fix.** For each finding, spawn a fixer (Opus 5.5, high) with that finding alone. Fixers that touch the same file run one after another. Each fix adds a test that failed before it. Notes go to one fixer in one batch, or are dropped. A note never starts a new round.
-4. **Review again**, in fresh context, reading only what changed since the round before. Slices 2, 4 and 6 are first read in full a second time, by a second fresh reviewer. A slice is done when its last round has no findings. At most 2 rounds for a slice, 3 for slices 2, 4 and 6. If that limit is reached with a finding still open, stop and ask Miles one question (section 7). Then commit.
+0. **Look, size, ask.** Before any agent is spawned. Look, read only, at every account and repo the slice's row names: the team's projects, domains and stores, and the state of any project the row moves. Size the slice from its row. Over 3,000 changed lines, cut it into parts that each work end to end and leave the three checks green, tell Miles the cut in one line, and run steps 1 to 4 once per part. Then ask Miles for everything the slice needs from him, in one stop (section 7).
+1. **Build.** Spawn one builder (Opus 5.5, high). Its brief names what to read, section by section: the slice's row, the sections of this file it needs, and the sections of `collaboration.md` and `studios-findings.md` it changes or relies on. No brief says "read everything", and the findings file is never read whole. The builder runs the three checks and reports what it built and what it could not.
+2. **Run it and review it, at the same time.** The orchestrator runs the part on the real account (a deploy, a command, a DNS record) as soon as the checks pass. While it does, one reviewer (Fable 5.2, high) reads the diff in fresh context, with this file and not the builder's report. Slices 4 and 6 get two reviewers at once, each a full read. The reviewer reports two lists. **Findings:** only what a normal person doing normal steps hits (a broken command, the wrong team or studio, a secret shown, a site or data exposed or deleted), or what lets a client or an outsider reach another client's work. Each has a failing input and one line: who triggers it, and how likely. **Notes:** everything else, one line each, which includes anything that needs a Studio person to do something unusual or against an error message, a timing coincidence, and wording.
+3. **Fix, once.** Spawn one fixer (Opus 5.5, high) with every finding, every defect the real run showed, and the notes a normal person would meet, in one brief, in the order to fix them. Each fix adds a test that failed before it. The other notes go to the backlog as one item. A note never starts a review.
+4. **Prove, then commit.** The orchestrator runs the three checks, runs the reviewer's own failing inputs again, and repeats the real run for what changed. There is no second round, with one exception: a fix that added or changed a rule in the gate, the session or the store's scope is read once by a fresh reviewer, that fix only, under the same bar. What it finds gets one more fix and proof. Nothing else reopens the part, and no review result is a reason to stop and ask Miles.
 
 **Simple first.** The builder takes the simplest build that is correct and keeps clients apart. A change made only for speed or cost, which no check in section 5 and no boundary needs, is not built or reviewed until Miles has chosen it: one question, saying what it buys.
 
@@ -167,7 +168,8 @@ One orchestrator (Fable 5.2, medium) runs one slice at a time and writes no prod
 - Every question to Miles goes through the question UI, never as prose. At most two per stop, the recommended option first.
 - Write each question for someone who does not know the code: say what he will notice and what it costs, in one or two short sentences. No file names, function names or product plumbing words.
 - Never ask Miles to read code, a diff or a long report. A report to him is three lines: is it done, is it safe, what is needed from him.
-- Make engineering choices without asking. Ask only for: spending money, creating or deleting anything on an account, a domain or DNS change, publishing a release, anything that changes what a client or Miles sees on screen, a change made only for speed or cost (section 6, "Simple first"), and a slice that reaches its review limit with a finding open.
+- Make engineering choices without asking. Ask only for: spending money, creating or deleting anything on an account, a domain or DNS change, publishing a release, anything that changes what a client or Miles sees on screen, and a change made only for speed or cost (section 6, "Simple first"). A review result is never a reason to ask: the bar in section 6 decides.
 - A secret or login only Miles has (the Cloudflare token for `suits-sandals.com`, an npm publish confirmation) is asked for through the secret prompt, at the slice that needs it.
+- A publish needs Miles at the keyboard, since npm's sign-in link lasts about 5 minutes. Ask at the start whether he will be there at the end. If a link expires once, hand him the two `npm publish <tgz> --access public` lines and finish the rest.
 - Anything found that is outside the current slice goes to the backlog with the `roxas-vault` skill (board `Design Hub/Toolkit`), then work continues. One line reports it.
 - No dates in anything written.
