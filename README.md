@@ -53,9 +53,8 @@ prototypes/<slug>/        README.md, index.tsx, styles.css, fixtures.json
 kit/                      tokens.css, shell.ts, icons.ts, AppShell, SiteShell
 docs/sprints/<feature>/   design-doc.md, guide.md, comments.md, port.md
 DESIGN.md  PRODUCT.md  AGENTS.md
-.design-hub/              project.json (tracks), checks.json (Jev thresholds)
+.design-hub/              project.json (tracks), checks.json (Jev thresholds), studio.json (where it is shared)
 .claude/                  hooks and the miles-* skills, copied from the package
-api/review.ts  proxy.ts  vercel.json   one line each
 ```
 
 `AGENTS.md` is everything an agent reads. The package in `node_modules` is never edited or read for prototype work, so the agent's surface stays small.
@@ -71,11 +70,17 @@ api/review.ts  proxy.ts  vercel.json   one line each
 - **Guardrails.** The fidelity guard on every write, axe in dev, `check` (TypeScript, Biome), `preflight` before sharing.
 - **CLI and skills.** `design-hub <command>`: flags only, one JSON object out, `--help` for the schema. The `miles-*` skills ship with it.
 
-Projects upgrade themselves. Each new Claude Code session in a project checks npm (cached for an hour) and, when a newer version is out, runs `pnpm add @milesroxas/design-hub@latest && pnpm skills` before the session loads, so the skills are current; Claude says so in one line and commits the change with the next commit. The upgrade touches only `package.json`, the lockfile, `.claude/skills/` and `.claude/settings.json` (where `skills` adds any script or hook a newer version needs). Offline or failed, the session starts as it was. `DESIGN_HUB_AUTO_UPDATE=0` in a project's `.env` turns it off; `design-hub upgrade` runs it by hand. A project made before 0.5.0 needs that command once to get the hook. A project that shared with a password needs `pnpm bootstrap --vercel <project> --review` once before its next share, then everyone added again with their own link: people, links and comments from before are not carried over, the old password variable (the `GATE_` one that is not `GATE_SECRET`) can go from `.env` and Vercel, and earlier deployments that still show the password page should be removed. Inspect tools for the port to production will arrive the same way.
+Projects upgrade themselves. Each new Claude Code session in a project checks npm (cached for an hour) and, when a newer version is out, runs `pnpm add @milesroxas/design-hub@latest && pnpm skills` before the session loads, so the skills are current; Claude says so in one line and commits the change with the next commit. The upgrade touches only `package.json`, the lockfile, `.claude/skills/` and `.claude/settings.json` (where `skills` adds any script or hook a newer version needs). Offline or failed, the session starts as it was. `DESIGN_HUB_AUTO_UPDATE=0` in a project's `.env` turns it off; `design-hub upgrade` runs it by hand. A project made before 0.5.0 needs that command once to get the hook. Inspect tools for the port to production will arrive the same way.
 
-## Deploy and review
+## Studios and review
 
-Nothing to type. `design-hub signin` turns the Vercel sign-in into a link to click; `pnpm bootstrap --vercel <project> --review` links the project, connects its repo, sets the gate's secret and adds the review store, which keeps the people and their links; `pnpm share` runs the pre-flight, deploys, waits for the build and checks the live link shows the sign-in page; `pnpm people add` gives each person a link that signs in one device, then stops working. Opening a comment reopens the exact URL and dial values the reviewer saw. Details: [packages/design-hub/README.md](packages/design-hub/README.md).
+A project has no deployment of its own. It is shared through a **studio**: one site, on its owner's hosting account, with one database and one file store, that serves every client of the studio. Each client has its own address (`<client>.<apex>`), and each of its projects sits at `/<project>/` below it. A person signs in once on their client's address and sees every project shared with that client, and nothing of any other.
+
+- `design-hub studio create` makes the studio's folder and its site; `studio deploy` puts a newer package on it; `studio link` lists a studio folder on another machine.
+- `design-hub client add` gives a client its address and first sign-in links; `client access` sets how long its people keep access; `client archive` removes it and everything of it.
+- In a project, `pnpm project link` puts it under a client once, `pnpm share` runs the pre-flight, builds it for its path and uploads it into the studio, and `pnpm people add` gives each person a link that signs in one device, then stops working.
+
+Nothing to type: `design-hub signin` turns the Vercel sign-in into a link to click, and the `miles-deploy` skill runs the rest, asking the studio's owner before anything that spends, creates or deletes on the account, or touches DNS. Opening a comment reopens the exact URL and dial values the reviewer saw. Details: [packages/design-hub/README.md](packages/design-hub/README.md).
 
 ## TypeSafe checks (optional)
 

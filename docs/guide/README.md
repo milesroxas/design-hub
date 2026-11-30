@@ -10,6 +10,6 @@ Read it in order the first time. Each page is short.
 4. [Comments](comments.md). Adding people, who can do what, acting on feedback.
 5. [When something goes wrong](help.md). The messages you may see and what to do.
 
-You need a Mac, the Claude Code app, and, to share, a free account at vercel.com.
+You need a Mac and the Claude Code app. To share, you need a studio: one private site for all your clients, on a Vercel account. [Share a link](sharing.md) says how it is set up.
 
-How the pieces fit: your project is a folder. Claude writes prototypes into it. The Design Hub app shows them in your browser, on your computer only. When you share, Claude puts the same prototypes on a private site, where each person signs in with their own link. Comments from reviewers come back into the folder, where Claude works from them. Nothing lives only in Claude; the folder is the work.
+How the pieces fit: your project is a folder. Claude writes prototypes into it. The Design Hub app shows them in your browser, on your computer only. When you share, Claude puts the same prototypes on your studio's private site, at the client's own address, where each person signs in with their own link. Comments from reviewers come back into the folder, where Claude works from them. Nothing lives only in Claude; the folder is the work.

@@ -2,11 +2,9 @@
 
 Everyone on a shared site is a named person who signed in with their own link, so every comment says who wrote it.
 
-## Turn comments on
+## Comments are on from the first share
 
-> Turn on comments.
-
-The first time, Vercel asks you to accept the comment store's terms in your browser; Claude gives you the link. If it lists several Upstash products, choose **Install** on **Upstash for Redis**, accept, and close any step that offers to create a database: Claude creates it. Claude then updates the site and gives you your own sign-in link. You are the first Studio person.
+Every shared project has comments: the studio keeps them with its people. When Claude adds a client, you get your own sign-in link on that client's address. You are a Studio person there.
 
 ## Studio and Client
 

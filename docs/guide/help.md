@@ -7,8 +7,7 @@
 | "One thing first" | Click **Install developer tools**, wait for the installer to finish, then **Check again**. |
 | The Prototypes page does not open, or the browser says it cannot connect | The Terminal window behind it was closed. Double-click **Design Hub.command** in your project folder again. |
 | A prototype shows an older version | Reload the page. If it is still old, tell Claude: "The hub shows the old version." |
-| The share link shows a Vercel sign-in page instead of the page that says to open your link | Vercel's own protection is on. Tell Claude: "Run the Vercel setup again." It turns that off. |
-| "Review is not set up on this site" | The people store is not on yet, so nobody can sign in. Tell Claude: "Turn on comments." |
+| A client's address shows "Not found" right after Claude added the client | The site learns a new address within a minute. Wait a minute and reload. |
 | "This link has been used, has expired or was removed" | Each link signs in one device, then stops working. Ask someone on the Studio side for a new link, or tell Claude: "A new link for Dana." |
 | The site says to open the link you were sent | This device is not signed in, or its access ended. Open your link, or ask the studio for a new one. |
 | Comments say "You are signed out" | Your access ended or was removed while the page was open. Ask the studio for a new link. |

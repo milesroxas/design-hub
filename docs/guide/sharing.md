@@ -2,25 +2,39 @@
 
 > Share this with the client.
 
-Claude checks the work, puts the prototypes on a private site, and writes you a handover message. Each person signs in with their own link.
+Claude checks the work, puts it on your studio's private site, and writes you a handover message. Each person signs in with their own link.
 
-## The first time
+## Your studio
 
-Claude needs three things from you, once per project.
+A studio is one private site for all your clients. Each client gets an address of its own, such as `acme.example.com`, and every project you share with that client sits below it, such as `acme.example.com/rebrand/`. A client signs in once on their address and sees every project you have shared with them. They never see another client's anything.
 
-1. **A Vercel account.** Sign up free at [vercel.com](https://vercel.com). Claude then gives you a sign-in link. Open it, choose **Allow**, and Claude carries on by itself. No Terminal.
-2. **The people store.** It keeps who can sign in and their comments. Vercel asks you to accept its terms in your browser, once per team. Claude gives you the link; if Vercel lists several Upstash products, pick **Upstash for Redis**. See [Comments](comments.md).
-3. **How long access lasts.** Three months, six months, or open-ended. It is the default for everyone on the client's side, and you can change it for one person later.
+You set up a studio once. Claude needs from you:
 
-Claude then gives you your own link. You are the first Studio person.
+1. **A Vercel account.** Claude gives you a sign-in link. Open it, choose **Allow**, and Claude carries on by itself. No Terminal.
+2. **A domain** your clients' addresses go under, such as `example.com`, and where its DNS is managed.
+3. **The people store.** It keeps who can sign in and their comments. Vercel asks you to accept the Upstash terms in your browser, once per team. Claude gives you the link; if Vercel lists several Upstash products, pick **Upstash for Redis**. See [Comments](comments.md).
+
+Claude asks before anything that creates or deletes something on your account, or changes your DNS.
+
+## A new client
+
+> Add Acme as a client. Their first person is Dana.
+
+Claude adds the client's address and gives you two links: one for Dana, and one for you on Acme's address. Claude asks how long access lasts for the client: three months, six months, or open-ended. You can change it for one person later.
+
+Each project is then put under its client once:
+
+> Share this project with Acme as "rebrand".
+
+Pick a project name that is fine for the client to read: it is part of the address.
 
 ## What reviewers see
 
-Someone who opens the site without signing in sees a short page that says to open the link they were sent. Their link shows who it is for and a **Continue** button; after it: the **Prototypes** page, each prototype they may see, each walkthrough, and **Controls**. Nothing else is on the site, and search engines are kept out.
+Someone who opens the address without signing in sees a short page that says to open the link they were sent. Their link shows who it is for and a **Continue** button. After it: the client's **Projects** page, and in each project the **Prototypes** page, each prototype they may see, each walkthrough, and **Controls**. Nothing else is on the site, and search engines are kept out.
 
 ## Which prototypes a client sees
 
-Every prototype starts **Internal**: only your studio can open it. When one is ready for the client, open the **Prototypes** page on the shared site and turn on the switch beside it; it is then **Client-facing**, and clients see it listed and can open it. Turn the switch off and it is internal again, for everyone, at once. A client never receives an internal prototype's page, code, text or images: it is not hidden on their screen, the site refuses it.
+Every prototype starts **Internal**: only your studio can open it. When one is ready for the client, open the project's **Prototypes** page on the shared site and turn on the switch beside it; it is then **Client-facing**, and clients see it listed and can open it. Turn the switch off and it is internal again, for everyone, at once. A client never receives an internal prototype's page, code, text or images: it is not hidden on their screen, the site refuses it.
 
 ## What a client can change
 
@@ -29,7 +43,7 @@ A client-facing prototype still keeps its controls inside the studio until you s
 - **Dials.** Open **Controls** on the prototype. Beside each dial is an eye. A dim, struck eye means internal: the client's panel does not have that dial, and the prototype uses its starting value. Click the eye and it turns bright: the client has the dial. Click again to take it back. The **View** tools (theme, reduce motion, speed), where a prototype has them, have no eye: a client always has them.
 - **Variants.** At the end of the picker is an eye. Click it, then click each variant the client should be able to flip between; a green dot marks them. Click **Done**. With one variant marked the client sees that one and no picker. With none marked they see the first.
 
-Both are kept on the shared site, like the prototype's own switch, and apply to every client at once. To see the prototype as a client gets it, open **Controls** and press **Client view** at the bottom. The page loads again as a client's: the eyes are gone, and only the shared dials and variants remain. A note at the top says Client view is on; press **Leave** on it, or **Leave Client view** in Controls, to go back. A prototype that is still internal shows as missing there, as it does for a client. Only your studio has this; a client never sees it.
+Both are kept on the shared site, like the prototype's own switch, and apply to everyone on that client's side at once. To see the prototype as a client gets it, open **Controls** and press **Client view** at the bottom. The page loads again as a client's: the eyes are gone, and only the shared dials and variants remain. A note at the top says Client view is on; press **Leave** on it, or **Leave Client view** in Controls, to go back. A prototype that is still internal shows as missing there, as it does for a client. Only your studio has this; a client never sees it.
 
 An internal dial is left out of the client's panel, not out of the page: its name can still be found in the page's code by someone who looks. Do not put anything secret in a dial's name.
 
@@ -38,8 +52,6 @@ Walkthroughs are the exception: every walkthrough, and every feature's name, rea
 **Client view**, at the top of the **Prototypes** page, shows the page exactly as a client gets it. A note at the bottom says Client view is on; press **Leave** to go back. It is the same Client view as the comments' and the one in a prototype's **Controls**, so turning it on in one place turns it on in the others.
 
 The switches on your own computer (while you work with Claude, before sharing) only change that computer's copy. The shared site keeps its own: set them there.
-
-After the update that brought this, every prototype is internal again until you switch it on: check the switches before you send a link.
 
 ## What to send
 
@@ -62,4 +74,4 @@ They open it and press **Continue**. That signs in the device they are on, and i
 
 ## Updating the link
 
-Every time you say **share**, the same site shows the latest work. Everyone stays signed in.
+Every time you say **share**, the same address shows the latest work. Everyone stays signed in. A share that stops part way changes nothing: the address keeps showing the last work until the new one is fully up.
