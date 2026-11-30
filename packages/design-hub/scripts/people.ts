@@ -2,15 +2,23 @@
 /// <reference types="node" />
 // The people who comment on a project's prototypes in its studio: its
 // client's people, each signing in with a one-time link on the client's own
-// host. A link signs in one device, then stops working, so a second device
-// needs a new link. Studio also adds people from the People tab. Without a
-// link to a studio, and with --local, they are this machine's dev store's,
-// whose links open nothing anywhere.
-import { ACCESS, PERSON_KINDS, type Person, type Scope } from '../core/review/model.ts';
-import type { Review } from '../core/review/service.ts';
+// host, and the studio's own people. A link signs in one device, then stops
+// working, so a second device needs a new link. A Studio person's link is on
+// the studio's own host (studio.<apex>) once it answers, where they see every
+// client; before then, on the linked project's client's host. In the studio
+// folder, or with --studio, people are the studio's own: that is how a Studio
+// person, the owner too, gets a new link without a session. Studio also adds
+// people from the People tab and the studio hub. Without a link to a studio,
+// and with --local, they are this machine's dev store's, whose links open
+// nothing anywhere.
+import { ACCESS, PERSON_KINDS, type Person, STUDIO_SITE } from '../core/review/model.ts';
+import type { HostScope, Review } from '../core/review/service.ts';
+import { localStudio } from '../server/local.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
-import { type ProjectDeps, realProjectDeps } from './lib/linked.ts';
+import { type ProjectDeps, readLink, realProjectDeps } from './lib/linked.ts';
 import { cliReview } from './lib/review.ts';
+import { openReview } from './lib/studio-deps.ts';
+import { findStudio, isStudioFolder, studioHost } from './lib/studios.ts';
 
 export const spec = {
   name: 'people',
@@ -20,7 +28,7 @@ export const spec = {
     {
       name: 'action',
       description:
-        'list (default): everyone. add: a new person and their link. link <id>: another one-time link, for another device. sign-out <id>: ends every session and unused link, and gives one new link. revoke <id>: ends their access everywhere. access [id]: with an id and --access, sets that person’s access from now; without an id, reads the default a new Client gets (the client’s own, else the studio’s), or sets the client’s with --access.',
+        'list (default): everyone. add: a new person and their link. link <id>: another one-time link, for another device. sign-out <id>: ends every session and unused link, and gives one new link. revoke <id>: ends their access everywhere. access [id]: with an id and --access, sets that person’s access from now; without an id, reads the default a new Client gets (in a project the client’s own, else the studio’s; in the studio folder or with --studio the studio’s), or sets it with --access.',
     },
     { name: 'id', description: 'The person, for link, sign-out, revoke and access' },
   ],
@@ -33,10 +41,9 @@ export const spec = {
     },
     kind: {
       type: 'string',
-      default: 'client',
       choices: PERSON_KINDS,
       description:
-        'client comments, replies and resolves any thread; studio also deletes any comment, sorts and manages people.',
+        'client comments, replies and resolves any thread; studio also deletes any comment, sorts, manages people and sees every client at studio.<apex>. Absent: client in a project, studio in the studio folder or with --studio, which take studio only.',
     },
     access: {
       type: 'string',
@@ -44,27 +51,33 @@ export const spec = {
       description:
         'How long they keep access: 3m, 6m or open. For add, absent means the client’s default for a client (people access reads it) and open for studio.',
     },
+    studio: {
+      type: 'string',
+      description:
+        'The studio whose own people these are, by slug, from anywhere on this machine; in the studio folder it is that studio. Their links are on studio.<apex>. Client people are a project’s: run people in the project linked to their client.',
+    },
     local: {
       type: 'boolean',
       description: 'Use this machine’s dev store, even in a project linked to a studio.',
     },
   },
   output:
-    '{ ok, store, studio?, people } or { ok, store, studio?, person, link, next?, notice? } or { ok, store, studio?, person } or { ok, store, studio?, access }; store is studio in a linked project, with studio: { studio, client, host, project }, and notice when a Studio person is added there; local otherwise',
+    '{ ok, store, studio?, people } or { ok, store, studio?, person, link, next?, notice? } or { ok, store, studio?, person } or { ok, store, studio?, access }; store is studio in a linked project, with studio: { studio, client, host, project }, and notice when a Studio person is added there; store is studio with studio: { studio, host } for the studio’s own people (the studio folder or --studio); local otherwise. A Studio person’s link is on studio.<apex> once it answers.',
 } as const satisfies CommandSpec;
 
 type Flags = Args<typeof spec>['flags'];
 type Context = {
   review: Review;
-  scope: Scope;
+  /** Where the people are: a project's client, or the studio's own (STUDIO_SITE). */
+  at: HostScope;
   actor: Person;
   flags: Flags;
   id: string | undefined;
-  /** The client's host in a linked project, where its links sign in. */
-  host?: string;
+  /** The host a person's link signs them in on, or undefined for the dev store's, which has none. */
+  hostFor: (person: Person) => Promise<string | undefined>;
 };
 
-/** A link on the client's own host; a local one is a path the dev server never asks for. */
+/** A link on the host it signs in on; a local one is a path the dev server never asks for. */
 const linkFor = (token: string, host?: string) => {
   const path = `/invite/${token}`;
   if (!host)
@@ -83,49 +96,138 @@ function needId(action: string, id: string | undefined): string {
   return id;
 }
 
-const withLink = (r: { person: Person; token: string }, host?: string) => ({
-  person: strip(r.person),
-  ...linkFor(r.token, host),
-});
+async function withLink(r: { person: Person; token: string }, c: Context) {
+  return { person: strip(r.person), ...linkFor(r.token, await c.hostFor(r.person)) };
+}
 
 /** One person's access with an id, else the default for a new Client: read it, or set it with --access. */
-async function access({ review, scope, actor, flags, id }: Context) {
+async function access({ review, at, actor, flags, id }: Context) {
   if (id) {
     if (!flags.access) throw new CliError('Say how long: pnpm people access <id> --access 3m|6m|open.');
-    return { person: strip(await review.setAccess(scope, actor, id, flags.access)) };
+    return { person: strip(await review.setAccess(at, actor, id, flags.access)) };
   }
+  if (at === STUDIO_SITE)
+    return {
+      access: flags.access
+        ? await review.setStudioAccess(actor, flags.access)
+        : await review.studioAccess(actor),
+    };
   return {
     access: flags.access
-      ? await review.setDefaultAccess(scope, actor, flags.access)
-      : await review.defaultAccess(scope, actor),
+      ? await review.setDefaultAccess(at, actor, flags.access)
+      : await review.defaultAccess(at, actor),
   };
 }
 
-/** What adding a Studio person in a linked project means, in plain words. */
-const studioWide = ({ studio, client, host }: { studio: string; client: string; host: string }) =>
-  `A Studio person sees every client of studio ${studio}, not only ${client}: every project, comment and person. This link signs them in on ${host}. For someone who should see ${client} alone, add them with --kind client.`;
+/** What adding a Studio person from a linked project means, in plain words, with --kind studio or --studio alike. */
+const studioWide = ({ studio, client }: { studio: string; client: string }, link: string) =>
+  `A Studio person sees every client of studio ${studio}, not only ${client}: every project, comment and person. This link signs them in on ${new URL(link).host}. For someone who should see ${client} alone, add them in this project with --kind client and no --studio.`;
+
+/** The actions that print a link: a run that cannot print one is refused before any of them writes. */
+const LINKING = new Set(['add', 'link', 'sign-out']);
 
 const ACTIONS: Record<string, (c: Context) => Promise<Record<string, unknown>>> = {
-  list: async ({ review, scope, actor }) => ({ people: (await review.listPeople(scope, actor)).map(strip) }),
-  add: async ({ review, scope, actor, flags, host }) =>
+  list: async ({ review, at, actor }) => ({ people: (await review.listPeople(at, actor)).map(strip) }),
+  add: async (c) =>
     withLink(
-      await review.addPerson(scope, actor, {
-        name: flags.name,
-        team: flags.team,
-        kind: flags.kind,
-        access: flags.access,
+      await c.review.addPerson(c.at, c.actor, {
+        name: c.flags.name,
+        team: c.flags.team,
+        kind: c.flags.kind ?? (c.at === STUDIO_SITE ? 'studio' : 'client'),
+        access: c.flags.access,
       }),
-      host,
+      c,
     ),
-  link: async ({ review, scope, actor, id, host }) =>
-    withLink(await review.newLink(scope, actor, needId('link', id)), host),
-  'sign-out': async ({ review, scope, actor, id, host }) =>
-    withLink(await review.signOutEverywhere(scope, actor, needId('sign-out', id)), host),
-  revoke: async ({ review, scope, actor, id }) => ({
-    person: strip(await review.revoke(scope, actor, needId('revoke', id))),
+  link: async (c) => withLink(await c.review.newLink(c.at, c.actor, needId('link', c.id)), c),
+  'sign-out': async (c) =>
+    withLink(await c.review.signOutEverywhere(c.at, c.actor, needId('sign-out', c.id)), c),
+  revoke: async ({ review, at, actor, id }) => ({
+    person: strip(await review.revoke(at, actor, needId('revoke', id))),
   }),
   access,
 };
+
+/**
+ * The studio's own host while it answers (its proof passed in `studio
+ * create` or `studio deploy`), else null: no link may be printed for a host
+ * that is not yet the studio site.
+ */
+async function answeringStudioHost(review: Review, actor: Person, apex: string): Promise<string | null> {
+  return (await review.studioHostProven(actor)) ? studioHost(apex) : null;
+}
+
+/**
+ * Where a run acts and who it acts as, with what it reports of the place.
+ * `canLink` refuses, before anything is written, a run that could make a link
+ * and print it nowhere.
+ */
+type Found = Omit<Context, 'flags' | 'id'> & {
+  store: 'local' | 'studio';
+  studio?: Record<string, string>;
+  canLink?: () => Promise<void>;
+};
+
+/**
+ * The studio's own people (`--studio`, or the studio folder): its store, once
+ * its mark says it is its own, at the studio's own host. Client people are a
+ * project's, so --kind client is refused here before anything is opened.
+ */
+async function studioPeople(flags: Flags, deps: ProjectDeps): Promise<Found> {
+  if (flags.local)
+    throw new CliError('--studio and --local name two different stores.', {
+      fix: 'Drop one: --studio for the studio’s own people, --local for this machine’s dev store.',
+    });
+  if (flags.kind === 'client')
+    throw new CliError('Client people belong to a client: none is named here.', {
+      code: 'studio_people',
+      fix: 'Run people add in a project linked to the client (design-hub project link), or give a new client its first person with design-hub client add.',
+    });
+  // Without --studio, the studio folder this runs in (the project root a command is given).
+  const studio = findStudio(deps.home, flags.studio, deps.root);
+  const review = await openReview(deps, studio);
+  const actor = localStudio('cli', studio.config.name);
+  const { slug, apex } = studio.config;
+  return {
+    review,
+    actor,
+    at: STUDIO_SITE,
+    store: 'studio',
+    studio: { studio: slug, host: studioHost(apex) },
+    // Checked before the action runs (canLink), so a person, a link or a sign out is never made for no link.
+    hostFor: async () => studioHost(apex),
+    async canLink() {
+      if (await answeringStudioHost(review, actor, apex)) return;
+      throw new CliError(`${studioHost(apex)} does not answer yet; nothing was changed.`, {
+        code: 'studio_host_waiting',
+        fix: `Run design-hub studio deploy --studio ${slug}. It prints the owner's link once the host answers; then this works.`,
+      });
+    },
+  };
+}
+
+/**
+ * A project's people: a linked project's client in its studio, else this
+ * machine's dev store. A Studio person's link is on the studio's own host
+ * once it answers, a Client's on their client's host.
+ */
+async function projectPeople(flags: Flags, deps: ProjectDeps): Promise<Found> {
+  const found = await cliReview(flags.local, deps);
+  const { review, store, scope, actor } = found;
+  const where = found.studio;
+  if (!where) return { review, store, at: scope, actor, hostFor: async () => undefined };
+  return {
+    review,
+    store,
+    at: scope,
+    actor,
+    studio: where,
+    async hostFor(person) {
+      if (person.client !== null) return where.host;
+      const { apex } = findStudio(deps.home, where.studio, deps.cwd).config;
+      return (await answeringStudioHost(review, actor, apex)) ?? where.host;
+    },
+  };
+}
 
 export async function run(
   { positionals: [action = 'list', id], flags }: Args<typeof spec>,
@@ -134,18 +236,38 @@ export async function run(
   const act = Object.hasOwn(ACTIONS, action) ? ACTIONS[action] : undefined;
   if (!act)
     throw new CliError(`Unknown action ${action}.`, { fix: 'list, add, link, sign-out, revoke or access' });
-  const found = await cliReview(flags.local, deps);
-  const { review, store, scope } = found;
-  // A linked project's links sign in on its client's own host, and nowhere else.
-  const done = await act({ review, scope, actor: found.actor, flags, id, host: found.studio?.host });
+  // The studio's own people: named by --studio, or the studio folder this runs in.
+  const own =
+    flags.studio !== undefined || (!flags.local && !readLink(deps.root) && isStudioFolder(deps.root));
+  const found = own ? await studioPeople(flags, deps) : await projectPeople(flags, deps);
+  const { store, studio, canLink, ...context } = found;
+  if (canLink && LINKING.has(action)) await canLink();
+  const done = await act({ ...context, flags, id });
+  const project = own ? linkedHere(deps.root, studio?.studio) : studio && 'client' in studio ? studio : null;
+  const studioAdded =
+    project && action === 'add' && (done.person as { client: string | null }).client === null;
   return {
     store,
-    ...(found.studio ? { studio: found.studio } : {}),
+    ...(studio ? { studio } : {}),
     ...done,
-    ...(found.studio && action === 'add' && flags.kind === 'studio'
-      ? { notice: studioWide(found.studio) }
+    ...(studioAdded
+      ? { notice: studioWide(project as { studio: string; client: string }, String(done.link)) }
       : {}),
   };
+}
+
+/**
+ * The client of the project this runs in, when it is linked to `studio`: a
+ * Studio person added there with --studio sees more than it. A link that
+ * cannot be read, or to another studio, is none here.
+ */
+function linkedHere(root: string, studio: string | undefined): { studio: string; client: string } | null {
+  try {
+    const link = readLink(root);
+    return link && link.studio === studio ? link : null;
+  } catch {
+    return null;
+  }
 }
 
 export const main = (args: Args<typeof spec>) => run(args, realProjectDeps());

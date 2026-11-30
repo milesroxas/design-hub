@@ -22,6 +22,7 @@ import { describe, draftPoint, PickLayer } from './PickLayer';
 import { Pins } from './Pins';
 import { DEFAULT_SPOT, isSpot, type Spot } from './snap';
 import { ThreadCard } from './ThreadCard';
+import { keptOn, takeUnsent } from './unsent';
 import {
   type Draft,
   draftOf,
@@ -29,6 +30,7 @@ import {
   filterNote,
   initialView,
   lensOf,
+  replyOf,
   roundOf,
   scopeOf,
   stepTarget,
@@ -109,10 +111,30 @@ function useView(store: ReviewStore): [View, Dispatch<ViewAction>] {
   return [v, dispatch];
 }
 
+/**
+ * Once signed in, a comment kept when the session ended mid-send (unsent.ts)
+ * comes back, to the person who wrote it on this page only, once: its thread
+ * opens with the reply in the box, or a new comment on the whole page opens
+ * with the words in it (the spot it was pinned to is not kept). Anything
+ * else kept is dropped.
+ */
+function useResume(s: Pick<State, 'status' | 'me'>, dispatch: Dispatch<ViewAction>) {
+  const me = s.status === 'ready' ? (s.me?.id ?? null) : null;
+  useEffect(() => {
+    if (!me) return;
+    const kept = takeUnsent(me, location.pathname);
+    if (!kept) return;
+    if (kept.thread) return dispatch({ type: 'open', id: kept.thread, body: kept.body });
+    dispatch({ type: 'start' });
+    dispatch({ type: 'draft', draft: { target: null, offset: null, body: kept.body } });
+  }, [me, dispatch]);
+}
+
 export function Review({ prototype, feature, states }: Props) {
   const store = useMemo(() => createReviewStore(prototype), [prototype]);
   const s = useReviewState(store);
   const [v, dispatch] = useView(store);
+  useResume(s, dispatch);
   const [spot, setSpot] = useSpot();
   const url = useCurrentUrl();
 
@@ -152,16 +174,36 @@ export function Review({ prototype, feature, states }: Props) {
   );
 }
 
+/** Where a kept comment comes back, in plain words. */
+const KEPT = {
+  reply: 'Your reply is kept in this tab. Reload once you are signed in and it comes back in its thread.',
+  comment:
+    'Your comment is kept in this tab. Reload once you are signed in and it comes back as a comment on the whole page, not pinned.',
+};
+
 /**
  * The session ended after the page loaded (a revoke, a sign out everywhere,
  * or the end of their access): comment mode is this card and nothing else.
+ * Reload picks up a session signed in since, in another tab; a comment the
+ * send lost is kept in this tab for then, and the card says where it comes back.
  */
 function GuestCard({ onClose }: { onClose: () => void }) {
+  const kept = keptOn(location.pathname);
   return (
     <Card at={null} label="Comments" onDismiss={onClose}>
       <div className="rv-note">
         <strong>You are signed out</strong>
-        <p>Ask the studio for a new link to read and leave comments.</p>
+        <p>
+          Ask the studio for a new link to read and leave comments. Signed in again in another tab? Reload.
+        </p>
+        {kept ? <p>{kept.reply ? KEPT.reply : KEPT.comment}</p> : null}
+        <Button
+          kind="secondary"
+          size={null}
+          className="rv-note-act"
+          label="Reload"
+          onClick={() => location.reload()}
+        />
       </div>
     </Card>
   );
@@ -223,6 +265,7 @@ function Commenting({ store, s: real, v, dispatch, url, where, states, roots }: 
           store={store}
           s={s}
           root={current}
+          reply={replyOf(v.card)}
           round={round}
           mark={lens.asStudio}
           url={url}
@@ -327,6 +370,7 @@ function OpenThread({
   store,
   s,
   root,
+  reply,
   round,
   mark,
   url,
@@ -338,6 +382,8 @@ function OpenThread({
   store: ReviewStore;
   s: State;
   root: Comment;
+  /** A reply given back after a reload, which the box starts with. */
+  reply?: string;
   round: Comment[];
   mark: boolean;
   url: string;
@@ -354,6 +400,7 @@ function OpenThread({
       me={s.me}
       scope={pageScope(s)}
       root={root}
+      reply={reply}
       replies={s.comments.filter((c) => c.thread === root.id && c.id !== root.id)}
       mark={mark}
       index={round.indexOf(root)}
@@ -446,6 +493,7 @@ function DraftCard({
           label="New comment"
           placeholder="Add a comment"
           send="Post"
+          initial={draft.body}
           autoFocus
           onSend={async (body) => {
             const anchor = captureAnchor(where, draft.target, draftPoint(draft));

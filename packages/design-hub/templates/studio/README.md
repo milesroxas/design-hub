@@ -1,8 +1,12 @@
 # A Design Hub studio site
 
 One deployment serves every client of a studio: the sign-in gate, the review
-API, each client's hub at `<client>.<apex>`, and every project's build at
-`<client>.<apex>/<project>/`, read from a private Vercel Blob store. Projects
+API, each client's hub at `<client>.<apex>`, every project's build at
+`<client>.<apex>/<project>/`, read from a private Vercel Blob store, and the
+studio hub at `studio.<apex>`. Studio people sign in there and see every
+client with its projects; Open goes into a client's hub with one click,
+already signed in; and each client's people, and the studio's own, are
+managed there. No client's host serves the studio hub. Projects
 stay in their own repos: each is linked to a client once (`design-hub project
 link`), and `design-hub share` run in it uploads its build here.
 
@@ -10,7 +14,7 @@ link`), and `design-hub share` run in it uploads its build here.
 | --- | --- |
 | `studio.json` | The studio's id, slug, apex, name, Vercel team and project, and DNS mode. No secrets. |
 | `proxy.ts`, `api/review.ts`, `api/files.ts` | One-line entries from `@milesroxas/design-hub/vercel`. |
-| `build.mjs` | Builds the client hub page and the gate's font into `dist/`. |
+| `build.mjs` | Builds the client hub page, the studio hub page and the gate's font into `dist/`. |
 | `.env` | The studio's secrets, gitignored. `.env.example` names them. |
 | `pnpm-lock.yaml` | Written by the install `studio create` and `studio deploy` run here. Kept and deployed: Vercel picks its pnpm from it, and without one its install fails. |
 
@@ -25,16 +29,23 @@ design-hub studio create --dir <folder> --slug <studio> --apex <domain> \
 design-hub client add <client> --studio <studio> --name "<client name>" --person "<their name>"
 design-hub client access <client> --studio <studio> --access 3m|6m|open|studio
 design-hub client archive <client> --studio <studio>
+design-hub client list --studio <studio>
 design-hub studio deploy --studio <studio>     # installs and builds here, deploys, removes every older deployment
 design-hub studio link --dir <folder>          # this folder on another machine
+design-hub people link <your id> --studio <studio>   # a new sign-in link for you, on studio.<apex>
+design-hub people add --name "<name>" --studio <studio>   # a Studio person, their link on studio.<apex>
 ```
+
+`people` here, or with `--studio` from anywhere on the machine, is the
+studio's own people: Studio people only. `people list` names each id, your
+own (`owner` in `studio.json`) too.
 
 In a project, once its studio is listed on the machine:
 
 ```bash
 design-hub project link --studio <studio> --client <client> --project <project>   # commit .design-hub/studio.json
 design-hub share                                                                   # prints https://<client host>/<project>/
-design-hub people add --name "<name>"                                             # a link on the client's host
+design-hub people add --name "<name>"                                             # a Client person, their link on the client's host
 ```
 
 - **DNS.** `vercel`: the apex is on Vercel's nameservers and one wildcard serves
@@ -48,20 +59,28 @@ design-hub people add --name "<name>"                                           
   with the id in `studio.json`, and refuses one that is another studio's or
   already holds a studio's data, before writing to it; refused, it takes the
   database's credentials out of `.env` and disconnects it again if it
-  connected it. Every `client` and `project` command, and `share`,
-  `design-hub people` and `comments` in a linked project, check the mark
-  first. `people` and `comments` do not run in this folder: they act for a
-  linked project's client. Never connect one database to two studios
-  (`--database` names one no studio uses).
+  connected it. Every `client` and `project` command, `people`, and `share`
+  and `comments` in a linked project, check the mark first. `comments` does
+  not run in this folder: it acts for a linked project's client. Never
+  connect one database to two studios (`--database` names one no studio
+  uses).
 - **Shares.** `share` builds the project at `/<project>/`, uploads every file
   (dotfiles skipped) under a new random build id, and only then points the
   project at it, so a half-finished upload is never served; one that fails is
   removed. The live build and the two newest others are kept. The address it
   prints is the client's own host, never a deployment.
-- **Links.** `client add` prints one link for the client's first person and one
-  for you, both on the client's own host. Each signs in one device, then stops
-  working. A session works on its own client's host only, a Studio person's
-  too, and is checked against the store again every five minutes.
+- **The studio host.** `studio create` (or `studio deploy`, for a studio made
+  before it had one) adds `studio.<apex>`: its DNS record, its domain on the
+  site, and a proof that it answers as this studio. The run that first proves
+  it prints the owner's link there; later runs leave it alone and print none.
+  A new link for the owner: `people link <owner id> --studio <studio>`.
+- **Links.** `client add` prints one link, for the client's first person, on
+  the client's own host. A Studio person's link is on `studio.<apex>` once it
+  answers, from `people` and from the studio hub. Each link signs in one
+  device, then stops working. A session works on its own host only, a Studio
+  person's too, and is checked against the store again every five minutes.
+  Open on the studio hub signs the Studio person in on the client's host with
+  a one-time handoff that lasts 60 seconds.
 - **Access.** A person's own length, else the client's (`client access`), else
   the studio's (`client access` with no client), else three months.
 - **Archive.** First everything of the client that can be read: its host stops

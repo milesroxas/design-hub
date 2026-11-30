@@ -11,7 +11,13 @@ function people(dir: string, positionals: string[], flags: Record<string, unknow
 import { main } from ${JSON.stringify(join(import.meta.dirname, 'people.ts'))};
 try { process.stdout.write(JSON.stringify(await main({ positionals: ${JSON.stringify(positionals)}, flags: ${JSON.stringify(flags)} }))); }
 catch (error) { process.stdout.write(JSON.stringify({ error: error.message, fix: error.detail?.fix })); }`;
-  const env: Record<string, string | undefined> = { ...process.env, DESIGN_HUB_ROOT: dir };
+  // A home of its own, so no run reads this machine's studio list.
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'people-home-')));
+  const env: Record<string, string | undefined> = {
+    ...process.env,
+    DESIGN_HUB_ROOT: dir,
+    DESIGN_HUB_HOME: home,
+  };
   for (const name of [
     'KV_REST_API_URL',
     'KV_REST_API_TOKEN',
@@ -44,10 +50,14 @@ test('an unlinked project with a store’s credentials in its .env never reaches
   assert.equal(added.store, 'local');
 });
 
-test('in a studio folder, people opens no store and says where it belongs', () => {
+test('in a studio folder, people are the studio’s own: a Client person is refused there before any store is opened', () => {
   const dir = project();
   writeFileSync(join(dir, 'studio.json'), '{}\n');
-  const refused = people(dir, ['add'], base);
-  assert.match(String(refused.error), /This is a studio folder/);
+  const preamble = `globalThis.fetch = () => { throw new Error('a store was asked'); };`;
+  const refused = people(dir, ['add'], base, preamble);
+  assert.match(String(refused.error), /Client people belong to a client/);
   assert.match(String(refused.fix), /project link/);
+  // A Studio person needs the studio listed on this machine, which a folder with no settings is not.
+  const studio = people(dir, ['add'], { ...base, kind: 'studio' }, preamble);
+  assert.match(String(studio.error), /not a studio's settings/);
 });

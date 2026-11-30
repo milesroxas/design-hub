@@ -146,6 +146,15 @@ test('studio create runs again to finish, keeping what is there; another studio 
   assert.deepEqual(again.env, { GATE_SECRET: 'kept', database: 'kept', files: 'kept', pulled: [] });
   assert.equal(readStudio(first.dir).owner, owner);
   assert.equal(readEnv(first.dir).GATE_SECRET, secret);
+  // The studio host answered on the first run: no new link, and next says so and names the command for one.
+  assert.equal(again.link, undefined);
+  assert.deepEqual(again.studioHost, { host: 'studio.example.com', state: 'ready' });
+  assert.match(
+    String(again.next),
+    new RegExp(
+      `^studio\\.example\\.com already answers, so no new sign-in link was made\\. For a new one: design-hub people link ${owner} --studio north\\.`,
+    ),
+  );
   for (const other of [{ team: 'other-team' }, { apex: 'example.net' }, { slug: 'south' }, { dns: 'manual' }])
     await assert.rejects(
       run({ positionals: ['create'], flags: flags({ ...CREATE, dir: first.dir, ...other }) }, first.deps),

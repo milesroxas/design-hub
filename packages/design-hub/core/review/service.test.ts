@@ -1198,6 +1198,7 @@ const STUDIO_WIDE: [string, (actor: Person | null) => Promise<unknown>][] = [
   ['setStudioHost', (a) => review.setStudioHost(a, 'studio.studio.test')],
   ['listClients', (a) => review.listClients(a)],
   ['startHandoff', (a) => review.startHandoff(a, { client: 'acme', project: null })],
+  ['studioClient', (a) => review.studioClient(a, 'acme')],
   ['studioHostProven', (a) => review.studioHostProven(a)],
   ['startStudioProof', (a) => review.startStudioProof(a)],
   ['endStudioProof', (a) => review.endStudioProof(a)],
@@ -2167,6 +2168,66 @@ async function handoffStudio() {
   await r.setBuild({ client: 'acme', project: 'rebrand' }, ed, 'a'.repeat(32));
   return { kv, r, ed, move: (ms: number) => (t += ms) };
 }
+
+test('the client a studio-host op names is an added, live client of the studio, or not found as an unknown one; Studio only', async () => {
+  const { r, ed } = await handoffStudio();
+  assert.equal((await r.studioClient(ed, 'acme')).host, 'acme.studio.test');
+  // bravo still waits for its host; zeta is unknown; the rest are no client's slug.
+  for (const slug of ['bravo', 'zeta', 'studio', 'site', '../acme', 'ACME', '', null, 42, { client: 'acme' }])
+    await rejects(r.studioClient(ed, slug), 'not_found');
+  const rae = await r.addPerson({ client: 'acme' }, ed, { name: 'Rae', team: 'Acme' });
+  await rejects(r.studioClient(rae.person, 'acme'), 'forbidden');
+  await rejects(r.studioClient(null, 'acme'), 'unauthorized');
+  await r.archiveClient({ client: 'acme' }, ed);
+  await rejects(r.studioClient(ed, 'acme'), 'not_found');
+});
+
+test('people on the studio’s own host are the studio’s alone, Studio only, and no Client is made or found there', async () => {
+  const { kv, r, ed } = await handoffStudio();
+  const at = 'studio' as const;
+  const rae = await r.addPerson({ client: 'acme' }, ed, { name: 'Rae', team: 'Acme' });
+  const sam = await r.addPerson(at, ed, { name: 'Sam', kind: 'studio' });
+  assert.deepEqual([sam.person.client, sam.person.kind, sam.person.team], [null, 'studio', 'Studio']);
+  assert.equal(sam.person.accessEndsAt, null);
+  assert.equal((await r.useLink(at, sam.token))?.id, sam.person.id);
+  assert.deepEqual(
+    (await r.listPeople(at, ed)).map((p) => p.name),
+    ['Ed', 'Sam'],
+  );
+  // A Client belongs to a client: none is named here, so none is made.
+  const before = JSON.stringify(await kv.hgetall(keyOf('studio', 'people')));
+  await rejects(r.addPerson(at, ed, { name: 'Oz', team: 'Acme', kind: 'client' }), 'invalid');
+  assert.equal(JSON.stringify(await kv.hgetall(keyOf('studio', 'people'))), before);
+  // A Client's id is no one here, for every op by id.
+  await rejects(r.newLink(at, ed, rae.person.id), 'not_found');
+  await rejects(r.signOutEverywhere(at, ed, rae.person.id), 'not_found');
+  await rejects(r.revoke(at, ed, rae.person.id), 'not_found');
+  await rejects(r.setAccess(at, ed, rae.person.id, '6m'), 'not_found');
+  assert.equal(
+    (await r.listPeople({ client: 'acme' }, ed)).some((p) => p.id === rae.person.id),
+    true,
+  );
+  // Each op on the studio's own people works there.
+  assert.match((await r.newLink(at, ed, sam.person.id)).token, /^[\w-]{43}$/);
+  assert.equal((await r.signOutEverywhere(at, ed, sam.person.id)).person.epoch, 1);
+  assert.notEqual((await r.setAccess(at, ed, sam.person.id, '3m')).accessEndsAt, null);
+  assert.ok((await r.revoke(at, ed, sam.person.id)).revokedAt);
+  await rejects(r.revoke(at, ed, ed.id), 'invalid');
+  // A Client, even signed in, and a caller signed out get nothing, and nothing is written.
+  const snapshot = JSON.stringify(await kv.hgetall(keyOf('studio', 'people')));
+  for (const [who, actor, code] of [
+    ['a Client', rae.person, 'forbidden'],
+    ['signed out', null, 'unauthorized'],
+  ] as const) {
+    await rejects(r.listPeople(at, actor), code);
+    await rejects(r.addPerson(at, actor, { name: 'Oz', kind: 'studio' }), code);
+    await rejects(r.newLink(at, actor, ed.id), code);
+    await rejects(r.signOutEverywhere(at, actor, ed.id), code);
+    await rejects(r.revoke(at, actor, ed.id), code);
+    await rejects(r.setAccess(at, actor, ed.id, 'open'), code);
+    assert.equal(JSON.stringify(await kv.hgetall(keyOf('studio', 'people'))), snapshot, who);
+  }
+});
 
 test('the studio’s own host is Studio’s to set, once; it is no client’s, and no client may take it', async () => {
   const { r, ed } = await handoffStudio();

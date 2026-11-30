@@ -115,32 +115,43 @@ async function query(
   }
 }
 
-const link = (r: { person: Person; token: string }) => ({
-  person: visible(r.person),
-  link: `/invite/${r.token}`,
-});
+/** A person and a new link's token, as the service issues them. */
+type Issued = { person: Person; token: string };
+
+/** A link as a client's host answers it: at its own root, where its gate answers it. */
+const link = (r: Issued) => ({ person: visible(r.person), link: `/invite/${r.token}` });
+
+/**
+ * Where a people op runs and how it answers a link: in a client's scope with
+ * the link at the host's root, or, on the studio's own host, for one client
+ * or the studio's own people, with the link whole on the host it signs in on.
+ */
+type PeopleContext = {
+  review: Review;
+  actor: Person | null;
+  at: HostScope;
+  link: (r: Issued) => { person: ReturnType<typeof visible>; link: string };
+};
 
 /** Studio's commands over people, their links and how long they keep access. */
 async function peopleCommand(
   op: string,
   b: Record<string, unknown>,
-  { review, actor, scope }: ApiContext,
+  { review, actor, at, link }: PeopleContext,
 ): Promise<unknown> {
   switch (op) {
     case 'people.add':
       return link(
-        await review.addPerson(scope, actor, { name: b.name, team: b.team, kind: b.kind, access: b.access }),
+        await review.addPerson(at, actor, { name: b.name, team: b.team, kind: b.kind, access: b.access }),
       );
     case 'people.link':
-      return link(await review.newLink(scope, actor, str(b.id)));
+      return link(await review.newLink(at, actor, str(b.id)));
     case 'people.signOut':
-      return link(await review.signOutEverywhere(scope, actor, str(b.id)));
+      return link(await review.signOutEverywhere(at, actor, str(b.id)));
     case 'people.revoke':
-      return { person: visible(await review.revoke(scope, actor, str(b.id))) };
+      return { person: visible(await review.revoke(at, actor, str(b.id))) };
     case 'people.access':
-      return { person: visible(await review.setAccess(scope, actor, str(b.id), b.access)) };
-    case 'access.set':
-      return { access: await review.setDefaultAccess(scope, actor, b.access) };
+      return { person: visible(await review.setAccess(at, actor, str(b.id), b.access)) };
     default:
       return undefined;
   }
@@ -159,8 +170,9 @@ const PROJECT_COMMANDS: readonly string[] = [
 ];
 
 async function command(op: string, b: Record<string, unknown>, ctx: ApiContext): Promise<unknown> {
-  if (!PROJECT_COMMANDS.includes(op)) return peopleCommand(op, b, ctx);
   const { review, actor } = ctx;
+  if (op === 'access.set') return { access: await review.setDefaultAccess(ctx.scope, actor, b.access) };
+  if (!PROJECT_COMMANDS.includes(op)) return peopleCommand(op, b, { review, actor, at: ctx.scope, link });
   const scope = projectScope(ctx.scope);
   const at = () => ({ prototype: prototypeOf(b.prototype), id: str(b.id) });
   switch (op) {
@@ -274,21 +286,67 @@ const studioListed = ({ client, projects }: { client: Client; projects: Project[
   projects: projects.map((p) => ({ slug: p.slug, name: p.name, built: p.build !== null })),
 });
 
+/** The ops on people the studio's own host answers, the review panel's People ops. */
+const PEOPLE_COMMANDS: readonly string[] = [
+  'people.add',
+  'people.link',
+  'people.signOut',
+  'people.revoke',
+  'people.access',
+];
+
 /**
  * The review API on the studio's own host, for a Studio person signed in
- * there: who they are, and every client with its projects. It has no other
- * op, and no client's host has this one: there `clients` is an unknown
- * query, as any made-up op is (S10).
+ * there (`host`): who they are, every client with its projects, and the
+ * people. A people op names the client it is for with `client`, checked
+ * against the store as a handoff checks it (studioClient): an unknown,
+ * waiting or archived client answers as an unknown one. Without `client` it
+ * is the studio's own people. A link comes back whole, on the host it signs
+ * in on: a Client's on their client's host, a Studio person's on this one.
+ * No client's host has any of this: there `clients` is an unknown query, and
+ * a `client` parameter is never read (S10).
  */
-const studioOps = (review: Review, actor: Person): Ops => ({
-  async query(op) {
-    if (op === 'me') return { person: visible(actor), client: STUDIO_SITE };
-    if (op !== 'clients') return undefined;
-    const all = await review.listClients(actor);
-    return { clients: all.filter((c) => c.client.archivedAt === null).map(studioListed) };
-  },
-  command: async () => undefined,
-});
+const studioOps = (review: Review, actor: Person, host: string): Ops => {
+  const where = async (client: unknown) => {
+    if (client === undefined || client === null) return { at: STUDIO_SITE, host } as const;
+    const c = await review.studioClient(actor, client);
+    return { at: { client: c.slug }, host: c.host };
+  };
+  const people = async (client: unknown): Promise<PeopleContext> => {
+    const w = await where(client);
+    return {
+      review,
+      actor,
+      at: w.at,
+      link: (r) => ({
+        person: visible(r.person),
+        link: `https://${r.person.client === null ? host : w.host}/invite/${r.token}`,
+      }),
+    };
+  };
+  return {
+    async query(op, params) {
+      if (op === 'me') return { person: visible(actor), client: STUDIO_SITE };
+      if (op === 'clients') {
+        const all = await review.listClients(actor);
+        return { clients: all.filter((c) => c.client.archivedAt === null).map(studioListed) };
+      }
+      if (op !== 'people' && op !== 'access') return undefined;
+      const { at } = await where(params.get('client'));
+      if (op === 'access')
+        return {
+          access:
+            at === STUDIO_SITE ? await review.studioAccess(actor) : await review.defaultAccess(at, actor),
+        };
+      // A client's section lists its own people; the Studio people have a section of their own.
+      const listed = await review.listPeople(at, actor);
+      return { people: listed.filter((p) => at === STUDIO_SITE || p.client !== null).map(visible) };
+    },
+    async command(op, body) {
+      return PEOPLE_COMMANDS.includes(op) ? peopleCommand(op, body, await people(body.client)) : undefined;
+    },
+  };
+};
 
 /** The person a request's signed cookie names, while they may still sign in, where `at` is: a client's scope, or the studio's host. */
 export async function actorFrom(
@@ -337,10 +395,11 @@ export function studioReview(
   };
 }
 
-/** What a studio request's host serves, from one host lookup: a client, the studio's own host, or null. */
+/** A studio request's host and what it serves, from one host lookup: a client, the studio's own host, or null. */
 async function hostSite(request: Request, review: Review, hosts: HostLookup) {
   const host = hostName(hostOf(request));
-  return host ? await hosts(host, (h) => review.siteOfHost(h)) : null;
+  const site = host ? await hosts(host, (h) => review.siteOfHost(h)) : null;
+  return host && site ? { host, site } : null;
 }
 
 /**
@@ -377,11 +436,11 @@ const signedOut = (request: Request) =>
 async function opsFor(
   request: Request,
   { review, keys }: { review: Review; keys: GateKeys },
-  site: Client | typeof STUDIO_SITE,
+  { host, site }: { host: string; site: Client | typeof STUDIO_SITE },
 ): Promise<Ops | Response> {
   if (site === STUDIO_SITE) {
     const actor = await actorFrom(request, review, studioGate(keys), STUDIO_SITE);
-    return actor ? studioOps(review, actor) : signedOut(request);
+    return actor ? studioOps(review, actor, host) : signedOut(request);
   }
   const client = site.slug;
   const actor = await actorFrom(request, review, { ...keys, client, since: site.createdAt }, { client });
@@ -403,8 +462,8 @@ export async function studioHandler(
   if ('error' in setup) return json(503, { error: setup.error });
   let ops: Ops | Response;
   try {
-    const site = await hostSite(request, setup.review, hosts);
-    ops = site ? await opsFor(request, setup, site) : json(404, { error: 'Not found.' });
+    const found = await hostSite(request, setup.review, hosts);
+    ops = found ? await opsFor(request, setup, found) : json(404, { error: 'Not found.' });
   } catch (error) {
     console.error('[review]', error);
     return json(503, { error: STORE_DOWN }, { 'retry-after': '30' });

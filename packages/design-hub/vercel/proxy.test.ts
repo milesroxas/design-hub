@@ -1449,7 +1449,7 @@ test('studio host: a Studio person’s link signs in there, and / is the studio 
   const me = await site.api.fetch(at(STUDIO, '/api/review?op=me', { cookie }));
   assert.deepEqual(((await me.json()) as { client: string }).client, 'studio');
   // The studio's host runs the studio hub's ops alone: a client host's are unknown here.
-  for (const op of ['projects', 'people', 'comments&prototype=open-plan'])
+  for (const op of ['projects', 'prototypes', 'controls', 'comments&prototype=open-plan'])
     assert.equal((await site.api.fetch(at(STUDIO, `/api/review?op=${op}`, { cookie }))).status, 400, op);
   // Nothing of a client's host is answered here, whoever asks: the plain 404.
   const unknown = await site.gate(at(STUDIO, '/robots.txt', { cookie }));
@@ -1710,8 +1710,14 @@ test('studio host: a Studio person’s link used or expired, reopened there, is 
     assert.equal(r.status, 404);
     const html = await r.text();
     assert.match(html, /data-gate="used"/);
-    assert.match(html, /<a class="go" href="\/">/);
+    // There `/` is the list of clients, and the page says so.
+    assert.match(html, /<a class="go" href="\/">Open the clients<\/a>/);
+    assert.match(html, /If this device is already signed in, open the clients\./);
+    assert.doesNotMatch(html, /prototypes/);
   }
+  // A client's host keeps its own words: there `/` is the prototypes.
+  const used = await site.gate(pageAt(ACME, `/invite/${'u'.repeat(43)}`));
+  assert.match(await used.text(), /<a class="go" href="\/">Open the prototypes<\/a>/);
   const late = await review().newStudioLink(root, ed.id);
   clock += 15 * DAY_MS;
   const expired = await site.gate(pageAt(STUDIO, `/invite/${late.token}`));
@@ -1774,4 +1780,193 @@ test('studio host: its proof answers only its own ask, on a GET, before any sess
   await review().endStudioProof(root);
   assert.equal(await review().studioHostProven(root), true);
   await sameAnswer(await site.gate(proofAt(STUDIO, ask)), unknown, 'ended');
+});
+
+// ── People on the studio hub ────────────────────────────────────────────────
+
+/** A review API command, as the hub sends one: same-origin JSON. */
+const post = (host: string, body: Record<string, unknown>, headers: Record<string, string> = {}) =>
+  new Request(`https://${host}/api/review`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'sec-fetch-site': 'same-origin',
+      origin: `https://${host}`,
+      ...headers,
+    },
+    body: JSON.stringify(body),
+  });
+type Answer = { person: Person; link: string; people: Person[]; access: string; error: string };
+const read = async (r: Response) => ({ status: r.status, body: (await r.json()) as Answer });
+/** A request as the deployment runs it: the gate, then the review function, which /api/review at the root reaches as it is. */
+async function viaGate(site: ReturnType<typeof studioSite>, r: Request): Promise<Response> {
+  const g = await site.through(r.clone());
+  return g.headers.get('x-middleware-next') === '1' ? site.api.fetch(r) : g;
+}
+
+test('studio host: a Studio person manages each client’s people and the studio’s own, each link on the host it signs in on', async () => {
+  const { site, cookie } = await studioHostSite();
+  const go = (body: Record<string, unknown>) => viaGate(site, post(STUDIO, body, { cookie })).then(read);
+  const ask = (query: string) => viaGate(site, at(STUDIO, `/api/review?${query}`, { cookie })).then(read);
+  // A Client of acme, from acme's section: their link is on acme's host, and signs in there only.
+  const oz = await go({ op: 'people.add', client: 'acme', name: 'Oz', kind: 'client' });
+  assert.equal(oz.status, 200);
+  assert.equal(oz.body.person.client, 'acme');
+  assert.equal(oz.body.person.team, 'Acme');
+  assert.match(oz.body.link, new RegExp(`^https://${ACME.replaceAll('.', '\\.')}/invite/[\\w-]{43}$`));
+  const token = oz.body.link.split('/invite/')[1];
+  assert.equal((await site.gate(pageAt(STUDIO, `/invite/${token}`))).status, 404);
+  assert.equal((await site.gate(pageAt(BRAVO, `/invite/${token}`))).status, 404);
+  assert.equal((await site.gate(pageAt(ACME, `/invite/${token}`))).status, 200);
+  // acme's section lists acme's people alone, and its default access; bravo's has none of them.
+  const acme = await ask('op=people&client=acme');
+  assert.deepEqual(
+    acme.body.people.map((p) => [p.name, p.client]),
+    [['Oz', 'acme']],
+  );
+  assert.equal(
+    acme.body.people.some((p) => 'epoch' in p),
+    false,
+  );
+  assert.deepEqual((await ask('op=people&client=bravo')).body.people, []);
+  assert.equal((await ask('op=access&client=acme')).body.access, '3m');
+  // Every People control, for acme's person.
+  const id = oz.body.person.id;
+  for (const op of ['people.link', 'people.signOut']) {
+    const r = await go({ op, client: 'acme', id });
+    assert.equal(r.status, 200, op);
+    assert.match(r.body.link, new RegExp(`^https://${ACME.replaceAll('.', '\\.')}/invite/`), op);
+  }
+  assert.notEqual(
+    (await go({ op: 'people.access', client: 'acme', id, access: '6m' })).body.person.accessEndsAt,
+    null,
+  );
+  // From bravo's section, acme's person is no one.
+  assert.equal((await go({ op: 'people.revoke', client: 'bravo', id })).status, 404);
+  assert.ok((await go({ op: 'people.revoke', client: 'acme', id })).body.person.revokedAt);
+  // The studio's own people: no client named. A Studio person's link is on the studio's host.
+  const sam = await go({ op: 'people.add', name: 'Sam', kind: 'studio' });
+  assert.equal(sam.status, 200);
+  assert.equal(sam.body.person.client, null);
+  assert.match(sam.body.link, new RegExp(`^https://${STUDIO.replaceAll('.', '\\.')}/invite/[\\w-]{43}$`));
+  assert.equal(
+    (await site.gate(pageAt(STUDIO, `/invite/${sam.body.link.split('/invite/')[1]}`))).status,
+    200,
+  );
+  assert.deepEqual(
+    (await ask('op=people')).body.people.map((p) => p.name),
+    ['Ed', 'Sam'],
+  );
+  const again = await go({ op: 'people.link', id: sam.body.person.id });
+  assert.match(again.body.link, new RegExp(`^https://${STUDIO.replaceAll('.', '\\.')}/invite/`));
+  // A Client needs a client; none named is refused, and nothing is made.
+  assert.equal((await go({ op: 'people.add', name: 'Pat', kind: 'client' })).status, 422);
+  // Commands outside the people stay unknown here.
+  for (const op of ['access.set', 'comment.add', 'prototype.audience'])
+    assert.equal((await go({ op, client: 'acme', access: '6m' })).status, 400, op);
+});
+
+test('studio host: a client unknown, still waiting for its address or archived is refused on every people op as an unknown one', async () => {
+  const { site, cookie } = await studioHostSite();
+  await review().addClient(root, { slug: 'carol', host: 'carol.studio.test', name: 'Carol' });
+  await review().archiveClient({ client: 'bravo' }, root);
+  const sent = watchStore();
+  const asks = (client: unknown): Request[] => [
+    at(STUDIO, `/api/review?op=people&client=${encodeURIComponent(String(client))}`, { cookie }),
+    at(STUDIO, `/api/review?op=access&client=${encodeURIComponent(String(client))}`, { cookie }),
+    post(STUDIO, { op: 'people.add', client, name: 'Oz', kind: 'client' }, { cookie }),
+    post(STUDIO, { op: 'people.link', client, id: 'x' }, { cookie }),
+    post(STUDIO, { op: 'people.signOut', client, id: 'x' }, { cookie }),
+    post(STUDIO, { op: 'people.revoke', client, id: 'x' }, { cookie }),
+    post(STUDIO, { op: 'people.access', client, id: 'x', access: '6m' }, { cookie }),
+  ];
+  const unknown = await Promise.all(asks('zeta').map((r) => viaGate(site, r)));
+  for (const r of unknown) assert.equal(r.status, 404);
+  assert.deepEqual(await unknown[0].clone().json(), { error: 'No such client.', problems: [] });
+  for (const client of ['carol', 'bravo', 'studio', 'site', '', '../acme', 'ACME']) {
+    const answers = await Promise.all(asks(client).map((r) => viaGate(site, r)));
+    for (const [i, r] of answers.entries()) await sameAnswer(r, unknown[i], `${client} #${i}`);
+  }
+  for (const client of [42, ['acme'], { slug: 'acme' }]) {
+    const r = await viaGate(
+      site,
+      post(STUDIO, { op: 'people.add', client, name: 'Oz', kind: 'client' }, { cookie }),
+    );
+    await sameAnswer(r, unknown[2], JSON.stringify(client));
+  }
+  // Nothing was written anywhere.
+  assert.deepEqual(
+    sent.filter((c) => !/^(HGET|HGETALL|SMEMBERS) /.test(c)),
+    [],
+  );
+});
+
+test('studio host: a Client, a Studio cookie of a client host, or no cookie gets nothing from any people op, from the gate or the review function alone', async () => {
+  const { site } = await studioHostSite();
+  const client = await signInAt(site, ACME, 'acme');
+  const studioOnAcme = (await signInAt(site, ACME, 'acme', 'studio')).cookie;
+  const before = (await review().listPeople({ client: 'acme' }, root)).length;
+  const requests = (headers: Record<string, string>) => [
+    at(STUDIO, '/api/review?op=people&client=acme', headers),
+    at(STUDIO, '/api/review?op=people', headers),
+    at(STUDIO, '/api/review?op=access&client=acme', headers),
+    post(STUDIO, { op: 'people.add', client: 'acme', name: 'Oz', kind: 'client' }, headers),
+    post(STUDIO, { op: 'people.add', name: 'Oz', kind: 'studio' }, headers),
+    post(STUDIO, { op: 'people.link', client: 'acme', id: client.person.id }, headers),
+    post(STUDIO, { op: 'people.signOut', client: 'acme', id: client.person.id }, headers),
+    post(STUDIO, { op: 'people.revoke', client: 'acme', id: client.person.id }, headers),
+    post(STUDIO, { op: 'people.access', client: 'acme', id: client.person.id, access: 'open' }, headers),
+  ];
+  for (const [who, headers] of [
+    ['signed out', {}],
+    ['a Client', { cookie: client.cookie }],
+    ['Studio signed in on acme', { cookie: studioOnAcme }],
+  ] as const) {
+    for (const r of requests(headers)) {
+      const where = `${who} ${r.method} ${r.url}`;
+      assert.equal((await viaGate(site, r.clone())).status, 401, `${where}, through the gate`);
+      const alone = await site.api.fetch(r);
+      assert.equal(alone.status, 401, `${where}, the review function alone`);
+      assert.deepEqual(await alone.json(), { error: 'Sign in with the link the studio sent you.' });
+    }
+  }
+  assert.equal((await review().listPeople({ client: 'acme' }, root)).length, before);
+  assert.equal((await review().sessionPerson({ client: 'acme' }, client.person.id, 0))?.id, client.person.id);
+});
+
+test('a client host never reads a client parameter: every people op acts in its own client, as before', async () => {
+  const { site } = await studioHostSite();
+  const { cookie } = await signInAt(site, ACME, 'acme', 'studio');
+  const bravos = async () =>
+    (await review().listPeople({ client: 'bravo' }, root))
+      .filter((p) => p.client === 'bravo')
+      .map((p) => p.id);
+  const bravoBefore = await bravos();
+  const go = (body: Record<string, unknown>) => viaGate(site, post(ACME, body, { cookie })).then(read);
+  for (const query of ['op=people', 'op=access'])
+    for (const client of ['bravo', 'zeta', 'studio'])
+      await sameAnswer(
+        await viaGate(site, at(ACME, `/api/review?${query}&client=${client}`, { cookie })),
+        await viaGate(site, at(ACME, `/api/review?${query}`, { cookie })),
+        `${query} client=${client}`,
+      );
+  // An add naming bravo makes a person of acme's, their link at acme's own root, as a client host always answered.
+  const oz = await go({ op: 'people.add', client: 'bravo', name: 'Oz', kind: 'client' });
+  assert.equal(oz.status, 200);
+  assert.equal(oz.body.person.client, 'acme');
+  assert.match(oz.body.link, /^\/invite\/[\w-]{43}$/);
+  for (const op of ['people.link', 'people.signOut']) {
+    const r = await go({ op, client: 'bravo', id: oz.body.person.id });
+    assert.match(r.body.link, /^\/invite\/[\w-]{43}$/, op);
+  }
+  // A Studio person added there is linked at acme's root too: a client host answers as it always did.
+  const sam = await go({ op: 'people.add', client: 'zeta', name: 'Sam', kind: 'studio' });
+  assert.match(sam.body.link, /^\/invite\/[\w-]{43}$/);
+  // bravo's id named with client=bravo is still no one on acme's host.
+  const bee = await review().addPerson({ client: 'bravo' }, root, { name: 'Bee', team: 'Bravo' });
+  const missing = await go({ op: 'people.revoke', client: 'bravo', id: bee.person.id });
+  assert.equal(missing.status, 404);
+  // bravo has gained no one but Bee, whom the test itself added.
+  assert.deepEqual((await bravos()).sort(), [...bravoBefore, bee.person.id].sort());
+  assert.equal((await review().person({ client: 'bravo' }, bee.person.id))?.revokedAt, null);
 });

@@ -4,7 +4,7 @@
 // out everywhere, a change of access length, and Revoke.
 import { fmtDate } from '@kit/format';
 import { Button, Select } from '@kit/ui';
-import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react';
+import { createContext, type FormEvent, type ReactNode, useContext, useId, useRef, useState } from 'react';
 import { type Access, LIMITS, LINK_DAYS, type PersonKind } from '../../core/review/model';
 import { Action } from './Card';
 import { act, type Me, type ReviewStore } from './client';
@@ -30,26 +30,55 @@ const LENGTH_OPTIONS: { value: Access; label: string }[] = [
   { value: 'open', label: ACCESS_NAMES.open },
 ];
 
+/** The class every select's popup carries: the review panel's harness material, unless the page says otherwise. */
+const MenuClass = createContext('rv-menu');
+
 /** The add form's choices: the default for this kind first, then each length. */
-function accessOptions(kind: PersonKind, projectDefault: Access | null) {
+function accessOptions(kind: PersonKind, clientDefault: Access | null) {
   const fallback =
-    kind === 'studio' ? 'Open-ended for Studio' : `Project default: ${ACCESS_NAMES[projectDefault ?? '3m']}`;
+    kind === 'studio' ? 'Open-ended for Studio' : `Client default: ${ACCESS_NAMES[clientDefault ?? '3m']}`;
   return [{ value: 'default', label: 'Default', desc: fallback }, ...LENGTH_OPTIONS];
+}
+
+/** The People ops the card calls: the review store's, wherever it runs. */
+type PeopleStore = Pick<ReviewStore, 'addPerson' | 'newLink' | 'signOut' | 'setAccess' | 'revoke'>;
+
+/** Who the form adds: a choice of kind, or the one kind a section holds (`only`), with no choice shown. */
+function KindField({ kind, onKind }: { kind: PersonKind; onKind: (k: PersonKind) => void }) {
+  const kindLabel = useId();
+  const menu = useContext(MenuClass);
+  return (
+    <div className="field">
+      <span id={kindLabel} className="field-label">
+        Kind
+      </span>
+      <Select
+        labelId={kindLabel}
+        menuClassName={menu}
+        value={kind}
+        options={KIND_OPTIONS}
+        onChange={(next) => onKind(next as PersonKind)}
+      />
+    </div>
+  );
 }
 
 function AddForm({
   store,
-  projectDefault,
+  clientDefault,
+  only,
   onLink,
 }: {
-  store: ReviewStore;
-  projectDefault: Access | null;
+  store: PeopleStore;
+  clientDefault: Access | null;
+  only?: PersonKind;
   onLink: (link: Link) => void;
 }) {
-  const [kind, setKind] = useState<PersonKind>('client');
+  const [chosen, setKind] = useState<PersonKind>('client');
+  const kind = only ?? chosen;
+  const menu = useContext(MenuClass);
   const [access, setAccess] = useState('default');
   const [busy, setBusy] = useState(false);
-  const kindLabel = useId();
   const accessLabel = useId();
   const add = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -80,27 +109,16 @@ function AddForm({
           data-autofocus=""
         />
       </label>
-      <div className="field">
-        <span id={kindLabel} className="field-label">
-          Kind
-        </span>
-        <Select
-          labelId={kindLabel}
-          menuClassName="rv-menu"
-          value={kind}
-          options={KIND_OPTIONS}
-          onChange={(next) => setKind(next as PersonKind)}
-        />
-      </div>
+      {only ? null : <KindField kind={kind} onKind={setKind} />}
       <div className="field">
         <span id={accessLabel} className="field-label">
           Access
         </span>
         <Select
           labelId={accessLabel}
-          menuClassName="rv-menu"
+          menuClassName={menu}
           value={access}
-          options={accessOptions(kind, projectDefault)}
+          options={accessOptions(kind, clientDefault)}
           onChange={setAccess}
         />
       </div>
@@ -180,8 +198,9 @@ function Confirm({
   );
 }
 
-function AccessPicker({ person, store, onDone }: { person: Me; store: ReviewStore; onDone: () => void }) {
+function AccessPicker({ person, store, onDone }: { person: Me; store: PeopleStore; onDone: () => void }) {
   const label = useId();
+  const menu = useContext(MenuClass);
   return (
     <>
       <span id={label} className="rv-confirm">
@@ -189,7 +208,7 @@ function AccessPicker({ person, store, onDone }: { person: Me; store: ReviewStor
       </span>
       <Select
         labelId={label}
-        menuClassName="rv-menu"
+        menuClassName={menu}
         value={null}
         placeholder="Choose"
         options={LENGTH_OPTIONS}
@@ -200,7 +219,7 @@ function AccessPicker({ person, store, onDone }: { person: Me; store: ReviewStor
   );
 }
 
-type RowProps = { person: Me; store: ReviewStore; onLink: (link: Link) => void };
+type RowProps = { person: Me; store: PeopleStore; onLink: (link: Link) => void };
 
 function PersonActions({ person, store, onLink, setMode }: RowProps & { setMode: (m: Mode) => void }) {
   const linked = (pending: Promise<string>) =>
@@ -256,41 +275,52 @@ function PersonRow({ person, store, onLink }: RowProps) {
   return <div className="rv-row rv-acts">{views[mode]()}</div>;
 }
 
+/**
+ * `only` fixes the kind the form adds, for a list that holds one kind (the
+ * studio hub's sections); `menuClassName` is the class of every select's
+ * popup, the review panel's harness material unless a page gives its own.
+ */
 export function People({
   store,
   me,
   people,
   access,
+  only,
+  menuClassName = 'rv-menu',
 }: {
-  store: ReviewStore;
+  store: PeopleStore;
   me: Me | null;
   people: Me[] | null;
   access: Access | null;
+  only?: PersonKind;
+  menuClassName?: string;
 }) {
   const [link, setLink] = useState<Link | null>(null);
   return (
-    <div className="rv-body">
-      <AddForm store={store} projectDefault={access} onLink={setLink} />
-      {/* Keyed by the link, so a second one starts on Copy again. */}
-      {link && <ShareLink key={link.href} link={link} />}
-      <HowLinksWork />
-      {people === null ? (
-        <p className="rv-muted">Loading people…</p>
-      ) : (
-        <ul className="rv-people">
-          {people.map((p) => (
-            <li key={p.id} data-revoked={p.revokedAt ? '' : undefined}>
-              <div className="rv-person">
-                <strong>{p.name}</strong>
-                <span className="rv-muted">
-                  {p.team} · {KIND_NAMES[p.kind]} · {p.revokedAt ? 'revoked' : accessText(p)}
-                </span>
-              </div>
-              {p.id !== me?.id && !p.revokedAt && <PersonRow person={p} store={store} onLink={setLink} />}
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <MenuClass.Provider value={menuClassName}>
+      <div className="rv-body">
+        <AddForm store={store} clientDefault={access} only={only} onLink={setLink} />
+        {/* Keyed by the link, so a second one starts on Copy again. */}
+        {link && <ShareLink key={link.href} link={link} />}
+        <HowLinksWork />
+        {people === null ? (
+          <p className="rv-muted">Loading people…</p>
+        ) : (
+          <ul className="rv-people">
+            {people.map((p) => (
+              <li key={p.id} data-revoked={p.revokedAt ? '' : undefined}>
+                <div className="rv-person">
+                  <strong>{p.name}</strong>
+                  <span className="rv-muted">
+                    {p.team} · {KIND_NAMES[p.kind]} · {p.revokedAt ? 'revoked' : accessText(p)}
+                  </span>
+                </div>
+                {p.id !== me?.id && !p.revokedAt && <PersonRow person={p} store={store} onLink={setLink} />}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </MenuClass.Provider>
   );
 }

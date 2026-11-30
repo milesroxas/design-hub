@@ -89,12 +89,12 @@ It picks a port nothing holds and no other project claims, writes it to `.env` a
 
 The user does nothing in a terminal here; each step that needs them is one link to click.
 
-1. A new client, with the owner's word: `pnpm --dir <path> signin` first (signed out, it prints a `url`: send it to the user, then `pnpm --dir <path> signin --wait 300`), then `pnpm --dir <path> client add <client> --studio <studio> --name "<client name>" --person "<client's first person>" --team "<their company>"`. `links.client` is for that person only: put it in a message addressed to them, and tell the user not to open it, since it signs in whoever opens it first. `links.studio` is the studio owner's link on the client's address: it is the user's when they are the owner. `miles-deploy` has the rest.
+1. A new client, with the owner's word: `pnpm --dir <path> signin` first (signed out, it prints a `url`: send it to the user, then `pnpm --dir <path> signin --wait 300`), then `pnpm --dir <path> client add <client> --studio <studio> --name "<client name>" --person "<client's first person>" --team "<their company>"`. `links.client` is for that person only: put it in a message addressed to them, and tell the user not to open it, since it signs in whoever opens it first. It is the only link `client add` prints: the studio opens the client from `studio.<apex>`. `miles-deploy` has the rest.
 2. `pnpm --dir <path> project link --studio <studio> --client <client> --project <name>`, then commit `.design-hub/studio.json`.
 3. `pnpm --dir <path> share`. On `ok: false`, follow `stage` and `fix` (the pre-flight steps are in `miles-deploy`).
-4. The user's own Studio link, unless `links.studio` was theirs: when `pnpm --dir <path> people` lists them, `pnpm --dir <path> people link <id>`; else `pnpm --dir <path> people add --name "<user>" --kind studio`.
+4. The user's own Studio link, on `studio.<apex>`, only when they have no device signed in there: when `pnpm --dir <path> people --studio <studio>` lists them, `pnpm --dir <path> people link <id> --studio <studio>`; else `pnpm --dir <path> people add --name "<user>" --studio <studio>`.
 
-Give the user the `address` and their own `link` in the closing message, say the link signs in one device and then stops working, that each prototype is internal until they switch it to client-facing, and that the address shows the samples until the first feature replaces them.
+Give the user the `address`, and their own `link` when step 4 made one, in the closing message. Say the link signs in one device and then stops working, that `studio.<apex>` lists every client and opens this one with one click, that each prototype is internal until they switch it to client-facing, and that the address shows the samples until the first feature replaces them.
 
 ## 5. Record what was answered
 

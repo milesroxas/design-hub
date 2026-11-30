@@ -402,16 +402,41 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     return scope.client;
   }
 
+  /**
+   * The first check of an op on people, where `at` is: in a client's scope,
+   * as `allow` checks every op there; on the studio's own host, Studio, over
+   * the studio's own people alone.
+   */
+  async function allowPeople(at: HostScope, actor: Person | null): Promise<Person> {
+    if (at !== STUDIO_SITE) return allow(at, actor, 'people', NO_PERSON);
+    allowStudio(actor);
+    return actor;
+  }
+
+  /** Someone `at` reaches: a Client of the scope's client or a Studio person; on the studio's host, Studio only. */
+  const personHere = (at: HostScope, id: string): Promise<Person | null> =>
+    at === STUDIO_SITE ? personAt('studio', id) : person(at, id);
+
+  /**
+   * A client the studio's own host may act for: a studio client's slug, its
+   * record there and not archived, added (provenAt), on a host name. Else
+   * null, whatever the reason, so each reads as an unknown client.
+   */
+  async function openable(slug: unknown): Promise<Client | null> {
+    const c = isStudioClient(slug) ? await clientAt(slug) : null;
+    return c && c.archivedAt === null && isAdded(c) && hostName(c.host) === c.host ? c : null;
+  }
+
   /** Someone Studio can still give a link to. */
-  async function needActive(scope: Scope, id: string): Promise<Person> {
+  async function needActive(scope: HostScope, id: string): Promise<Person> {
     const p = await needPerson(scope, id);
     if (p.revokedAt) throw new ReviewError('invalid', 'That person is revoked; add them again.');
     if (!active(p)) throw new ReviewError('invalid', 'Their access has ended; change their access first.');
     return p;
   }
 
-  async function needPerson(scope: Scope, id: string): Promise<Person> {
-    const p = await person(scope, id);
+  async function needPerson(scope: HostScope, id: string): Promise<Person> {
+    const p = await personHere(scope, id);
     if (!p) throw new ReviewError('not_found', NO_PERSON);
     return p;
   }
@@ -640,6 +665,18 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     },
 
     /**
+     * The client an op on the studio's own host names, for its people: known,
+     * not archived and added, as a handoff checks it (openable). Anything
+     * else is not found, an unknown client's answer. Studio only.
+     */
+    async studioClient(actor: Person | null, slug: unknown): Promise<Client> {
+      allowStudio(actor);
+      const c = await openable(slug);
+      if (!c) throw new ReviewError('not_found', NO_CLIENT);
+      return c;
+    },
+
+    /**
      * A handoff: the actor, a Studio person signed in on the studio's host,
      * opens one client's hub, or one of its projects with a build, on the
      * client's host. Answers the host from the client's record and a new
@@ -653,9 +690,8 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       input: { client: unknown; project: unknown },
     ): Promise<{ host: string; token: string }> {
       allowStudio(actor);
-      const c = isStudioClient(input.client) ? await clientAt(input.client) : null;
-      if (!c || c.archivedAt !== null || !isAdded(c) || hostName(c.host) !== c.host)
-        throw new ReviewError('not_found', NO_CLIENT);
+      const c = await openable(input.client);
+      if (!c) throw new ReviewError('not_found', NO_CLIENT);
       const project = input.project ?? null;
       if (project !== null) {
         const p = isProjectSlug(project) ? await projectAt({ client: c.slug, project }) : null;
@@ -974,31 +1010,34 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       return active(p) && p.epoch === epoch && reaches(p, at) ? p : null;
     },
 
-    /** The scope's Clients and every Studio person. */
-    async listPeople(scope: Scope, actor: Person | null): Promise<Person[]> {
-      await allow(scope, actor, 'people', NO_PERSON);
-      const all = [...(await peopleAt('studio')), ...(await peopleAt(scope))];
+    /** The scope's Clients and every Studio person; on the studio's own host, the Studio people alone. */
+    async listPeople(at: HostScope, actor: Person | null): Promise<Person[]> {
+      await allowPeople(at, actor);
+      const all = [...(await peopleAt('studio')), ...(at === STUDIO_SITE ? [] : await peopleAt(at))];
       return all.sort((a, b) => a.team.localeCompare(b.team) || a.name.localeCompare(b.name));
     },
 
     /**
      * A new person and their first link: a Client of the scope's client, or a
-     * Studio person. Without an access length, a Client gets the default and
-     * Studio is open-ended. Without a team, a Studio person gets the studio's,
-     * which every Studio person carries, so the adder's; a Client gets their
-     * client's name.
+     * Studio person; on the studio's own host, a Studio person only. Without
+     * an access length, a Client gets the default and Studio is open-ended.
+     * Without a team, a Studio person gets the studio's, which every Studio
+     * person carries, so the adder's; a Client gets their client's name.
      */
-    async addPerson(scope: Scope, actor: Person | null, input: unknown): Promise<Issued> {
-      const by = await allow(scope, actor, 'people', NO_PERSON);
+    async addPerson(at: HostScope, actor: Person | null, input: unknown): Promise<Issued> {
+      const by = await allowPeople(at, actor);
       const { access, team, ...fields } = valid(checkPersonInput(input));
+      // A Client belongs to one client: the studio's own host names none.
+      const scope = fields.kind === 'studio' ? null : at;
+      if (scope === STUDIO_SITE)
+        throw new ReviewError('invalid', 'Some fields are not valid.', ['kind: studio here']);
       // S13: the person's own length, else (a Client) the client's default, then the studio's, then 3m.
-      const length = access ?? (fields.kind === 'studio' ? 'open' : await readDefault(scope));
+      const length = access ?? (scope ? await readDefault(scope) : 'open');
       const p: Person = {
         id: newId(),
         ...fields,
-        team:
-          team ?? (fields.kind === 'studio' ? by.team : ((await clientAt(scope.client))?.name ?? 'Client')),
-        client: fields.kind === 'studio' ? null : scope.client,
+        team: team ?? (scope ? ((await clientAt(scope.client))?.name ?? 'Client') : by.team),
+        client: scope ? scope.client : null,
         email: null,
         accessEndsAt: accessEnd(length, deps.now()),
         createdAt: now(),
@@ -1010,15 +1049,15 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     },
 
     /** Another one-time link, for another device. Their sessions and other unused links stay. */
-    async newLink(scope: Scope, actor: Person | null, id: string): Promise<Issued> {
-      await allow(scope, actor, 'people', NO_PERSON);
+    async newLink(scope: HostScope, actor: Person | null, id: string): Promise<Issued> {
+      await allowPeople(scope, actor);
       const p = await needActive(scope, id);
       return { person: p, token: await issueLink(p) };
     },
 
     /** Ends every session they hold and every unused link, and gives one new link. */
-    async signOutEverywhere(scope: Scope, actor: Person | null, id: string): Promise<Issued> {
-      await allow(scope, actor, 'people', NO_PERSON);
+    async signOutEverywhere(scope: HostScope, actor: Person | null, id: string): Promise<Issued> {
+      await allowPeople(scope, actor);
       const p = await needActive(scope, id);
       // The epoch first: a failure after it has still ended every session. Atomic, so two at once raise it twice.
       const next = { ...p, epoch: await kv.hincrby(keyOf(homeOf(p), 'epochs'), id, 1) };
@@ -1026,8 +1065,8 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       return { person: next, token: await issueLink(next) };
     },
 
-    async revoke(scope: Scope, actor: Person | null, id: string): Promise<Person> {
-      const by = await allow(scope, actor, 'people', NO_PERSON);
+    async revoke(scope: HostScope, actor: Person | null, id: string): Promise<Person> {
+      const by = await allowPeople(scope, actor);
       if (by.id === id) throw new ReviewError('invalid', 'You cannot revoke yourself.');
       const p = await needPerson(scope, id);
       const revokedAt = p.revokedAt ?? now();
@@ -1040,8 +1079,8 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     },
 
     /** Sets one person's access length, counted from now. Their sessions follow at the gate's next check, within five minutes. */
-    async setAccess(scope: Scope, actor: Person | null, id: string, access: unknown): Promise<Person> {
-      await allow(scope, actor, 'people', NO_PERSON);
+    async setAccess(scope: HostScope, actor: Person | null, id: string, access: unknown): Promise<Person> {
+      await allowPeople(scope, actor);
       const length = valid(checkAccess(access));
       const p = await needPerson(scope, id);
       if (p.revokedAt) throw new ReviewError('invalid', 'That person is revoked; add them again.');

@@ -12,6 +12,8 @@
   --dur-press-in: 90ms;
   --dur-press-out: 160ms;
   --dur-hover: 120ms;
+  --dur-menu: 180ms;
+  --dur-menu-out: 120ms;
 }
 
 body { background: var(--bg-primary); }
@@ -58,12 +60,16 @@ body { background: var(--bg-primary); }
 .studio-client-name h2 { font-size: 16px; line-height: 24px; font-weight: 600; overflow-wrap: anywhere; text-wrap: balance; }
 .studio-host, .studio-slug { font-family: var(--sys-font-mono); font-size: 12px; line-height: 18px; color: var(--text-tertiary); overflow-wrap: anywhere; }
 .studio-client-head .badge { flex-shrink: 0; }
+.studio-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.studio-note { font-size: 13px; line-height: 18px; color: var(--text-tertiary); }
+/* The studio's own people sit apart from the clients, under a rule. */
+.studio-own { padding-top: 24px; border-top: 1px solid var(--border-secondary); }
 .studio-open { margin: 0; flex-shrink: 0; }
 .studio-open .hub-row { width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
 .studio-project { display: flex; flex-direction: column; min-width: 0; }
 .studio-none { color: var(--text-tertiary); white-space: nowrap; }
 .studio-client > .studio-none { padding-inline: 12px; white-space: normal; }
-/* Open hub is the 38px secondary button; it reaches 44px to the touch, as the empty state's does. */
+/* Open hub and People are 38px buttons; each reaches 44px to the touch, as the empty state's does. */
 .studio-client-head .btn { position: relative; }
 .studio-client-head .btn::before { content: ''; position: absolute; inset: -3px 0; }
 /* The project row is a button: its name is "Open <project>", and the base focus ring sits inside its corners. */
@@ -72,3 +78,46 @@ body { background: var(--bg-primary); }
 .studio-skeleton-name { width: 160px; height: 42px; border-radius: var(--radius-sm); background: var(--bg-tertiary); }
 .studio-skeleton-open { width: 90px; height: 38px; border-radius: var(--radius-sm); background: var(--bg-tertiary); }
 .studio-skeleton-row { height: 62px; }
+
+/* A section's people: the review panel's People controls (review/People.tsx)
+   on the hub's system look, in a bordered panel below the section's rows.
+   The class names are the panel's own; only their look is set here. */
+.studio-people { display: flex; flex-direction: column; gap: 16px; margin-inline: 12px; padding: 16px; border: 1px solid var(--border-secondary); border-radius: var(--radius-lg); }
+.studio-people p { margin: 0; text-wrap: pretty; }
+.studio-people .rv-body { display: flex; flex-direction: column; gap: 16px; }
+.studio-people .rv-muted { color: var(--text-tertiary); }
+.studio-people .rv-disclosure { font-size: 13px; line-height: 18px; max-width: 60ch; }
+.studio-people .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.studio-people .field-label { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--text-secondary); }
+.studio-people .btn { position: relative; height: 40px; padding: 0 14px; }
+/* Name, access and the button on one line, wide enough; stacked on a phone. */
+.studio-people .rv-invite { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 200px) auto; align-items: end; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--border-secondary); }
+@media (max-width: 600px) { .studio-people .rv-invite { grid-template-columns: minmax(0, 1fr); } }
+/* A new link, as the review panel shows one: what it does, the link to copy, and Copy. */
+.studio-people .rv-share { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--radius-md); background: var(--bg-secondary); }
+.studio-people .rv-share-row { display: flex; gap: 8px; }
+.studio-people .rv-share-row .input { flex: 1; min-width: 0; font-family: var(--sys-font-mono); font-size: 13px; }
+/* 16px on a touch screen or a phone, as kit/base.css sets every input, so iOS does not zoom into the link. */
+@media (pointer: coarse), (max-width: 767px) { .studio-people .rv-share-row .input { font-size: 16px; } }
+.studio-people .btn.rv-copy { flex: none; width: 80px; padding: 0; }
+.studio-people .rv-people { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.studio-people .rv-people li { display: flex; flex-direction: column; gap: 4px; padding: 12px 0; border-bottom: 1px solid var(--border-secondary); }
+.studio-people .rv-people li:last-child { border-bottom: 0; padding-bottom: 0; }
+.studio-people .rv-person { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.studio-people .rv-person strong { font-weight: 600; color: var(--text-primary); }
+.studio-people .rv-people [data-revoked] { opacity: 0.55; }
+/* A row's text actions: 36px, the fill only under the pointer, each reaching 44px to the touch; wrapped lines keep 8px apart. */
+.studio-people .rv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 4px; }
+.studio-people .rv-acts { margin-inline: -10px; }
+.studio-people .rv-acts .rv-confirm { flex: 1 1 100%; padding: 0 10px; color: var(--text-secondary); }
+.studio-people .rv-acts .select { width: auto; min-width: 160px; }
+.studio-people .btn.rv-act { height: 36px; padding: 0 10px; color: var(--text-tertiary); font-weight: 500; }
+.studio-people .btn.rv-act-danger { color: var(--text-error-primary); }
+@media (hover: hover) and (pointer: fine) {
+  .studio-people .btn.rv-act:hover { color: var(--text-primary); }
+  .studio-people .btn.rv-act-danger:hover { color: var(--text-error-primary_hover); }
+}
+.studio-people .btn::before { content: ''; position: absolute; inset: -4px 0; }
+.studio-people .btn:not(.rv-act)::before { inset: -2px 0; }
+.studio-people-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 12px; border-radius: var(--radius-md); background: var(--bg-error-primary); color: var(--text-error-primary); }
+.studio-people > .hub-empty { padding-inline: 0; }

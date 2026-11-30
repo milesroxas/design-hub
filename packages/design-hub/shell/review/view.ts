@@ -1,14 +1,21 @@
 // What the review layer shows. Pure, so node:test runs it: no React, no DOM
 // beyond the Element type a draft points at.
 
-/** A new comment being placed: the element it is about and where on it, as fractions of its box, or neither for the whole page. */
-export type Draft = { target: Element | null; offset: { x: number; y: number } | null };
+/**
+ * A new comment being placed: the element it is about and where on it, as
+ * fractions of its box, or neither for the whole page. `body` is words given
+ * back after a reload (unsent.ts), which its box starts with, once.
+ */
+export type Draft = { target: Element | null; offset: { x: number; y: number } | null; body?: string };
 
 /** Which threads Studio lists: every one, or one audience. Matches core's Audience values. */
 export type Filter = 'all' | 'internal' | 'client';
 
-/** The one card on screen: a thread, a comment being written, or the people. */
-export type Card = { type: 'thread'; id: string } | { type: 'draft'; draft: Draft } | { type: 'people' };
+/** The one card on screen: a thread (`body`: a reply given back after a reload, once), a comment being written, or the people. */
+export type Card =
+  | { type: 'thread'; id: string; body?: string }
+  | { type: 'draft'; draft: Draft }
+  | { type: 'people' };
 
 /**
  * One value, so a transition (start, open a pin, close, hide) changes every
@@ -32,7 +39,7 @@ export type View = {
 export type ViewAction =
   | { type: 'start' }
   | { type: 'stop' }
-  | { type: 'open'; id: string }
+  | { type: 'open'; id: string; body?: string }
   | { type: 'draft'; draft: Draft }
   | { type: 'people' }
   | { type: 'close' }
@@ -60,7 +67,12 @@ export function view(state: View, action: ViewAction): View {
       return { ...state, commenting: false, card: null };
     // A link to a comment opens its thread even when comments are hidden: the link is the request to see it.
     case 'open':
-      return { ...state, hidden: false, commenting: true, card: { type: 'thread', id: action.id } };
+      return {
+        ...state,
+        hidden: false,
+        commenting: true,
+        card: { type: 'thread', id: action.id, ...(action.body ? { body: action.body } : {}) },
+      };
     case 'draft':
       return { ...state, card: { type: 'draft', draft: action.draft } };
     case 'people':
@@ -124,6 +136,10 @@ export function stepFrom<T extends Thread>(round: T[], id: string, by: number): 
   const at = round.findIndex((c) => c.id === id);
   return round[(at + by + round.length) % round.length];
 }
+
+/** The reply given back to the open thread's box, when one was (unsent.ts). */
+export const replyOf = (card: Card | null): string | undefined =>
+  card?.type === 'thread' ? card.body : undefined;
 
 /** The thread the card shows, when it shows one. */
 export const threadOf = (card: Card | null): string | null => (card?.type === 'thread' ? card.id : null);

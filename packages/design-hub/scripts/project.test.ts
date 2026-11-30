@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Files } from '../core/files.ts';
+import type { Person } from '../core/review/model.ts';
 import { REUSE_SECONDS } from '../core/review/service.ts';
 import { keyOf, memoryKV } from '../core/review/store.ts';
 import { localStudio } from '../server/local.ts';
@@ -567,6 +568,7 @@ const peopleFlags = (given: Record<string, unknown> = {}) =>
     team: 'Acme',
     kind: 'client',
     access: undefined,
+    studio: undefined,
     local: false,
     ...given,
   }) as Parameters<typeof people>[0]['flags'];
@@ -599,8 +601,15 @@ test('people in a linked project are its client’s, and each link is on the cli
   assert.ok(!bravo.some((x) => x.id === id));
   const again = await people({ positionals: ['link', id], flags: peopleFlags() }, p.deps);
   assert.match(String(again.link), /^https:\/\/acme\.example\.com\/invite\//);
-  // A link is never printed under another address: no flag names one.
-  assert.deepEqual(Object.keys(peopleSpec.flags).sort(), ['access', 'kind', 'local', 'name', 'team']);
+  // A link is never printed under another address: no flag names one (--studio names a studio, whose host is its own).
+  assert.deepEqual(Object.keys(peopleSpec.flags).sort(), [
+    'access',
+    'kind',
+    'local',
+    'name',
+    'studio',
+    'team',
+  ]);
 });
 
 test('people refuse to act when the link and the studio disagree', async () => {
@@ -672,7 +681,8 @@ test('a client still waiting for its host’s proof gets no project, build or si
   const added = await people({ positionals: ['add'], flags: peopleFlags() }, p.deps);
   assert.match(String(added.link), /^https:\/\/carol\.example\.com\/invite\//);
   const studioLink = await people({ positionals: ['link', owner], flags: peopleFlags() }, p.deps);
-  assert.match(String(studioLink.link), /^https:\/\/carol\.example\.com\/invite\//);
+  // The owner is Studio: their link is on the studio's own host, which answers.
+  assert.match(String(studioLink.link), /^https:\/\/studio\.example\.com\/invite\//);
   assert.equal((await p.share()).address, 'https://carol.example.com/rebrand/');
   assert.equal((await studioGate(p.deps))?.ok, true);
 });
@@ -700,19 +710,125 @@ test('a client whose add stopped before its proof began is still being added, an
   await assert.rejects(p.addClient('carol', 'Carol'), /Client carol exists/);
 });
 
-test('people add --kind studio in a linked project makes a Studio person, links them on the client’s host and says they see every client', async () => {
+test('people add --kind studio in a linked project makes a Studio person, links them on the studio’s host once it answers, else the client’s, and says they see every client', async () => {
+  const p = await aProject();
+  await p.link();
+  const sam = { kind: 'studio', name: 'Sam Example', team: 'North' };
+  const added = await people({ positionals: ['add'], flags: peopleFlags(sam) }, p.deps);
+  assert.match(String(added.link), /^https:\/\/studio\.example\.com\/invite\/[\w-]{43}$/);
+  assert.equal((added.person as { client: string | null }).client, null);
+  assert.match(String(added.notice), /A Studio person sees every client of studio north, not only acme/);
+  assert.match(String(added.notice), /signs them in on studio\.example\.com\./);
+  const token = String(added.link).split('/invite/')[1];
+  assert.equal((await p.review.peekLink('studio', token))?.name, 'Sam Example');
+  // A Client person gets no such word, and their link stays on their client's host.
+  const rae = await people({ positionals: ['add'], flags: peopleFlags() }, p.deps);
+  assert.equal(rae.notice, undefined);
+  assert.match(String(rae.link), /^https:\/\/acme\.example\.com\/invite\//);
+  // Before the studio's host answers, a Studio person's link is on the client's host, as before it had one.
+  await p.kv.hdel(keyOf('studio', 'settings'), 'hostProvenAt');
+  const early = await people({ positionals: ['add'], flags: peopleFlags(sam) }, p.deps);
+  assert.match(String(early.link), /^https:\/\/acme\.example\.com\/invite\//);
+  assert.match(String(early.notice), /signs them in on acme\.example\.com\./);
+  const { id } = early.person as { id: string };
+  const again = await people({ positionals: ['link', id], flags: peopleFlags() }, p.deps);
+  assert.match(String(again.link), /^https:\/\/acme\.example\.com\/invite\//);
+});
+
+test('people --studio, from anywhere on this machine, are the studio’s own people, each link on the studio’s host', async () => {
+  const p = await aProject();
+  // No project link: --studio names the studio.
+  const flags = (given: Record<string, unknown> = {}) =>
+    peopleFlags({ kind: undefined, team: undefined, studio: 'north', ...given });
+  const owner = String(readStudio(p.dir).owner);
+  const own = await people({ positionals: ['link', owner], flags: flags() }, p.deps);
+  assert.equal(own.store, 'studio');
+  assert.deepEqual(own.studio, { studio: 'north', host: 'studio.example.com' });
+  assert.match(String(own.link), /^https:\/\/studio\.example\.com\/invite\/[\w-]{43}$/);
+  const token = String(own.link).split('/invite/')[1];
+  assert.equal((await p.review.useLink('studio', token))?.id, owner);
+  // add makes a Studio person, the studio's team theirs; list is the studio's people alone.
+  const added = await people({ positionals: ['add'], flags: flags({ name: 'Sam Example' }) }, p.deps);
+  const sam = added.person as { id: string; kind: string; client: string | null; team: string };
+  assert.deepEqual([sam.kind, sam.client, sam.team], ['studio', null, 'North Studio']);
+  assert.match(String(added.link), /^https:\/\/studio\.example\.com\/invite\//);
+  assert.equal(added.notice, undefined);
+  const listed = (await people({ positionals: ['list'], flags: flags() }, p.deps)).people as Person[];
+  assert.ok(listed.length >= 2 && listed.every((x) => x.kind === 'studio' && x.client === null));
+  const signedOut = await people({ positionals: ['sign-out', sam.id], flags: flags() }, p.deps);
+  assert.match(String(signedOut.link), /^https:\/\/studio\.example\.com\/invite\//);
+  // The studio's default access: what a client with none of its own gives.
+  assert.deepEqual(
+    (await people({ positionals: ['access'], flags: flags({ access: '6m' }) }, p.deps)).access,
+    '6m',
+  );
+  assert.equal(await p.review.defaultAccess({ client: 'acme' }, localStudio('cli', 'CLI')), '6m');
+  // A Client person is a client's: refused here, before any store is asked; a Client's id is no one here.
+  await assert.rejects(
+    people({ positionals: ['add'], flags: flags({ kind: 'client' }) }, p.deps),
+    code('studio_people'),
+  );
+  const acmeOne = (await p.review.listPeople({ client: 'acme' }, localStudio('cli', 'CLI'))).find(
+    (x) => x.client,
+  );
+  assert.ok(acmeOne);
+  await assert.rejects(
+    people({ positionals: ['link', acmeOne.id], flags: flags() }, p.deps),
+    /No such person/,
+  );
+  await assert.rejects(
+    people({ positionals: ['list'], flags: flags({ local: true }) }, p.deps),
+    /two different stores/,
+  );
+  // Until the studio's host answers, every action that makes a link is refused before it writes
+  // anything: no new person, no link, no sign out. The list still reads.
+  await p.kv.hdel(keyOf('studio', 'settings'), 'hostProvenAt');
+  const stored = async () => ({
+    people: Object.keys(await p.kv.hgetall(keyOf('studio', 'people'))).length,
+    links: Object.keys(await p.kv.hgetall(keyOf('studio', 'links'))).length,
+    epochs: JSON.stringify(await p.kv.hgetall(keyOf('studio', 'epochs'))),
+  });
+  const before = await stored();
+  for (const [action, ...rest] of [
+    ['add'],
+    ['add'],
+    ['link', owner],
+    ['sign-out', owner],
+    ['sign-out', sam.id],
+  ])
+    await assert.rejects(
+      people({ positionals: [action, ...rest], flags: flags({ name: 'Pat Example' }) }, p.deps),
+      code('studio_host_waiting'),
+      action,
+    );
+  assert.deepEqual(await stored(), before);
+  assert.equal((await p.review.sessionPerson('studio', owner, 0))?.id, owner);
+  assert.ok((await people({ positionals: ['list'], flags: flags() }, p.deps)).people);
+});
+
+test('people add --studio in a project linked to that studio says the Studio person sees every client, as --kind studio does', async () => {
   const p = await aProject();
   await p.link();
   const added = await people(
-    { positionals: ['add'], flags: peopleFlags({ kind: 'studio', name: 'Sam Example', team: 'North' }) },
+    {
+      positionals: ['add'],
+      flags: peopleFlags({ kind: undefined, team: undefined, studio: 'north', name: 'Sam' }),
+    },
     p.deps,
   );
-  assert.match(String(added.link), /^https:\/\/acme\.example\.com\/invite\//);
-  assert.equal((added.person as { client: string | null }).client, null);
+  assert.equal((added.person as Person).client, null);
   assert.match(String(added.notice), /A Studio person sees every client of studio north, not only acme/);
-  // A Client person gets no such word.
-  const rae = await people({ positionals: ['add'], flags: peopleFlags() }, p.deps);
-  assert.equal(rae.notice, undefined);
+  assert.match(String(added.notice), /signs them in on studio\.example\.com\./);
+  // Unlinked, there is no client to compare with, so no notice.
+  rmSync(join(p.root, LINK_FILE));
+  const away = await people(
+    {
+      positionals: ['add'],
+      flags: peopleFlags({ kind: undefined, team: undefined, studio: 'north', name: 'Al' }),
+    },
+    p.deps,
+  );
+  assert.equal(away.notice, undefined);
 });
 
 test('project link names the link in .gitignore only where git can then include it, once, and says what to change otherwise', async () => {

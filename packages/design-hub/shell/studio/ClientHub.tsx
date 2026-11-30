@@ -1,49 +1,22 @@
 import { Icon } from '@kit/Icon';
 import { Button } from '@kit/ui';
-import { useEffect, useState } from 'react';
-import { call, type Me } from '../review/client';
+import { type HubLoaded, HubPage, useHubData } from './page';
 
 /** What the hub shows of a project: the server sends no more. */
 type Listed = { slug: string; name: string };
 
-type Loaded =
-  | { status: 'loading' }
-  | { status: 'error'; signedOut: boolean }
-  | { status: 'ready'; me: Me | null; projects: Listed[] };
-
-/** Who is signed in and this host's projects. */
-function useProjects(): Loaded {
-  const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
-  useEffect(() => {
-    let current = true;
-    Promise.all([call<{ person: Me | null }>('me'), call<{ projects: Listed[] }>('projects')]).then(
-      ([{ person }, { projects }]) => current && setLoaded({ status: 'ready', me: person, projects }),
-      // By status, not body: the review API's 401 is JSON, the gate's in front of it is text.
-      (error: { status?: number }) =>
-        current && setLoaded({ status: 'error', signedOut: error.status === 401 }),
-    );
-    return () => {
-      current = false;
-    };
-  }, []);
-  return loaded;
-}
+type Loaded = HubLoaded<{ projects: Listed[] }>;
 
 export function ClientHub() {
-  const loaded = useProjects();
+  const loaded = useHubData<{ projects: Listed[] }>('projects');
   return (
-    <main className="hub">
-      <header className="hub-head">
-        <h1>Projects</h1>
-        <p className="hub-voice">What the studio has shared here, each in its own hub.</p>
-      </header>
+    <HubPage
+      title="Projects"
+      voice="What the studio has shared here, each in its own hub."
+      me={loaded.status === 'ready' ? loaded.me : null}
+    >
       <Body loaded={loaded} />
-      {loaded.status === 'ready' && loaded.me ? (
-        <footer className="hub-foot">
-          Signed in as {loaded.me.name}, {loaded.me.team}
-        </footer>
-      ) : null}
-    </main>
+    </HubPage>
   );
 }
 

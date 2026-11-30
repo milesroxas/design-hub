@@ -1,6 +1,7 @@
 // Every way into a studio's store from its folder checks the database's mark,
-// `studio create` first; and the review commands (people, comments), whose
-// place is a linked project, never open a store from a studio folder at all.
+// `studio create` first, and `people`, which there acts on the studio's own
+// people; `comments`, whose place is a linked project, never opens a store
+// from a studio folder at all.
 // ROOT is fixed when paths.ts loads, so this file runs in the studio folder
 // it makes, and every module that reads ROOT is imported once that folder is
 // named.
@@ -49,6 +50,9 @@ function south() {
     if (!config) throw new Error('no store in .env');
     return upstashKV(config);
   };
+  // The site's gate reads the database the folder names, so the studio host's proof is answered from it.
+  f.fake.gate = async (_host, ask) =>
+    createReview(f.deps.store({ dir } as Parameters<typeof f.deps.store>[0])).studioProofAnswer(ask);
   f.fake.host.provisionDatabase = async (name) => {
     f.fake.calls.push(`provisionDatabase ${name}`);
     if (f.fake.env.has('KV_REST_API_URL')) return 'kept';
@@ -78,17 +82,22 @@ function south() {
   return { ...f, create };
 }
 
-const addStudioPerson = () =>
-  people.main({
-    positionals: ['add'],
-    flags: {
-      name: 'Pat Example',
-      team: 'South Studio',
-      kind: 'studio',
-      access: undefined,
-      local: false,
+/** people add, run in south's folder on south's machine: a Studio person of the studio's own. */
+const addStudioPerson = (deps: ReturnType<typeof south>['deps']) =>
+  people.run(
+    {
+      positionals: ['add'],
+      flags: {
+        name: 'Pat Example',
+        team: 'South Studio',
+        kind: undefined,
+        access: undefined,
+        studio: undefined,
+        local: false,
+      },
     },
-  });
+    { ...deps, root: dir },
+  );
 const summary = () => comments.main({ positionals: ['summary'], flags: { all: false, local: false } });
 const notSouths = (e: Error & { detail?: Record<string, unknown> }) => {
   assert.match(e.message, /another studio's; nothing was (written to it|changed)/);
@@ -138,21 +147,25 @@ test('a create refused another studio’s database keeps none of it, and nothing
   assert.equal(readStudio(dir).owner, null);
 
   // North's credentials back in the folder, as a create before this check left them or a copy by hand:
-  // the review commands run there open no store, so they write nothing.
+  // people there checks the mark and is refused, and comments opens no store, so nothing is written.
   writeEnv(dir, { KV_REST_API_URL: URLS['north-review'], KV_REST_API_TOKEN: 'token-north-review' });
-  await assert.rejects(addStudioPerson(), aStudioFolder);
+  await assert.rejects(addStudioPerson(s.deps), notSouths);
   await assert.rejects(summary(), aStudioFolder);
   assert.deepEqual(northWrites, []);
   assert.deepEqual(Object.keys(await northKV.hgetall(keyOf('studio', 'people'))), [owner.id]);
   assert.deepEqual(Object.keys(await northKV.hgetall(keyOf('studio', 'clients'))), ['acme']);
 
-  // Run again with a database of its own, the create claims it; the review commands still open no store here.
+  // Run again with a database of its own, the create claims it; comments still opens no store here, and
+  // people adds a Studio person to south's own, with their link on south's studio host.
   removeEnv(dir, ['KV_REST_API_URL', 'KV_REST_API_TOKEN']);
   const again = await s.create('south-review');
   assert.equal(again.mark, 'claimed');
   assert.equal(readEnv(dir).KV_REST_API_URL, URLS['south-review']);
-  await assert.rejects(addStudioPerson(), aStudioFolder);
+  await assert.rejects(summary(), aStudioFolder);
+  const pat = await addStudioPerson(s.deps);
+  assert.match(String(pat.link), /^https:\/\/studio\.south\.example\/invite\/[\w-]{43}$/);
+  assert.deepEqual(pat.studio, { studio: 'south', host: 'studio.south.example' });
   const southKV = upstashKV({ url: URLS['south-review'], token: 'token-south-review' });
-  assert.equal(Object.keys(await southKV.hgetall(keyOf('studio', 'people'))).length, 1);
+  assert.equal(Object.keys(await southKV.hgetall(keyOf('studio', 'people'))).length, 2);
   assert.deepEqual(northWrites, []);
 });

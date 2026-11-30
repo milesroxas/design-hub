@@ -343,11 +343,13 @@ function Stepper({ index, total, onStep }: { index: number; total: number; onSte
 function Foot({
   store,
   root,
+  reply,
   confirming,
   onKeep,
 }: {
   store: ReviewStore;
   root: Comment;
+  reply?: string;
   confirming: boolean;
   onKeep: () => void;
 }) {
@@ -366,6 +368,7 @@ function Foot({
         label={`Reply to ${root.author.name}`}
         placeholder="Reply"
         send="Reply"
+        initial={reply}
         autoFocus
         onSend={(body) => store.reply(root.id, body)}
       />
@@ -455,6 +458,7 @@ export function ThreadCard({
   me,
   scope,
   root,
+  reply,
   replies,
   mark,
   index,
@@ -469,6 +473,8 @@ export function ThreadCard({
   me: Me | null;
   scope: Scope;
   root: Comment;
+  /** A reply given back after a reload (unsent.ts), which the reply box starts with. */
+  reply?: string;
   replies: Comment[];
   mark: boolean;
   index: number;
@@ -512,7 +518,13 @@ export function ThreadCard({
           <Entry key={r.id} store={store} me={me} scope={scope} root={root} comment={r} />
         ))}
       </div>
-      <Foot store={store} root={root} confirming={confirming} onKeep={() => setConfirming(false)} />
+      <Foot
+        store={store}
+        root={root}
+        reply={reply}
+        confirming={confirming}
+        onKeep={() => setConfirming(false)}
+      />
     </Card>
   );
 }

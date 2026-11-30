@@ -476,6 +476,7 @@
 
 .rv-note { display: flex; flex-direction: column; gap: 4px; padding: 16px; }
 .rv-note strong { color: var(--rv-fg-strong); font-weight: 600; }
+.rv-note .rv-note-act { align-self: flex-start; margin-top: 8px; }
 
 /* Text actions: 28px tall, the fill showing only under the pointer. */
 .rv .btn.rv-act { height: 28px; padding: 0 8px; color: var(--harness-fg-muted); }

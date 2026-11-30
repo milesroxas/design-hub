@@ -1481,13 +1481,20 @@ test('under base /x/, the hub asks for and links to nothing outside /x/', async 
   const { dist: x, error } = await buildRow(GUIDE, {}, () => ({ base: '/x/' }));
   assert.ifError(error);
   assert.ok(x);
-  assert.deepEqual(rooted(x, '/x/'), []);
+  // One link at the root, on purpose: the project hub's way back to the client's hub at `/`.
+  const out = rooted(x, '/x/');
+  assert.equal(out.length, 1, out.join('\n'));
+  assert.match(out[0], /^assets\/index-[\w-]+\.js: href:`\/`$/);
+  const [, index] = [...x].find(([n]) => out[0].startsWith(`${n}:`)) ?? [];
+  assert.match(String(index), /href:`\/`[^}]*\}[\s\S]{0,200}All projects/, 'the root link is the way back');
   const all = [...x.values()].map((b) => b.toString()).join('\n');
   for (const want of ['/x/api/review', '/x/_p/all.js', '/x/_p/', '/x/assets/', '/x/favicon.svg', '/x/guide/'])
     assert.ok(all.includes(want), `${want} is in the build`);
   // The same scan, on the same project built at /, finds every one of them at the root: it is not blind.
   const { dist: plain } = await buildRow(GUIDE);
   assert.ok(plain);
+  // At `/` the hub is the root: no way back, so a base `/` build keeps its bytes.
+  assert.ok(![...plain.values()].some((b) => b.includes('All projects')), 'no way back at /');
   const found = rooted(plain, '/x/').join('\n');
   for (const want of ['/api', '/_p', '/assets', '/favicon.svg', '/guide', 'href:`/`', '??`/`', '`/${'])
     assert.ok(found.includes(want), `the scan finds ${want} in a / build:\n${found}`);

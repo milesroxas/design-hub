@@ -432,12 +432,18 @@ async function ownerLink(review: Review, config: StudioConfig): Promise<string> 
   return `https://${studioHost(config.apex)}/invite/${token}`;
 }
 
-/** What `studio create` says to do next: sign in with the link, or what the studio host still needs first. */
+/**
+ * What `studio create` says to do next: sign in with the link; or, when the
+ * studio host answered on an earlier run, how to get a new link; or what the
+ * studio host still needs first.
+ */
 function createNext(config: StudioConfig, own: StudioHostStep): string {
   const add = `design-hub client add <client> --studio ${config.slug} --name "<client name>" --person "<their name>" --team "<their company>"`;
-  return own.link
-    ? `Open the link to sign in at ${own.host} (it signs in one device, then stops working), then add a client: ${add}`
-    : `${own.host} does not answer yet: do what studioHost.fix says, then design-hub studio deploy --studio ${config.slug} prints your sign-in link. Clients can be added meanwhile: ${add}`;
+  if (own.link)
+    return `Open the link to sign in at ${own.host} (it signs in one device, then stops working), then add a client: ${add}`;
+  if (own.state === 'ready')
+    return `${own.host} already answers, so no new sign-in link was made. For a new one: design-hub people link ${config.owner} --studio ${config.slug}. Add a client with: ${add}`;
+  return `${own.host} does not answer yet: do what studioHost.fix says, then design-hub studio deploy --studio ${config.slug} prints your sign-in link. Clients can be added meanwhile: ${add}`;
 }
 
 async function create(flags: Flags, deps: StudioDeps) {

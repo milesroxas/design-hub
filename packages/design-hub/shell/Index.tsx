@@ -245,8 +245,37 @@ function LoadFailed({ loaded }: { loaded: Extract<Loaded, { status: 'error' }> }
 }
 
 function IndexHead({ children }: { children?: ReactNode }) {
+  // Tested in place, so a base `/` build drops the branch and keeps its bytes.
+  if (import.meta.env.BASE_URL !== '/') return <BasedHead>{children}</BasedHead>;
   return (
     <header className="index-head">
+      <div className="index-head-row">
+        <h1>Prototypes</h1>
+        {children}
+      </div>
+      <p className="index-voice">
+        High-fidelity sketches in code, made as we sprint on features and improve the product.
+      </p>
+    </header>
+  );
+}
+
+/**
+ * The head of a project's hub under its base (`/<project>/`): the way back
+ * to the client's hub at the host root, then the head as at `/`. Styled
+ * inline, from kit/ui's button, so the hub's stylesheet stays as it was.
+ */
+function BasedHead({ children }: { children?: ReactNode }) {
+  return (
+    <header className="index-head">
+      <a
+        className="btn btn-tertiary btn-sm"
+        href="/"
+        style={{ alignSelf: 'flex-start', height: 44, marginInlineStart: -10 }}
+      >
+        <Icon name="arrow-left" size={16} />
+        <span className="btn-label">All projects</span>
+      </a>
       <div className="index-head-row">
         <h1>Prototypes</h1>
         {children}

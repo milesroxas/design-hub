@@ -5,7 +5,7 @@ description: "Share the prototypes through a studio and hand out sign-in links: 
 
 # Share
 
-A project is shared through a **studio**: one site that serves every client of the studio. A client has its own address, `<client>.<apex>`, and each of its projects sits at `/<project>/` below it. A person signs in once on their client's address and sees every project the studio has shared with that client, and nothing of any other client. The user never types a command: run them and send any link they must click.
+A project is shared through a **studio**: one site that serves every client of the studio. A client has its own address, `<client>.<apex>`, and each of its projects sits at `/<project>/` below it. A person signs in once on their client's address and sees every project the studio has shared with that client, and nothing of any other client. The studio's own people sign in at `studio.<apex>`: it lists every client with its projects, **Open hub** goes into one with one click, already signed in, and **People** manages each client's people and the studio's own. No client reaches it. The user never types a command: run them and send any link they must click.
 
 There is no password. Each person is named and signs in with their own one-time link. A link signs in one device, then stops working. An unused link signs in whoever opens it first, so it goes only to its person.
 
@@ -18,7 +18,7 @@ A studio runs on its owner's hosting account. Ask the owner, in one plain questi
 - **DNS:** a record `client add` adds or prints, or one `client archive` removes.
 - **Skipping a pre-flight step** with `--skip`.
 
-`project link`, `share`, `people` and `comments` act only inside the studio's own store, for the linked project and its client. Run them when the user asks.
+`project link`, `share`, `people` and `comments` act only inside the studio's own store, for the linked project and its client, and `people --studio` for the studio's own people. Run them when the user asks.
 
 ## Signing in to Vercel
 
@@ -56,7 +56,7 @@ pnpm studio create --dir <folder outside any project> --slug <studio> --apex <do
 - With `cloudflare` or `manual`, each client's address is public in certificate logs from the moment it is added. To keep a client's name out of them, add it with `--host <codename>`.
 - The first time on a team it can stop on the Upstash terms. Send the owner the message in its `fix` as written, then run it again when they say it is done.
 
-It makes the folder, sets up the site on the team with its own database and file store, deploys it and lists it on this machine. The owner is its first Studio person. Commit the folder to a private repo if the owner wants it on another machine; its `.env` stays out of git.
+It makes the folder, sets up the site on the team with its own database and file store, deploys it, adds `studio.<apex>` and lists it on this machine. The owner is its first Studio person. `link` is the owner's sign-in link on `studio.<apex>`, printed once, by the run that first finds the host answering: send it to the owner only. Until then `studioHost.state` is `waiting` with a `fix`, and `pnpm studio deploy --studio <slug>` prints the link once the host answers. Commit the folder to a private repo if the owner wants it on another machine; its `.env` stays out of git.
 
 To move the studio to a newer Design Hub: `pnpm add @milesroxas/design-hub@<version>` in its folder, then, with the owner's word, `pnpm studio deploy --studio <slug>`.
 
@@ -69,7 +69,7 @@ pnpm client add <client> --studio <studio> --name "<client name>" \
   --person "<their first person>" --team "<their company>" [--host <codename>]
 ```
 
-It adds the address, its DNS record (or prints it, `dns.record`, for the owner to add, then run it again), checks the address answers from this studio's site, and prints two links: one for the client's first person (`links.client`) and one for the owner on the client's address (`links.studio`). A link that shows Not found opens within a minute.
+It adds the address, its DNS record (or prints it, `dns.record`, for the owner to add, then run it again), checks the address answers from this studio's site, and prints one link, for the client's first person (`links.client`). The owner needs none: the client is listed on `studio.<apex>`, and **Open hub** there signs them in on its address. A link that shows Not found opens within a minute. `pnpm client list --studio <studio>` lists every client.
 
 - How long the client's people keep access: `pnpm client access <client> --studio <studio> --access 3m|6m|open`. Without a client it is the studio's default. Absent, it is 3 months.
 - A client that has finished: with the owner's word, `pnpm client archive <client> --studio <studio>`. Run it again if it stops part way. The slug can be used again two minutes later, and starts empty.
@@ -124,7 +124,17 @@ People belong to the linked project's client. Each gets their own link, on the c
 pnpm people add --name "<name>"
 ```
 
-A Client is the default kind. Their team, shown beside their name, is the client's name; a Studio person's is the studio's. `--team` overrides it, only for someone outside both (a freelancer's own company). `--kind studio` makes a Studio person, who sees every client of the studio; the command says so in `notice`. Studio adds people from the People tab too (the round comments button, then **⋯**, **People**).
+A Client is the default kind. Their team, shown beside their name, is the client's name; a Studio person's is the studio's. `--team` overrides it, only for someone outside both (a freelancer's own company). Studio adds people from the People tab too (the round comments button, then **⋯**, **People**), and on `studio.<apex>` with **People** beside the client.
+
+The studio's own people sign in at `studio.<apex>` and see every client. From any project on this machine, linked or not:
+
+```bash
+pnpm people add --name "<name>" --studio <studio>      # a Studio person, their link on studio.<apex>
+pnpm people --studio <studio>                         # the studio's people, with their ids
+pnpm people link <id> --studio <studio>               # a new link for one of them, the owner too
+```
+
+`owner` in the studio folder's `studio.json` is the owner's id. A Studio person's link is on `studio.<apex>` once it answers; before then `--studio` refuses `add`, `link` and `sign-out`, changes nothing and says why (`studio_host_waiting`). In a linked project, `--kind studio`, or `add --studio` for the project's own studio, prints a `notice` that they see every client. On `studio.<apex>`, **People** under **Studio people** adds Studio people and gives another Studio person a new link; a person's own row there has no actions, so a user's own new link comes from `pnpm people link <their id> --studio <studio>` or from someone else in the studio. Use the command when the owner lost their link or wants a second device.
 
 - **A link signs in one device, then stops working.** Opening it shows who it is for and a Continue button; Continue uses it up. Why: a mail or chat preview opens links too, and must not use one up. An unused link lasts 14 days.
 - **Another device, or a link that stopped working:** `pnpm people link <id>` gives one more link. Their other devices stay signed in.

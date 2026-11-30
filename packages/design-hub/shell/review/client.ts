@@ -6,6 +6,7 @@
 // what the server sent for this person: nothing here filters it.
 import { useSyncExternalStore } from 'react';
 import type { Access, Anchor, Audience, Comment, Person, PersonKind, Scope } from '../../core/review/model';
+import { keepUnsent } from './unsent';
 import { afterFailure, signedOutState } from './view';
 
 export type Me = Omit<Person, 'epoch'>;
@@ -104,7 +105,13 @@ export const signedOut = (error: unknown) => error instanceof ApiError && error.
 export const noApi = (error: unknown) =>
   isOff(error) || (error instanceof ApiError && error.notJson && !signedOut(error));
 
-export function createReviewStore(prototype: string) {
+/**
+ * `client` is the studio hub's: the client whose people a section manages,
+ * sent with every people op, which the studio's own host checks. None on a
+ * client's host, whose API never reads it, and none for the studio's own people.
+ */
+export function createReviewStore(prototype: string, client?: string) {
+  const at: Record<string, string> = client ? { client } : {};
   let state: State = {
     status: 'loading',
     me: null,
@@ -148,7 +155,23 @@ export function createReviewStore(prototype: string) {
       throw error;
     }
   };
-  /** A command that answers with a person and their link: merges the person, resolves to the whole URL. */
+  /**
+   * A new comment or a reply: met by a 401, its words are kept in this tab,
+   * with who wrote them and the page, for after a reload (unsent.ts). Who is
+   * read now: the 401 signs the store out before the send settles.
+   */
+  const sending = <T>(thread: string | null, body: string, pending: Promise<T>) => {
+    const person = state.me?.id ?? null;
+    return pending.catch((error: unknown) => {
+      if (person && signedOut(error)) keepUnsent({ person, path: location.pathname, thread, body });
+      throw error;
+    });
+  };
+  /**
+   * A command that answers with a person and their link: merges the person,
+   * resolves to the whole URL. A client's host answers a path at its root; the
+   * studio's own host answers the whole link, on the host it signs in on.
+   */
   const linkOf = (pending: Promise<{ person: Me; link: string }>) =>
     attempt(async () => {
       const r = await pending;
@@ -184,21 +207,29 @@ export function createReviewStore(prototype: string) {
 
     /** A new thread; `audience` is Studio's choice, and the server sets a Client's whatever is sent. */
     add: (body: string, anchor: Anchor, states: string[], audience: Audience | null) =>
-      attempt(async () =>
-        merge(
-          (
-            await call<{ comment: Comment }>('comment.add', {
-              body,
-              anchor,
-              states,
-              ...(audience ? { audience } : {}),
-            })
-          ).comment,
+      sending(
+        null,
+        body,
+        attempt(async () =>
+          merge(
+            (
+              await call<{ comment: Comment }>('comment.add', {
+                body,
+                anchor,
+                states,
+                ...(audience ? { audience } : {}),
+              })
+            ).comment,
+          ),
         ),
       ),
     reply: (thread: string, body: string) =>
-      attempt(async () =>
-        merge((await call<{ comment: Comment }>('comment.reply', { prototype, thread, body })).comment),
+      sending(
+        thread,
+        body,
+        attempt(async () =>
+          merge((await call<{ comment: Comment }>('comment.reply', { prototype, thread, body })).comment),
+        ),
       ),
     edit: (id: string, body: string) =>
       attempt(async () =>
@@ -223,23 +254,25 @@ export function createReviewStore(prototype: string) {
     loadPeople: () =>
       attempt(async () => {
         const [{ people }, { access }] = await Promise.all([
-          call<{ people: Me[] }>('people'),
-          call<{ access: Access }>('access'),
+          call<{ people: Me[] }>('people', undefined, at),
+          call<{ access: Access }>('access', undefined, at),
         ]);
         set({ people, access });
       }),
     /** A new person; `access` null takes the default for their kind. Resolves to their link. */
     /** The server names their team: the studio's for Studio, the client's for a Client. */
     addPerson: (name: string, kind: PersonKind, access: Access | null) =>
-      linkOf(call('people.add', { name, kind, ...(access ? { access } : {}) })),
+      linkOf(call('people.add', { name, kind, ...(access ? { access } : {}), ...at })),
     /** Another one-time link, for another device. */
-    newLink: (id: string) => linkOf(call('people.link', { id })),
+    newLink: (id: string) => linkOf(call('people.link', { id, ...at })),
     /** Ends every session and unused link; resolves to the one new link. */
-    signOut: (id: string) => linkOf(call('people.signOut', { id })),
+    signOut: (id: string) => linkOf(call('people.signOut', { id, ...at })),
     setAccess: (id: string, access: Access) =>
-      attempt(async () => mergePerson((await call<{ person: Me }>('people.access', { id, access })).person)),
+      attempt(async () =>
+        mergePerson((await call<{ person: Me }>('people.access', { id, access, ...at })).person),
+      ),
     revoke: (id: string) =>
-      attempt(async () => mergePerson((await call<{ person: Me }>('people.revoke', { id })).person)),
+      attempt(async () => mergePerson((await call<{ person: Me }>('people.revoke', { id, ...at })).person)),
     clearError: () => set({ error: null }),
   };
 }

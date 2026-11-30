@@ -141,14 +141,15 @@ const linkPage = (siteName: string, person: { name: string; team: string }) =>
   );
 
 // Someone who opens their link again on a device it already signed in gets
-// here too, so the page offers the way in as well.
-const usedPage = (siteName: string) =>
+// here too, so the page offers the way in as well: the prototypes on a
+// client's host, the list of clients on the studio's own.
+const usedPage = (siteName: string, home: 'prototypes' | 'clients' = 'prototypes') =>
   shell(
     siteName,
     'used',
     `<p>This link has been used, has expired or was removed. Each link signs in one device, then stops working.</p>
-<p>Ask the studio for a new one. If this device is already signed in, open the prototypes.</p>
-<a class="go" href="/">Open the prototypes</a>`,
+<p>Ask the studio for a new one. If this device is already signed in, open the ${home}.</p>
+<a class="go" href="/">Open the ${home}</a>`,
   );
 
 /**
@@ -165,7 +166,7 @@ const OPEN_IN_BROWSER = 'Open this link in a browser to sign in.';
 const PREVIEWS: Record<GatePage, (siteName: string) => string> = {
   'sign-in': signInPage,
   link: (siteName) => linkPage(siteName, { name: 'Rae Chen', team: 'Acme' }),
-  used: usedPage,
+  used: (siteName) => usedPage(siteName),
   stopped: (siteName) => stoppedPage(siteName, NOT_OPENED),
 };
 
@@ -269,10 +270,11 @@ async function ask<T>(run: () => Promise<T>): Promise<T | undefined> {
 
 /**
  * What a link that signs nobody in here answers, on any host: the used page,
- * 404. On the studio's own host only Studio links are looked up, so a
- * Client's link there reads as an unknown one.
+ * 404, its way in the host's own `/`. On the studio's own host only Studio
+ * links are looked up, so a Client's link there reads as an unknown one.
  */
-const noLink = ({ siteName, request }: Ctx) => page(request, 404, usedPage(siteName), USED);
+const noLink = ({ siteName, request }: Ctx, at: HostScope) =>
+  page(request, 404, usedPage(siteName, at === STUDIO_SITE ? 'clients' : 'prototypes'), USED);
 
 async function showLink(ctx: Ctx, review: Review, at: HostScope, token: string): Promise<Response> {
   const { siteName, request } = ctx;
@@ -280,7 +282,7 @@ async function showLink(ctx: Ctx, review: Review, at: HostScope, token: string):
   if (person === undefined) return storeDown(request);
   return person
     ? page(request, 200, linkPage(siteName, person), OPEN_IN_BROWSER, { referrer: 'same-origin' })
-    : noLink(ctx);
+    : noLink(ctx, at);
 }
 
 /** The cookie for someone the store just said yes to, lasting to their access end. */
@@ -306,7 +308,7 @@ async function signInWithLink(
   const { request } = ctx;
   const person = await ask(() => review.useLink(at, token));
   if (person === undefined) return storeDown(request);
-  if (!person) return noLink(ctx);
+  if (!person) return noLink(ctx, at);
   return signedIn(await sessionFor(gate, person, ctx.at), '/');
 }
 
