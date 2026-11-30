@@ -8,10 +8,18 @@
 import { Icon } from '@kit/Icon';
 import { Button, type MenuEntry, useMenu } from '@kit/ui';
 import { type KeyboardEvent, useEffect, useState } from 'react';
-import { type Audience, type Comment, KINDS, type Kind, LIMITS, threadLabel } from '../../core/review/model';
+import {
+  type Audience,
+  type Comment,
+  KINDS,
+  type Kind,
+  LIMITS,
+  type Scope,
+  threadLabel,
+} from '../../core/review/model';
 import { can } from '../../core/review/policy';
 import { Action, Card } from './Card';
-import { act, type Me, ownScope, type ReviewStore } from './client';
+import { act, type Me, type ReviewStore } from './client';
 import { Field, useTextBox } from './Field';
 
 const KIND_LABEL: Record<Kind, string> = { bug: 'Bug', taste: 'Taste', copy: 'Copy' };
@@ -152,12 +160,15 @@ function Tags({ tags }: { tags: string[] }) {
 function Entry({
   store,
   me,
+  scope,
   root,
   comment,
   tags = [],
 }: {
   store: ReviewStore;
   me: Me | null;
+  /** The page's scope, which the controls are judged in (pageScope). */
+  scope: Scope;
   root: Comment;
   comment: Comment;
   tags?: string[];
@@ -169,7 +180,7 @@ function Entry({
       <div className="rv-msg-main">
         <EntryHead
           comment={comment}
-          canEdit={can(me, ownScope(me), 'edit', root, comment) && !editing}
+          canEdit={can(me, scope, 'edit', root, comment) && !editing}
           onEdit={() => setEditing(true)}
         />
         {editing ? (
@@ -442,6 +453,7 @@ function ThreadHead({
 export function ThreadCard({
   store,
   me,
+  scope,
   root,
   replies,
   mark,
@@ -455,6 +467,7 @@ export function ThreadCard({
 }: {
   store: ReviewStore;
   me: Me | null;
+  scope: Scope;
   root: Comment;
   replies: Comment[];
   mark: boolean;
@@ -484,9 +497,9 @@ export function ThreadCard({
         index={index}
         total={total}
         states={states}
-        canResolve={can(me, ownScope(me), 'resolve', root)}
-        canTriage={can(me, ownScope(me), 'triage', root)}
-        canDelete={can(me, ownScope(me), 'delete', root)}
+        canResolve={can(me, scope, 'resolve', root)}
+        canTriage={can(me, scope, 'triage', root)}
+        canDelete={can(me, scope, 'delete', root)}
         onStep={onStep}
         onClose={onClose}
         onShow={onShow}
@@ -494,9 +507,9 @@ export function ThreadCard({
       />
       <ResolvedBand root={root} />
       <div className="rv-card-body">
-        <Entry store={store} me={me} root={root} comment={root} tags={tagsOf(root)} />
+        <Entry store={store} me={me} scope={scope} root={root} comment={root} tags={tagsOf(root)} />
         {replies.map((r) => (
-          <Entry key={r.id} store={store} me={me} root={root} comment={r} />
+          <Entry key={r.id} store={store} me={me} scope={scope} root={root} comment={r} />
         ))}
       </div>
       <Foot store={store} root={root} confirming={confirming} onKeep={() => setConfirming(false)} />

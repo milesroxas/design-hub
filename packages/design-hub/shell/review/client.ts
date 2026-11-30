@@ -11,17 +11,20 @@ import { afterFailure, signedOutState } from './view';
 export type Me = Omit<Person, 'epoch'>;
 
 /**
- * The scope the page judges its own controls in: the person's own. The
- * server answers nothing outside the real one, so this only decides which
- * buttons show.
+ * The scope the page judges its own controls in: the client this page is
+ * in, as `me` names it. Studio has no client of its own, so its person's
+ * `client` cannot stand in. The server answers nothing outside the real
+ * scope, so this only decides which buttons show.
  */
-export const ownScope = (me: Me | null): Scope => ({ client: me?.client ?? '' });
+export const pageScope = (s: { client: string }): Scope => ({ client: s.client });
 /** off: this site has no review store, so the UI stays out of the way. guest: the session ended since the page loaded. */
 type Status = 'loading' | 'ready' | 'guest' | 'off';
 
 type State = {
   status: Status;
   me: Me | null;
+  /** The client this page is in, from `me`; empty until it loads. */
+  client: string;
   comments: Comment[];
   people: Me[] | null;
   /** The project default access length, loaded with the people. */
@@ -102,7 +105,15 @@ export const noApi = (error: unknown) =>
   isOff(error) || (error instanceof ApiError && error.notJson && !signedOut(error));
 
 export function createReviewStore(prototype: string) {
-  let state: State = { status: 'loading', me: null, comments: [], people: null, access: null, error: null };
+  let state: State = {
+    status: 'loading',
+    me: null,
+    client: '',
+    comments: [],
+    people: null,
+    access: null,
+    error: null,
+  };
   const listeners = new Set<() => void>();
   /** Counts loads, so an answer to an older one (Client view turned on and off fast) is dropped. */
   let loads = 0;
@@ -156,13 +167,13 @@ export function createReviewStore(prototype: string) {
     async load(viewAs?: PersonKind) {
       const n = ++loads;
       try {
-        const { person } = await call<{ person: Me | null }>('me');
+        const { person, client = '' } = await call<{ person: Me | null; client?: string }>('me');
         if (n !== loads) return;
         if (!person) return set({ status: 'guest', me: null });
         const params = { prototype, ...(viewAs ? { viewAs } : {}) };
         const { comments } = await call<{ comments: Comment[] }>('comments', undefined, params);
         if (n !== loads) return;
-        set({ status: 'ready', me: person, comments, error: null });
+        set({ status: 'ready', me: person, client, comments, error: null });
       } catch (error) {
         if (n !== loads) return;
         if (signedOut(error)) set(signedOutState());

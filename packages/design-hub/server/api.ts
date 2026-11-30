@@ -71,7 +71,8 @@ async function query(
 ): Promise<unknown> {
   switch (op) {
     case 'me':
-      return { person: actor ? visible(actor) : null };
+      // The client is this request's: the page judges its controls in it, as the service does every op.
+      return actor ? { person: visible(actor), client: scope.client } : { person: null };
     case 'comments':
       // viewAs=client is Studio's Client view; the service checks the value and never widens a Client's view.
       return {

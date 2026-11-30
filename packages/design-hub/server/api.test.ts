@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import type { Person } from '../core/review/model.ts';
+import { can } from '../core/review/policy.ts';
 import { createReview, REUSE_SECONDS, type Review } from '../core/review/service.ts';
 import { type KV, keyOf, memoryKV } from '../core/review/store.ts';
 import { actorFrom, handleReview, studioHandler } from './api.ts';
@@ -60,6 +61,16 @@ test('me says who is signed in, without the epoch', async () => {
   const me = (await call(get('me'))).body.person;
   assert.equal(me.name, 'Ed');
   assert.equal('epoch' in me, false);
+});
+
+test('me names the client of the request, so a Studio person, with none of their own, gets Studio controls', async () => {
+  const { body } = await call(get('me'));
+  assert.equal(body.person.client, null);
+  assert.equal(body.client, S.client);
+  assert.equal(can(body.person, { client: body.client }, 'people'), true);
+  assert.equal(can(body.person, { client: body.client }, 'triage'), true);
+  // The old check, the person's own client, refused every Studio control.
+  assert.equal(can(body.person, { client: body.person.client ?? '' }, 'people'), false);
 });
 
 test('adding a person returns a one-time link that signs that person in', async () => {

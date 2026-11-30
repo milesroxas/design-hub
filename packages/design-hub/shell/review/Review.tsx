@@ -14,7 +14,7 @@ import { can, viewOf } from '../../core/review/policy';
 import { captureAnchor, currentUrl, openAnchor, pinPoint, resumeAnchor } from './anchor';
 import { Bar } from './Bar';
 import { Card } from './Card';
-import { createReviewStore, ownScope, type ReviewStore, useReviewState } from './client';
+import { createReviewStore, pageScope, type ReviewStore, useReviewState } from './client';
 import { Field } from './Field';
 import { Launcher } from './Launcher';
 import { People } from './People';
@@ -44,8 +44,9 @@ type State = ReturnType<ReviewStore['get']>;
 type Where = { prototype: string; feature: string };
 type Lens = ReturnType<typeof lensOf>;
 
-/** Studio in Client view: the same person, judged by the rules as a Client, so Studio's controls step aside. */
-const asClient = (s: State): State => (s.me ? { ...s, me: { ...s.me, kind: 'client' } } : s);
+/** Studio in Client view: the same person, judged by the rules as a Client of this page's client, so Studio's controls step aside. */
+const asClient = (s: State): State =>
+  s.me ? { ...s, me: { ...s.me, kind: 'client', client: s.client } } : s;
 
 /** The page's path, query and hash, kept current as hash routes change. */
 function useCurrentUrl(): string {
@@ -300,7 +301,7 @@ function ModeBar({
       }}
       resolved={v.resolved}
       resolvedCount={roots.filter((c) => c.status === 'resolved').length}
-      canManagePeople={can(s.me, ownScope(s.me), 'people')}
+      canManagePeople={can(s.me, pageScope(s), 'people')}
       canFilter={lens.asStudio}
       filter={v.filter}
       filterNote={filterNote(v)}
@@ -351,6 +352,7 @@ function OpenThread({
     <ThreadCard
       store={store}
       me={s.me}
+      scope={pageScope(s)}
       root={root}
       replies={s.comments.filter((c) => c.thread === root.id && c.id !== root.id)}
       mark={mark}
