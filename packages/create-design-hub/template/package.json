@@ -21,6 +21,8 @@
     "signin": "design-hub signin",
     "share": "design-hub share",
     "project": "design-hub project",
+    "studio": "design-hub studio",
+    "client": "design-hub client",
     "comments": "design-hub comments",
     "people": "design-hub people",
     "calibrate": "design-hub calibrate",

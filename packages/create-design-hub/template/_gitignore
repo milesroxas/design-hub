@@ -12,7 +12,6 @@ dist/
 
 # Exported collateral: files to hand over, rebuilt from the prototype any time
 exports/
-.vercel/
 
 # Environment and secrets
 .env

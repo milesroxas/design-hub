@@ -47,9 +47,11 @@ pnpm guide <feature>                      # the feature's walkthrough, docs/spri
 pnpm export <slug>                        # brand artboards to exports/<slug>/: PNG for posts, PDF for slides and print (miles-brand)
 pnpm check                                # TypeScript and Biome; must pass before you report done
 pnpm fix                                  # Biome format and safe fixes
+pnpm project link --studio <s> --client <c> --project <p>   # put the project in a client of a studio, once (miles-deploy)
 pnpm preflight                            # every check a share link needs (miles-deploy)
-pnpm signin                               # Vercel sign-in as a link for the user to click; --wait 300 after (miles-deploy)
-pnpm share                                # preflight, deploy, wait, check the live gate, print the handover (miles-deploy)
+pnpm share                                # preflight, build, upload into the studio, print the address (miles-deploy)
+pnpm people add --name <n> --team <t>     # a person's own sign-in link, on the client's address (miles-deploy)
+pnpm signin                               # Vercel sign-in as a link for the user to click, for the studio commands (miles-deploy)
 pnpm comments pull                        # review comments into docs/sprints/<feature>/comments.md (miles-review)
 pnpm fixtures-pull <slug> --collection <id> --map key=path   # real fixtures from the CMS: Webflow, Payload, WordPress, or --from a JSON file (miles-get-hostile)
 pnpm commands                             # every command, with its flags, as JSON
@@ -67,7 +69,7 @@ DESIGN.md  PRODUCT.md     the design system's named rules (Brand for collateral)
 exports/                  exported collateral, gitignored; rebuilt from the prototype any time
 .design-hub/project.json  the tracks and website platform (pnpm tracks set rewrites it)
 .design-hub/checks.json   the Jev thresholds (design-hub calibrate --write rewrites it)
-api/review.ts  proxy.ts  vercel.json   the deploy entries; one line each, never edited
+.design-hub/studio.json   the studio, client and project this project is shared into (pnpm project link writes it); committed, no secret
 ```
 
 Each track's sample is the reference for its conventions: `prototypes/sample-list/` for product, `prototypes/sample-page/` for website, `prototypes/sample-social/` for brand. Setup keeps only the samples of the project's tracks; delete one, with its `docs/sprints/` folder, once its track has a feature of its own.
@@ -84,8 +86,8 @@ The README's `## States` table lists every state the prototype holds and how to 
 
 ## Who sees a prototype
 
-- A new prototype is **Internal**: only Studio can open it. A Studio person marks it **Client-facing** with the switch beside it on the hub's index (no command reads or sets it); a Client's index lists only client-facing prototypes. Say so when you hand a new one over. A switch flipped under `pnpm dev` writes this machine's store only; the deployed site keeps its own.
-- Everything in `prototypes/<slug>/` (code, README, styles, fixtures, images) ships only to people who may see that prototype. The deployed site refuses its page and files to a Client while it is internal.
+- A new prototype is **Internal**: only Studio can open it. A Studio person marks it **Client-facing** with the switch beside it on the hub's index (no command reads or sets it); a Client's index lists only client-facing prototypes. Say so when you hand a new one over. A switch flipped under `pnpm dev` writes this machine's store only; the studio keeps its own.
+- Everything in `prototypes/<slug>/` (code, README, styles, fixtures, images) ships only to people who may see that prototype. The studio refuses its page and files to a Client while it is internal.
 - Never reach into another prototype's files (an import, a CSS `@import` or `url()`, a `new URL`): the build refuses it, naming both. No web worker in a prototype either: the build refuses it (a worker in `kit/` that uses no prototype's files is fine). Run `pnpm build` before you share: it checks more than `pnpm dev` does. Never put shared code directly in `prototypes/` or in a folder there without a README: the build refuses it; shared code belongs in `kit/`. Write styles in plain CSS (or `.pcss`): Sass, Less and Stylus are refused in prototypes and in `kit/`, in `pnpm dev` and `pnpm build`, because their own imports resolve where no check sees them. The build also fails when a file outside a prototype's folder is one of that prototype's files whole (the same bytes, a `data:` URI of it, or its whole text as a string), however it got there; it does not look for part of a file, so shared lines and rules build. A `new URL` whose path is built at run time is not seen until its content lands outside the folder.
 - A prototype's small images and SVGs are files of their own, never `data:` URIs, so the site can refuse them to a Client while the prototype is internal.
 - `kit/` is shared with every signed-in person, clients included: nothing client-secret goes there, and nothing in it may point into a prototype's folder (the build refuses it). A link from one prototype's page to another's is fine.
@@ -145,8 +147,8 @@ The `miles-*` skills in `.claude/skills/` come from the `@milesroxas/design-hub`
 | `miles-new-feature` | Starting a feature or a prototype: the folder, the README, `docs/sprints/<feature>/`. |
 | `miles-get-hostile` | Writing `fixtures.json` or deciding what an edge case looks like. |
 | `miles-paper-to-prototype` | Every Paper MCP read. Maps Paper output onto the kit's tokens and components. |
-| `miles-deploy` | Deploying, sharing or updating the link, signing in to Vercel, adding people and sending each their sign-in link, a new link for another device, how long access lasts, turning on comments, checking the work before any of those. The user never types these commands: run them and send any link they must click. |
-| `miles-review` | Comments from the deployed prototypes, and who may comment. |
+| `miles-deploy` | Sharing or updating the link, the studio and its clients, linking this project to a client, signing in to Vercel, adding people and sending each their sign-in link, a new link for another device, how long access lasts, checking the work before any of those. The user never types these commands: run them and send any link they must click. |
+| `miles-review` | Comments on the shared prototypes, and who may comment. |
 | `miles-port` | Turning an approved prototype into production. |
 | `miles-brand` | Brand collateral: social posts, slides, print; artboards, formats and export. |
 | `miles-worktrees` | Worktrees, parallel agents, Conductor or any harness, and port collisions. |

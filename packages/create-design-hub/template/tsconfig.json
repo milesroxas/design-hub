@@ -6,5 +6,5 @@
       "@milesroxas/design-hub/kit/*": ["./node_modules/@milesroxas/design-hub/kit/*"]
     }
   },
-  "include": ["prototypes", "kit", "api", "proxy.ts"]
+  "include": ["prototypes", "kit"]
 }

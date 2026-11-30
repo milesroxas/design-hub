@@ -79,7 +79,7 @@ const errors = validate(values);
 if (Object.keys(errors).length) fail(Object.values(errors).join(' '), { errors });
 const { path, visibility = 'none', link, track = [] } = values;
 const name = basename(path);
-// dev claims the folder's port on its first start; bootstrap is only for its flags (TypeSafe, Vercel, Conductor).
+// dev claims the folder's port on its first start; bootstrap is only for its flags (TypeSafe, Conductor).
 const next =
   values['no-install'] && track.length
     ? `pnpm --dir "${path}" install, then pnpm --dir "${path}" exec design-hub ${tracksArgs(values).join(' ')}`
