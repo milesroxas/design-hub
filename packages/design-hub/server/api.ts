@@ -9,8 +9,21 @@
 import type { Checks } from '../core/checks.ts';
 import { SLUG } from '../core/feature.ts';
 import { hostName, isProjectSlug } from '../core/prototype.ts';
-import type { Client, Person, Project, Scope } from '../core/review/model.ts';
-import { createReview, NO_PROJECT, type Review, ReviewError } from '../core/review/service.ts';
+import {
+  type Client,
+  isAdded,
+  type Person,
+  type Project,
+  type Scope,
+  STUDIO_SITE,
+} from '../core/review/model.ts';
+import {
+  createReview,
+  type HostScope,
+  NO_PROJECT,
+  type Review,
+  ReviewError,
+} from '../core/review/service.ts';
 import { jevTriager } from '../core/review/triage.ts';
 import { type HostLookup, hostOf } from './hosts.ts';
 import {
@@ -22,6 +35,7 @@ import {
   readGate,
   readPersonToken,
   sameOrigin,
+  studioGate,
 } from './session.ts';
 import { storeConfig, upstashKV } from './upstash.ts';
 
@@ -209,11 +223,17 @@ async function readJson(request: Request): Promise<Record<string, unknown> | nul
   }
 }
 
-export async function handleReview(request: Request, ctx: ApiContext): Promise<Response> {
+/** How one adapter answers ops: a query by its name, a command by its body. `undefined` is an op it does not have. */
+type Ops = {
+  query(op: string, params: URLSearchParams): Promise<unknown>;
+  command(op: string, body: Record<string, unknown>): Promise<unknown>;
+};
+
+async function answer(request: Request, ops: Ops): Promise<Response> {
   try {
     if (request.method === 'GET') {
       const params = new URL(request.url).searchParams;
-      const result = await query(params.get('op') ?? '', params, ctx);
+      const result = await ops.query(params.get('op') ?? '', params);
       return result === undefined ? json(400, { error: 'Unknown query.' }) : json(200, result);
     }
     if (request.method === 'POST') {
@@ -221,7 +241,7 @@ export async function handleReview(request: Request, ctx: ApiContext): Promise<R
       if (!sameOrigin(request)) return json(403, { error: 'Cross-origin request refused.' });
       const body = await readJson(request);
       if (!body) return json(400, { error: `Send a JSON object of ${MAX_BODY_BYTES / 1024} KB or less.` });
-      const result = await command(str(body.op), body, ctx);
+      const result = await ops.command(str(body.op), body);
       return result === undefined ? json(400, { error: 'Unknown command.' }) : json(200, result);
     }
     return new Response('Method not allowed', { status: 405, headers: { allow: 'GET, POST' } });
@@ -233,15 +253,52 @@ export async function handleReview(request: Request, ctx: ApiContext): Promise<R
   }
 }
 
-/** The person a request's signed cookie names, while they may still sign in, in `scope`. */
+/** The review API on a client's host, or in dev: every op in the context's scope. */
+const clientOps = (ctx: ApiContext): Ops => ({
+  query: (op, params) => query(op, params, ctx),
+  command: (op, body) => command(op, body, ctx),
+});
+
+export const handleReview = (request: Request, ctx: ApiContext): Promise<Response> =>
+  answer(request, clientOps(ctx));
+
+/**
+ * What the studio hub shows of a client: its name and host, whether it is
+ * still being added, and each project with whether it has a build to open.
+ */
+const studioListed = ({ client, projects }: { client: Client; projects: Project[] }) => ({
+  slug: client.slug,
+  name: client.name,
+  host: client.host,
+  waiting: !isAdded(client),
+  projects: projects.map((p) => ({ slug: p.slug, name: p.name, built: p.build !== null })),
+});
+
+/**
+ * The review API on the studio's own host, for a Studio person signed in
+ * there: who they are, and every client with its projects. It has no other
+ * op, and no client's host has this one: there `clients` is an unknown
+ * query, as any made-up op is (S10).
+ */
+const studioOps = (review: Review, actor: Person): Ops => ({
+  async query(op) {
+    if (op === 'me') return { person: visible(actor), client: STUDIO_SITE };
+    if (op !== 'clients') return undefined;
+    const all = await review.listClients(actor);
+    return { clients: all.filter((c) => c.client.archivedAt === null).map(studioListed) };
+  },
+  command: async () => undefined,
+});
+
+/** The person a request's signed cookie names, while they may still sign in, where `at` is: a client's scope, or the studio's host. */
 export async function actorFrom(
   request: Request,
   review: Review,
   gate: Gate,
-  scope: Scope,
+  at: HostScope,
 ): Promise<Person | null> {
   const claim = await readPersonToken(gate, readCookie(request, PERSON_COOKIE));
-  return claim ? review.sessionPerson(scope, claim.id, claim.epoch) : null;
+  return claim ? review.sessionPerson(at, claim.id, claim.epoch) : null;
 }
 
 /** A studio site's review service and gate keys, or why it has none. */
@@ -280,10 +337,10 @@ export function studioReview(
   };
 }
 
-/** The client a studio request's host names, from one host lookup; null for a host no client has. */
-async function hostClient(request: Request, review: Review, hosts: HostLookup): Promise<Client | null> {
+/** What a studio request's host serves, from one host lookup: a client, the studio's own host, or null. */
+async function hostSite(request: Request, review: Review, hosts: HostLookup) {
   const host = hostName(hostOf(request));
-  return host ? await hosts(host, (h) => review.clientOfHost(h)) : null;
+  return host ? await hosts(host, (h) => review.siteOfHost(h)) : null;
 }
 
 /**
@@ -310,10 +367,32 @@ const signedOut = (request: Request) =>
   );
 
 /**
+ * The ops a request on a known host may run, or the answer that ends it: on
+ * the studio's own host the studio hub's alone (studioOps), for a Studio
+ * person signed in there; on a client's host every op in the client's scope.
+ * The session is read before any project is looked up (S5), so a caller
+ * signed out, or signed in for another client, gets one answer whatever
+ * project the request names.
+ */
+async function opsFor(
+  request: Request,
+  { review, keys }: { review: Review; keys: GateKeys },
+  site: Client | typeof STUDIO_SITE,
+): Promise<Ops | Response> {
+  if (site === STUDIO_SITE) {
+    const actor = await actorFrom(request, review, studioGate(keys), STUDIO_SITE);
+    return actor ? studioOps(review, actor) : signedOut(request);
+  }
+  const client = site.slug;
+  const actor = await actorFrom(request, review, { ...keys, client, since: site.createdAt }, { client });
+  if (!actor) return signedOut(request);
+  const scope = await studioScope(request, review, client);
+  return scope ? clientOps({ review, actor, scope }) : json(404, { error: 'Not found.' });
+}
+
+/**
  * A studio site's review function: the host's client is the scope, and the
- * gate's client, of every op. The session is read before any project is
- * looked up (S5), so a caller signed out, or signed in for another client,
- * gets one answer whatever project the request names.
+ * gate's client, of every op; the studio's own host has the studio hub's.
  */
 export async function studioHandler(
   request: Request,
@@ -322,20 +401,13 @@ export async function studioHandler(
 ): Promise<Response> {
   const setup = studioReview(process.env, checks);
   if ('error' in setup) return json(503, { error: setup.error });
-  let ctx: ApiContext;
+  let ops: Ops | Response;
   try {
-    const found = await hostClient(request, setup.review, hosts);
-    if (!found) return json(404, { error: 'Not found.' });
-    const client = found.slug;
-    const gate = { ...setup.keys, client, since: found.createdAt };
-    const actor = await actorFrom(request, setup.review, gate, { client });
-    if (!actor) return signedOut(request);
-    const scope = await studioScope(request, setup.review, client);
-    if (!scope) return json(404, { error: 'Not found.' });
-    ctx = { review: setup.review, actor, scope };
+    const site = await hostSite(request, setup.review, hosts);
+    ops = site ? await opsFor(request, setup, site) : json(404, { error: 'Not found.' });
   } catch (error) {
     console.error('[review]', error);
     return json(503, { error: STORE_DOWN }, { 'retry-after': '30' });
   }
-  return handleReview(request, ctx);
+  return ops instanceof Response ? ops : answer(request, ops);
 }

@@ -42,16 +42,20 @@ const PREFIX = 'hub4:';
 /**
  * The studio's own records: Studio people (profile, revocation, epoch and
  * links, as a client's below) and `settings`, one field each: `access` is the
- * default access length. `mark`, one field, `id`: the id of the one studio
+ * default access length, `hostProvenAt` when the studio's own host first
+ * answered its proof. `proof`: while a command waits for the studio's own
+ * host, one field, hex(sha256(ask)) to the answer the gate gives there.
+ * `mark`, one field, `id`: the id of the one studio
  * this database serves (its studio.json `id`), set once by `studio create`
  * and checked by every command before it acts (server/mark.ts). No other
  * key names a studio, so two studios on one database would be one studio.
  */
-type StudioName = 'people' | 'revoked' | 'epochs' | 'links' | 'settings' | 'mark';
+type StudioName = 'people' | 'revoked' | 'epochs' | 'links' | 'settings' | 'mark' | 'proof';
 
 /**
  * The studio's clients, outside every scope: `clients`, a client's slug to
- * its Client; `hosts`, a host name to the slug of the client it serves;
+ * its Client; `hosts`, a host name to the slug of the client it serves, or
+ * to `studio` (STUDIO_SITE) for the studio's own host, which no client slug is;
  * `claims`, one counter per slug (`client:<slug>`) and per host
  * (`host:<host>`), raised by HINCRBY when a client is added: whoever raised
  * it to 1 holds it, so two adds at once never both get one. Archiving a
@@ -72,9 +76,11 @@ const DIRECTORY: readonly string[] = ['clients', 'hosts', 'claims', 'held'];
  * `projects`: the client's projects, a slug to its Project. `proof`: while
  * `client add` waits for the client's host, one field, hex(sha256(ask)) to
  * the answer the gate gives for that ask (PROOF_PATH in prototype.ts).
+ * `handoffs`: Studio opening this client from the studio's host,
+ * hex(sha256(token)) to a Handoff, deleted when the client's host claims it.
  */
 type ClientName = 'people' | 'revoked' | 'epochs' | 'links';
-type ClientOnlyName = 'projects' | 'proof';
+type ClientOnlyName = 'projects' | 'proof' | 'handoffs';
 
 /**
  * A project's records. `audiences`: which prototypes are client-facing,

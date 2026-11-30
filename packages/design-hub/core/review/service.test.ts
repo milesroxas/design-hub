@@ -1195,6 +1195,12 @@ const STUDIO_WIDE: [string, (actor: Person | null) => Promise<unknown>][] = [
   ['studioAccess', (a) => review.studioAccess(a)],
   ['setStudioAccess', (a) => review.setStudioAccess(a, 'open')],
   ['clientWait', (a) => review.clientWait(a, { slug: 'acme', host: 'acme.studio.test' })],
+  ['setStudioHost', (a) => review.setStudioHost(a, 'studio.studio.test')],
+  ['listClients', (a) => review.listClients(a)],
+  ['startHandoff', (a) => review.startHandoff(a, { client: 'acme', project: null })],
+  ['studioHostProven', (a) => review.studioHostProven(a)],
+  ['startStudioProof', (a) => review.startStudioProof(a)],
+  ['endStudioProof', (a) => review.endStudioProof(a)],
 ];
 /** The ops that name an id, whose answer to an unknown one is what out of scope must match. */
 const BY_ID = new Set([
@@ -1218,8 +1224,11 @@ const ACTORLESS = [
   'useLink',
   'audienceOf',
   'clientOfHost',
+  'siteOfHost',
   'projectOf',
   'proofAnswer',
+  'claimHandoff',
+  'studioProofAnswer',
 ];
 
 test('every op of the review service is in the cross-client test or named as having no actor', () => {
@@ -2139,4 +2148,158 @@ test('a project points only at a build started for it, never one started before 
   // A build of another project, or of this one before it was made again, is none of its own.
   await review.addProject(acme, studio, { slug: 'atlas', name: 'Atlas' });
   await rejects(review.setBuild({ client: 'acme', project: 'atlas' }, studio, fast), 'invalid');
+});
+
+// ── The studio's own host and the handoff ──────────────────────────────────
+
+/** A store with acme added (its host proven) and bravo still waiting for its host, on a clock a test moves. */
+async function handoffStudio() {
+  const kv = memoryKV();
+  let t = Date.parse('2030-01-01T00:00:00Z');
+  const r = createReview(kv, { now: () => new Date(t) });
+  const ed = await r.addStudioPerson({ ...studio, id: 'cli' }, { name: 'Ed', team: 'Studio' });
+  await r.addClient(ed, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
+  await r.addClient(ed, { slug: 'bravo', host: 'bravo.studio.test', name: 'Bravo' });
+  await r.endProof({ client: 'acme' }, ed);
+  await r.addProject({ client: 'acme' }, ed, { slug: 'rebrand', name: 'Rebrand' });
+  await r.addProject({ client: 'acme' }, ed, { slug: 'draft', name: 'Draft' });
+  await r.startBuild({ client: 'acme', project: 'rebrand' }, ed, 'a'.repeat(32));
+  await r.setBuild({ client: 'acme', project: 'rebrand' }, ed, 'a'.repeat(32));
+  return { kv, r, ed, move: (ms: number) => (t += ms) };
+}
+
+test('the studio’s own host is Studio’s to set, once; it is no client’s, and no client may take it', async () => {
+  const { r, ed } = await handoffStudio();
+  const rae = await r.addPerson({ client: 'acme' }, ed, { name: 'Rae', team: 'Acme' });
+  await rejects(r.setStudioHost(rae.person, 'studio.studio.test'), 'forbidden');
+  assert.equal(await r.siteOfHost('studio.studio.test'), null);
+  assert.equal(await r.setStudioHost(ed, 'studio.studio.test'), 'added');
+  assert.equal(await r.setStudioHost(ed, 'studio.studio.test'), 'kept');
+  assert.equal(await r.siteOfHost('STUDIO.studio.test.'), 'studio');
+  assert.equal(await r.clientOfHost('studio.studio.test'), null);
+  assert.equal(((await r.siteOfHost('acme.studio.test')) as { slug: string }).slug, 'acme');
+  await rejects(r.setStudioHost(ed, 'acme.studio.test'), 'invalid');
+  await rejects(r.setStudioHost(ed, 'Studio.studio.test'), 'invalid');
+  await rejects(r.addClient(ed, { slug: 'zeta', host: 'studio.studio.test', name: 'Z' }), 'invalid');
+});
+
+test('on the studio’s own host only Studio signs in: a Client’s link and session are nobody there', async () => {
+  const { r, ed } = await handoffStudio();
+  const rae = await r.addPerson({ client: 'acme' }, ed, { name: 'Rae', team: 'Acme' });
+  assert.equal(await r.peekLink('studio', rae.token), null);
+  assert.equal(await r.useLink('studio', rae.token), null);
+  assert.equal(await r.sessionPerson('studio', rae.person.id, 0), null);
+  // Rae's link was never used up by the tries there.
+  assert.equal((await r.peekLink({ client: 'acme' }, rae.token))?.id, rae.person.id);
+  const { token } = await r.newStudioLink(ed, ed.id);
+  assert.equal((await r.peekLink('studio', token))?.id, ed.id);
+  assert.equal((await r.useLink('studio', token))?.id, ed.id);
+  assert.equal(await r.useLink('studio', token), null);
+  assert.equal((await r.sessionPerson('studio', ed.id, 0))?.id, ed.id);
+  assert.equal(await r.sessionPerson('studio', ed.id, 1), null);
+});
+
+test('the studio lists every client with all its projects, by name, archived ones too; Studio only', async () => {
+  const { r, ed } = await handoffStudio();
+  const listed = await r.listClients(ed);
+  assert.deepEqual(
+    listed.map(({ client, projects }) => [
+      client.slug,
+      client.provenAt !== null,
+      projects.map((p) => p.slug),
+    ]),
+    [
+      ['acme', true, ['draft', 'rebrand']],
+      ['bravo', false, []],
+    ],
+  );
+  await r.archiveClient({ client: 'bravo' }, ed);
+  assert.ok((await r.listClients(ed))[1].client.archivedAt);
+  const rae = await r.addPerson({ client: 'acme' }, ed, { name: 'Rae', team: 'Acme' });
+  await rejects(r.listClients(rae.person), 'forbidden');
+});
+
+test('a handoff opens one added client once, on its own host only, within a minute', async () => {
+  const { kv, r, ed, move } = await handoffStudio();
+  const acme = { client: 'acme' };
+  const made = await r.startHandoff(ed, { client: 'acme', project: null });
+  assert.equal(made.host, 'acme.studio.test');
+  assert.match(made.token, /^[\w-]{43}$/);
+  // The store keeps the token's hash, never the token.
+  assert.doesNotMatch(JSON.stringify(await kv.hgetall(keyOf(acme, 'handoffs'))), new RegExp(made.token));
+  // Another client's host, a malformed token or the local store's client finds nothing, and uses nothing up.
+  for (const scope of [{ client: 'bravo' }, { client: 'site' }, { client: 'zeta' }])
+    assert.equal(await r.claimHandoff(scope, made.token), null, scope.client);
+  assert.equal(await r.claimHandoff(acme, 'short'), null);
+  const claimed = await r.claimHandoff(acme, made.token);
+  assert.equal(claimed?.person.id, ed.id);
+  assert.equal(claimed?.project, null);
+  assert.equal(await r.claimHandoff(acme, made.token), null);
+  // A project of the client with a build goes with it; past HANDOFF_SECONDS it is nothing.
+  const onto = await r.startHandoff(ed, { client: 'acme', project: 'rebrand' });
+  assert.equal((await r.claimHandoff(acme, onto.token))?.project, 'rebrand');
+  const late = await r.startHandoff(ed, { client: 'acme', project: null });
+  move(60_000);
+  assert.equal(await r.claimHandoff(acme, late.token), null);
+  // Two claims at once: one person.
+  const twice = await r.startHandoff(ed, { client: 'acme', project: null });
+  const both = await Promise.all([r.claimHandoff(acme, twice.token), r.claimHandoff(acme, twice.token)]);
+  assert.equal(both.filter(Boolean).length, 1);
+  // Unclaimed handoffs past their time go as new ones are made; claimed ones are gone already.
+  await r.startHandoff(ed, { client: 'acme', project: null });
+  assert.equal(Object.keys(await kv.hgetall(keyOf(acme, 'handoffs'))).length, 1);
+  move(60_000);
+  await r.startHandoff(ed, { client: 'acme', project: null });
+  assert.equal(Object.keys(await kv.hgetall(keyOf(acme, 'handoffs'))).length, 1);
+});
+
+test('no handoff for a client still being added, archived or unknown, or a project it has not built; Studio only', async () => {
+  const { r, ed } = await handoffStudio();
+  const asks: { client: unknown; project: unknown }[] = [
+    { client: 'bravo', project: null },
+    { client: 'zeta', project: null },
+    { client: 'studio', project: null },
+    { client: 'site', project: null },
+    { client: '../acme', project: null },
+    { client: 'acme', project: 'draft' },
+    { client: 'acme', project: 'nope' },
+    { client: 'acme', project: '../bravo' },
+    { client: 'acme', project: 'invite' },
+  ];
+  for (const ask of asks) await rejects(r.startHandoff(ed, ask), 'not_found');
+  const rae = await r.addPerson({ client: 'acme' }, ed, { name: 'Rae', team: 'Acme' });
+  await rejects(r.startHandoff(rae.person, { client: 'acme', project: null }), 'forbidden');
+  await rejects(r.startHandoff(null, { client: 'acme', project: null }), 'unauthorized');
+  // Made, then the client archived, or the person revoked: the claim gives nothing.
+  const made = await r.startHandoff(ed, { client: 'acme', project: null });
+  const jo = await r.addStudioPerson(ed, { name: 'Jo', team: 'Studio' });
+  const byJo = await r.startHandoff(jo, { client: 'acme', project: null });
+  await r.revoke({ client: 'acme' }, ed, jo.id);
+  assert.equal(await r.claimHandoff({ client: 'acme' }, byJo.token), null);
+  await r.archiveClient({ client: 'acme' }, ed);
+  assert.equal(await r.claimHandoff({ client: 'acme' }, made.token), null);
+  await rejects(r.startHandoff(ed, { client: 'acme', project: null }), 'not_found');
+});
+
+test('the studio host’s proof is Studio’s to start and end, answers only its own ask, keeps no ask, and marks the host proven once', async () => {
+  const { kv, r, ed } = await handoffStudio();
+  assert.equal(await r.studioHostProven(ed), false);
+  const { ask, answer } = await r.startStudioProof(ed);
+  assert.notEqual(ask, answer);
+  assert.equal(await r.studioProofAnswer(ask), answer);
+  assert.doesNotMatch(JSON.stringify(await kv.hgetall(keyOf('studio', 'proof'))), new RegExp(ask));
+  for (const given of [answer, 'x'.repeat(43), 'short'])
+    assert.equal(await r.studioProofAnswer(given), null, given);
+  // A client's proof is never the studio's, nor the other way.
+  const client = await r.startProof({ client: 'bravo' }, ed);
+  assert.equal(await r.studioProofAnswer(client.ask), null);
+  assert.equal(await r.proofAnswer({ client: 'bravo' }, ask), null);
+  const next = await r.startStudioProof(ed);
+  assert.equal(await r.studioProofAnswer(ask), null);
+  await r.endStudioProof(ed);
+  assert.equal(await r.studioProofAnswer(next.ask), null);
+  assert.equal(await r.studioHostProven(ed), true);
+  const at = await kv.hget(keyOf('studio', 'settings'), 'hostProvenAt');
+  await r.endStudioProof(ed);
+  assert.equal(await kv.hget(keyOf('studio', 'settings'), 'hostProvenAt'), at);
 });

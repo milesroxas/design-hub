@@ -14,10 +14,12 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { keyOf } from '../core/review/store.ts';
 import { readEnv } from '../server/env.ts';
+import { localStudio } from '../server/local.ts';
 import type { Args } from './lib/cli.ts';
+import { classify } from './lib/dns.ts';
 import { fakeDeps } from './lib/fake-host.ts';
 import { vercelHost } from './lib/host.ts';
-import { openReview } from './lib/studio-deps.ts';
+import { openReview, realDeps } from './lib/studio-deps.ts';
 import { readStudio } from './lib/studios.ts';
 import type { Run } from './lib/vercel.ts';
 import { run, spec } from './studio.ts';
@@ -110,10 +112,24 @@ test('studio create scaffolds the folder, sets it up on its own team, deploys it
   assert.deepEqual(JSON.parse(readFileSync(join(home, 'studios.json'), 'utf8')).studios.north, { dir });
   assert.equal(out.deployment, 'dpl_new1');
   assert.deepEqual((out.removed as string[]).sort(), ['dpl_old1', 'dpl_old2']);
+  // The studio's own host is set up last, and the owner's first link is for it alone.
+  assert.deepEqual(out.studioHost, { host: 'studio.example.com', state: 'ready' });
+  // Asked only once the nameservers and this machine see it, and only then is the proof asked.
+  const after = fake.calls.slice(fake.calls.indexOf('deployments'));
+  assert.deepEqual(
+    after.filter((c) => /^(served|lookup|reaches) /.test(c)),
+    ['served studio.example.com', 'lookup studio.example.com', 'reaches studio.example.com'],
+  );
+  assert.equal(await review.studioHostProven(localStudio('cli', 'CLI')), true);
+  assert.equal(await review.siteOfHost('studio.example.com'), 'studio');
+  const link = String(out.link);
+  assert.match(link, /^https:\/\/studio\.example\.com\/invite\/[\w-]{43}$/);
+  const token = link.split('/invite/')[1];
+  assert.equal((await review.useLink('studio', token))?.id, config.owner);
   // Nothing printed holds a secret or an address that is not the studio's own.
   const printed = JSON.stringify(out);
   for (const value of secrets(dir)) assert.equal(printed.includes(value), false);
-  assert.doesNotMatch(printed, /vercel\.app|https:/);
+  assert.doesNotMatch(printed.replace(link, ''), /vercel\.app|https:/);
 });
 
 test('studio create runs again to finish, keeping what is there; another studio in the folder is refused', async () => {
@@ -196,6 +212,8 @@ test('a studio made before ids is refused by every command until studio create r
   const { id, ...before } = readStudio(first.dir);
   writeFileSync(join(first.dir, 'studio.json'), JSON.stringify(before));
   await first.kv.del(keyOf('studio', 'mark'));
+  // Nor had it a host of its own then: that came after ids.
+  await first.kv.del(keyOf('studio', 'hosts'));
   await assert.rejects(
     openReview(first.deps, { dir: first.dir, config: readStudio(first.dir) }),
     /no id in its studio\.json/,
@@ -237,16 +255,22 @@ test('with Cloudflare DNS the token comes from a file into the gitignored .env, 
   const token = 'cf_0123456789abcdefghijklmn';
   writeFileSync(tokenFile, `${token}\n`);
   const zone = 'c'.repeat(32);
-  const { dir, out, fake } = await created({ dns: 'cloudflare', zone, 'cloudflare-token-file': tokenFile });
+  const { dir, out, fake, ensured } = await created({
+    dns: 'cloudflare',
+    zone,
+    'cloudflare-token-file': tokenFile,
+  });
   assert.equal(readEnv(dir).CLOUDFLARE_API_TOKEN, token);
   assert.match(readFileSync(join(dir, '.gitignore'), 'utf8'), /^\.env$/m);
   assert.deepEqual(readStudio(dir).dns, { provider: 'cloudflare', mode: 'per-host', zone });
   assert.equal(JSON.stringify(out).includes(token), false);
-  // No wildcard: each client's host gets its own record.
-  assert.equal(
-    fake.calls.some((c) => c.startsWith('addDomain')),
-    false,
+  // No wildcard: each host gets its own record and domain, the studio's own first.
+  assert.deepEqual(
+    fake.calls.filter((c) => c.startsWith('addDomain')),
+    ['addDomain studio.example.com'],
   );
+  assert.deepEqual(ensured, ['studio.example.com']);
+  assert.deepEqual(out.studioHost, { host: 'studio.example.com', state: 'ready' });
   writeFileSync(tokenFile, 'two tokens\nhere');
   await assert.rejects(
     created({ dns: 'cloudflare', 'cloudflare-token-file': tokenFile }),
@@ -433,7 +457,13 @@ test('studio deploy acts on the studio it is named, or the folder it runs in, an
   const { dir, deps, fake } = await created();
   const out = await run({ positionals: ['deploy'], flags: flags({ studio: 'north' }) }, deps);
   const version = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'package.json'), 'utf8')).version;
-  assert.deepEqual(out, { studio: 'north', package: version, deployment: 'dpl_new2', removed: ['dpl_new1'] });
+  assert.deepEqual(out, {
+    studio: 'north',
+    package: version,
+    deployment: 'dpl_new2',
+    removed: ['dpl_new1'],
+    studioHost: { host: 'studio.example.com', state: 'ready' },
+  });
   const inFolder = await run({ positionals: ['deploy'], flags: flags({}) }, { ...deps, cwd: dir });
   assert.equal(inFolder.deployment, 'dpl_new3');
   assert.deepEqual(
@@ -540,6 +570,8 @@ test('a copied studio folder with its .env and no link is never deployed to anot
   const team = northTeam();
   const deps = {
     ...fakeDeps(home).deps,
+    // The copy's .env names the first folder's database.
+    store: first.deps.store,
     host: (d: string, c: { vercel: { team: string; project: string } }) =>
       vercelHost({ dir: d, team: c.vercel.team, project: c.vercel.project, run: team.run }),
   };
@@ -560,7 +592,199 @@ test('a copied studio folder with its .env and no link is never deployed to anot
   const out = await run({ positionals: ['deploy'], flags: flags({ studio: 'north' }) }, deps);
   assert.deepEqual(
     { ...out, package: undefined },
-    { studio: 'north', package: undefined, deployment: 'dpl_north1', removed: ['dpl_live'] },
+    {
+      studio: 'north',
+      package: undefined,
+      deployment: 'dpl_north1',
+      removed: ['dpl_live'],
+      studioHost: { host: 'studio.example.com', state: 'ready' },
+    },
   );
   assert.deepEqual(team.deployments, { north: ['dpl_north1'] });
+});
+
+/** A Cloudflare studio as one made before it had a host of its own: no entry, no domain, no record, never proven. */
+async function olderStudio() {
+  const tokenFile = join(tmp('t'), 'cf-token');
+  writeFileSync(tokenFile, 'cf_0123456789abcdefghijklmn\n');
+  const made = await created({ dns: 'cloudflare', 'cloudflare-token-file': tokenFile });
+  await made.kv.del(keyOf('studio', 'hosts'));
+  await made.kv.hdel(keyOf('studio', 'settings'), 'hostProvenAt');
+  made.fake.domains.clear();
+  made.ensured.length = 0;
+  made.fake.calls.length = 0;
+  const deploy = () => run({ positionals: ['deploy'], flags: flags({ studio: 'north' }) }, made.deps);
+  return { ...made, deploy };
+}
+
+const ownerToken = (link: unknown) =>
+  String(link).match(/^https:\/\/studio\.example\.com\/invite\/([\w-]{43})$/)?.[1] ?? '';
+
+test('studio deploy sets up the studio’s own host for a studio made before it had one, with the owner’s first link there, once', async () => {
+  const { deploy, fake, kv, review, ensured, dir } = await olderStudio();
+  const out = await deploy();
+  assert.deepEqual(out.studioHost, { host: 'studio.example.com', state: 'ready' });
+  assert.deepEqual(ensured, ['studio.example.com']);
+  // After the deploy: the record, the domain, the entry, then the wait and the proof.
+  const after = fake.calls.slice(fake.calls.lastIndexOf('deployments') + 1);
+  assert.deepEqual(after, [
+    'addDomain studio.example.com',
+    'served studio.example.com',
+    'lookup studio.example.com',
+    'reaches studio.example.com',
+  ]);
+  assert.equal(await review.siteOfHost('studio.example.com'), 'studio');
+  assert.equal((await review.useLink('studio', ownerToken(out.link)))?.id, readStudio(dir).owner);
+  // Once it answers, a deploy leaves it alone: no DNS, no domain, no link.
+  fake.calls.length = 0;
+  ensured.length = 0;
+  const again = await deploy();
+  assert.deepEqual(again.studioHost, { host: 'studio.example.com', state: 'ready' });
+  assert.equal(again.link, undefined);
+  assert.deepEqual(ensured, []);
+  assert.equal(
+    fake.calls.some((c) => /^(addDomain|served|lookup|reaches) /.test(c)),
+    false,
+  );
+  // A host a client already has is never taken as the studio's: the deploy is done, the host step says why.
+  await kv.hdel(keyOf('studio', 'settings'), 'hostProvenAt');
+  await kv.hset(keyOf('studio', 'hosts'), 'studio.example.com', 'acme');
+  const taken = await deploy();
+  assert.match(String(taken.deployment), /^dpl_new/);
+  assert.equal((taken.studioHost as { state: string }).state, 'waiting');
+  assert.match(String((taken.studioHost as { error: string }).error), /already serves a client/);
+});
+
+test('a studio host with DNS records of its own is named as the studio host’s, the deploy is done, and once its record is ours the next deploy finishes', async () => {
+  const s = await olderStudio();
+  const theirs = classifyThrows([{ type: 'A', name: 'studio.example.com', content: '192.0.2.1' }]);
+  const plain = s.deps.dns;
+  s.deps.dns = (studio, host) => ({ ...plain(studio, host), ensure: theirs });
+  const out = await s.deploy();
+  assert.match(String(out.deployment), /^dpl_new/);
+  const step = out.studioHost as Record<string, string>;
+  assert.equal(step.state, 'waiting');
+  assert.match(step.error, /^studio\.example\.com already has DNS records this studio did not make/);
+  assert.match(
+    step.fix,
+    /Point studio\.example\.com at .* then run design-hub studio deploy --studio north again\.$/,
+  );
+  assert.doesNotMatch(JSON.stringify(out), /--host|invite/);
+  assert.equal(out.link, undefined);
+  // The record a run added before it stopped, now found where ours would point: it exists, and the run finishes.
+  s.deps.dns = (studio, host) => ({ ...plain(studio, host), ensure: async () => 'exists' as const });
+  const next = await s.deploy();
+  assert.deepEqual(next.studioHost, { host: 'studio.example.com', state: 'ready' });
+  assert.ok(ownerToken(next.link));
+});
+
+test('a studio host not served yet, or not answering, gives no link: the deploy is done and the host step says what to wait for', async () => {
+  const s = await olderStudio();
+  s.dns.served = new Set();
+  const unserved = await s.deploy();
+  assert.equal((unserved.studioHost as { state: string }).state, 'waiting');
+  assert.match(
+    String((unserved.studioHost as { error: string }).error),
+    /not served by its DNS yet; no sign-in link was made/,
+  );
+  assert.equal(unserved.link, undefined);
+  assert.equal(
+    s.fake.calls.some((c) => c.startsWith('reaches')),
+    false,
+  );
+  s.dns.served = 'all';
+  s.fake.up = new Set();
+  const silent = await s.deploy();
+  assert.match(
+    String((silent.studioHost as { error: string }).error),
+    /does not answer from the studio site yet/,
+  );
+  assert.match(
+    String((silent.studioHost as { fix: string }).fix),
+    /certificate can take a minute: run design-hub studio deploy --studio north again/,
+  );
+  assert.equal(silent.link, undefined);
+  assert.equal(await s.review.studioHostProven(localStudio('cli', 'CLI')), false);
+  s.fake.up = 'all';
+  assert.ok(ownerToken((await s.deploy()).link));
+});
+
+test('studio deploy without the DNS token or the store in .env is done, and says the studio host step is what failed', async () => {
+  for (const missing of ['CLOUDFLARE_API_TOKEN', 'KV_REST_API_URL']) {
+    const s = await olderStudio();
+    const env = readFileSync(join(s.dir, '.env'), 'utf8');
+    writeFileSync(join(s.dir, '.env'), env.replace(new RegExp(`^${missing}=.*$`, 'm'), ''));
+    // Each adapter as it reads .env, and refuses before any network call when its name is missing.
+    if (missing === 'KV_REST_API_URL') s.deps.store = realStore;
+    else s.deps.dns = realDns;
+    const out = await s.deploy();
+    assert.match(String(out.deployment), /^dpl_new/, missing);
+    assert.deepEqual(out.removed, ['dpl_new1'], missing);
+    const step = out.studioHost as Record<string, string>;
+    assert.equal(step.state, 'waiting', missing);
+    assert.match(
+      step.error,
+      new RegExp(missing === 'KV_REST_API_URL' ? 'No review store' : missing),
+      missing,
+    );
+    assert.match(step.fix, /studio link/, missing);
+  }
+});
+
+test('on manual DNS the studio host’s record is said to add while it does not answer, and never after', async () => {
+  const s = await created({ dns: 'manual' });
+  const step = s.out.studioHost as Record<string, string>;
+  assert.equal(step.state, 'ready');
+  assert.equal(step.record, undefined);
+  assert.ok(ownerToken(s.out.link));
+  // Never proven: the record and the words to add it, then deploy again for the link.
+  await s.kv.hdel(keyOf('studio', 'settings'), 'hostProvenAt');
+  s.dns.served = new Set();
+  const out = await run({ positionals: ['deploy'], flags: flags({ studio: 'north' }) }, s.deps);
+  const waiting = out.studioHost as Record<string, string>;
+  assert.equal(waiting.record, 'CNAME studio.example.com abc123.vercel-dns-016.com');
+  assert.match(
+    waiting.fix,
+    /^Add the record at the DNS provider, then run design-hub studio deploy --studio north again\. It prints your sign-in link/,
+  );
+  assert.equal(out.link, undefined);
+  s.dns.served = 'all';
+  assert.ok(
+    ownerToken((await run({ positionals: ['deploy'], flags: flags({ studio: 'north' }) }, s.deps)).link),
+  );
+  const later = await run({ positionals: ['deploy'], flags: flags({ studio: 'north' }) }, s.deps);
+  assert.deepEqual(later.studioHost, { host: 'studio.example.com', state: 'ready' });
+});
+
+test('studio create on a host that does not answer yet says so in next, with no link', async () => {
+  const home = tmp('home');
+  const dir = join(tmp('parent'), 'north');
+  const f = fakeDeps(home);
+  f.fake.up = new Set();
+  const out = await run({ positionals: ['create'], flags: flags({ ...CREATE, dir }) }, f.deps);
+  assert.equal(out.link, undefined);
+  assert.equal((out.studioHost as { state: string }).state, 'waiting');
+  assert.match(
+    String(out.next),
+    /^studio\.example\.com does not answer yet: .*studio deploy --studio north prints your sign-in link/,
+  );
+});
+
+/** A DNS port's ensure that meets records this studio did not make, as Cloudflare's does. */
+const classifyThrows =
+  (found: { type: string; name: string; content: string }[]) => async (): Promise<'exists'> =>
+    classify(found, 'abc123.vercel-dns-016.com');
+/** The store and DNS adapters as they read the studio's .env, which the deploy test empties of one name. */
+const realStore = realDeps().store;
+const realDns = realDeps().dns;
+
+test('studio link on Cloudflare DNS without the token warns that client add and studio deploy need it', async () => {
+  const s = await olderStudio();
+  const env = readFileSync(join(s.dir, '.env'), 'utf8');
+  writeFileSync(join(s.dir, '.env'), env.replace(/^CLOUDFLARE_API_TOKEN=.*$/m, ''));
+  const out = await run({ positionals: ['link'], flags: flags({ dir: s.dir }) }, s.deps);
+  assert.match(
+    String((out.warnings as string[])[0]),
+    /client add needs it, and studio deploy until studio\.example\.com answers/,
+  );
 });

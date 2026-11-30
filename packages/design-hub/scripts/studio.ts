@@ -5,10 +5,12 @@
 //
 //   studio create   scaffolds the studio folder from templates/studio/,
 //                   installs and builds it here, sets it up on its team,
-//                   deploys it, and lists it on this machine
+//                   deploys it, sets up the studio's own host
+//                   (`studio.<apex>`) and lists it on this machine
 //   studio deploy   installs and builds the folder here and deploys it again (a
 //                   package upgrade reaches the site this way), then puts every
-//                   older deployment out of reach
+//                   older deployment out of reach, and sets up the studio's
+//                   own host if it is not yet
 //   studio link     lists a studio folder that already exists on this machine
 //                   and links it to the studio's project on its team
 //
@@ -27,12 +29,14 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import type { Review } from '../core/review/service.ts';
 import { readEnv, removeEnv, writeEnv } from '../server/env.ts';
 import { localStudio } from '../server/local.ts';
 import { claimDatabase, MarkError } from '../server/mark.ts';
 import { PACKAGE, TEMPLATES } from '../server/paths.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
 import { keepingGitignore } from './lib/deploy.ts';
+import { pointHost, waitServed } from './lib/dns.ts';
 import { deployAlone, type Host } from './lib/host.ts';
 import { openReview, realDeps, type StudioDeps } from './lib/studio-deps.ts';
 import {
@@ -48,6 +52,7 @@ import {
   STUDIO_FILE,
   type Studio,
   type StudioConfig,
+  studioHost,
   studioProblems,
   writeStudio,
 } from './lib/studios.ts';
@@ -61,7 +66,7 @@ export const spec = {
       name: 'action',
       required: true,
       description:
-        'create: scaffold --dir, install and build it here, set it up on --team, deploy, and list it. deploy: install and build the studio folder here, so the site installs the package its package.json names, deploy it again and remove every older deployment. link: list an existing studio folder (--dir) on this machine and link it to the studio’s project.',
+        'create: scaffold --dir, install and build it here, set it up on --team, deploy, set up studio.<apex> (its DNS record and domain) and list it. deploy: install and build the studio folder here, so the site installs the package its package.json names, deploy it again, remove every older deployment, and set up studio.<apex> if it is not yet. link: list an existing studio folder (--dir) on this machine and link it to the studio’s project.',
     },
   ],
   flags: {
@@ -78,7 +83,7 @@ export const spec = {
     owner: {
       type: 'string',
       description:
-        'For create: your name. You are the studio’s first Studio person and get a link on each new client’s host.',
+        'For create: your name. You are the studio’s first Studio person and get the first sign-in link, on studio.<apex>, where every client opens.',
     },
     team: {
       type: 'string',
@@ -122,7 +127,7 @@ export const spec = {
     },
   },
   output:
-    'create: { ok, studio, dir, folder, list, package, vercel, env: { GATE_SECRET: set | kept, database: created | connected | kept, files: created | kept, pulled }, mark: claimed | kept (the database marked as this studio’s), dns, owner, deployment, removed, next }. deploy: { ok, studio, package, deployment, removed }. package is what the folder’s package.json names for @milesroxas/design-hub. link: { ok, studio, dir, list, env, warnings }',
+    'create: { ok, studio, dir, folder, list, package, vercel, env: { GATE_SECRET: set | kept, database: created | connected | kept, files: created | kept, pulled }, mark: claimed | kept (the database marked as this studio’s), dns, owner, deployment, removed, studioHost: { host, state: ready | waiting, error?, fix?, record? }, link? (the owner’s, on the studio’s host, the run it first answers), next }. deploy: { ok, studio, package, deployment, removed, studioHost, link? }. The deploy is done whatever studioHost says; while it is waiting, its fix says what to do (a record to add, a certificate still coming) and the next deploy finishes it. package is what the folder’s package.json names for @milesroxas/design-hub. link: { ok, studio, dir, list, env, warnings }',
 } as const satisfies CommandSpec;
 
 type Flags = Args<typeof spec>['flags'];
@@ -362,6 +367,79 @@ async function claimOrLetGo(
   }
 }
 
+/** What the studio-host step says: the host, ready or still waiting (with why and what to do), and the owner's link the run it first answered. */
+type StudioHostStep = { host: string; state: 'ready' | 'waiting'; link?: string } & Record<string, unknown>;
+
+/**
+ * The studio's own host, `studio.<apex>`, where Studio signs in and opens
+ * every client, set up as `client add` sets up a client's: its DNS record and
+ * its domain on the site, its entry in the store (which the gate reads), then
+ * a wait until its DNS serves it and a proof that the host answers from this
+ * studio's site. Only then is the owner's link made, on the run that first
+ * proves it; once proven, later runs leave the host alone. Each step is safe
+ * to repeat, so a run that stopped part way is finished by the next.
+ */
+async function studioHostUp(deps: StudioDeps, studio: Studio, host: Host): Promise<StudioHostStep> {
+  const { config } = studio;
+  const name = studioHost(config.apex);
+  const cli = localStudio('cli', 'CLI');
+  const review = await openReview(deps, studio);
+  if (await review.studioHostProven(cli)) return { host: name, state: 'ready' };
+  const again = {
+    run: `run design-hub studio deploy --studio ${config.slug} again`,
+    stop: 'It prints your sign-in link once the host answers.',
+  };
+  const ensured = await pointHost(host, deps.dns(studio, host), name, again);
+  await review.setStudioHost(cli, name);
+  const proof = await review.startStudioProof(cli);
+  await waitServed(deps.names, config.apex, name, ensured, again);
+  if (!(await host.reaches(name, proof)))
+    throw new CliError(`${name} does not answer from the studio site yet; no sign-in link was made.`, {
+      ...(typeof ensured === 'object' ? { record: ensured.record } : {}),
+      fix:
+        typeof ensured === 'object'
+          ? `Add the record at the DNS provider, then ${again.run}. ${again.stop}`
+          : `A new certificate can take a minute: ${again.run}. If ${name} has a DNS record of its own, another server answers it: remove that record, then ${again.run}.`,
+    });
+  await review.endStudioProof(cli);
+  return { host: name, state: 'ready', ...(config.owner ? { link: await ownerLink(review, config) } : {}) };
+}
+
+/**
+ * The studio-host step after a deploy, which is done whatever happens here:
+ * a step that fails (a record to add, a certificate still coming, the DNS
+ * token or the store missing from .env) is reported as the studio host's,
+ * with what to do, never as a failed deploy.
+ */
+async function setUpStudioHost(deps: StudioDeps, studio: Studio, host: Host): Promise<StudioHostStep> {
+  try {
+    return await studioHostUp(deps, studio, host);
+  } catch (error) {
+    const detail = error instanceof CliError || error instanceof MarkError ? error.detail : {};
+    return {
+      fix: `Fix what error names, then run design-hub studio deploy --studio ${studio.config.slug} again.`,
+      ...detail,
+      host: studioHost(studio.config.apex),
+      state: 'waiting',
+      error: (error as Error).message,
+    };
+  }
+}
+
+/** A new one-time link for the studio's owner, on the studio's own host. */
+async function ownerLink(review: Review, config: StudioConfig): Promise<string> {
+  const { token } = await review.newStudioLink(localStudio('cli', 'CLI'), String(config.owner));
+  return `https://${studioHost(config.apex)}/invite/${token}`;
+}
+
+/** What `studio create` says to do next: sign in with the link, or what the studio host still needs first. */
+function createNext(config: StudioConfig, own: StudioHostStep): string {
+  const add = `design-hub client add <client> --studio ${config.slug} --name "<client name>" --person "<their name>" --team "<their company>"`;
+  return own.link
+    ? `Open the link to sign in at ${own.host} (it signs in one device, then stops working), then add a client: ${add}`
+    : `${own.host} does not answer yet: do what studioHost.fix says, then design-hub studio deploy --studio ${config.slug} prints your sign-in link. Clients can be added meanwhile: ${add}`;
+}
+
 async function create(flags: Flags, deps: StudioDeps) {
   const asked = configFrom(flags);
   const owner = need(flags.owner, 'owner', 'create').trim();
@@ -386,8 +464,8 @@ async function create(flags: Flags, deps: StudioDeps) {
   const mark = await claimOrLetGo(deps, host, studio, connected);
   const dns = { provider: config.dns.provider, mode: config.dns.mode } as Record<string, string>;
   if (config.dns.mode === 'wildcard') dns.wildcard = await wildcard(host, config.apex);
+  const review = await openReview(deps, studio);
   if (!config.owner) {
-    const review = await openReview(deps, studio);
     const person = await review.addStudioPerson(localStudio('cli', 'CLI'), {
       name: owner,
       team: config.name,
@@ -396,6 +474,7 @@ async function create(flags: Flags, deps: StudioDeps) {
     writeStudio(dir, config);
   }
   const deployed = await deployAlone(host);
+  const { link: first, ...own } = await setUpStudioHost(deps, studio, host);
   return {
     studio: config.slug,
     dir,
@@ -408,7 +487,9 @@ async function create(flags: Flags, deps: StudioDeps) {
     dns,
     owner: config.owner,
     ...deployed,
-    next: `design-hub client add <client> --studio ${config.slug} --name "<client name>" --person "<their name>" --team "<their company>"`,
+    studioHost: own,
+    ...(first ? { link: first } : {}),
+    next: createNext(config, { ...own, link: first }),
   };
 }
 
@@ -417,7 +498,18 @@ async function deploy(flags: Flags, deps: StudioDeps) {
   const tgz = packFile(flags.package);
   if (tgz) namePackage(dir, tgz);
   const pkg = installAndBuild(dir, deps);
-  return { studio: config.slug, package: pkg, ...(await deployAlone(deps.host(dir, config))) };
+  const studio = { dir, config };
+  const host = deps.host(dir, config);
+  const deployed = await deployAlone(host);
+  // For a studio made before it had one, the owner's first link on the studio's host comes the run it answers.
+  const { link: first, ...own } = await setUpStudioHost(deps, studio, host);
+  return {
+    studio: config.slug,
+    package: pkg,
+    ...deployed,
+    studioHost: own,
+    ...(first ? { link: first } : {}),
+  };
 }
 
 async function link(flags: Flags, deps: StudioDeps) {
@@ -434,7 +526,7 @@ async function link(flags: Flags, deps: StudioDeps) {
   const warnings =
     config.dns.provider === 'cloudflare' && !readEnv(dir)[CLOUDFLARE_NAME]
       ? [
-          `No ${CLOUDFLARE_NAME} in .env: client add needs it. Run this again with --cloudflare-token-file <file>.`,
+          `No ${CLOUDFLARE_NAME} in .env: client add needs it, and studio deploy until studio.${config.apex} answers. Run this again with --cloudflare-token-file <file>.`,
         ]
       : [];
   return { studio: config.slug, dir, list, env: { pulled }, warnings };

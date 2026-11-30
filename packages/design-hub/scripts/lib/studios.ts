@@ -40,7 +40,7 @@ export type StudioConfig = {
   name: string;
   vercel: { team: string; project: string };
   dns: { provider: DnsProvider; mode: DnsMode; zone: string | null };
-  /** The first Studio person, who gets a link on each new client's host. */
+  /** The first Studio person, who gets the first link, on the studio's own host. */
   owner: string | null;
   providers: { kv: 'upstash'; files: 'vercel-blob'; host: 'vercel' };
 };
@@ -186,6 +186,9 @@ export function findStudio(home: string, named: string | undefined, cwd: string)
     });
   return { dir: listed.dir, config };
 }
+
+/** The studio's own host, where Studio signs in and sees every client: `studio.<apex>`. */
+export const studioHost = (apex: string): string => `studio.${apex}`;
 
 /** The first labels the studio keeps for itself, never a client's host. */
 const KEPT_LABELS = ['studio', 'www', 'api'];

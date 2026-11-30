@@ -1365,3 +1365,413 @@ test('studio: the host proof answers only its own ask on its own client’s host
   await review().endProof({ client: 'acme' }, root);
   await sameAnswer(await site.through(proofAt(ACME, next.ask)), signedOut, 'ended proof');
 });
+
+// ── The studio's own host and the handoff ───────────────────────────────────
+
+const STUDIO = 'studio.studio.test';
+
+/** Both clients added (their hosts proven), the studio's own host set, and a Studio person signed in there. */
+async function studioHostSite() {
+  const site = studioSite();
+  await twoClients(site);
+  const r = review();
+  await r.endProof({ client: 'acme' }, root);
+  await r.endProof({ client: 'bravo' }, root);
+  await r.setStudioHost(root, STUDIO);
+  const ed = await r.addStudioPerson(root, { name: 'Ed', team: 'Studio' });
+  const { token } = await r.newStudioLink(root, ed.id);
+  const used = await site.gate(
+    new Request(`https://${STUDIO}/invite/${token}`, {
+      method: 'POST',
+      headers: { 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'document' },
+    }),
+  );
+  assert.equal(used.status, 303);
+  assert.equal(used.headers.get('location'), '/');
+  return { site, ed, cookie: cookieOf(used) };
+}
+
+/** The studio hub's Open: a same-origin form POST on the studio's host. */
+const openOn = (cookie: string, body: string, headers: Record<string, string> = {}) =>
+  new Request(`https://${STUDIO}/_gate/handoff`, {
+    method: 'POST',
+    headers: {
+      cookie,
+      'content-type': 'application/x-www-form-urlencoded',
+      'sec-fetch-site': 'same-origin',
+      'sec-fetch-dest': 'document',
+      ...headers,
+    },
+    body,
+  });
+
+/** A handoff's token, from where the studio's host sent the browser: always the client's stored host. */
+function handoffTo(r: Response, host: string): string {
+  assert.equal(r.status, 303);
+  const to = new URL(r.headers.get('location') ?? '');
+  assert.equal(to.origin, `https://${host}`);
+  const token = to.pathname.match(/^\/_gate\/handoff\/([\w-]{43})$/)?.[1];
+  assert.ok(token, to.href);
+  assert.equal(to.search + to.hash, '');
+  return token;
+}
+
+const claimAt = (host: string, token: string, headers: Record<string, string> = {}) =>
+  at(host, `/_gate/handoff/${token}`, headers);
+
+test('studio host: a Studio person’s link signs in there, and / is the studio hub, /api/review its data', async () => {
+  const { site, cookie } = await studioHostSite();
+  const hub = await site.gate(pageAt(STUDIO, '/', { cookie }));
+  assert.equal(new URL(hub.headers.get('x-middleware-rewrite') ?? '').pathname, '/studio.html');
+  assert.match(hub.headers.get('cache-control') ?? '', /private, no-store/);
+  for (const path of ['/_studio/studio-abc.js', '/api/review', '/favicon.svg'])
+    assert.ok(passed(await site.gate(at(STUDIO, path, { cookie }))), path);
+  const listed = await site.api.fetch(at(STUDIO, '/api/review?op=clients', { cookie }));
+  assert.equal(listed.status, 200);
+  assert.deepEqual(await listed.json(), {
+    clients: [
+      {
+        slug: 'acme',
+        name: 'Acme',
+        host: ACME,
+        waiting: false,
+        projects: [{ slug: 'rebrand', name: 'Rebrand', built: true }],
+      },
+      {
+        slug: 'bravo',
+        name: 'Bravo',
+        host: BRAVO,
+        waiting: false,
+        projects: [{ slug: 'launch', name: 'Launch', built: true }],
+      },
+    ],
+  });
+  const me = await site.api.fetch(at(STUDIO, '/api/review?op=me', { cookie }));
+  assert.deepEqual(((await me.json()) as { client: string }).client, 'studio');
+  // The studio's host runs the studio hub's ops alone: a client host's are unknown here.
+  for (const op of ['projects', 'people', 'comments&prototype=open-plan'])
+    assert.equal((await site.api.fetch(at(STUDIO, `/api/review?op=${op}`, { cookie }))).status, 400, op);
+  // Nothing of a client's host is answered here, whoever asks: the plain 404.
+  const unknown = await site.gate(at(STUDIO, '/robots.txt', { cookie }));
+  assert.equal(unknown.status, 404);
+  for (const path of [
+    '/index.html',
+    '/assets/index.js',
+    '/rebrand/',
+    '/rebrand/assets/app.js',
+    '/rebrand/api/review',
+    '/api/files',
+    '/_gate/proof/x',
+    '/studio.html',
+    '/_studio',
+    '/_studio/.%09./x',
+  ]) {
+    await sameAnswer(await site.through(at(STUDIO, path, { cookie })), unknown, path);
+    await sameAnswer(await site.through(at(STUDIO, path)), unknown, `signed out ${path}`);
+  }
+  await sameAnswer(
+    await site.fn.fetch(direct(STUDIO, '/rebrand/assets/app.js', { cookie })),
+    unknown,
+    'files',
+  );
+  // A stale session is asked of the store again, and re-issued.
+  goStale();
+  const again = await site.gate(pageAt(STUDIO, '/', { cookie }));
+  assert.ok(passed(again));
+  assert.match(again.headers.get('set-cookie') ?? '', /__Host-hub_person=p5\./);
+});
+
+test('studio host: a Client’s cookie, or none, gets the sign-in page a client host shows, word for word; a Client’s link is an unknown one', async () => {
+  const { site } = await studioHostSite();
+  const signInHtml = (await gatePreview(null)).html;
+  const client = await signInAt(site, ACME, 'acme');
+  const studioOnAcme = (await signInAt(site, ACME, 'acme', 'studio')).cookie;
+  for (const [who, headers] of [
+    ['signed out', {}],
+    ['a Client', { cookie: client.cookie }],
+    ['Studio signed in on acme', { cookie: studioOnAcme }],
+  ] as const) {
+    const r = await site.gate(pageAt(STUDIO, '/', headers));
+    await assertSignInPage(r.clone());
+    assert.equal(await r.text(), signInHtml, who);
+    for (const path of ['/api/review?op=clients', '/_studio/studio-abc.js'])
+      assert.equal((await site.through(at(STUDIO, path, headers))).status, 401, `${who} ${path}`);
+    const alone = await site.api.fetch(at(STUDIO, '/api/review?op=clients', headers));
+    assert.equal(alone.status, 401, `${who}, the review function alone`);
+    assert.equal(
+      (await site.gate(openOn(headers.cookie ?? '', 'client=acme'))).status,
+      401,
+      `${who} asks for a handoff`,
+    );
+  }
+  // A cookie that does not hold here is cleared.
+  assert.ok(cleared(await site.gate(pageAt(STUDIO, '/', { cookie: client.cookie }))));
+  // A Client's link reads as an unknown link: the used page on GET and POST, word for word, and it is not used up.
+  const { token } = await review().addPerson({ client: 'acme' }, root, { name: 'Oz', team: 'Acme' });
+  const unknownLink = await site.gate(pageAt(STUDIO, `/invite/${'u'.repeat(43)}`));
+  assert.equal(unknownLink.status, 404);
+  assert.match(await unknownLink.clone().text(), /data-gate="used"/);
+  await sameAnswer(await site.gate(pageAt(STUDIO, `/invite/${token}`)), unknownLink, 'a Client’s link, GET');
+  const posted = await site.gate(
+    new Request(`https://${STUDIO}/invite/${token}`, {
+      method: 'POST',
+      headers: { 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'document' },
+    }),
+  );
+  await sameAnswer(posted, unknownLink, 'a Client’s link, POST');
+  assert.equal((await site.gate(pageAt(ACME, `/invite/${token}`))).status, 200);
+});
+
+test('a client host answers the studio hub’s page and its op as any unknown path and op, whoever asks', async () => {
+  const { site } = await studioHostSite();
+  for (const kind of ['client', 'studio']) {
+    const { cookie } = await signInAt(site, ACME, 'acme', kind);
+    const unknown = await site.through(at(ACME, '/robots.txt', { cookie }));
+    assert.equal(unknown.status, 404);
+    for (const path of ['/studio.html', '/_studio/studio-abc.js', '/_studio/'])
+      await sameAnswer(await site.through(at(ACME, path, { cookie })), unknown, `${kind} ${path}`);
+    // Below a project the gate rewrites to the review function; at the root it passes the request on to it.
+    const asked = await site.through(at(ACME, '/rebrand/api/review?op=clients', { cookie }));
+    assert.equal(asked.status, 400, kind);
+    await sameAnswer(
+      asked,
+      await site.through(at(ACME, '/rebrand/api/review?op=no-such-op', { cookie })),
+      kind,
+    );
+    await sameAnswer(
+      await site.api.fetch(at(ACME, '/api/review?op=clients', { cookie })),
+      await site.api.fetch(at(ACME, '/api/review?op=no-such-op', { cookie })),
+      `${kind}, the review function alone`,
+    );
+  }
+});
+
+test('a handoff opens the client’s hub on its host once, with that host’s own Studio cookie', async () => {
+  const { site, ed, cookie } = await studioHostSite();
+  const token = handoffTo(await site.gate(openOn(cookie, 'client=acme')), ACME);
+  const claimed = await site.gate(claimAt(ACME, token));
+  assert.equal(claimed.status, 303);
+  assert.equal(claimed.headers.get('location'), '/');
+  const onAcme = cookieOf(claimed);
+  assert.match(onAcme, /^__Host-hub_person=p5\.[a-z0-9]+\.0\.studio\.acme\./);
+  assert.match(claimed.headers.get('set-cookie') ?? '', /HttpOnly; Secure; SameSite=Lax/);
+  // Signed in on acme as Ed, a Studio person: the internal prototype and the API both open.
+  assert.equal(
+    await (await site.through(at(ACME, '/rebrand/_p/secret-plan/entry.js', { cookie: onAcme }))).text(),
+    'secret',
+  );
+  const me = await site.through(at(ACME, '/rebrand/api/review?op=me', { cookie: onAcme }));
+  assert.equal(((await me.json()) as { person: { id: string } }).person.id, ed.id);
+  // Once: the same token again is a used link's page, and sets nothing.
+  const again = await site.gate(claimAt(ACME, token, { 'sec-fetch-dest': 'document' }));
+  assert.equal(again.status, 404);
+  assert.match(await again.text(), /data-gate="used"/);
+  assert.equal(again.headers.get('set-cookie'), null);
+  // Two claims at once sign in one browser.
+  const twice = handoffTo(await site.gate(openOn(cookie, 'client=acme')), ACME);
+  const both = await Promise.all([site.gate(claimAt(ACME, twice)), site.gate(claimAt(ACME, twice))]);
+  assert.deepEqual(both.map((r) => r.status).sort(), [303, 404]);
+  // A HEAD or a POST uses nothing up.
+  const kept = handoffTo(await site.gate(openOn(cookie, 'client=acme')), ACME);
+  for (const method of ['HEAD', 'POST'])
+    assert.equal(
+      (await site.gate(new Request(`https://${ACME}/_gate/handoff/${kept}`, { method }))).status,
+      405,
+    );
+  assert.equal((await site.gate(claimAt(ACME, kept))).status, 303);
+});
+
+test('a handoff made for one client opens nothing on another client’s host or the studio’s, and stays good for its own', async () => {
+  const { site, cookie } = await studioHostSite();
+  const token = handoffTo(await site.gate(openOn(cookie, 'client=acme')), ACME);
+  const unknownLink = await site.gate(claimAt(BRAVO, 'z'.repeat(43)));
+  const onBravo = await site.gate(claimAt(BRAVO, token));
+  await sameAnswer(onBravo, unknownLink, 'on bravo');
+  assert.equal(onBravo.status, 404);
+  const onStudio = await site.gate(claimAt(STUDIO, token));
+  await sameAnswer(onStudio, await site.gate(at(STUDIO, '/robots.txt')), 'on the studio host');
+  // Through the files function alone, the claim's path is a file of no project.
+  assert.equal((await site.fn.fetch(direct(ACME, `/_gate/handoff/${token}`))).status, 401);
+  assert.equal((await site.gate(claimAt(ACME, token))).status, 303);
+});
+
+test('a handoff is good for 60 seconds only', async () => {
+  const { site, cookie } = await studioHostSite();
+  const late = handoffTo(await site.gate(openOn(cookie, 'client=acme')), ACME);
+  const onTime = handoffTo(await site.gate(openOn(cookie, 'client=acme')), ACME);
+  clock += 59_000;
+  assert.equal((await site.gate(claimAt(ACME, onTime))).status, 303);
+  clock += 1_000;
+  const r = await site.gate(claimAt(ACME, late, { 'sec-fetch-dest': 'document' }));
+  assert.equal(r.status, 404);
+  assert.match(await r.text(), /data-gate="used"/);
+  assert.equal(r.headers.get('set-cookie'), null);
+});
+
+test('no handoff for a client still being added or archived, or a project it has not built', async () => {
+  const { site, cookie } = await studioHostSite();
+  const r = review();
+  await r.addClient(root, { slug: 'carol', host: 'carol.studio.test', name: 'Carol' });
+  await r.addProject({ client: 'acme' }, root, { slug: 'draft', name: 'Draft' });
+  const made = handoffTo(await site.gate(openOn(cookie, 'client=bravo')), BRAVO);
+  await r.archiveClient({ client: 'bravo' }, root);
+  const unknown = await site.gate(openOn(cookie, 'client=nobody'));
+  assert.equal(unknown.status, 404);
+  for (const body of [
+    'client=carol',
+    'client=bravo',
+    'client=acme&project=draft',
+    'client=acme&project=launch',
+  ])
+    await sameAnswer(await site.gate(openOn(cookie, body)), unknown, body);
+  // One made before the archive opens nothing after it.
+  assert.equal((await site.gate(claimAt(BRAVO, made))).status, 404);
+  const listed = (await (await site.api.fetch(at(STUDIO, '/api/review?op=clients', { cookie }))).json()) as {
+    clients: { slug: string; waiting: boolean; projects: { slug: string; built: boolean }[] }[];
+  };
+  assert.deepEqual(
+    listed.clients.map((c) => [c.slug, c.waiting, c.projects.map((p) => `${p.slug}:${p.built}`)]),
+    [
+      ['acme', false, ['draft:false', 'rebrand:true']],
+      ['carol', true, []],
+    ],
+  );
+});
+
+test('a handoff’s redirect is the client’s stored host and a checked slug: nothing the request sends can steer it', async () => {
+  const { site, cookie } = await studioHostSite();
+  const unknown = await site.gate(openOn(cookie, 'client=nobody'));
+  for (const body of [
+    'client=acme&project=..%2Flaunch',
+    'client=acme&project=rebrand%2F..%2F..',
+    'client=acme&project=%2F%2Fevil.test',
+    'client=acme&project=rebrand%3Fx',
+    'client=acme.evil.test',
+    'client=..%2Fbravo',
+    `client=${encodeURIComponent('https://evil.test')}`,
+    'client=ACME',
+    'client=',
+    '',
+  ])
+    await sameAnswer(await site.gate(openOn(cookie, body)), unknown, body);
+  // Extra fields, a query, a forwarded host for the studio and a look-alike URL change nothing.
+  const steered = await site.gate(
+    new Request(`https://evil.test/_gate/handoff?host=evil.test&project=launch`, {
+      method: 'POST',
+      headers: {
+        cookie,
+        'x-forwarded-host': STUDIO,
+        'content-type': 'application/x-www-form-urlencoded',
+        'sec-fetch-site': 'same-origin',
+      },
+      body: 'client=acme&project=rebrand&host=evil.test&location=https%3A%2F%2Fevil.test',
+    }),
+  );
+  const token = handoffTo(steered, ACME);
+  // The claim's own query is not read either: it goes on to the stored project.
+  const claimed = await site.gate(at(ACME, `/_gate/handoff/${token}?project=launch&to=https://evil.test`));
+  assert.equal(claimed.status, 303);
+  assert.equal(claimed.headers.get('location'), '/rebrand/');
+  // A cross-site POST, a GET, or no form at all opens nothing.
+  assert.equal(
+    (await site.gate(openOn(cookie, 'client=acme', { 'sec-fetch-site': 'cross-site' }))).status,
+    403,
+  );
+  assert.equal(
+    (await site.gate(openOn(cookie, 'client=acme', { 'content-type': 'application/json' }))).status,
+    400,
+  );
+  assert.equal((await site.gate(at(STUDIO, '/_gate/handoff', { cookie }))).status, 405);
+});
+
+test('a handoff reads the Studio person from the store, so a revoke within the cookie’s five minutes opens nothing', async () => {
+  const { site, ed, cookie } = await studioHostSite();
+  await review().revoke({ client: 'acme' }, root, ed.id);
+  // The cookie is fresh, so the hub page still passes on the signature, but a handoff asks the store.
+  assert.ok(passed(await site.gate(pageAt(STUDIO, '/', { cookie }))));
+  assert.equal((await site.gate(openOn(cookie, 'client=acme'))).status, 401);
+  assert.equal((await site.api.fetch(at(STUDIO, '/api/review?op=clients', { cookie }))).status, 401);
+  goStale();
+  await assertSignInPage(await site.gate(pageAt(STUDIO, '/', { cookie })));
+});
+
+test('studio host: a Studio person’s link used or expired, reopened there, is the used page with its way in', async () => {
+  const { site, ed, cookie } = await studioHostSite();
+  const { token } = await review().newStudioLink(root, ed.id);
+  const post = () =>
+    site.gate(
+      new Request(`https://${STUDIO}/invite/${token}`, {
+        method: 'POST',
+        headers: { 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'document' },
+      }),
+    );
+  assert.equal((await post()).status, 303);
+  for (const r of [await site.gate(pageAt(STUDIO, `/invite/${token}`, { cookie })), await post()]) {
+    assert.equal(r.status, 404);
+    const html = await r.text();
+    assert.match(html, /data-gate="used"/);
+    assert.match(html, /<a class="go" href="\/">/);
+  }
+  const late = await review().newStudioLink(root, ed.id);
+  clock += 15 * DAY_MS;
+  const expired = await site.gate(pageAt(STUDIO, `/invite/${late.token}`));
+  assert.equal(expired.status, 404);
+  assert.match(await expired.text(), /data-gate="used"/);
+});
+
+test('studio host: a handoff that cannot start is a gate page for a browser, with the way back, and text for anything else', async () => {
+  const { site, ed, cookie } = await studioHostSite();
+  const r = await site.gate(openOn(cookie, 'client=nobody'));
+  assert.equal(r.status, 404);
+  assert.match(r.headers.get('content-security-policy') ?? '', /script-src 'none'/);
+  const html = await r.text();
+  assert.match(html, /data-gate="stopped"/);
+  assert.match(html, /cannot be opened now/);
+  assert.match(html, /<a class="go" href="\/">Back to the clients<\/a>/);
+  assert.equal(html, (await gatePreview('stopped')).html);
+  // A fetch gets the same words as text.
+  const fetched = await site.gate(openOn(cookie, 'client=nobody', { 'sec-fetch-dest': 'empty' }));
+  assert.equal(fetched.status, 404);
+  assert.match(fetched.headers.get('content-type') ?? '', /text\/plain/);
+  assert.match(await fetched.text(), /^This client or project cannot be opened now/);
+  // No form at all: the same page, 400.
+  const bare = await site.gate(openOn(cookie, 'client=acme', { 'content-type': 'text/plain' }));
+  assert.equal(bare.status, 400);
+  assert.match(await bare.text(), /data-gate="stopped"/);
+  // A store that does not answer: the page, 503, to try again.
+  const healthy = globalThis.fetch;
+  globalThis.fetch = storeDown;
+  const down = await site.gate(openOn(cookie, 'client=acme'));
+  assert.equal(down.status, 503);
+  assert.equal(down.headers.get('retry-after'), '30');
+  assert.match(await down.text(), /data-gate="stopped"[\s\S]*did not answer/);
+  globalThis.fetch = healthy;
+  // Revoked since the cookie was stamped: the sign-in page, and the cookie cleared.
+  await review().revoke({ client: 'acme' }, root, ed.id);
+  const revoked = await site.gate(openOn(cookie, 'client=acme'));
+  await assertSignInPage(revoked.clone());
+  assert.ok(cleared(revoked));
+});
+
+test('studio host: its proof answers only its own ask, on a GET, before any session; anything else is the plain 404', async () => {
+  const { site } = await studioHostSite();
+  const { ask, answer } = await review().startStudioProof(root);
+  const proofAt = (host: string, given: string, init: RequestInit = {}) =>
+    new Request(`https://${host}/_gate/proof/${given}`, { headers: { accept: '*/*' }, ...init });
+  const proved = await site.gate(proofAt(STUDIO, ask));
+  assert.equal(proved.status, 200);
+  assert.equal(await proved.text(), answer);
+  const unknown = await site.gate(at(STUDIO, '/robots.txt'));
+  for (const [r, what] of [
+    [await site.gate(proofAt(STUDIO, 'x'.repeat(43))), 'wrong ask'],
+    [await site.gate(proofAt(STUDIO, answer)), 'the answer as an ask'],
+    [await site.gate(proofAt(STUDIO, ask, { method: 'POST', body: '' })), 'POST'],
+  ] as const)
+    await sameAnswer(r, unknown, what);
+  // Not on a client's host: there it is a hub path, which a client's proof alone answers.
+  const signedOut = await site.through(at(ACME, '/_gate/nothing-here'));
+  await sameAnswer(await site.through(proofAt(ACME, ask)), signedOut, 'on acme');
+  await review().endStudioProof(root);
+  assert.equal(await review().studioHostProven(root), true);
+  await sameAnswer(await site.gate(proofAt(STUDIO, ask)), unknown, 'ended');
+});

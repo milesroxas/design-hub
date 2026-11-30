@@ -12,6 +12,7 @@ import {
   sameOrigin,
   sessionCookie,
   sessionSeconds,
+  studioGate,
 } from './session.ts';
 
 const SITE = 'https://kv-a.test';
@@ -80,6 +81,21 @@ test('a token signed to one client fails on another, Studio’s included, and on
   const bees = await issuePersonToken(onB, { id: 'bee1', epoch: 0, kind: 'client' }, null, T0);
   assert.ok(await readPersonToken(onB, bees, T0));
   assert.equal(await readPersonToken(gate, bees, T0), null);
+});
+
+test('the studio’s own host signs its tokens to studio: they verify there alone, and its keys’ site still binds them', async () => {
+  const keys = { secret: gate.secret, site: SITE };
+  const studio = studioGate(keys);
+  assert.deepEqual(studio, { ...keys, client: 'studio', since: '' });
+  const token = await issuePersonToken(studio, { id: 'ed1', epoch: 0, kind: 'studio' }, null, T0);
+  assert.equal(token.split('.')[4], 'studio');
+  assert.ok(await readPersonToken(studio, token, T0));
+  for (const other of [
+    gate,
+    { ...gate, client: 'studio' },
+    studioGate({ ...keys, site: 'https://kv-b.test' }),
+  ])
+    assert.equal(await readPersonToken(other, token, T0), null, JSON.stringify(other));
 });
 
 test('p4 and every older token never verify, even signed with the secret', async () => {

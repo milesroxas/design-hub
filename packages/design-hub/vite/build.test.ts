@@ -28,9 +28,9 @@ import { dirname, join, relative } from 'node:path';
 import { after, before, test } from 'node:test';
 import { build, type Plugin } from 'vite';
 import type { Track } from '../core/project.ts';
-import { RESERVED } from '../core/prototype.ts';
+import { RESERVED, STUDIO_DIR, STUDIO_PAGE } from '../core/prototype.ts';
 import { PACKAGE, TEMPLATES } from '../server/paths.ts';
-import { hubConfig } from './plugin.ts';
+import { buildStudio, hubConfig } from './plugin.ts';
 
 /** Prototypes with a sentinel in every kind of file. */
 const SLUGS = ['alpha-proto', 'beta-proto'] as const;
@@ -1615,3 +1615,28 @@ for (const [first, second] of [
     assert.ifError(built.error);
     assert.deepEqual(ownOrder(built.dist!), [first, second]);
   });
+
+test('a studio site builds the client hub at its root and the studio hub apart, which shares no file with it', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'studio-build-'));
+  try {
+    await buildStudio(root);
+    const dist = join(root, 'dist');
+    const files = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory() ? files(join(dir, e.name)) : [relative(dist, join(dir, e.name))],
+      );
+    const all = files(dist);
+    for (const file of ['index.html', STUDIO_PAGE.slice(1), '_gate/geist.woff2', 'favicon.svg'])
+      assert.ok(all.includes(file), file);
+    // Everything else of the studio hub is below its folder, and the page asks for nothing outside it.
+    const page = readFileSync(join(dist, STUDIO_PAGE), 'utf8');
+    const asked = [...page.matchAll(/(?:src|href)="([^"]+)"/g)].map((m) => m[1]);
+    for (const ref of asked) assert.ok(ref.startsWith(`/${STUDIO_DIR}/`) || ref === '/favicon.svg', ref);
+    // The client hub, which every client host serves, names nothing of it.
+    for (const file of all.filter((f) => !f.startsWith(`${STUDIO_DIR}/`) && f !== STUDIO_PAGE.slice(1)))
+      if (/\.(html|js|css)$/.test(file))
+        assert.doesNotMatch(readFileSync(join(dist, file), 'utf8'), /_studio|op=clients|"clients"/, file);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -5,16 +5,19 @@
 //
 //   client add <slug>       its host (DNS record and domain) and the client,
 //                           then, once the host proves it is this studio's
-//                           site, its first sign-in links, on that host only
+//                           site, its first person's sign-in link, on that host only
 //   client archive <slug>   every key and file it has, so the slug used again
 //                           starts clean, then its DNS record (one this studio
 //                           made) and its host off the site
 //   client access [slug]    how long a new person of the client keeps access
 //                           (the studio's default without a slug)
+//   client list             every client: its host, whether it is added, and
+//                           how many projects it has
 //
 // No link exists until the host proves it: asked over HTTPS for a proof the
 // store holds, it must send back the answer only this studio's gate can give,
-// so a host another server answers never gets one. Nothing asks for the host
+// so a host another server answers never gets one. Studio people open a
+// client from the studio's own host (a handoff), so no Studio link is made here. Nothing asks for the host
 // through this machine's resolver until the zone's own nameservers serve it,
 // so no resolver is left keeping "no such host" for it. A run that stops part way
 // (a record to add, a certificate still coming) leaves the client waiting for
@@ -24,10 +27,10 @@ import { ACCESS, type Client, isAdded, isStudioClient, STUDIO_CLIENT_SLUG } from
 import { REUSE_SECONDS, type Review } from '../core/review/service.ts';
 import { localStudio } from '../server/local.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
-import type { Dns, Ensured, Released } from './lib/dns.ts';
+import { type Ensured, pointHost, type Released, waitServed } from './lib/dns.ts';
 import type { Host } from './lib/host.ts';
 import { openReview, realDeps, recordOf, type StudioDeps } from './lib/studio-deps.ts';
-import { clientHost, findStudio, type Studio } from './lib/studios.ts';
+import { clientHost, findStudio, type Studio, studioHost } from './lib/studios.ts';
 
 /** S9: what a per-host or manual record makes public. */
 const PUBLIC_HOST =
@@ -36,13 +39,13 @@ const PUBLIC_HOST =
 export const spec = {
   name: 'client',
   summary:
-    'Add a client to a studio with its host and first sign-in links, archive one, or set how long its people keep access.',
+    'Add a client to a studio with its host and its first person’s sign-in link, archive one, list them, or set how long its people keep access.',
   positionals: [
     {
       name: 'action',
       required: true,
       description:
-        'add <slug>: the client, its host and its first links. archive <slug>: remove it, its people, projects, comments and files, then its DNS record (only one this studio made) and its host on the site; run it again to finish one that stopped part way. An archived slug or host can be added again two minutes later. access [slug]: read or set (--access) the client’s default access length; without a slug, the studio’s.',
+        'add <slug>: the client, its host and its first person’s link (Studio opens it from studio.<apex>). list: every client, with its host, state and project count. archive <slug>: remove it, its people, projects, comments and files, then its DNS record (only one this studio made) and its host on the site; run it again to finish one that stopped part way. An archived slug or host can be added again two minutes later. access [slug]: read or set (--access) the client’s default access length; without a slug, the studio’s.',
     },
     { name: 'slug', description: 'The client, kebab-case; never studio, www, api or site.' },
   ],
@@ -69,7 +72,7 @@ export const spec = {
     },
   },
   output:
-    'add: { ok, client, host, dns, links: { client, studio? }, notice?, next }. archive: { ok, client, host, domain: removed | absent | wildcard | kept (another client has the host) | unknown, files, dns?: { removed, left, fix? } | { record, fix } }. access: { ok, client?, access, default }',
+    'add: { ok, client, host, dns, links: { client }, notice?, next }. list: { ok, clients: [{ slug, name, host, state: added | waiting | archived, projects }] } (waiting: its add has not finished; archived: its archive has not finished). archive: { ok, client, host, domain: removed | absent | wildcard | kept (another client has the host) | unknown, files, dns?: { removed, left, fix? } | { record, fix } }. access: { ok, client?, access, default }',
 } as const satisfies CommandSpec;
 
 type Flags = Args<typeof spec>['flags'];
@@ -77,6 +80,11 @@ type Flags = Args<typeof spec>['flags'];
 type Ctx = { studio: Studio; review: Review; deps: StudioDeps; flags: Flags; slug: string | undefined };
 
 const actor = () => localStudio('cli', 'CLI');
+
+/** What `client add` says to run again, and how to drop a client being added instead. */
+const SAME_FLAGS = 'run this again with the same flags';
+const dropIt = (studio: Studio, slug: string) =>
+  `To drop it instead: design-hub client archive ${slug} --studio ${studio.config.slug}.`;
 
 function needSlug(action: string, slug: string | undefined): string {
   if (!slug) throw new CliError(`Name the client: design-hub client ${action} <slug>.`);
@@ -124,64 +132,6 @@ async function free({ review, flags, studio }: Ctx, slug: string, host: string):
 }
 
 /**
- * Points the host at the studio site: its DNS record and, unless the
- * wildcard serves it, its domain on the project (verified). Each step is safe
- * to repeat; one a person must take stops the command with what to do.
- */
-async function serve(host: Host, dns: Dns, name: string): Promise<Ensured> {
-  const ensured = await dns.ensure(name);
-  if (dns.mode !== 'wildcard') {
-    const domain = await host.addDomain(name);
-    if (!domain.verified)
-      throw new CliError(`Vercel asks for proof that the studio may use ${name}.`, {
-        records: domain.verification.map((v) => `${v.type} ${v.domain} ${v.value}`),
-        fix: 'Add each record at the DNS provider, then run this again with the same flags.',
-      });
-  }
-  return ensured;
-}
-
-/**
- * Holds every request for the host back until its DNS serves it. A resolver
- * asked for a name in the seconds before its record is served keeps "no such
- * host" for the zone's negative-cache time, for this machine and everyone
- * behind it; so the host is first asked only of its zone's own nameservers,
- * which never cache, and this machine's resolver once they all serve it. One
- * that already keeps a miss, from before this command or an earlier run,
- * stops it with what to wait for: the proof is never skipped, and without
- * that resolver it cannot be asked.
- */
-async function served(ctx: Ctx, host: string, ensured: Ensured, stop: string): Promise<void> {
-  const { state, zone, negative } = await ctx.deps.names.served(host, ctx.studio.config.apex);
-  const record = typeof ensured === 'object' ? { record: ensured.record } : {};
-  if (state === 'unreachable')
-    throw new CliError(
-      `This network would not let the command ask the nameservers of ${zone ?? ctx.studio.config.apex} whether ${host} is served; no sign-in link was made.`,
-      {
-        ...record,
-        fix: `Run this again with the same flags on a network that lets DNS through to any server. ${stop}`,
-      },
-    );
-  if (state === 'missing')
-    throw new CliError(`${host} is not served by its DNS yet; no sign-in link was made.`, {
-      ...record,
-      fix:
-        typeof ensured === 'object'
-          ? `Add the record at the DNS provider, then run this again with the same flags. ${stop}`
-          : `A new record can take a minute to be served: run this again with the same flags. ${stop}`,
-    });
-  if (await ctx.deps.names.seen(host)) return;
-  const within = negative ? `up to ${Math.ceil(negative / 60)} minutes` : 'some minutes';
-  throw new CliError(
-    `${host} is set up, and its DNS serves it, but this network does not see it yet; no sign-in link was made.`,
-    {
-      ...(negative ? { wait: negative } : {}),
-      fix: `Nothing is left to set up. This network's resolver keeps an earlier "no such host" for ${within} (the zone's negative-cache time); run this again with the same flags once that has passed. ${stop}`,
-    },
-  );
-}
-
-/**
  * Proves, before any link exists, that the client's host is this studio's
  * site: a new proof in the store, whose answer the host must send back for
  * its ask. Only the gate reading this store has it, so a host that another
@@ -193,8 +143,8 @@ async function prove(ctx: Ctx, host: Host, client: Client, ensured: Ensured): Pr
   const { review } = ctx;
   const scope = { client: client.slug };
   const proof = await review.startProof(scope, actor());
-  const stop = `To drop it instead: design-hub client archive ${client.slug} --studio ${ctx.studio.config.slug}.`;
-  await served(ctx, client.host, ensured, stop);
+  const stop = dropIt(ctx.studio, client.slug);
+  await waitServed(ctx.deps.names, ctx.studio.config.apex, client.host, ensured, { run: SAME_FLAGS, stop });
   if (await host.reaches(client.host, proof)) {
     await review.endProof(scope, actor());
     return;
@@ -208,6 +158,14 @@ async function prove(ctx: Ctx, host: Host, client: Client, ensured: Ensured): Pr
   });
 }
 
+/** Where Studio opens the client: the studio's own host, or, for a studio not deployed since it had one, what sets it up. */
+async function whereStudioOpens(review: Review, { config }: Studio): Promise<string> {
+  const own = studioHost(config.apex);
+  return (await review.studioHostProven(actor()))
+    ? `You open the client from ${own}.`
+    : `You open clients from ${own}, which is not set up yet: run design-hub studio deploy --studio ${config.slug} first.`;
+}
+
 async function add(ctx: Ctx) {
   const { studio, review, deps, flags } = ctx;
   const slug = needSlug('add', ctx.slug);
@@ -218,9 +176,13 @@ async function add(ctx: Ctx) {
   const name = clientHost(slug, config.apex, flags.host);
   const waiting = await free(ctx, slug, name);
   const host = deps.host(studio.dir, config);
-  const dns = await serve(host, deps.dns(studio, host), name);
+  const dns = await pointHost(host, deps.dns(studio, host), name, {
+    run: SAME_FLAGS,
+    stop: dropIt(studio, slug),
+    instead: 'Or add the client with another --host.',
+  });
   // The client goes in before the host is asked anything, so the gate never keeps the host as unknown
-  // (server/hosts.ts) and the links open at once; nobody can sign in until the proof passes.
+  // (server/hosts.ts) and the link opens at once; nobody can sign in until the proof passes.
   const client = waiting ?? (await review.addClient(actor(), { slug, host: name, name: flags.name }));
   // Its files start clean too, now the slug is its own: whatever a share that raced an archive of an
   // earlier client of the slug left. Again on a run that finishes one, in case the last stopped first;
@@ -236,22 +198,18 @@ async function add(ctx: Ctx) {
       team: flags.team ?? flags.name,
       kind: 'client',
     });
-    const studioLink = config.owner ? await review.newStudioLink(actor(), config.owner) : null;
     return {
       client: { slug: client.slug, name: client.name },
       host: client.host,
       dns,
-      links: { client: at(first.token), ...(studioLink ? { studio: at(studioLink.token) } : {}) },
+      links: { client: at(first.token) },
       ...(config.dns.mode === 'wildcard' ? {} : { notice: PUBLIC_HOST }),
-      next: 'Send each person their own link. A link signs in one device on this host, then stops working. One that shows Not found opens within a minute: the site keeps a host’s answer that long.',
+      next: `Send the link to ${flags.person}. It signs in one device on this host, then stops working; one that shows Not found opens within a minute, since the site keeps a host’s answer that long. ${await whereStudioOpens(review, studio)}`,
     };
   } catch (error) {
-    throw new CliError(
-      `Client ${slug} was added, but its first links were not: ${(error as Error).message}`,
-      {
-        fix: `design-hub client archive ${slug} --studio ${config.slug}, then add it again.`,
-      },
-    );
+    throw new CliError(`Client ${slug} was added, but its first link was not: ${(error as Error).message}`, {
+      fix: `design-hub client archive ${slug} --studio ${config.slug}, then add it again.`,
+    });
   }
 }
 
@@ -342,11 +300,32 @@ async function access({ review, flags, slug }: Ctx) {
   };
 }
 
-const ACTIONS: Record<string, (ctx: Ctx) => Promise<Record<string, unknown>>> = { add, archive, access };
+/** What `list` says of a client's state: added, still being added, or archived with its archive not finished. */
+const stateOf = (c: Client) => (c.archivedAt !== null ? 'archived' : isAdded(c) ? 'added' : 'waiting');
+
+async function list({ review }: Ctx) {
+  const clients = await review.listClients(actor());
+  return {
+    clients: clients.map(({ client, projects }) => ({
+      slug: client.slug,
+      name: client.name,
+      host: client.host,
+      state: stateOf(client),
+      projects: projects.length,
+    })),
+  };
+}
+
+const ACTIONS: Record<string, (ctx: Ctx) => Promise<Record<string, unknown>>> = {
+  add,
+  archive,
+  access,
+  list,
+};
 
 export async function run({ positionals: [action, slug], flags }: Args<typeof spec>, deps: StudioDeps) {
   const act = Object.hasOwn(ACTIONS, action) ? ACTIONS[action] : undefined;
-  if (!act) throw new CliError(`Unknown action ${action}.`, { fix: 'add, archive or access' });
+  if (!act) throw new CliError(`Unknown action ${action}.`, { fix: 'add, archive, access or list' });
   const studio = findStudio(deps.home, flags.studio, deps.cwd);
   return act({ studio, review: await openReview(deps, studio), deps, flags, slug });
 }

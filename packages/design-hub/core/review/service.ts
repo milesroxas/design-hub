@@ -35,8 +35,11 @@ import {
   checkTriage,
   checkViewAs,
   DEFAULT_ACCESS,
+  HANDOFF_SECONDS,
+  type Handoff,
   HOST_SECONDS,
   hasAccess,
+  isAdded,
   isProfile,
   isRoot,
   isStudioClient,
@@ -51,6 +54,8 @@ import {
   readComment,
   readProject,
   type Scope,
+  type Site,
+  STUDIO_SITE,
   type Triage,
 } from './model.ts';
 import { type Action, audienceFor, can, inScope, viewOf, visibleTo } from './policy.ts';
@@ -135,6 +140,15 @@ export const NO_PROJECT = 'No such project.';
  */
 type Home = 'studio' | Scope;
 const homeOf = ({ client }: Pick<Person, 'client'>): Home => (client === null ? 'studio' : { client });
+
+/**
+ * What a host the gate answers runs in: one client's scope, or the studio's
+ * own host (STUDIO_SITE), where only Studio people sign in.
+ */
+export type HostScope = Scope | typeof STUDIO_SITE;
+/** Whether a person may be signed in where `at` is: in the client's scope, or Studio on the studio's host. */
+const reaches = (p: Person, at: HostScope) =>
+  at === STUDIO_SITE ? p.kind === 'studio' && p.client === null : inScope(p, at);
 
 /** A person and a new one-time link's token for them. */
 type Issued = { person: Person; token: string };
@@ -289,11 +303,16 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
 
   type Found = { home: Home; hash: string; link: Link };
 
-  /** The link a token names in the scope's client or the studio, or null for a malformed or unknown token. */
-  async function findLink(scope: Scope, token: string): Promise<Found | null> {
+  /**
+   * The link a token names where `at` reaches: a client's scope finds its
+   * own client's links and the studio's; the studio's own host only the
+   * studio's. Null for a malformed or unknown token.
+   */
+  async function findLink(at: HostScope, token: string): Promise<Found | null> {
     if (!LINK_TOKEN.test(token)) return null;
     const hash = await linkKey(token);
-    for (const home of [scope, 'studio'] as const) {
+    const homes: Home[] = at === STUDIO_SITE ? ['studio'] : [at, 'studio'];
+    for (const home of homes) {
       const link = parse<Link>(await kv.hget(keyOf(home, 'links'), hash));
       if (link) return { home, hash, link };
     }
@@ -301,10 +320,10 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
   }
 
   /** The person a current link signs in, while they may sign in here. */
-  async function linkPerson(scope: Scope, { home, link }: Found): Promise<Person | null> {
+  async function linkPerson(at: HostScope, { home, link }: Found): Promise<Person | null> {
     if (link.expiresAt <= now()) return null;
     const p = await personAt(home, link.person);
-    return active(p) && inScope(p, scope) ? p : null;
+    return active(p) && reaches(p, at) ? p : null;
   }
 
   async function studioDefault(): Promise<Access> {
@@ -499,6 +518,37 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
   };
   const saveProject = (p: Project) =>
     kv.hset(keyOf({ client: p.client }, 'projects'), p.slug, JSON.stringify(p));
+  /** Every well-formed project of a client, by name, built or not. */
+  const projectsOf = async (client: string): Promise<Project[]> =>
+    Object.values(await kv.hgetall(keyOf({ client }, 'projects')))
+      .map(readProject)
+      .filter((p): p is Project => p?.client === client)
+      .sort((a, b) => a.name.localeCompare(b.name) || a.slug.localeCompare(b.slug));
+
+  /**
+   * What a host serves: null for a host no client has, an archived client,
+   * or records that disagree, so an unknown host is never a scope; the
+   * studio's own host when its entry names it (setStudioHost).
+   */
+  async function siteOfHost(host: string): Promise<Site> {
+    const name = hostName(host);
+    if (!name) return null;
+    const slug = await kv.hget(keyOf('studio', 'hosts'), name);
+    if (slug === STUDIO_SITE) return STUDIO_SITE;
+    const c = isClientSlug(slug) ? await clientAt(slug) : null;
+    return c && c.host === name && c.archivedAt === null ? c : null;
+  }
+
+  /** A stored handoff that is still good, or null for one past its time or not well formed. */
+  function readHandoff(json: string | null): Handoff | null {
+    const h = safeParse(json) as Partial<Handoff> | null;
+    if (!h || typeof h.person !== 'string' || typeof h.expiresAt !== 'string' || h.expiresAt <= now())
+      return null;
+    const project = h.project ?? null;
+    return project === null || isProjectSlug(project)
+      ? { person: h.person, project, expiresAt: h.expiresAt }
+      : null;
+  }
 
   return {
     person,
@@ -509,11 +559,149 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
      * records that disagree, so an unknown host is never a scope.
      */
     async clientOfHost(host: string): Promise<Client | null> {
-      const name = hostName(host);
-      if (!name) return null;
-      const slug = await kv.hget(keyOf('studio', 'hosts'), name);
-      const c = isClientSlug(slug) ? await clientAt(slug) : null;
-      return c && c.host === name && c.archivedAt === null ? c : null;
+      const site = await siteOfHost(host);
+      return site === STUDIO_SITE ? null : site;
+    },
+
+    /**
+     * What a host serves, asked by the gate and the studio's functions with
+     * no actor: a client (as clientOfHost), the studio's own host, or null.
+     */
+    siteOfHost,
+
+    /**
+     * Whether the studio's own host has answered its proof (endStudioProof):
+     * from then on commands leave it be, and its owner has had a link there.
+     * Studio only.
+     */
+    async studioHostProven(actor: Person | null): Promise<boolean> {
+      allowStudio(actor);
+      return (await kv.hget(keyOf('studio', 'settings'), 'hostProvenAt')) !== null;
+    },
+
+    /**
+     * A new proof for the studio's own host, in place of any before it, as
+     * startProof is for a client's: only the gate reading this store answers
+     * its ask there. Studio only.
+     */
+    async startStudioProof(actor: Person | null): Promise<{ ask: string; answer: string }> {
+      allowStudio(actor);
+      const ask = base64url(deps.random(32));
+      const answer = base64url(deps.random(32));
+      const key = keyOf('studio', 'proof');
+      await kv.del(key);
+      await kv.hset(key, await linkKey(ask), answer);
+      return { ask, answer };
+    },
+
+    /** Ends the studio host's proof once it answered, marking the host proven; the mark goes on first. Studio only. */
+    async endStudioProof(actor: Person | null): Promise<void> {
+      allowStudio(actor);
+      await kv.hsetnx(keyOf('studio', 'settings'), 'hostProvenAt', now());
+      await kv.del(keyOf('studio', 'proof'));
+    },
+
+    /** The answer to the studio host's proof, asked by the gate on that host with no actor: null for any other ask. */
+    async studioProofAnswer(ask: string): Promise<string | null> {
+      if (typeof ask !== 'string' || !LINK_TOKEN.test(ask)) return null;
+      return kv.hget(keyOf('studio', 'proof'), await linkKey(ask));
+    },
+
+    /**
+     * Makes `host` the studio's own host (`studio.<apex>`), where Studio
+     * signs in and sees every client. Refused for a host a client has, or
+     * one that is not a host name. Safe to run again. Studio only.
+     */
+    async setStudioHost(actor: Person | null, host: string): Promise<'added' | 'kept'> {
+      allowStudio(actor);
+      if (hostName(host) !== host)
+        throw new ReviewError('invalid', 'Some fields are not valid.', ['host: a host name in lower case']);
+      const hosts = keyOf('studio', 'hosts');
+      if (await kv.hsetnx(hosts, host, STUDIO_SITE)) return 'added';
+      if ((await kv.hget(hosts, host)) === STUDIO_SITE) return 'kept';
+      throw new ReviewError('invalid', 'That host already serves a client.', ['host: the studio’s own']);
+    },
+
+    /**
+     * Every client record the studio has, by name, each with all its
+     * projects by name, archived ones too (an archive that stopped part way).
+     * The studio's own view, for its hub and `client list`. Studio only.
+     */
+    async listClients(actor: Person | null): Promise<{ client: Client; projects: Project[] }[]> {
+      allowStudio(actor);
+      const records = Object.entries(await kv.hgetall(keyOf('studio', 'clients')))
+        .map(([slug, json]) => ({ slug, c: readClient(json) }))
+        .filter((r): r is { slug: string; c: Client } => r.c?.slug === r.slug)
+        .map((r) => r.c)
+        .sort((a, b) => a.name.localeCompare(b.name) || a.slug.localeCompare(b.slug));
+      return Promise.all(
+        records.map(async (client) => ({ client, projects: await projectsOf(client.slug) })),
+      );
+    },
+
+    /**
+     * A handoff: the actor, a Studio person signed in on the studio's host,
+     * opens one client's hub, or one of its projects with a build, on the
+     * client's host. Answers the host from the client's record and a new
+     * token, which the host claims once within HANDOFF_SECONDS (claimHandoff).
+     * A client archived, gone or still being added (no provenAt), a project
+     * it does not have or has not built, and a host that is no host name are
+     * all not found. The store keeps the token as its hash. Studio only.
+     */
+    async startHandoff(
+      actor: Person | null,
+      input: { client: unknown; project: unknown },
+    ): Promise<{ host: string; token: string }> {
+      allowStudio(actor);
+      const c = isStudioClient(input.client) ? await clientAt(input.client) : null;
+      if (!c || c.archivedAt !== null || !isAdded(c) || hostName(c.host) !== c.host)
+        throw new ReviewError('not_found', NO_CLIENT);
+      const project = input.project ?? null;
+      if (project !== null) {
+        const p = isProjectSlug(project) ? await projectAt({ client: c.slug, project }) : null;
+        if (!p?.build) throw new ReviewError('not_found', NO_PROJECT);
+      }
+      const key = keyOf({ client: c.slug }, 'handoffs');
+      // Handoffs nobody claimed go as new ones are made, so the record never grows past a few.
+      for (const [hash, json] of Object.entries(await kv.hgetall(key)))
+        if (!readHandoff(json)) await kv.hdel(key, hash);
+      const token = base64url(deps.random(32));
+      const handoff: Handoff = {
+        person: actor.id,
+        project: project as string | null,
+        expiresAt: new Date(deps.now().getTime() + HANDOFF_SECONDS * 1000).toISOString(),
+      };
+      await kv.hset(key, await linkKey(token), JSON.stringify(handoff));
+      return { host: c.host, token };
+    },
+
+    /**
+     * Claims a handoff on the scope's client's host, asked by the gate with
+     * no actor: the Studio person it was made for and the project to open
+     * (null for the client's hub), or null. Only a handoff made for this
+     * client is found; one past HANDOFF_SECONDS, one for a client no longer
+     * added, or a person who may no longer sign in is null. The delete is
+     * the claim, as useLink's, so of two requests with one token only one
+     * gets a person; every check comes before it.
+     */
+    async claimHandoff(
+      scope: Scope,
+      token: string,
+    ): Promise<{ person: Person; project: string | null } | null> {
+      if (!isStudioClient(scope.client) || typeof token !== 'string' || !LINK_TOKEN.test(token)) return null;
+      const key = keyOf({ client: scope.client }, 'handoffs');
+      const hash = await linkKey(token);
+      const handoff = readHandoff(await kv.hget(key, hash));
+      if (!handoff) return null;
+      const { project } = handoff;
+      const c = await clientAt(scope.client);
+      if (!c || c.archivedAt !== null || !isAdded(c)) return null;
+      const p = await personAt('studio', handoff.person);
+      if (!active(p)) return null;
+      if ((await kv.hdel(key, hash)) !== 1) return null;
+      // A revoke or sign out everywhere can land between the check and the claim: read again.
+      const after = await personAt('studio', p.id);
+      return active(after) && after.epoch === p.epoch ? { person: after, project } : null;
     },
 
     /** One project of the scope's client, asked with no actor: null when the client has none by that name. */
@@ -522,11 +710,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     /** Every project of the scope's client that has a build to open, by name. */
     async listProjects(scope: Scope, actor: Person | null): Promise<Project[]> {
       await allow(scope, actor, 'read', NO_PROJECT);
-      const stored = Object.values(await kv.hgetall(keyOf({ client: scope.client }, 'projects')));
-      return stored
-        .map(readProject)
-        .filter((p): p is Project => p?.client === scope.client && p.build !== null)
-        .sort((a, b) => a.name.localeCompare(b.name) || a.slug.localeCompare(b.slug));
+      return (await projectsOf(scope.client)).filter((p) => p.build !== null);
     },
 
     /**
@@ -784,10 +968,10 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
         if (isBuildId(build) && build !== live) await kv.hdel(keyOf(scope, 'builds'), build);
     },
 
-    /** The person a signed session names, if they still may sign in with it, here. */
-    async sessionPerson(scope: Scope, id: string, epoch: number): Promise<Person | null> {
-      const p = await person(scope, id);
-      return active(p) && p.epoch === epoch && inScope(p, scope) ? p : null;
+    /** The person a signed session names, if they still may sign in with it, here: in a client's scope, or Studio on the studio's host. */
+    async sessionPerson(at: HostScope, id: string, epoch: number): Promise<Person | null> {
+      const p = at === STUDIO_SITE ? await personAt('studio', id) : await person(at, id);
+      return active(p) && p.epoch === epoch && reaches(p, at) ? p : null;
     },
 
     /** The scope's Clients and every Studio person. */
@@ -897,7 +1081,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       return newStudioPerson(input);
     },
 
-    /** Another one-time link for a Studio person: it signs in one device, on whichever client host it is opened. Studio only. */
+    /** Another one-time link for a Studio person: it signs in one device, on the studio's host or whichever client host it is opened. Studio only. */
     async newStudioLink(actor: Person | null, id: string): Promise<Issued> {
       allowStudio(actor);
       const p = await personAt('studio', id);
@@ -920,9 +1104,9 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     },
 
     /** Who a link signs in here, without using it: mail and chat previews open links too. */
-    async peekLink(scope: Scope, token: string): Promise<Person | null> {
-      const found = await findLink(scope, token);
-      return found ? linkPerson(scope, found) : null;
+    async peekLink(at: HostScope, token: string): Promise<Person | null> {
+      const found = await findLink(at, token);
+      return found ? linkPerson(at, found) : null;
     },
 
     /**
@@ -930,12 +1114,13 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
      * two requests with one token, only the one whose delete removed the link
      * gets a person, so a link signs in one device at most. Who it signs in is
      * read and checked first, so the delete is the last store call. Only a
-     * link of the scope's client, or a Studio person's, is found at all.
+     * link of the scope's client, or a Studio person's, is found at all; on
+     * the studio's own host, only a Studio person's.
      */
-    async useLink(scope: Scope, token: string): Promise<Person | null> {
-      const found = await findLink(scope, token);
+    async useLink(at: HostScope, token: string): Promise<Person | null> {
+      const found = await findLink(at, token);
       // Every read and check comes before the delete, so a store failure before it leaves the link usable.
-      const p = found && (await linkPerson(scope, found));
+      const p = found && (await linkPerson(at, found));
       if (!found || !p) return null;
       if ((await kv.hdel(keyOf(found.home, 'links'), found.hash)) !== 1) return null;
       // A revoke or sign out everywhere can land between the check and the claim, before its

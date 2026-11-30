@@ -40,6 +40,17 @@ export const DEFAULT_ACCESS: Access = '3m';
  * archiving a client, or adding one, takes effect on every instance within it.
  */
 export const HOST_SECONDS = 60;
+/** How long a handoff lasts: Studio opens a client from the studio's host, and the client's host claims it within this. */
+export const HANDOFF_SECONDS = 60;
+
+/**
+ * The studio's own host (`studio.<apex>`): its entry in the store's `hosts`,
+ * in place of a client's slug, and the client a session on it is signed to.
+ * Never a client's slug (RESERVED_CLIENTS), so no client host is ever it.
+ */
+export const STUDIO_SITE = 'studio';
+/** What a studio site's host serves: one client, the studio's own host, or nothing. */
+export type Site = Client | typeof STUDIO_SITE | null;
 
 const ACCESS_MONTHS: Record<Exclude<Access, 'open'>, number> = { '3m': 3, '6m': 6 };
 
@@ -139,6 +150,15 @@ export type Project = { slug: string; client: string; name: string; build: strin
 
 /** A one-time sign-in link, stored under the hash of its token and deleted when used. */
 export type Link = { person: string; expiresAt: string };
+
+/**
+ * A handoff: a Studio person, signed in on the studio's host, opening one
+ * client's hub (or one of its projects) on that client's host. Stored with
+ * the client under the hash of its token, deleted when its host claims it,
+ * good for HANDOFF_SECONDS. `project` is a project of the client with a
+ * build when it was made, or null for the client's hub.
+ */
+export type Handoff = { person: string; project: string | null; expiresAt: string };
 
 /** A comment's author as it was when they wrote it, so a revoked person's comments still read. */
 export type Author = Pick<Person, 'id' | 'name' | 'team'>;

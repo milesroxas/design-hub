@@ -22,7 +22,7 @@ const flags = (given: Partial<Flags>): Flags =>
   ]) as Flags;
 const tmp = (name: string) => realpathSync(mkdtempSync(join(tmpdir(), `${name}-`)));
 
-/** A studio made with `studio create` on the fakes, its DNS on `provider`; the deploy's calls are cleared. */
+/** A studio made with `studio create` on the fakes, its DNS on `provider`; the deploy's calls, and the studio host's record, are cleared. */
 async function aStudio(provider: 'vercel' | 'cloudflare' | 'manual' = 'vercel') {
   const f = fakeDeps(tmp('home'));
   const dir = join(tmp('parent'), 'north');
@@ -48,6 +48,7 @@ async function aStudio(provider: 'vercel' | 'cloudflare' | 'manual' = 'vercel') 
     f.deps,
   );
   f.fake.calls.length = 0;
+  f.ensured.length = 0;
   const add = (slug: string, given: Partial<Flags> = {}) =>
     client(
       {
@@ -173,7 +174,8 @@ test('client add on manual DNS: the record and no link before it exists; run aga
   probe.answer = site;
   const out = (await s.add('acme')) as Record<string, any>;
   assert.deepEqual(out.dns, { record: 'CNAME acme.example.com abc123.vercel-dns-016.com' });
-  for (const link of [out.links.client, out.links.studio]) {
+  assert.deepEqual(Object.keys(out.links), ['client']);
+  for (const link of [out.links.client]) {
     assert.match(link, /^https:\/\/acme\.example\.com\/invite\//);
     assert.equal((await site(link)).status, 200, `opens at once: ${link}`);
     assert.equal((await site(link, { method: 'POST' })).status, 303, link);
@@ -189,7 +191,7 @@ test('client add on a wildcard: the links open at once on the site that proved t
   const site = fakeSite(s.review);
   probe.answer = site;
   const out = (await s.add('acme')) as Record<string, any>;
-  for (const link of [out.links.client, out.links.studio]) {
+  for (const link of [out.links.client]) {
     assert.equal((await site(link)).status, 200, `opens at once: ${link}`);
     assert.equal((await site(link, { method: 'POST' })).status, 303, link);
     assert.equal((await site(link, { method: 'POST' })).status, 404, link);
@@ -198,12 +200,16 @@ test('client add on a wildcard: the links open at once on the site that proved t
   assert.ok(probe.asked.every((u) => !u.includes('/invite/')));
 });
 
-test('client add on a wildcard studio: links on the client’s own host only, each signing in once', async () => {
+test('client add on a wildcard studio: the client person’s link on the client’s own host only, signing in once, and none for Studio', async () => {
   const s = await aStudio('vercel');
+  const studioLinks = await s.kv.hgetall(keyOf('studio', 'links'));
   const out = (await s.add('acme')) as Record<string, any>;
   assert.equal(out.host, 'acme.example.com');
+  assert.deepEqual(Object.keys(out.links), ['client']);
   assert.match(out.links.client, /^https:\/\/acme\.example\.com\/invite\/[\w-]{43}$/);
-  assert.match(out.links.studio, /^https:\/\/acme\.example\.com\/invite\/[\w-]{43}$/);
+  // Studio opens the client from the studio's own host: no Studio link was made here.
+  assert.deepEqual(await s.kv.hgetall(keyOf('studio', 'links')), studioLinks);
+  assert.match(out.next, /studio\.example\.com/);
   assert.equal(out.notice, undefined);
   // The wildcard serves the host: no record and no domain, only the host's proof before any link.
   assert.deepEqual(s.fake.calls, [
@@ -216,14 +222,10 @@ test('client add on a wildcard studio: links on the client’s own host only, ea
   const person = await s.review.useLink(acme, tokenOf(out.links.client));
   assert.equal(person?.name, 'Rae Example');
   assert.equal(person?.client, 'acme');
-  assert.equal((await s.review.useLink(acme, tokenOf(out.links.studio)))?.id, s.owner);
-  const used = await Promise.all(
-    [out.links.client, out.links.studio].map((link) => s.review.useLink(acme, tokenOf(link))),
-  );
-  assert.deepEqual(used, [null, null]);
-  // A second client's links take nothing from the first's.
+  assert.equal(await s.review.useLink(acme, tokenOf(out.links.client)), null);
+  // A second client's link takes nothing from the first's.
   const bravo = (await s.add('bravo', { name: 'Bravo', team: 'Bravo' })) as Record<string, any>;
-  assert.equal((await s.review.useLink({ client: 'bravo' }, tokenOf(bravo.links.studio)))?.id, s.owner);
+  assert.equal((await s.review.useLink({ client: 'bravo' }, tokenOf(bravo.links.client)))?.client, 'bravo');
   assert.equal(await s.review.useLink({ client: 'bravo' }, tokenOf(out.links.client)), null);
   assert.equal((await s.review.clientOfHost('acme.example.com'))?.slug, 'acme');
 });
@@ -833,4 +835,41 @@ test('a client command on a database marked as no studio’s, or from a studio w
   });
   assert.deepEqual(s.fake.calls, []);
   assert.equal((await s.review.clientOfHost('acme.example.com'))?.slug, 'acme');
+});
+
+test('client list names every client with its host, its state and how many projects it has; flags only', async () => {
+  const s = await aStudio('cloudflare');
+  const list = () => client({ positionals: ['list'], flags: flags({ studio: 'north' }) }, s.deps);
+  assert.deepEqual(await list(), { clients: [] });
+  await s.add('acme');
+  await s.add('bravo', { name: 'Bravo', team: 'Bravo', host: 'atlas' });
+  const cli = localStudio('cli', 'CLI');
+  await s.review.addProject({ client: 'acme' }, cli, { slug: 'rebrand', name: 'Rebrand' });
+  await s.review.addProject({ client: 'acme' }, cli, { slug: 'launch', name: 'Launch' });
+  // One whose host never answered: it waits to be added.
+  s.dns.served = new Set();
+  await assert.rejects(s.add('carol', { name: 'Carol', team: 'Carol' }), /not served by its DNS yet/);
+  // One whose archive stopped after its keys went: archived, not finished.
+  await s.review.archiveClient({ client: 'bravo' }, cli);
+  assert.deepEqual(await list(), {
+    clients: [
+      { slug: 'acme', name: 'Acme', host: 'acme.example.com', state: 'added', projects: 2 },
+      { slug: 'bravo', name: 'Bravo', host: 'atlas.example.com', state: 'archived', projects: 0 },
+      { slug: 'carol', name: 'Carol', host: 'carol.example.com', state: 'waiting', projects: 0 },
+    ],
+  });
+  assert.match(String(spec.output), /list: \{ ok, clients/);
+});
+
+test('client add names the studio host to open the client from only once it answers; before that, studio deploy first', async () => {
+  const s = await aStudio('vercel');
+  const ready = (await s.add('acme')) as Record<string, string>;
+  assert.match(ready.next, /You open the client from studio\.example\.com\.$/);
+  // A studio made before it had a host of its own, not deployed since.
+  await s.kv.hdel(keyOf('studio', 'settings'), 'hostProvenAt');
+  const older = (await s.add('bravo', { name: 'Bravo', team: 'Bravo' })) as Record<string, string>;
+  assert.match(
+    older.next,
+    /studio\.example\.com, which is not set up yet: run design-hub studio deploy --studio north first\.$/,
+  );
 });

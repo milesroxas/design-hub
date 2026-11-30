@@ -15,7 +15,7 @@
 
 import { base64url } from '../core/bytes.ts';
 import { SLUG } from '../core/feature.ts';
-import { PERSON_KINDS, type PersonKind } from '../core/review/model.ts';
+import { PERSON_KINDS, type PersonKind, STUDIO_SITE } from '../core/review/model.ts';
 
 export const PERSON_COOKIE = '__Host-hub_person';
 const MAX_SESSION_SECONDS = 60 * 60 * 24 * 400;
@@ -37,6 +37,14 @@ export type Gate = { secret: string; site: string; client: string | 'studio'; si
 
 /** What the studio's env gives every gate: the secret and the store it signs to. The host gives the rest. */
 export type GateKeys = Pick<Gate, 'secret' | 'site'>;
+
+/**
+ * The gate on the studio's own host (`studio.<apex>`): its tokens are signed
+ * to `studio`, which no client's slug is, so none verifies on a client's
+ * host and no client's verifies here. The studio's host is never archived
+ * and added again, so it has no `since` to tell two apart.
+ */
+export const studioGate = (keys: GateKeys): Gate => ({ ...keys, client: STUDIO_SITE, since: '' });
 
 /** The gate's keys, or null when GATE_SECRET is missing or short (the gate then fails closed). */
 export function readGate(env: Record<string, string | undefined>): GateKeys | null {

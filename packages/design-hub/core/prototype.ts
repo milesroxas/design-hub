@@ -110,6 +110,14 @@ const GATE_ASSETS: readonly string[] = [GATE_FONT, '/favicon.svg'];
 export const PROOF_PATH = /^\/_gate\/proof\/([\w-]{20,100})$/;
 export const proofPath = (ask: string) => `/_gate/proof/${ask}`;
 /**
+ * A handoff's claim, on a client's host: the studio's host sends a Studio
+ * person here with a one-time token, and the gate signs them in on this host.
+ */
+const HANDOFF_PATH = /^\/_gate\/handoff\/([\w-]{20,100})$/;
+export const handoffPath = (token: string) => `/_gate/handoff/${token}`;
+/** Where the studio hub asks for a handoff, on the studio's own host: a POST of the client and the project. */
+export const HANDOFF_START = '/_gate/handoff';
+/**
  * The studio site's functions, at a client host's root: the review API, and
  * the files function the gate rewrites a project's files to. The gate passes
  * them to anyone signed in; each checks the request again itself.
@@ -121,6 +129,7 @@ const FUNCTIONS: readonly string[] = ['review', 'files'];
  *
  * - `none`: nothing; the gate's plain 404, whoever asks.
  * - `link`: `/invite/<token>`, at the host root only.
+ * - `handoff`: `/_gate/handoff/<token>`, a handoff's claim, at the host root only.
  * - `asset`: the gate's font and the favicon, served before sign-in.
  * - `hub`: the client's hub page and its own files (`/`, `/index.html`, `/assets/…`, `/_gate/…`).
  * - `api`: a function at the root (`project` null), or a project's review API, `/<project>/api/review`.
@@ -130,6 +139,7 @@ const FUNCTIONS: readonly string[] = ['review', 'files'];
 export type Where =
   | { kind: 'none' }
   | { kind: 'link'; token: string }
+  | { kind: 'handoff'; token: string }
   | { kind: 'asset' }
   | { kind: 'hub' }
   | { kind: 'api'; project: string | null }
@@ -155,6 +165,8 @@ function projectRoute(project: string, rest: string[]): Where {
 function where(pathname: string): Where {
   const linked = pathname.match(LINK_PATH);
   if (linked) return { kind: 'link', token: linked[1] };
+  const handoff = pathname.match(HANDOFF_PATH);
+  if (handoff) return { kind: 'handoff', token: handoff[1] };
   if (GATE_ASSETS.includes(pathname)) return { kind: 'asset' };
   const parts = segments(pathname);
   if (!parts) return { kind: 'none' };
@@ -165,6 +177,53 @@ function where(pathname: string): Where {
       ? { kind: 'api', project: null }
       : { kind: 'none' };
   return isProjectSlug(first) ? projectRoute(first, rest) : { kind: 'none' };
+}
+
+/**
+ * The studio hub's own files, which the studio site's build puts beside the
+ * client hub (studioConfig in vite/plugin.ts): its page, and its bundle under
+ * one folder. Neither is a path a client's host answers: `_studio` and
+ * `studio.html` are no project slug, so routeOf sends both nowhere.
+ */
+export const STUDIO_DIR = '_studio';
+export const STUDIO_PAGE = '/studio.html';
+
+/**
+ * Where a request on the studio's own host (`studio.<apex>`) goes. Only
+ * Studio signs in here, and nothing of a client's host is answered:
+ *
+ * - `none`: nothing; the gate's plain 404.
+ * - `link`: `/invite/<token>`, a Studio person's link.
+ * - `asset`: the gate's font and the favicon, served before sign-in.
+ * - `page`: `/`, the studio hub.
+ * - `file`: the studio hub's bundle, below `/_studio/`.
+ * - `api`: `/api/review`, where the studio hub reads every client.
+ * - `handoff`: `/_gate/handoff`, where the studio hub asks to open a client.
+ * - `proof`: `/_gate/proof/<ask>`, the host proof `studio create` and
+ *   `studio deploy` ask the studio's own host for, as `client add` asks a client's.
+ */
+export type StudioWhere =
+  | { kind: 'none' }
+  | { kind: 'link'; token: string }
+  | { kind: 'asset' }
+  | { kind: 'page' }
+  | { kind: 'file' }
+  | { kind: 'api' }
+  | { kind: 'handoff' }
+  | { kind: 'proof'; ask: string };
+
+/** The one place a request's path on the studio's own host is read. It fails closed, as routeOf does. */
+export function studioRouteOf(pathname: string): StudioWhere {
+  const linked = pathname.match(LINK_PATH);
+  if (linked) return { kind: 'link', token: linked[1] };
+  if (GATE_ASSETS.includes(pathname)) return { kind: 'asset' };
+  if (pathname === '/') return { kind: 'page' };
+  if (pathname === '/api/review') return { kind: 'api' };
+  if (pathname === HANDOFF_START) return { kind: 'handoff' };
+  const proof = pathname.match(PROOF_PATH);
+  if (proof) return { kind: 'proof', ask: proof[1] };
+  const parts = segments(pathname);
+  return parts && parts.length > 1 && parts[0] === STUDIO_DIR ? { kind: 'file' } : { kind: 'none' };
 }
 
 /**

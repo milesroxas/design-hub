@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { build, type InlineConfig, type Plugin, type PluginOption, searchForWorkspaceRoot } from 'vite';
-import { isProjectSlug } from '../core/prototype.ts';
+import { isProjectSlug, STUDIO_DIR, STUDIO_PAGE } from '../core/prototype.ts';
 import { devReview } from '../server/dev.ts';
 import { devPort, readEnv } from '../server/env.ts';
 import { PACKAGE, PACKAGE_KIT, SHELL } from '../server/paths.ts';
@@ -133,8 +133,10 @@ export async function buildHub(options: HubOptions & { outDir?: string }): Promi
 /**
  * A studio site's build (its `build.mjs`): the client hub from
  * `shell/studio/`, the gate's font at the host root where the gate pages ask
- * for it, and the favicon. `root` is the studio folder; it keeps no kit, so
- * `@kit/*` is the package's.
+ * for it, and the favicon; then, beside them, the studio hub
+ * (`shell/studio/studio.html`), its page at STUDIO_PAGE and its bundle
+ * below STUDIO_DIR, which only the studio's own host serves. `root` is the
+ * studio folder; it keeps no kit, so `@kit/*` is the package's.
  */
 export function studioConfig(root: string): InlineConfig {
   return {
@@ -150,6 +152,23 @@ export function studioConfig(root: string): InlineConfig {
   };
 }
 
+/** The studio hub's build, after studioConfig's into the same `dist/`: its own page and bundle, nothing shared with the client hub's. */
+export function studioHubConfig(root: string): InlineConfig {
+  const config = studioConfig(root);
+  return {
+    ...config,
+    publicDir: false,
+    plugins: [react(), kitResolver(join(root, 'kit'), PACKAGE_KIT)],
+    build: {
+      outDir: join(root, 'dist'),
+      emptyOutDir: false,
+      assetsDir: STUDIO_DIR,
+      rollupOptions: { input: join(SHELL, 'studio', STUDIO_PAGE.slice(1)) },
+    },
+  };
+}
+
 export const buildStudio = async (root: string): Promise<void> => {
   await build(studioConfig(root));
+  await build(studioHubConfig(root));
 };

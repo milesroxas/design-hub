@@ -14,6 +14,8 @@
 // gitignored `.env` and is sent only in the Authorization header; no error
 // here repeats it.
 import { CliError } from './cli.ts';
+import type { Host } from './host.ts';
+import type { Names } from './names.ts';
 import type { DnsMode } from './studios.ts';
 
 export type Ensured = 'added' | 'exists' | { record: string };
@@ -25,6 +27,96 @@ export interface Dns {
   ensure(host: string): Promise<Ensured>;
   /** Takes the host's record off, once its client is archived: only one this studio made. */
   release(host: string): Promise<Released>;
+}
+
+/**
+ * How a command that sets up a host says what to do next: `run` is the
+ * command to run again ("run this again with the same flags"), `stop` the
+ * sentence after it, and `instead` what else a person may do about a host
+ * that already has records (`client add` takes another --host).
+ */
+export type Again = { run: string; stop: string; instead?: string };
+
+const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/**
+ * Points a host at the studio site: its DNS record and, unless the wildcard
+ * serves it, its domain on the project (verified). Each step is safe to
+ * repeat, so a run that stopped part way is finished by the next one; one a
+ * person must take stops the command with what to do. A client's host and
+ * the studio's own host are set up the same way.
+ */
+export async function pointHost(host: Host, dns: Dns, name: string, again: Again): Promise<Ensured> {
+  const ensured = await ensureNamed(dns, name, again);
+  if (dns.mode !== 'wildcard') {
+    const domain = await host.addDomain(name);
+    if (!domain.verified)
+      throw new CliError(`Vercel asks for proof that the studio may use ${name}.`, {
+        records: domain.verification.map((v) => `${v.type} ${v.domain} ${v.value}`),
+        fix: `Add each record at the DNS provider, then ${again.run}.`,
+      });
+  }
+  return ensured;
+}
+
+/** The DNS port's ensure, a host already holding records named in the words of the host it is for. */
+async function ensureNamed(dns: Dns, name: string, again: Again): Promise<Ensured> {
+  try {
+    return await dns.ensure(name);
+  } catch (error) {
+    if (!(error instanceof CliError) || error.detail.code !== 'dns_taken') throw error;
+    const { found, target } = error.detail;
+    throw new CliError(
+      `${name} already has DNS records this studio did not make; nothing was changed there.`,
+      {
+        found,
+        fix: `Point ${name} at ${target} with one DNS-only CNAME at Cloudflare, or remove its records, then ${again.run}.${again.instead ? ` ${again.instead}` : ''}`,
+      },
+    );
+  }
+}
+
+/**
+ * Holds every request for the host back until its DNS serves it. A resolver
+ * asked for a name in the seconds before its record is served keeps "no such
+ * host" for the zone's negative-cache time, for this machine and everyone
+ * behind it; so the host is first asked only of its zone's own nameservers,
+ * which never cache, and this machine's resolver once they all serve it. One
+ * that already keeps a miss, from before this command or an earlier run,
+ * stops it with what to wait for: the proof is never skipped, and without
+ * that resolver it cannot be asked.
+ */
+export async function waitServed(
+  names: Names,
+  apex: string,
+  host: string,
+  ensured: Ensured,
+  { run, stop }: Again,
+): Promise<void> {
+  const { state, zone, negative } = await names.served(host, apex);
+  const record = typeof ensured === 'object' ? { record: ensured.record } : {};
+  if (state === 'unreachable')
+    throw new CliError(
+      `This network would not let the command ask the nameservers of ${zone ?? apex} whether ${host} is served; no sign-in link was made.`,
+      { ...record, fix: `${cap(run)} on a network that lets DNS through to any server. ${stop}` },
+    );
+  if (state === 'missing')
+    throw new CliError(`${host} is not served by its DNS yet; no sign-in link was made.`, {
+      ...record,
+      fix:
+        typeof ensured === 'object'
+          ? `Add the record at the DNS provider, then ${run}. ${stop}`
+          : `A new record can take a minute to be served: ${run}. ${stop}`,
+    });
+  if (await names.seen(host)) return;
+  const within = negative ? `up to ${Math.ceil(negative / 60)} minutes` : 'some minutes';
+  throw new CliError(
+    `${host} is set up, and its DNS serves it, but this network does not see it yet; no sign-in link was made.`,
+    {
+      ...(negative ? { wait: negative } : {}),
+      fix: `Nothing is left to set up. This network's resolver keeps an earlier "no such host" for ${within} (the zone's negative-cache time); ${run} once that has passed. ${stop}`,
+    },
+  );
 }
 
 /** Where a host should point, from the host port (Vercel's first-ranked CNAME for it). */
@@ -74,9 +166,12 @@ export function classify(found: DnsRecord[], target: string): 'exists' {
     [target, GENERIC].includes(bare(only.content)) &&
     only.proxied !== true;
   if (ok) return 'exists';
+  // pointHost names the host and what to run again; this says only what is there.
   throw new CliError('The host already has DNS records this studio did not make.', {
+    code: 'dns_taken',
     found: found.map((r) => ({ type: r.type, content: r.content, proxied: r.proxied ?? false })),
-    fix: `Point it at ${target} with one DNS-only CNAME at Cloudflare, or pick another --host.`,
+    target,
+    fix: `Point it at ${target} with one DNS-only CNAME at Cloudflare.`,
   });
 }
 

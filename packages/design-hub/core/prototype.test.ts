@@ -11,6 +11,8 @@ import {
   RESERVED,
   RESERVED_CLIENTS,
   routeOf,
+  STUDIO_PAGE,
+  studioRouteOf,
 } from './prototype.ts';
 
 test('a prototype or project slug is kebab-case and never a first segment the gate answers', () => {
@@ -197,4 +199,54 @@ test('anything else on a studio host goes nowhere: odd paths, the reserved names
   assert.equal((route('/rebrand/_P/plan/x.js') as { prototype: string }).prototype, '');
   for (const host of ['', 'localhost', 'a b'])
     assert.deepEqual(routeOf(host, '/rebrand/'), { host: '', kind: 'none' }, host);
+});
+
+test('a handoff’s claim is one path at a client host’s root; anything near it is a hub path or nothing', () => {
+  const token = 'h'.repeat(43);
+  assert.deepEqual(routeOf('acme.example.com', `/_gate/handoff/${token}`), {
+    host: 'acme.example.com',
+    kind: 'handoff',
+    token,
+  });
+  for (const path of [
+    `/_gate/handoff/${token}/`,
+    '/_gate/handoff/short',
+    '/_gate/handoff',
+    `/rebrand/_gate/handoff/${token}`,
+  ])
+    assert.notEqual(routeOf('acme.example.com', path).kind, 'handoff', path);
+});
+
+test('on the studio’s own host only its hub, its bundle, its API, a link, the gate’s assets and the handoff go anywhere', () => {
+  const token = 'l'.repeat(43);
+  const cases: [string, string][] = [
+    ['/', 'page'],
+    [`/invite/${token}`, 'link'],
+    ['/_gate/geist.woff2', 'asset'],
+    ['/favicon.svg', 'asset'],
+    ['/_studio/studio-abc.js', 'file'],
+    ['/_studio/geist-latin.woff2', 'file'],
+    ['/api/review', 'api'],
+    ['/_gate/handoff', 'handoff'],
+    [`/_gate/proof/${token}`, 'proof'],
+  ];
+  for (const [path, kind] of cases) assert.equal(studioRouteOf(path).kind, kind, path);
+  for (const path of [
+    STUDIO_PAGE,
+    '/index.html',
+    '/assets/index.js',
+    '/rebrand/',
+    '/api/files',
+    '/api/review/',
+    '/_studio',
+    '/_studio/',
+    '/_studio/.%09./x',
+    '/_studio/%2e%2e/x',
+    '/_gate/proof/x',
+    `/_gate/handoff/${token}`,
+  ])
+    assert.equal(studioRouteOf(path).kind, 'none', path);
+  // A client host never reaches the studio hub's files.
+  for (const path of [STUDIO_PAGE, '/_studio/studio-abc.js'])
+    assert.equal(routeOf('acme.example.com', path).kind, 'none', path);
 });

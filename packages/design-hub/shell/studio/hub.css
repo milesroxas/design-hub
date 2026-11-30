@@ -1,5 +1,6 @@
-/* The client hub: one column of project rows in the index's measure and
-   rhythm (shell.css, The index), on the hub's neutral system look. A studio
+/* The client hub and the studio hub: one column of project rows in the
+   index's measure and rhythm (shell.css, The index), on the hub's neutral
+   system look. The studio hub groups the rows under a head per client. A studio
    site has no tokens.css, so the few motion values the hub and kit/ui read
    are set here, the same as the template's. */
 :root {
@@ -27,10 +28,10 @@ body { background: var(--bg-primary); }
 .hub-name { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .hub-arrow { color: var(--fg-quaternary); transition: color var(--dur-hover) var(--ease-hover), translate var(--dur-hover) var(--ease-out); }
 @media (hover: hover) and (pointer: fine) {
-  .hub-row:hover { background: var(--bg-primary_hover); }
+  .hub-row:not(.is-static):hover { background: var(--bg-primary_hover); }
   .hub-row:hover .hub-arrow { color: var(--fg-secondary); translate: 2px 0; }
 }
-.hub-row:active { transform: scale(0.97); transition-duration: var(--dur-hover), var(--dur-press-in); }
+.hub-row:not(.is-static):active { transform: scale(0.97); transition-duration: var(--dur-hover), var(--dur-press-in); }
 
 /* Two rows' worth while the list loads, so the page keeps its shape. Tertiary, so it reads on the page in both modes. */
 .hub-skeleton { height: 56px; border-radius: var(--radius-md); background: var(--bg-tertiary); }
@@ -44,5 +45,30 @@ body { background: var(--bg-primary); }
 
 .hub-foot { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--border-secondary); color: var(--text-tertiary); }
 
-:root[data-motion="reduce"] .hub-row:active { transform: none; }
+:root[data-motion="reduce"] .hub-row:not(.is-static):active { transform: none; }
 :root[data-motion="reduce"] .hub-row:hover .hub-arrow { translate: none; }
+
+/* The studio hub: a section per client, its name and address beside its
+   Open, then its projects as the client hub's rows. A row whose project has
+   no build stays still: nothing to open. */
+.studio-clients { display: flex; flex-direction: column; gap: 40px; }
+.studio-client { display: flex; flex-direction: column; gap: 8px; }
+.studio-client-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; padding-inline: 12px; }
+.studio-client-name { display: flex; flex-direction: column; min-width: 0; }
+.studio-client-name h2 { font-size: 16px; line-height: 24px; font-weight: 600; overflow-wrap: anywhere; text-wrap: balance; }
+.studio-host, .studio-slug { font-family: var(--sys-font-mono); font-size: 12px; line-height: 18px; color: var(--text-tertiary); overflow-wrap: anywhere; }
+.studio-client-head .badge { flex-shrink: 0; }
+.studio-open { margin: 0; flex-shrink: 0; }
+.studio-open .hub-row { width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+.studio-project { display: flex; flex-direction: column; min-width: 0; }
+.studio-none { color: var(--text-tertiary); white-space: nowrap; }
+.studio-client > .studio-none { padding-inline: 12px; white-space: normal; }
+/* Open hub is the 38px secondary button; it reaches 44px to the touch, as the empty state's does. */
+.studio-client-head .btn { position: relative; }
+.studio-client-head .btn::before { content: ''; position: absolute; inset: -3px 0; }
+/* The project row is a button: its name is "Open <project>", and the base focus ring sits inside its corners. */
+.studio-open .hub-row:focus-visible { box-shadow: var(--focus-ring); }
+/* While the list loads: one client's head and two rows at their filled sizes. */
+.studio-skeleton-name { width: 160px; height: 42px; border-radius: var(--radius-sm); background: var(--bg-tertiary); }
+.studio-skeleton-open { width: 90px; height: 38px; border-radius: var(--radius-sm); background: var(--bg-tertiary); }
+.studio-skeleton-row { height: 62px; }

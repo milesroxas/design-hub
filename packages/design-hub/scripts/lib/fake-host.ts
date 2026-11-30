@@ -8,6 +8,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { memoryFiles } from '../../core/files.ts';
 import { LINK_PATH, PROOF_PATH } from '../../core/prototype.ts';
+import { STUDIO_SITE } from '../../core/review/model.ts';
 import { createReview, type Review } from '../../core/review/service.ts';
 import { memoryKV } from '../../core/review/store.ts';
 import { hostCache } from '../../server/hosts.ts';
@@ -151,7 +152,7 @@ export function fakeSite(review: Review): typeof fetch {
     const request = new Request(input, init);
     const url = new URL(request.url);
     const client = await hosts(url.hostname, (h) => review.clientOfHost(h));
-    if (!client) return text(404, 'Not found.');
+    if (!client || client === STUDIO_SITE) return text(404, 'Not found.');
     const scope = { client: client.slug };
     const proof = url.pathname.match(PROOF_PATH);
     const answer = proof && request.method === 'GET' ? await review.proofAnswer(scope, proof[1]) : null;
@@ -179,10 +180,11 @@ export function fakeDeps(home: string, cwd = home) {
   const clock = { at: Date.now() };
   const review = createReview(kv, { now: () => new Date(clock.at) });
   const files = memoryFiles();
-  // The gate's answer: the host's client, then the proof's answer in its scope.
+  // The gate's answer: the studio's own host's proof there, else the host's client, then the proof's answer in its scope.
   fake.gate = async (host, ask) => {
-    const client = await review.clientOfHost(host);
-    return client ? review.proofAnswer({ client: client.slug }, ask) : null;
+    const site = await review.siteOfHost(host);
+    if (site === STUDIO_SITE) return review.studioProofAnswer(ask);
+    return site ? review.proofAnswer({ client: site.slug }, ask) : null;
   };
   const ensured: string[] = [];
   const released: string[] = [];

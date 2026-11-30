@@ -8,8 +8,11 @@
 //   POST /invite/<token>   uses the link up, sets the person's signed cookie
 //                          (server/session.ts) and goes to the client's hub
 //
-// A used, expired or unknown link is 404. Every other path needs the cookie,
-// signed to the host's client. It carries when the store last said yes;
+// A used, expired or unknown link is 404. Studio has its own host as well,
+// `studio.<apex>`, where only a Studio person's link and cookie hold, and
+// from which a Studio person opens any client with a one-time handoff that
+// the client's host claims (`/_gate/handoff/<token>`). Every other path needs
+// the cookie, signed to the host's client. It carries when the store last said yes;
 // after CHECK_SECONDS (5 minutes) the gate asks the store again on the next
 // request of any kind, so a revoke, a sign out everywhere or a changed access
 // end reaches every request within minutes. A store that does not answer is
@@ -21,22 +24,42 @@
 import { next, rewrite } from '@vercel/functions';
 import { base64, sha256 } from '../core/bytes.ts';
 import { escapeHtml } from '../core/html.ts';
-import { GATE_FONT, isPrototypeSlug, PROOF_PATH, type Route, routeOf } from '../core/prototype.ts';
-import type { Client, Person, PersonKind, Project, Scope } from '../core/review/model.ts';
-import type { Review } from '../core/review/service.ts';
+import {
+  GATE_FONT,
+  handoffPath,
+  hostName,
+  isPrototypeSlug,
+  PROOF_PATH,
+  type Route,
+  routeOf,
+  STUDIO_PAGE,
+  studioRouteOf,
+} from '../core/prototype.ts';
+import {
+  type Client,
+  type Person,
+  type PersonKind,
+  type Project,
+  type Scope,
+  STUDIO_SITE,
+} from '../core/review/model.ts';
+import { type HostScope, type Review, ReviewError } from '../core/review/service.ts';
 import { studioReview } from '../server/api.ts';
 import { type HostLookup, hostCache, hostOf } from '../server/hosts.ts';
 import {
   clearedCookie,
   type Gate,
+  type GateKeys,
   isFresh,
   issuePersonToken,
   PERSON_COOKIE,
   readCookie,
   readPersonToken,
+  type SessionClaim,
   sameOrigin,
   sessionCookie,
   sessionSeconds,
+  studioGate,
 } from '../server/session.ts';
 
 export const DEFAULT_SITE_NAME = 'Prototypes';
@@ -73,7 +96,7 @@ form{margin:0}
 `;
 
 /** Which gate page this is, on its main element, so `design-hub share` can tell the sign-in page from anything else. */
-type GatePage = 'sign-in' | 'link' | 'used';
+type GatePage = 'sign-in' | 'link' | 'used' | 'stopped';
 
 function shell(siteName: string, page: GatePage, body: string): string {
   return `<!doctype html>
@@ -128,6 +151,13 @@ const usedPage = (siteName: string) =>
 <a class="go" href="/">Open the prototypes</a>`,
   );
 
+/**
+ * On the studio's own host, after Open: why the client did not open, and the
+ * way back to the clients. Only a Studio person signed in there meets it.
+ */
+const stoppedPage = (siteName: string, why: string) =>
+  shell(siteName, 'stopped', `<p>${escapeHtml(why)}</p>\n<a class="go" href="/">Back to the clients</a>`);
+
 const SIGNED_OUT = 'Sign in with the link the studio sent you.';
 const USED = 'This link has been used, has expired or was removed.';
 const OPEN_IN_BROWSER = 'Open this link in a browser to sign in.';
@@ -136,6 +166,7 @@ const PREVIEWS: Record<GatePage, (siteName: string) => string> = {
   'sign-in': signInPage,
   link: (siteName) => linkPage(siteName, { name: 'Rae Chen', team: 'Acme' }),
   used: usedPage,
+  stopped: (siteName) => stoppedPage(siteName, NOT_OPENED),
 };
 
 // `design-hub dev` has no gate; the Vite plugin serves this at /_gate/ (?page=link or ?page=used) so the pages can be reviewed.
@@ -236,13 +267,20 @@ async function ask<T>(run: () => Promise<T>): Promise<T | undefined> {
   }
 }
 
-async function showLink(ctx: Ctx, review: Review, scope: Scope, token: string): Promise<Response> {
+/**
+ * What a link that signs nobody in here answers, on any host: the used page,
+ * 404. On the studio's own host only Studio links are looked up, so a
+ * Client's link there reads as an unknown one.
+ */
+const noLink = ({ siteName, request }: Ctx) => page(request, 404, usedPage(siteName), USED);
+
+async function showLink(ctx: Ctx, review: Review, at: HostScope, token: string): Promise<Response> {
   const { siteName, request } = ctx;
-  const person = await ask(() => review.peekLink(scope, token));
+  const person = await ask(() => review.peekLink(at, token));
   if (person === undefined) return storeDown(request);
   return person
     ? page(request, 200, linkPage(siteName, person), OPEN_IN_BROWSER, { referrer: 'same-origin' })
-    : page(request, 404, usedPage(siteName), USED);
+    : noLink(ctx);
 }
 
 /** The cookie for someone the store just said yes to, lasting to their access end. */
@@ -252,30 +290,35 @@ async function sessionFor(gate: Gate, person: Person, at: Date): Promise<string>
   return sessionCookie(PERSON_COOKIE, token, sessionSeconds(person.accessEndsAt, at));
 }
 
-async function signInWithLink(
-  ctx: Ctx,
-  { review, gate }: Setup,
-  scope: Scope,
-  token: string,
-): Promise<Response> {
-  const { siteName, request, at } = ctx;
-  const person = await ask(() => review.useLink(scope, token));
-  if (person === undefined) return storeDown(request);
-  if (!person) return page(request, 404, usedPage(siteName), USED);
-  const headers = gateHeaders('text/plain; charset=utf-8', { cookie: await sessionFor(gate, person, at) });
-  headers.set('location', '/');
+/** A 303 to `location` on this host, setting `cookie`: where a link or a handoff sends the person it signed in. */
+function signedIn(cookie: string, location: string): Response {
+  const headers = gateHeaders('text/plain; charset=utf-8', { cookie });
+  headers.set('location', location);
   return new Response(null, { status: 303, headers });
 }
 
-/** A one-time link in `scope`: shown on a read, used on a same-origin POST. */
-async function link(ctx: Ctx, setup: Setup, scope: Scope, token: string): Promise<Response> {
+async function signInWithLink(
+  ctx: Ctx,
+  { review, gate }: Setup,
+  at: HostScope,
+  token: string,
+): Promise<Response> {
+  const { request } = ctx;
+  const person = await ask(() => review.useLink(at, token));
+  if (person === undefined) return storeDown(request);
+  if (!person) return noLink(ctx);
+  return signedIn(await sessionFor(gate, person, ctx.at), '/');
+}
+
+/** A one-time link where `at` reaches: shown on a read, used on a same-origin POST. */
+async function link(ctx: Ctx, setup: Setup, at: HostScope, token: string): Promise<Response> {
   const { request } = ctx;
   if (request.method === 'POST' && !sameOrigin(request)) return plain(request, 403, 'Forbidden');
   if (request.method !== 'POST' && !isRead(request))
     return plain(request, 405, 'Method not allowed', { allow: 'GET, HEAD, POST' });
   return request.method === 'POST'
-    ? signInWithLink(ctx, setup, scope, token)
-    : showLink(ctx, setup.review, scope, token);
+    ? signInWithLink(ctx, setup, at, token)
+    : showLink(ctx, setup.review, at, token);
 }
 
 /**
@@ -306,12 +349,13 @@ async function prototypeOpen(review: Review, scope: Scope, slug: string): Promis
   return audience === undefined ? undefined : audience === 'client';
 }
 
-// The studio site: every client's host on one deployment. The host names the
-// client, from one store lookup kept a minute per instance (server/hosts.ts),
-// and that one answer gives both the client a cookie must be signed to and
-// the scope every store call runs in. A host no client has is the plain 404,
-// before anything else is read. The files function (vercel/files.ts) runs
-// the same checks again, so nothing it serves depends on this gate.
+// The studio site: every client's host on one deployment, and the studio's
+// own. The host names the client, from one store lookup kept a minute per
+// instance (server/hosts.ts), and that one answer gives both the client a
+// cookie must be signed to and the scope every store call runs in. A host no
+// client has is the plain 404, before anything else is read. The files
+// function (vercel/files.ts) runs the same checks again, so nothing it serves
+// depends on this gate.
 
 export type ProxyOptions = {
   /** The gate pages' title, the same on every client's host. */
@@ -336,22 +380,41 @@ export type Refusal =
 const NOT_THERE: Refusal = { refused: 'not-found' };
 const DOWN: Refusal = { refused: 'store-down' };
 
-/** The client `pathname` is asked of on the request's host, or why there is none: an unknown host is the plain 404. */
+/** A request's host, looked up once: the review service, the gate's keys, and what the host serves. */
+type Looked = { review: Review; keys: GateKeys; site: Client | typeof STUDIO_SITE };
+
+/** What the request's host serves, or why nothing: a site not set up, a store that did not answer, or the plain 404. */
+async function lookUp(request: Request, hosts: HostLookup, at: Date): Promise<Looked | Refusal> {
+  const setup = studioReview(process.env, null, () => at);
+  if ('error' in setup) return { refused: 'unavailable', error: setup.error };
+  const host = hostName(hostOf(request));
+  const site = host ? await ask(() => hosts(host, (h) => setup.review.siteOfHost(h))) : null;
+  if (site === undefined) return DOWN;
+  return site ? { review: setup.review, keys: setup.keys, site } : NOT_THERE;
+}
+
+/** A client's host: its gate and scope, and where `pathname` goes on it. */
+function placeOf({ review, keys }: Looked, client: Client, request: Request, pathname: string): Found {
+  const gate = { ...keys, client: client.slug, since: client.createdAt };
+  const place = { client, gate, scope: { client: client.slug } };
+  return { review, place, route: routeOf(hostOf(request), pathname) };
+}
+
+/**
+ * The client `pathname` is asked of on the request's host, or why there is
+ * none: an unknown host is the plain 404, and so is the studio's own host,
+ * which serves no client's anything.
+ */
 export async function findPlace(
   request: Request,
   pathname: string,
   hosts: HostLookup,
   at: Date,
 ): Promise<Found | Refusal> {
-  const setup = studioReview(process.env, null, () => at);
-  if ('error' in setup) return { refused: 'unavailable', error: setup.error };
-  const route = routeOf(hostOf(request), pathname);
-  const client = route.host ? await ask(() => hosts(route.host, (h) => setup.review.clientOfHost(h))) : null;
-  if (client === undefined) return DOWN;
-  if (!client) return NOT_THERE;
-  const gate = { ...setup.keys, client: client.slug, since: client.createdAt };
-  const place = { client, gate, scope: { client: client.slug } };
-  return { review: setup.review, place, route };
+  const looked = await lookUp(request, hosts, at);
+  if ('refused' in looked) return looked;
+  if (looked.site === STUDIO_SITE) return NOT_THERE;
+  return placeOf(looked, looked.site, request, pathname);
 }
 
 /** A request that may go on: who asks, the person to re-issue a cookie for, and the project it is for. */
@@ -368,7 +431,7 @@ async function boundary(
   { review, place, route }: Found,
   kind: PersonKind,
 ): Promise<Project | null | Refusal> {
-  if (route.kind === 'none' || route.kind === 'link') return NOT_THERE;
+  if (route.kind === 'none' || route.kind === 'link' || route.kind === 'handoff') return NOT_THERE;
   const named = route.kind === 'file' || route.kind === 'api' ? route.project : null;
   if (named === null) return null;
   const scope = { client: place.client.slug, project: named };
@@ -380,22 +443,40 @@ async function boundary(
   return open === undefined ? DOWN : open ? project : NOT_THERE;
 }
 
+/** A session that holds: the claim it carries, and the person the store just said yes to (null while the claim is fresh). */
+type Session = { claim: SessionClaim; current: Person | null };
+
+/**
+ * The session a request's cookie carries where `at` is, signed to `gate`'s
+ * client, and asked of the store again once its stamp is stale. On the
+ * studio's own host only a Studio person's holds.
+ */
+async function session(
+  review: Review,
+  gate: Gate,
+  at: HostScope,
+  request: Request,
+  time: Date,
+): Promise<Session | Refusal> {
+  const cookie = readCookie(request, PERSON_COOKIE);
+  const claim = await readPersonToken(gate, cookie, time);
+  if (!claim || (at === STUDIO_SITE && claim.kind !== 'studio'))
+    return { refused: 'signed-out', stale: cookie !== undefined };
+  if (isFresh(claim, time)) return { claim, current: null };
+  const asked = await ask(() => review.sessionPerson(at, claim.id, claim.epoch));
+  if (asked === undefined) return DOWN;
+  return asked ? { claim, current: asked } : { refused: 'signed-out', stale: true };
+}
+
 /**
  * The checks every studio request passes, in the gate and again in the files
  * function: a session signed to this host's client (asked of the store again
  * once its stamp is stale), then the boundary.
  */
 export async function admit(found: Found, request: Request, at: Date): Promise<Admitted | Refusal> {
-  const cookie = readCookie(request, PERSON_COOKIE);
-  const claim = await readPersonToken(found.place.gate, cookie, at);
-  if (!claim) return { refused: 'signed-out', stale: cookie !== undefined };
-  let current: Person | null = null;
-  if (!isFresh(claim, at)) {
-    const asked = await ask(() => found.review.sessionPerson(found.place.scope, claim.id, claim.epoch));
-    if (asked === undefined) return DOWN;
-    if (!asked) return { refused: 'signed-out', stale: true };
-    current = asked;
-  }
+  const held = await session(found.review, found.place.gate, found.place.scope, request, at);
+  if ('refused' in held) return held;
+  const { claim, current } = held;
   const kind = current ? current.kind : claim.kind;
   const project = await boundary(found, kind);
   return project && 'refused' in project ? project : { ...found, kind, current, project };
@@ -444,6 +525,115 @@ async function proven({ review, place, route }: Found, request: Request, pathnam
   return answer ? plain(request, 200, answer) : null;
 }
 
+/**
+ * A handoff's claim on a client's host (`/_gate/handoff/<token>`), a GET the
+ * studio's host redirected here: the store gives up the handoff once, only
+ * when it was made for this host's client and is not past its minute, and
+ * the gate sets this host's own cookie for the Studio person it names. It
+ * goes on to the client's hub, or to the project the handoff named, a path
+ * built here from the stored slug, never from the request. Anything else is
+ * a used link's answer; nothing is used up by a HEAD or a POST.
+ */
+async function openHandoff(ctx: Ctx, { review, place }: Found, token: string): Promise<Response> {
+  const { request, siteName } = ctx;
+  if (request.method !== 'GET') return plain(request, 405, 'Method not allowed', { allow: 'GET' });
+  const claimed = await ask(() => review.claimHandoff(place.scope, token));
+  if (claimed === undefined) return storeDown(request);
+  if (!claimed) return page(request, 404, usedPage(siteName), USED);
+  const to = claimed.project ? `/${claimed.project}/` : '/';
+  return signedIn(await sessionFor(place.gate, claimed.person, ctx.at), to);
+}
+
+const NOT_OPENED =
+  'This client or project cannot be opened now. It may still be waiting for its address, or it was archived or is not shared yet.';
+const PICK_A_CLIENT = 'Open a client from the list of clients.';
+
+/** A handoff that did not start, for a browser the stopped page, for anything else its text. */
+const stopped = (ctx: Ctx, status: number, why: string, extra: Extra = {}) =>
+  page(ctx.request, status, stoppedPage(ctx.siteName, why), why, extra);
+
+/** Form bodies the studio hub sends: two slugs, never more than this. */
+const MAX_FORM_BYTES = 1024;
+
+/** The client and project a handoff is asked for, from a same-origin form POST; null for anything else. */
+async function handoffAsked(request: Request): Promise<{ client: string; project: string | null } | null> {
+  const type = request.headers.get('content-type') ?? '';
+  if (!type.startsWith('application/x-www-form-urlencoded')) return null;
+  const text = await request.text();
+  if (text.length > MAX_FORM_BYTES) return null;
+  const form = new URLSearchParams(text);
+  return { client: form.get('client') ?? '', project: form.get('project') || null };
+}
+
+/**
+ * A handoff asked for on the studio's own host (POST /_gate/handoff): the
+ * Studio person is read from the store, whatever the cookie's stamp says,
+ * the service writes a one-time handoff for that one client, and the answer
+ * sends the browser to the client's host to claim it. The address is the
+ * client's stored host and the token, never text the request sent; a client
+ * still being added, archived or unknown, or a project it has not built, is
+ * the plain 404.
+ */
+async function startHandoff(ctx: Ctx, review: Review, { claim }: Session): Promise<Response> {
+  const { request } = ctx;
+  if (request.method !== 'POST') return plain(request, 405, 'Method not allowed', { allow: 'POST' });
+  if (!sameOrigin(request)) return plain(request, 403, 'Forbidden');
+  const asked = await handoffAsked(request);
+  if (!asked) return stopped(ctx, 400, PICK_A_CLIENT);
+  const person = await ask(() => review.sessionPerson(STUDIO_SITE, claim.id, claim.epoch));
+  if (person === undefined) return stopped(ctx, 503, STORE_DOWN, { retryAfter: 30 });
+  if (!person)
+    return page(request, 401, signInPage(ctx.siteName), SIGNED_OUT, { cookie: clearedCookie(PERSON_COOKIE) });
+  let made: { host: string; token: string };
+  try {
+    made = await review.startHandoff(person, asked);
+  } catch (error) {
+    if (error instanceof ReviewError) return stopped(ctx, 404, NOT_OPENED);
+    console.error('[gate]', error);
+    return stopped(ctx, 503, STORE_DOWN, { retryAfter: 30 });
+  }
+  const headers = gateHeaders('text/plain; charset=utf-8', {});
+  headers.set('location', `https://${made.host}${handoffPath(made.token)}`);
+  return new Response(null, { status: 303, headers });
+}
+
+/**
+ * The host proof `studio create` and `studio deploy` ask the studio's own
+ * host for: its answer, on a GET whose ask the store holds. Any other ask,
+ * method or store failure is the plain 404 every unknown path there gets.
+ */
+async function studioProof(ctx: Ctx, review: Review, given: string): Promise<Response> {
+  const { request } = ctx;
+  const answer = request.method === 'GET' ? await ask(() => review.studioProofAnswer(given)) : null;
+  return answer ? plain(request, 200, answer) : notFound(request);
+}
+
+/**
+ * The studio's own host (`studio.<apex>`): Studio signs in here with a
+ * Studio person's link, and nobody else gets in. Its session is signed to
+ * `studio`, so a client host's cookie never holds here, and a Client's
+ * cookie answers the sign-in page a client host shows, word for word; a
+ * Client's link reads as an unknown one (the used page). Its host proof
+ * is answered before any session. Signed in, `/` is the studio hub and `/api/review` its data (the
+ * review function checks the session again), and a POST to /_gate/handoff
+ * opens a client. Everything else is the plain 404, every path a client's
+ * host answers included.
+ */
+async function studioHost(ctx: Ctx, { review, keys }: Looked, url: URL): Promise<Response> {
+  const { request } = ctx;
+  const where = studioRouteOf(url.pathname);
+  const gate = studioGate(keys);
+  if (where.kind === 'none') return notFound(request);
+  if (where.kind === 'link') return link(ctx, { review, gate }, STUDIO_SITE, where.token);
+  if (where.kind === 'proof') return studioProof(ctx, review, where.ask);
+  if (where.kind === 'asset' && isRead(request)) return next();
+  const held = await session(review, gate, STUDIO_SITE, request, ctx.at);
+  if ('refused' in held) return refuse(ctx, held);
+  if (where.kind === 'handoff') return startHandoff(ctx, review, held);
+  const headers = passHeaders(held.current ? await sessionFor(gate, held.current, ctx.at) : undefined);
+  return where.kind === 'page' ? rewrite(new URL(STUDIO_PAGE, url), { headers }) : next({ headers });
+}
+
 /** The middleware a studio site's proxy.ts default-exports. Its sign-in page names no client (S10). */
 export function createStudioProxy({
   siteName = DEFAULT_SITE_NAME,
@@ -453,13 +643,16 @@ export function createStudioProxy({
   return async function proxy(request: Request): Promise<Response> {
     const ctx: Ctx = { siteName, request, at: now() };
     const url = new URL(request.url);
-    const found = await findPlace(request, url.pathname, hosts, ctx.at);
-    if ('refused' in found) return refuse(ctx, found);
+    const looked = await lookUp(request, hosts, ctx.at);
+    if ('refused' in looked) return refuse(ctx, looked);
+    if (looked.site === STUDIO_SITE) return studioHost(ctx, looked, url);
+    const found = placeOf(looked, looked.site, request, url.pathname);
     const proof = await proven(found, request, url.pathname);
     if (proof) return proof;
     const { route, place } = found;
     if (route.kind === 'link')
       return link(ctx, { review: found.review, gate: place.gate }, place.scope, route.token);
+    if (route.kind === 'handoff') return openHandoff(ctx, found, route.token);
     if (route.kind === 'asset' && isRead(request)) return next();
     const admitted = await admit(found, request, ctx.at);
     if ('refused' in admitted) return refuse(ctx, admitted);
