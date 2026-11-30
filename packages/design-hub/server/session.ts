@@ -167,6 +167,10 @@ export const clearedCookie = (name: string) => `${name}=; Path=/; Max-Age=0; Htt
 // A request with neither header is not from a browser that could be tricked
 // into it (every current browser sends Origin on a POST), so it passes: it
 // holds whatever it sends, and a forged request needs a victim's browser.
+// http only on this machine: localhost and its subdomains (acme.localhost),
+// which every current browser resolves to loopback.
+const isLocalhost = (hostname: string) => hostname === 'localhost' || hostname.endsWith('.localhost');
+
 export function sameOrigin(request: Request): boolean {
   const site = request.headers.get('sec-fetch-site');
   if (site && site !== 'same-origin') return false;
@@ -177,7 +181,7 @@ export function sameOrigin(request: Request): boolean {
     request.headers.get('x-forwarded-host') ?? request.headers.get('host') ?? new URL(request.url).host;
   try {
     const o = new URL(origin);
-    return (o.protocol === 'https:' || o.hostname === 'localhost') && o.host === host;
+    return (o.protocol === 'https:' || isLocalhost(o.hostname)) && o.host === host;
   } catch {
     return false;
   }

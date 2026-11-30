@@ -259,3 +259,14 @@ test('origins: cross-site and a bare Origin: null are refused, an absent Origin 
   assert.equal(r({}), true);
   assert.equal(r({ origin: 'not a url' }), false);
 });
+
+test('origins: http passes only on localhost and its subdomains', () => {
+  const r = (host: string, origin: string) =>
+    sameOrigin(new Request(`http://${host}/x`, { method: 'POST', headers: { host, origin } }));
+  assert.equal(r('localhost:5173', 'http://localhost:5173'), true);
+  assert.equal(r('acme.localhost:5173', 'http://acme.localhost:5173'), true);
+  assert.equal(r('acme.localhost:5173', 'http://other.localhost:5173'), false);
+  assert.equal(r('hub.example', 'http://hub.example'), false);
+  assert.equal(r('localhost.example', 'http://localhost.example'), false);
+  assert.equal(r('evillocalhost', 'http://evillocalhost'), false);
+});
