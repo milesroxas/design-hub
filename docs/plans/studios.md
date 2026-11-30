@@ -1,6 +1,6 @@
 # Studios: one hub per client, on any provider
 
-Status: ready to build. Nothing is open. Collaboration slice 7 (email sign-in) waits until this plan has shipped, and is then built on studio people.
+Status: shipped, all seven slices, as 0.13.0. Collaboration slice 7 (email sign-in) is next, built on studio people.
 
 Read before building: `AGENTS.md` (root and `packages/design-hub/`), and in `collaboration.md` sections 10 to 13, which record how the gate, the session, the store and the build boundary work today. This plan changes those; it does not repeat them.
 
@@ -145,6 +145,13 @@ For slice 7:
 - The host proof answers for whichever host the request names, so a server that holds the DNS name could relay it; the client proof has the same shape.
 - A sign out everywhere does not cancel a handoff made in the 60 seconds before it.
 - The notes no review fixed are one backlog item, "Studio hub review notes left unfixed".
+
+Shipped: slice 7, as 0.13.0, in one part. One review; one finding (on Supabase the store's table was open to the project's public key), fixed with a test that failed first. Decided in the build: the Postgres store is one table, `design_hub_kv (key, field, value)`, every op one statement, made by `studio create` and `studio deploy` and never on a request, with row level security on and no policy, so only its owner reads or writes it; the driver is `postgres` (postgres.js), pinned, unnamed statements, a pool of 3 per instance, TLS always on for a remote host; the stores live in `server/stores/`, and one function, `chooseStore`, picks from the env for the gate, both functions and the commands; Postgres is `DATABASE_URL`, else `POSTGRES_URL`; when an Upstash and a Postgres database are both configured, or the two Postgres names differ, or the kind differs from `studio.json`, nothing opens: the site says it is not set up and every command stops; a Postgres token's site is `postgres://<host>:<port>/<database>`, and the Upstash site did not change, so nobody was signed out; the gate is `server/gate.ts` and answers a plain decision, `vercel/proxy.ts` is the adapter, and the package's surface did not change; the host port is `scripts/lib/host.ts`, its Vercel adapter `vercel-host.ts`, picked by `providers.host`; `studio create --kv upstash|postgres`, kept in `studio.json`; a new Postgres database is Neon on its free plan, asked by the id known today and once more by the plan the Marketplace labels Free, never another; `--database` of the wrong kind is disconnected again by the same run; the file store has an owner mark, `studio/id.txt`, claimed on first use when absent and refused when another studio's; the three suites run on Postgres in `pnpm test` through PGlite, and against a real server when `DESIGN_HUB_TEST_POSTGRES` is set. On accounts: the personal studio is project `milesroxas-studio` in team `roxas`, slug `milesroxas`, folder `~/.design-hub/studios/milesroxas`, Vercel DNS with the wildcard `*.milesroxas.com`, Neon database `milesroxas-studio-review` on the free plan, with one client, `demo`, made by the real run; the CLI on this machine is signed in to another login, so its commands take that account's token in `VERCEL_TOKEN`. The conformance suite passed on Neon through its pooler, the two studios' env values have nothing in common, and the Suits & Sandals studio runs 0.13.0 on Upstash unchanged. Not built, since they are for speed only: an index for `delPrefix`, a statement timeout on gate queries.
+
+After this plan:
+- Collaboration slice 7 (email sign-in) is built on studio people, on both stores.
+- A studio on another Vercel login than the CLI's needs that account's token in `VERCEL_TOKEN` for every command.
+- The notes no review fixed are two backlog items, "Studio hub review notes left unfixed" and "Postgres store review notes left unfixed".
 
 ## 6. How it is built
 

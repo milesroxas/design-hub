@@ -14,7 +14,7 @@ You set up a studio once. Claude needs from you:
 
 1. **A Vercel account.** Claude gives you a sign-in link. Open it, choose **Allow**, and Claude carries on by itself. No Terminal.
 2. **A domain** your clients' addresses go under, such as `example.com`, and where its DNS is managed.
-3. **The people store.** It keeps who can sign in and their comments. Vercel asks you to accept the Upstash terms in your browser, once per team. Claude gives you the link; if Vercel lists several Upstash products, pick **Upstash for Redis**. See [Comments](comments.md).
+3. **The people store.** It keeps who can sign in and their comments. It is Upstash for Redis, or Postgres if you ask for it: a new free Neon database, or a Postgres database your team already has on Vercel, such as Neon or Supabase. Vercel asks you to accept the provider's terms in your browser, once per team. Claude gives you the link; if Vercel lists several Upstash products, pick **Upstash for Redis**. See [Comments](comments.md).
 
 Claude asks before anything that creates or deletes something on your account, or changes your DNS.
 
