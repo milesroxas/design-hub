@@ -1,6 +1,6 @@
 # Collaboration: people, access and what clients see
 
-Status: slice 1 shipped in 0.6.0 (section 9 records what was decided in review), slice 2 in 0.6.2 and slice 3 in 0.7.0 (section 10 records what was decided in the build and its two second reads); slice 4 in 0.8.0 (section 11 records what was decided in the build); slice 5 in 0.9.0 (section 12 records what was decided in the build); slice 6 in 0.10.0 (section 8 records what the exploration decided, section 13 what was decided in the build); slice 7 is planned. Sections 3 to 7 are a proposed design for the decisions in section 2. Nothing stays open.
+Status: slice 1 shipped in 0.6.0 (section 9 records what was decided in review), slice 2 in 0.6.2 and slice 3 in 0.7.0 (section 10 records what was decided in the build and its two second reads); slice 4 in 0.8.0 (section 11 records what was decided in the build); slice 5 in 0.9.0 (section 12 records what was decided in the build); slice 6 in 0.10.0 (section 8 records what the exploration decided, section 13 what was decided in the build); slice 7 (email sign-in) is not built from this file: it is its own plan, `email.md`, which changes D7 to D9. Sections 3 to 7 are a proposed design for the decisions in section 2. Nothing stays open.
 
 ## 1. Problem and success
 
@@ -29,9 +29,9 @@ Found by running the whole flow: invite, comment, manage the review.
 | D4 | The shared password is dropped everywhere. | Nobody understood it, it never protected an invite link, and changing it signs everyone out. |
 | D5 | Default sign-in is a **one-time link**: it signs in one device, then stops working. A second device gets a second link. | A leaked link opens nothing, with nothing to explain to the client. |
 | D6 | A signed-in device stays signed in for the length of the engagement (3 months, 6 months, or open-ended). The project sets a default at setup or by a prompt to Claude, and Studio can override it for one person. | Engagements run for months; a short-term reviewer should not keep access as long as the main client. |
-| D7 | Email sign-in (a one-time code through Resend) is an option a project adds, not a second setup. It turns on when Resend is connected. | One code path per release; one step, and it cannot be half on. |
-| D8 | With email sign-in on, one-time links are off and every person has an email on record. | A leaked link is then never a way in. |
-| D9 | The People tab says how links behave and offers a prompt to copy for Claude that upgrades the project to email sign-in. | The team learns the trade-off at the moment they share. |
+| D7 | Email sign-in (a one-time code through Resend) is an option a studio adds, not a second setup. It turns on when Resend is connected. Changed by `email.md` (E3): it belongs to the studio, not to a project. | One code path per release; one step, and it cannot be half on. |
+| D8 | Reversed by `email.md` (E1, E5): links stay on beside email, and an email on a person is optional. It was: with email sign-in on, one-time links are off and every person has an email on record. | A broken mail provider must lock nobody out. It was: a leaked link is then never a way in. |
+| D9 | The People tab says how links behave and offers a prompt to copy for Claude that sets up email sign-in for the studio. Kept by `email.md` (E14). | The team learns the trade-off at the moment they share. |
 | D10 | One pair of words, **internal** and **client-facing**, applies to a comment, a prototype and a dial. | Three objects, one rule to learn. |
 | D11 | A Studio comment is internal and stays internal. To tell the client, Studio writes a new comment. Clients never receive internal ones. | Production notes stay inside the studio, and no reply is ever exposed by a later switch. |
 | D12 | Studio sees all comments by default, each thread marked with its audience, with a filter to narrow. | A missed client comment costs more than a crowded list. |
@@ -43,7 +43,7 @@ Found by running the whole flow: invite, comment, manage the review.
 | D18 | A Client can resolve and reopen any client-facing thread, not only their own. | Clients work with others in their own organisation. |
 | D19 | Clients do not manage people. Studio adds and removes them. | Follows D2: Miles's list of what a Client does has no people management. |
 | D20 | Start clean: no migration of people, comments or sign-ins. | Nothing is live; there is one test account. |
-| D21 | Later work, in the backlog: tagging a person in a comment, and comment notifications by email. | Out of scope here. |
+| D21 | Later work, in the backlog: tagging a person in a comment, comment notifications by email, and an invite mail when a person is added. | Out of scope here. |
 
 ## 3. Architecture
 
@@ -60,13 +60,13 @@ Found by running the whole flow: invite, comment, manage the review.
 | `kit/ViewTools.tsx` | Shown to everyone | Unchanged: always client-facing (D16) |
 | `kit/dials.tsx`, `kit/Variants.tsx` | Every control shown to everyone | Internal by default; marking per slice 6 |
 | `scripts/` (`people`, `share`, `bootstrap`, `comments`) | Password set at bootstrap and returned by `share` | No password; access length flags; kind on people; audience in pulled comments |
-| `server/mailer.ts` (new, slice 7) | none | One port for sending mail; Resend behind it |
+| `server/mailer.ts` (new, `email.md`) | none | One port for sending mail; Resend behind it |
 
 Contracts that change:
 
-- **Store keys** (`core/review/store.ts`): a new key prefix, so old records are ignored (D20). People, links, comments per prototype, plus settings (default access length), counters (thread numbers), prototype audiences, and email codes (slice 7).
+- **Store keys** (`core/review/store.ts`): a new key prefix, so old records are ignored (D20). People, links, comments per prototype, plus settings (default access length), counters (thread numbers), prototype audiences, and email codes (`email.md`).
 - **Gate responses**: an anonymous page request gets the sign-in page (401). `/invite/<token>`: GET shows who the link is for, POST uses it up and sets the cookie. A used, expired or unknown link gets 404. A person past their access end is signed out. A Client asking for an internal prototype's page or files gets 404. Old cookies stop working.
-- **Environment**: `GATE_PASSWORD` is no longer read. `GATE_SECRET` stays. Slice 7 adds the Resend key and a sender address; their presence turns email sign-in on.
+- **Environment**: `GATE_PASSWORD` is no longer read. `GATE_SECRET` stays. `email.md` adds the Resend key and a sender address on the studio site; their presence turns email sign-in on.
 
 ## 4. Program design
 
@@ -128,7 +128,7 @@ Not designed here, and why:
 - **Comment UI (slice 1)**: visual, judged by eye, cheap to change. Only the file split is fixed.
 - **CLI flags, docs, skills**: the contract is already fixed by `scripts/lib/cli.ts`.
 - **Dials (slice 6)**: the exploration is the design step.
-- **Email sign-in (slice 7)**: sits behind one port, designed after a learning test proves how Resend behaves. Only `Person.email` is needed earlier, and it is above.
+- **Email sign-in (slice 7)**: designed in `email.md`. Only `Person.email` is needed earlier, and it is above.
 
 ## 5. Structure outline
 
@@ -142,7 +142,7 @@ Each slice works end to end (store, API, gate, UI, CLI, docs) and ships as its o
 | 4 | Internal comments: audience on a thread, server filter, fixed numbers, Studio sees all with a filter, Client view for comments, audience in `comments pull`. | `service.test.ts`: a Client gets no internal thread or reply through any op (list, reply, edit, resolve, locate by id); numbers do not move when a thread is hidden | `core/review/*`, `server/api.ts`, `shell/review/*`, `scripts/comments.ts` |
 | 5 | Internal prototypes: every prototype starts internal, Studio switches it in the hub, a Client's index lists only client-facing, internal pages and files are refused, Client view covers the index. | Learning test first: a Vite build names code, README, CSS and images by prototype. Then `registry.test.ts`; `proxy.test.ts` (Client on an internal page or file is 404); a build check that no file outside an internal prototype's own holds its README text | `vite/{registry,plugin}.ts`, `core/review/*`, `server/api.ts`, `shell/{registry.ts,Index.tsx,main.tsx}`, `vercel/proxy.ts`, `template/AGENTS.md`, `skills/miles-prototype` |
 | 6 | Dials. First an exploration: marking in the hub and marking in code, plus the variant picker, as prototypes in the sample project using Emil's skills, for Miles to choose from. Then the build. | Exploration: none; the choice is recorded in this file. Build: a Client's page holds no internal dial, checked as defined with the chosen design | `kit/dials.tsx`, `kit/Variants.tsx` |
-| 7 | Email sign-in: learning test against Resend, mailer port, email on a person, code form on the gate, links off, a setup command, the upgrade prompt in the People tab. | Learning test run once with a real key and its output kept; `proxy.test.ts` with a fake mailer: unknown email gets the same answer and no mail, wrong codes are capped, a right code signs in, a link is refused when email is on | `server/mailer.ts`, `vercel/proxy.ts`, `core/review/service.ts`, a new command in `scripts/`, `SCRIPTS` in `scripts/skills.ts` and `template/package.json`, `skills/miles-deploy`, `docs/guide/` |
+| 7 | Email sign-in. Moved to `email.md`, four slices, written after studios shipped: this row named one site per project, links turned off and files that have since moved. | See `email.md`, section 5 | See `email.md`, section 5 |
 
 ## 6. Review
 
@@ -156,7 +156,7 @@ This repo commits to main with no PRs, so the review unit is one slice's commits
 | 4 | about 1,500 | Every service read path, for a missed filter |
 | 5 | 1,500 to 2,500 | The file naming, the gate rule, and the learning test's output |
 | 6 | about 1,000 after the exploration | The chosen design against the prototype |
-| 7 | about 2,000 | The code flow in `proxy.ts` and the mailer port |
+| 7 | see `email.md` | The code flow in `server/gate.ts` and the mailer port |
 
 A slice over 3,000 lines is split before it is built. Slices 1 and 2 are read in full and the plan is corrected from them while that is cheap.
 
@@ -165,7 +165,7 @@ A slice over 3,000 lines is split before it is built. Slices 1 and 2 are read in
 | Role | Model | Effort | Note |
 | --- | --- | --- | --- |
 | Research per slice | Sonnet 5.5 | medium | Fresh context; gets questions about the code, not this plan, so it reports facts and not opinions |
-| Build, slices 2 to 5 and 7 | Opus 5.5 | medium | One slice per fresh session |
+| Build, slices 2 to 5 | Opus 5.5 | medium | One slice per fresh session. Slice 7 follows `email.md`, section 6 |
 | Build, slices 1 and 6 | Fable 5.2 | medium | UI and CSS work, with Emil's skills |
 | Second read of slices 3, 5, 7 | A different model from the builder | high | Raises the floor on the security slices; it does not replace the human read |
 
