@@ -50,7 +50,7 @@ pnpm fix                                  # Biome format and safe fixes
 pnpm project link --studio <s> --client <c> --project <p>   # put the project in a client of a studio, once (miles-deploy)
 pnpm preflight                            # every check a share link needs (miles-deploy)
 pnpm share                                # preflight, build, upload into the studio, print the address (miles-deploy)
-pnpm people add --name <n> --team <t>     # a person's own sign-in link, on the client's address (miles-deploy)
+pnpm people add --name <n>                # a person's own sign-in link, on the client's address (miles-deploy)
 pnpm signin                               # Vercel sign-in as a link for the user to click, for the studio commands (miles-deploy)
 pnpm comments pull                        # review comments into docs/sprints/<feature>/comments.md (miles-review)
 pnpm fixtures-pull <slug> --collection <id> --map key=path   # real fixtures from the CMS: Webflow, Payload, WordPress, or --from a JSON file (miles-get-hostile)
