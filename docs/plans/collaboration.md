@@ -43,7 +43,7 @@ Found by running the whole flow: invite, comment, manage the review.
 | D18 | A Client can resolve and reopen any client-facing thread, not only their own. | Clients work with others in their own organisation. |
 | D19 | Clients do not manage people. Studio adds and removes them. | Follows D2: Miles's list of what a Client does has no people management. |
 | D20 | Start clean: no migration of people, comments or sign-ins. | Nothing is live; there is one test account. |
-| D21 | Later work, in the backlog: tagging a person in a comment, comment notifications by email, and an invite mail when a person is added. | Out of scope here. |
+| D21 | Later work, in the backlog: tagging a person in a comment, and comment notifications by email. An invite mail when a person is added is in `email.md` (E10). | Out of scope here. |
 
 ## 3. Architecture
 
