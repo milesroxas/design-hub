@@ -320,10 +320,13 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
 
   /** A new Studio person, with no link yet; their records live with the studio. */
   async function newStudioPerson(input: unknown): Promise<Person> {
-    const { access, ...fields } = valid(checkPersonInput({ ...(input as object), kind: 'studio' }));
+    const { access, team, ...fields } = valid(checkPersonInput({ ...(input as object), kind: 'studio' }));
+    // The studio's first person names the studio's team: there is no one to take it from.
+    if (!team) throw new ReviewError('invalid', 'Name the team.', ['team: required']);
     const p: Person = {
       id: newId(),
       ...fields,
+      team,
       client: null,
       email: null,
       accessEndsAt: accessEnd(access ?? 'open', deps.now()),
@@ -797,16 +800,20 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     /**
      * A new person and their first link: a Client of the scope's client, or a
      * Studio person. Without an access length, a Client gets the default and
-     * Studio is open-ended.
+     * Studio is open-ended. Without a team, a Studio person gets the studio's,
+     * which every Studio person carries, so the adder's; a Client gets their
+     * client's name.
      */
     async addPerson(scope: Scope, actor: Person | null, input: unknown): Promise<Issued> {
-      await allow(scope, actor, 'people', NO_PERSON);
-      const { access, ...fields } = valid(checkPersonInput(input));
+      const by = await allow(scope, actor, 'people', NO_PERSON);
+      const { access, team, ...fields } = valid(checkPersonInput(input));
       // S13: the person's own length, else (a Client) the client's default, then the studio's, then 3m.
       const length = access ?? (fields.kind === 'studio' ? 'open' : await readDefault(scope));
       const p: Person = {
         id: newId(),
         ...fields,
+        team:
+          team ?? (fields.kind === 'studio' ? by.team : ((await clientAt(scope.client))?.name ?? 'Client')),
         client: fields.kind === 'studio' ? null : scope.client,
         email: null,
         accessEndsAt: accessEnd(length, deps.now()),

@@ -273,13 +273,14 @@ export function checkAccess(input: unknown): Checked<Access> {
   return isAccess(input) ? { ok: true, value: input } : { ok: false, problems: [ACCESS_PROBLEM] };
 }
 
-export type PersonInput = Pick<Person, 'name' | 'team' | 'kind'> & { access: Access | null };
+/** `team` absent: the service fills it, the studio's name for Studio and the client's for a Client. */
+export type PersonInput = Pick<Person, 'name' | 'kind'> & { team?: string; access: Access | null };
 
 export function checkPersonInput(input: unknown): Checked<PersonInput> {
   const i = (input ?? {}) as Record<string, unknown>;
   const problems: string[] = [];
   const name = text(i.name, 'name', LIMITS.name, problems);
-  const team = text(i.team, 'team', LIMITS.team, problems);
+  const team = i.team === undefined ? undefined : text(i.team, 'team', LIMITS.team, problems);
   // Most people added are on the client's side; Studio is the deliberate choice.
   const kind = i.kind ?? 'client';
   if (!PERSON_KINDS.includes(kind as PersonKind)) problems.push(`kind: one of ${PERSON_KINDS.join(', ')}`);
@@ -288,7 +289,15 @@ export function checkPersonInput(input: unknown): Checked<PersonInput> {
   if (access !== null && !isAccess(access)) problems.push(ACCESS_PROBLEM);
   return problems.length
     ? { ok: false, problems }
-    : { ok: true, value: { name, team, kind: kind as PersonKind, access: access as Access | null } };
+    : {
+        ok: true,
+        value: {
+          name,
+          ...(team === undefined ? {} : { team }),
+          kind: kind as PersonKind,
+          access: access as Access | null,
+        },
+      };
 }
 
 export type ClientInput = Pick<Client, 'slug' | 'host' | 'name'>;

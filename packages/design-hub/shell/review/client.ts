@@ -229,8 +229,9 @@ export function createReviewStore(prototype: string) {
         set({ people, access });
       }),
     /** A new person; `access` null takes the default for their kind. Resolves to their link. */
-    addPerson: (name: string, team: string, kind: PersonKind, access: Access | null) =>
-      linkOf(call('people.add', { name, team, kind, ...(access ? { access } : {}) })),
+    /** The server names their team: the studio's for Studio, the client's for a Client. */
+    addPerson: (name: string, kind: PersonKind, access: Access | null) =>
+      linkOf(call('people.add', { name, kind, ...(access ? { access } : {}) })),
     /** Another one-time link, for another device. */
     newLink: (id: string) => linkOf(call('people.link', { id })),
     /** Ends every session and unused link; resolves to the one new link. */

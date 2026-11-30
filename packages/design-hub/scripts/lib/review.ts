@@ -8,7 +8,7 @@
 // studio folder there is no project to act in, so the review commands stop
 // before any store is opened. The CLI acts as Studio, because whoever holds
 // the store's credentials can already do anything to it.
-import type { Scope } from '../../core/review/model.ts';
+import type { Person, Scope } from '../../core/review/model.ts';
 import { createReview, type Review } from '../../core/review/service.ts';
 import { jevTriager } from '../../core/review/triage.ts';
 import { checks } from '../../server/checks.ts';
@@ -22,14 +22,20 @@ import { isStudioFolder } from './studios.ts';
 /** Where a linked project's command acts: the studio, the client and its host, and the project. */
 type Where = { studio: string; client: string; host: string; project: string };
 
+/** `actor` is who the CLI acts as: Studio, on the studio's team in a linked project, so the people it adds are too. */
 export type CliReview =
-  | { review: Review; store: 'local'; scope: Scope; studio?: undefined }
-  | { review: Review; store: 'studio'; scope: Scope; studio: Where };
+  | { review: Review; store: 'local'; scope: Scope; actor: Person; studio?: undefined }
+  | { review: Review; store: 'studio'; scope: Scope; actor: Person; studio: Where };
 
 /** This machine's store, the dev server's, in its one scope. */
 function localReview(root: string): CliReview {
   const triage = jevTriager(readEnv(root).TYPESAFE_API_KEY ?? '', checks);
-  return { review: createReview(fileKV(LOCAL_STORE), { triage }), store: 'local', scope: LOCAL_SCOPE };
+  return {
+    review: createReview(fileKV(LOCAL_STORE), { triage }),
+    store: 'local',
+    scope: LOCAL_SCOPE,
+    actor: cliActor(),
+  };
 }
 
 /**
@@ -47,11 +53,12 @@ export async function cliReview(local: boolean, deps: ProjectDeps = realProjectD
       });
     return localReview(deps.root);
   }
-  const { review, scope, client } = await openLinked(deps, link);
+  const { review, scope, client, studio } = await openLinked(deps, link);
   return {
     review,
     store: 'studio',
     scope,
+    actor: localStudio('cli', studio.config.name),
     studio: { studio: link.studio, client: client.slug, host: client.host, project: link.project },
   };
 }

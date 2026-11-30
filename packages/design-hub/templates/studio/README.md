@@ -34,7 +34,7 @@ In a project, once its studio is listed on the machine:
 ```bash
 design-hub project link --studio <studio> --client <client> --project <project>   # commit .design-hub/studio.json
 design-hub share                                                                   # prints https://<client host>/<project>/
-design-hub people add --name "<name>" --team "<team>"                              # a link on the client's host
+design-hub people add --name "<name>"                                             # a link on the client's host
 ```
 
 - **DNS.** `vercel`: the apex is on Vercel's nameservers and one wildcard serves

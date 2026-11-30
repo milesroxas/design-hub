@@ -81,6 +81,22 @@ beforeEach(async () => {
   await review.setAudience(A, studio, anchor.prototype, 'client');
 });
 
+test('without a team, a Studio person gets the studio’s, from whoever adds them, and a Client their client’s name', async () => {
+  const mo = (await review.addPerson(A, studio, { name: 'Mo', kind: 'studio' })).person;
+  assert.equal(mo.team, studio.team);
+  const kim = (await review.addPerson(A, studio, { name: 'Kim' })).person;
+  assert.equal(kim.team, 'acme');
+  assert.equal((await review.addPerson(B, studio, { name: 'Lu' })).person.team, 'bravo');
+  // A team given still wins, and an empty one is still refused.
+  assert.equal(
+    (await review.addPerson(A, studio, { name: 'Jo', team: 'Freelance' })).person.team,
+    'Freelance',
+  );
+  await rejects(review.addPerson(A, studio, { name: 'Al', team: ' ' }), 'invalid');
+  // The studio's first person has no one to take a team from.
+  await rejects(review.addStudioPerson(studio, { name: 'Owner' }), 'invalid');
+});
+
 test('a link works once, and looking at it uses nothing up', async () => {
   assert.equal((await review.peekLink(A, clientToken))?.id, client.id);
   assert.equal((await review.peekLink(A, clientToken))?.id, client.id);

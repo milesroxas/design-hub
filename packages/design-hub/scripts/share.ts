@@ -123,7 +123,7 @@ export async function run({ flags }: Args<typeof spec>, deps: ShareDeps) {
         ...(guide ? { guide: `${address}${guide}` } : {}),
       })),
       ...(await prune(store, scope)),
-      next: `Send ${address} with each person’s own sign-in link: pnpm people add --name "<name>" --team "<team>" prints one on ${client.host}. Someone already signed in there sees the project at once. A link signs in one device, then stops working.`,
+      next: `Send ${address} with each person’s own sign-in link: pnpm people add --name "<name>" prints one on ${client.host}. Someone already signed in there sees the project at once. A link signs in one device, then stops working.`,
     };
   } finally {
     rmSync(out, { recursive: true, force: true });

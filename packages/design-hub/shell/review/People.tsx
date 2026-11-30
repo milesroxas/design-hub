@@ -59,7 +59,7 @@ function AddForm({
     setBusy(true);
     act(
       store
-        .addPerson(name, String(f.get('team') ?? ''), kind, access === 'default' ? null : (access as Access))
+        .addPerson(name, kind, access === 'default' ? null : (access as Access))
         .then((href) => {
           onLink({ name, href });
           form.reset();
@@ -78,17 +78,6 @@ function AddForm({
           maxLength={LIMITS.name}
           autoComplete="off"
           data-autofocus=""
-        />
-      </label>
-      <label className="field">
-        <span className="field-label">Team</span>
-        <input
-          className="input"
-          name="team"
-          required
-          maxLength={LIMITS.team}
-          autoComplete="off"
-          placeholder="Studio, or the client’s company"
         />
       </label>
       <div className="field">

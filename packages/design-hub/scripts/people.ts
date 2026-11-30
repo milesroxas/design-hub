@@ -10,7 +10,7 @@ import { ACCESS, PERSON_KINDS, type Person, type Scope } from '../core/review/mo
 import type { Review } from '../core/review/service.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
 import { type ProjectDeps, realProjectDeps } from './lib/linked.ts';
-import { cliActor, cliReview } from './lib/review.ts';
+import { cliReview } from './lib/review.ts';
 
 export const spec = {
   name: 'people',
@@ -26,7 +26,11 @@ export const spec = {
   ],
   flags: {
     name: { type: 'string', description: 'For add: their name as it shows on comments.' },
-    team: { type: 'string', description: "For add: the studio, or the client's company." },
+    team: {
+      type: 'string',
+      description:
+        "For add: shown beside their name. Absent, the studio's name for studio and the client's name for client.",
+    },
     kind: {
       type: 'string',
       default: 'client',
@@ -133,7 +137,7 @@ export async function run(
   const found = await cliReview(flags.local, deps);
   const { review, store, scope } = found;
   // A linked project's links sign in on its client's own host, and nowhere else.
-  const done = await act({ review, scope, actor: cliActor(), flags, id, host: found.studio?.host });
+  const done = await act({ review, scope, actor: found.actor, flags, id, host: found.studio?.host });
   return {
     store,
     ...(found.studio ? { studio: found.studio } : {}),
