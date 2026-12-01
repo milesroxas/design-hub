@@ -108,40 +108,43 @@ export { GATE_FONT };
 // the pages carry no 'unsafe-inline', and they run no script at all. The gate
 // is hub chrome, so it wears the hub's neutral system look (shell/system.css)
 // inlined, never the project's brand. Geist (latin, variable) is the one
-// font, preloaded so the first paint is already in it.
+// font, preloaded so the first paint is already in it. The pages are one set
+// (email.md, section 3): no card, the words on the page, the studio's name
+// as the masthead, the task as the title, one filled button.
 const CSS = `
 @font-face{font-family:Geist;src:url(${GATE_FONT}) format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
-:root{color-scheme:light;--bg:oklch(.985 0 0);--surface:oklch(1 0 0);--ink:oklch(.205 0 0);--ink-3:oklch(.46 0 0);--brand:oklch(.205 0 0);--brand-hover:oklch(.3 0 0);--on-brand:oklch(.985 0 0);--ring:0 0 0 2px oklch(1 0 0),0 0 0 4px oklch(.556 0 0);--shadow:0 1px 2px 0 oklch(0 0 0/.05);--raised:0 0 0 1px oklch(0 0 0/.06),0 1px 2px oklch(0 0 0/.05),0 12px 24px -8px oklch(0 0 0/.1);--line:oklch(.87 0 0);--line-strong:oklch(.556 0 0);--danger:oklch(.505 .213 27.518);--ease-out:cubic-bezier(.23,1,.32,1);--ease-press:cubic-bezier(.33,1,.68,1);--ease-hover:cubic-bezier(.25,.46,.45,.94)}
-@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:oklch(.145 0 0);--surface:oklch(.175 0 0);--ink:oklch(.985 0 0);--ink-3:oklch(.72 0 0);--brand:oklch(.985 0 0);--brand-hover:oklch(.87 0 0);--on-brand:oklch(.205 0 0);--ring:0 0 0 2px oklch(.175 0 0),0 0 0 4px oklch(.708 0 0);--shadow:0 0 #0000;--raised:0 0 0 1px oklch(1 0 0/.09);--line:oklch(.32 0 0);--line-strong:oklch(.708 0 0);--danger:oklch(.704 .191 22.216)}}
+:root{color-scheme:light;--bg:oklch(.985 0 0);--surface:oklch(1 0 0);--ink:oklch(.205 0 0);--ink-3:oklch(.46 0 0);--brand:oklch(.205 0 0);--brand-hover:oklch(.3 0 0);--on-brand:oklch(.985 0 0);--ring:0 0 0 2px oklch(.985 0 0),0 0 0 4px oklch(.556 0 0);--shadow:0 1px 2px 0 oklch(0 0 0/.05);--line:oklch(.87 0 0);--line-strong:oklch(.556 0 0);--danger:oklch(.505 .213 27.518);--ease-out:cubic-bezier(.23,1,.32,1);--ease-press:cubic-bezier(.33,1,.68,1);--ease-hover:cubic-bezier(.25,.46,.45,.94)}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:oklch(.145 0 0);--surface:oklch(.175 0 0);--ink:oklch(.985 0 0);--ink-3:oklch(.72 0 0);--brand:oklch(.985 0 0);--brand-hover:oklch(.87 0 0);--on-brand:oklch(.205 0 0);--ring:0 0 0 2px oklch(.145 0 0),0 0 0 4px oklch(.708 0 0);--shadow:0 0 #0000;--line:oklch(.32 0 0);--line-strong:oklch(.708 0 0);--danger:oklch(.704 .191 22.216)}}
 *{box-sizing:border-box}
 html{height:100%;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
-body{margin:0;min-height:100%;display:grid;place-items:center;padding:max(24px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:var(--bg);color:var(--ink);font:14px/1.5 Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;font-optical-sizing:auto;font-synthesis:none;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility}
-.gate{width:100%;max-width:360px;padding:32px;background:var(--surface);border-radius:12px;box-shadow:var(--raised);transition:opacity 240ms var(--ease-out),transform 240ms var(--ease-out)}
+body{margin:0;min-height:100%;display:grid;place-items:start center;padding:max(24px,env(safe-area-inset-top),min(20vh,160px)) max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:var(--bg);color:var(--ink);font:14px/1.5 Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;font-optical-sizing:auto;font-synthesis:none;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility}
+.gate{width:100%;max-width:360px;transition:opacity 240ms var(--ease-out),transform 240ms var(--ease-out)}
 @starting-style{.gate{opacity:0;transform:translateY(6px)}}
-h1{margin:0 0 12px;font-size:20px;line-height:1.3;font-weight:600;letter-spacing:-.01em;text-wrap:balance}
-p{margin:0;color:var(--ink-3);text-wrap:pretty}
-h1+p{color:var(--ink)}
-p+p{margin-top:8px}
-strong{font-weight:500;color:var(--ink);overflow-wrap:anywhere}
+.brand{margin-bottom:48px;font-weight:500;overflow-wrap:anywhere}
+h1{margin:0;font-size:28px;line-height:1.15;font-weight:600;letter-spacing:-.02em;text-wrap:balance;overflow-wrap:anywhere}
+p{margin:0;text-wrap:pretty}
+.lead{margin-top:12px;font-size:16px;overflow-wrap:anywhere}
+.note{margin-top:8px;color:var(--ink-3)}
+strong{font-weight:500;overflow-wrap:anywhere}
 form{margin:0}
-.field{margin-top:24px}
+.field{margin-top:32px}
 label{display:block;font-weight:500}
 input{display:block;width:100%;height:44px;margin:8px 0 0;padding:0 12px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);font:inherit;outline:2px solid transparent;outline-offset:2px;touch-action:manipulation;transition:border-color 120ms var(--ease-hover)}
 input:focus-visible{border-color:var(--line-strong)}
 input[aria-invalid=true]{border-color:var(--danger)}
 input[inputmode=numeric]{font-variant-numeric:tabular-nums}
-.hint{margin-top:8px}
+.hint{margin-top:8px;color:var(--ink-3)}
 .hint[data-error]{color:var(--danger)}
-.help{margin-top:24px}
-.go{display:block;width:100%;height:44px;margin-top:24px;padding:0;border:0;border-radius:6px;background:var(--brand);color:var(--on-brand);font:inherit;font-weight:500;line-height:44px;text-align:center;text-decoration:none;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none;box-shadow:var(--shadow);transition:background-color 120ms var(--ease-hover),transform 160ms var(--ease-press)}
+.go{display:block;width:100%;height:44px;margin-top:24px;padding:0;border:0;border-radius:6px;background:var(--brand);color:var(--on-brand);font:inherit;font-weight:500;line-height:44px;text-align:center;text-decoration:none;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none;box-shadow:var(--shadow);transition:background-color 120ms var(--ease-hover),color 120ms var(--ease-hover),transform 160ms var(--ease-press)}
 .go:focus-visible{outline:2px solid transparent;outline-offset:2px;box-shadow:var(--ring)}
 .go:active{transform:scale(.97)}
-.alt{margin-top:8px;background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
-.alt:focus-visible{box-shadow:inset 0 0 0 1px var(--line),var(--ring)}
-@media(hover:hover) and (pointer:fine){.go:hover{background:var(--brand-hover)}.alt:hover{background:var(--bg)}}
+.alt{width:auto;margin-top:4px;background:transparent;color:var(--ink);box-shadow:none;text-align:left}
+.help{margin-top:32px;color:var(--ink-3)}
+.alt+.help,form+form+.help{margin-top:12px}
+@media(hover:hover) and (pointer:fine){.go:hover{background:var(--brand-hover)}.alt:hover{background:transparent;color:var(--ink-3)}}
 @media(pointer:coarse){input{font-size:16px}}
 @media(prefers-contrast:more){input:focus-visible{box-shadow:var(--ring)}}
-@media(max-width:400px){.gate{padding:24px}}
+@media(max-width:400px){.brand{margin-bottom:32px}}
 @media(prefers-reduced-motion:reduce){.gate{transition:opacity 240ms var(--ease-out)}@starting-style{.gate{transform:none}}.go:active{transform:none}}
 @media(forced-colors:active){input:focus-visible{outline-color:Highlight}}
 `;
@@ -149,7 +152,23 @@ input[inputmode=numeric]{font-variant-numeric:tabular-nums}
 /** Which gate page this is, on its main element, so `design-hub share` can tell the sign-in page from anything else. */
 type GatePage = 'sign-in' | 'link' | 'used' | 'stopped' | 'code' | 'slow';
 
-function shell(siteName: string, page: GatePage, body: string): string {
+/**
+ * Whose pages these are: the site's name, in the tab, and the studio's
+ * mailer when it has one, whose name is the studio's own (the name in
+ * MAIL_FROM). A Ctx is one.
+ */
+type Face = { siteName: string; mailer?: Pick<Mailer, 'name'> | null };
+
+/** The line over every title: the studio's name when its mailer gives one, else the site's. Never a client's (S10). */
+const brandOf = ({ siteName, mailer }: Face) =>
+  mailer && !mailer.name.includes('@') ? mailer.name : siteName;
+
+/** A page's words, already HTML: the title, the line under it, a quieter second line, the form or button, and one line of help. */
+type Parts = { title: string; lead: string; note?: string; body?: string; help?: string };
+
+const line = (name: string, html?: string) => (html ? `<p class="${name}">${html}</p>\n` : '');
+
+function shell(face: Face, page: GatePage, { title, lead, note, body, help }: Parts): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -157,16 +176,16 @@ function shell(siteName: string, page: GatePage, body: string): string {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="light dark">
-<title>${escapeHtml(siteName)}</title>
+<title>${escapeHtml(face.siteName)}</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="preload" href="${GATE_FONT}" as="font" type="font/woff2" crossorigin>
 <style>${CSS}</style>
 </head>
 <body>
 <main class="gate" data-gate="${page}">
-<h1>${escapeHtml(siteName)}</h1>
-${body}
-</main>
+<p class="brand">${escapeHtml(brandOf(face))}</p>
+<h1>${title}</h1>
+${line('lead', lead)}${line('note', note)}${body ? `${body}\n` : ''}${line('help', help)}</main>
 </body>
 </html>
 `;
@@ -180,17 +199,27 @@ const hidden = (fields: Record<string, string | number>) =>
 /** With a mailer, the sign-in page asks for an address: `next` is the path the person asked for. */
 const emailForm = (next: string) => `<form method="post" action="${CODE_ASK}">${hidden({ next })}
 <div class="field"><label for="email">Email</label>
-<input id="email" name="email" type="email" autocomplete="email" spellcheck="false" maxlength="254" required aria-describedby="email-hint">
-<p class="hint" id="email-hint">Or get a sign-in code by email.</p></div>
+<input id="email" name="email" type="email" autocomplete="email" spellcheck="false" maxlength="254" required></div>
 <button class="go" type="submit">Send code</button></form>`;
 
-/** The sign-in page; `next` (a path on this host) adds the email form, given only when the studio has a mailer. */
-const signInPage = (siteName: string, next: string | null = null) =>
+/** The sign-in page; `next` (a path on this host) makes it the email form, given only when the studio has a mailer. */
+const signInPage = (face: Face, next: string | null = null) =>
   shell(
-    siteName,
+    face,
     'sign-in',
-    `<p>Sign in with the link the studio sent you.</p>
-<p>Each link works once, on one device.<br>Need a new link? Ask the studio.</p>${next === null ? '' : `\n${emailForm(next)}`}`,
+    next === null
+      ? {
+          title: 'Sign in',
+          lead: 'Open the link the studio sent you.',
+          note: 'Each link works once, on one device.',
+          help: 'Need a new link? Ask the studio.',
+        }
+      : {
+          title: 'Sign in',
+          lead: 'Get a sign-in code by email.',
+          body: emailForm(next),
+          help: 'Have a link from the studio? Open it instead.',
+        },
   );
 
 /** What the code page says under its field: nothing wrong yet, a wrong code, or a code that is dead. */
@@ -211,59 +240,65 @@ const CODE_SENT = 'If that address has access, a code is on its way.';
  */
 type CodeState = { email: string; next: string; sent: number; tries: number; problem: CodeProblem };
 
-const codePage = (siteName: string, { email, next, sent, tries, problem }: CodeState) => {
+// A dead code (expired, or out of tries) cannot sign anyone in, so its page
+// shows one button, Send another, and no Sign in.
+const codePage = (face: Face, { email, next, sent, tries, problem }: CodeState) => {
   const who = email ? `<strong>${escapeHtml(email)}</strong>` : 'that address';
   const invalid = problem ? ' aria-invalid="true"' : '';
+  const dead = problem === 'expired' || problem === 'tries';
   const hint = problem
     ? `<p class="hint" id="code-hint" data-error>${CODE_HINTS[problem]}</p>`
     : `<p class="hint" id="code-hint">${CODE_HINT}</p>`;
-  return shell(
-    siteName,
-    'code',
-    `<p>If ${who} has access, a code is on its way.</p>
-<form method="post" action="${CODE_USE}">${hidden({ email, next, sent, tries })}
+  return shell(face, 'code', {
+    title: 'Check your email',
+    lead: `If ${who} has access, a code is on its way.`,
+    body: `<form method="post" action="${CODE_USE}">${hidden({ email, next, sent, tries })}
 <div class="field"><label for="code">Code</label>
 <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" spellcheck="false" maxlength="12" required aria-describedby="code-hint"${invalid}>
-${hint}</div>
-<button class="go" type="submit">Sign in</button></form>
-<form method="post" action="${CODE_ASK}">${hidden({ email, next })}<button class="go alt" type="submit">Send another</button></form>
-<p class="help">No code? Check spam or ask the studio.</p>`,
-  );
+${hint}</div>${dead ? '' : '\n<button class="go" type="submit">Sign in</button>'}</form>
+<form method="post" action="${CODE_ASK}">${hidden({ email, next })}<button class="go${dead ? '' : ' alt'}" type="submit">Send another</button></form>`,
+    help: 'No code? Check spam or ask the studio.',
+  });
 };
 
 const SLOW = 'Too many tries. Wait a minute, then try again.';
 /** The cap's answer, the same whatever was typed. */
-const slowPage = (siteName: string) => shell(siteName, 'slow', `<p>${SLOW}</p>`);
+const slowPage = (face: Face) =>
+  shell(face, 'slow', { title: 'Too many tries', lead: 'Wait a minute, then try again.' });
 
 // A GET shows who the link is for and a POST signs them in, so a mail
 // scanner that opens every link never uses it up.
-const linkPage = (siteName: string, person: { name: string; team: string }) =>
-  shell(
-    siteName,
-    'link',
-    `<p>This link signs in <strong>${escapeHtml(person.name)}</strong>, ${escapeHtml(person.team)}, on this device.</p>
-<p>It works once. For another device, ask the studio for a new link.</p>
-<form method="post"><button class="go" type="submit" autofocus>Continue</button></form>`,
-  );
+const linkPage = (face: Face, person: { name: string; team: string }) =>
+  shell(face, 'link', {
+    title: `Sign in as ${escapeHtml(person.name)}`,
+    lead: `You were invited for ${escapeHtml(person.team)}. This link works once, on this device.`,
+    body: '<form method="post"><button class="go" type="submit" autofocus>Continue</button></form>',
+    help: face.mailer
+      ? 'Next time, sign in with your email.'
+      : 'For another device, ask the studio for a new link.',
+  });
 
 // Someone who opens their link again on a device it already signed in gets
 // here too, so the page offers the way in as well: the prototypes on a
 // client's host, the list of clients on the studio's own.
-const usedPage = (siteName: string, home: 'prototypes' | 'clients' = 'prototypes') =>
-  shell(
-    siteName,
-    'used',
-    `<p>This link has been used, has expired or was removed. Each link signs in one device, then stops working.</p>
-<p>Ask the studio for a new one. If this device is already signed in, open the ${home}.</p>
-<a class="go" href="/">Open the ${home}</a>`,
-  );
+const usedPage = (face: Face, home: 'prototypes' | 'clients' = 'prototypes') =>
+  shell(face, 'used', {
+    title: 'This link no longer works',
+    lead: 'It has been used, has expired or was removed. Each link signs in one device.',
+    note: `Ask the studio for a new one. If this device is already signed in, open the ${home}.`,
+    body: `<a class="go" href="/">Open the ${home}</a>`,
+  });
 
 /**
  * On the studio's own host, after Open: why the client did not open, and the
  * way back to the clients. Only a Studio person signed in there meets it.
  */
-const stoppedPage = (siteName: string, why: string) =>
-  shell(siteName, 'stopped', `<p>${escapeHtml(why)}</p>\n<a class="go" href="/">Back to the clients</a>`);
+const stoppedPage = (face: Face, why: string) =>
+  shell(face, 'stopped', {
+    title: 'This did not open',
+    lead: escapeHtml(why),
+    body: '<a class="go" href="/">Back to the clients</a>',
+  });
 
 const SIGNED_OUT = 'Sign in with the link the studio sent you.';
 const USED = 'This link has been used, has expired or was removed.';
@@ -271,20 +306,21 @@ const OPEN_IN_BROWSER = 'Open this link in a browser to sign in.';
 
 const SAMPLE = { email: 'rae@acme.example', next: '/', sent: 0, tries: 0 };
 const LONG_EMAIL = 'rae.chen-montgomery.design-review@product-studio.acme-international.example';
-const sampleCode = (siteName: string, problem: CodeProblem, email = SAMPLE.email) =>
-  codePage(siteName, { ...SAMPLE, email, problem });
+const sampleCode = (face: Face, problem: CodeProblem, email = SAMPLE.email) =>
+  codePage(face, { ...SAMPLE, email, problem });
 
-const PREVIEWS: Record<string, (siteName: string) => string> = {
-  'sign-in': (siteName) => signInPage(siteName),
-  email: (siteName) => signInPage(siteName, '/'),
-  link: (siteName) => linkPage(siteName, { name: 'Rae Chen', team: 'Acme' }),
-  used: (siteName) => usedPage(siteName),
-  stopped: (siteName) => stoppedPage(siteName, NOT_OPENED),
-  code: (siteName) => sampleCode(siteName, null),
-  'code-wrong': (siteName) => sampleCode(siteName, 'wrong'),
-  'code-expired': (siteName) => sampleCode(siteName, 'expired'),
-  'code-tries': (siteName) => sampleCode(siteName, 'tries'),
-  'code-long': (siteName) => sampleCode(siteName, 'wrong', LONG_EMAIL),
+const PREVIEWS: Record<string, (face: Face) => string> = {
+  'sign-in': (face) => signInPage(face),
+  email: (face) => signInPage(face, '/'),
+  // As with email on, the link's page says how to sign in next time.
+  link: (face) => linkPage({ ...face, mailer: { name: face.siteName } }, { name: 'Rae Chen', team: 'Acme' }),
+  used: (face) => usedPage(face),
+  stopped: (face) => stoppedPage(face, NOT_OPENED),
+  code: (face) => sampleCode(face, null),
+  'code-wrong': (face) => sampleCode(face, 'wrong'),
+  'code-expired': (face) => sampleCode(face, 'expired'),
+  'code-tries': (face) => sampleCode(face, 'tries'),
+  'code-long': (face) => sampleCode(face, 'wrong', LONG_EMAIL),
   slow: slowPage,
 };
 
@@ -297,7 +333,7 @@ export async function gatePreview(
 ): Promise<{ html: string; csp: string }> {
   // hasOwn, so ?page=__proto__ or toString never reaches Object.prototype.
   const render = page !== null && Object.hasOwn(PREVIEWS, page) ? PREVIEWS[page] : PREVIEWS['sign-in'];
-  return { html: render(siteName), csp: await csp() };
+  return { html: render({ siteName }), csp: await csp() };
 }
 
 let cspPromise: Promise<string> | undefined;
@@ -384,9 +420,9 @@ export type Ctx = {
 };
 
 /** The page a person who is signed out sees: with a mailer, the email form, sending them back to `request`'s path. */
-const signInFor = ({ siteName, request, mailer }: Ctx) => {
-  const url = new URL(request.url);
-  return signInPage(siteName, mailer ? safeNext(`${url.pathname}${url.search}`) : null);
+const signInFor = (ctx: Ctx) => {
+  const url = new URL(ctx.request.url);
+  return signInPage(ctx, ctx.mailer ? safeNext(`${url.pathname}${url.search}`) : null);
 };
 
 /**
@@ -436,7 +472,7 @@ async function capped(ctx: Ctx, review: Review, kind: CapKind): Promise<Response
   if (within === undefined) return storeDown(request);
   if (within) return null;
   const retryAfter = 60 - ctx.at.getUTCSeconds();
-  return page(request, 429, slowPage(ctx.siteName), SLOW, { retryAfter });
+  return page(request, 429, slowPage(ctx), SLOW, { retryAfter });
 }
 
 /** The review service and the gate a request is checked with: the gate's client is the one the request is for. */
@@ -460,15 +496,15 @@ async function ask<T>(run: () => Promise<T>): Promise<T | undefined> {
  * 404, its way in the host's own `/`. On the studio's own host only Studio
  * links are looked up, so a Client's link there reads as an unknown one.
  */
-const noLink = ({ siteName, request }: Ctx, at: HostScope) =>
-  page(request, 404, usedPage(siteName, at === STUDIO_SITE ? 'clients' : 'prototypes'), USED);
+const noLink = (ctx: Ctx, at: HostScope) =>
+  page(ctx.request, 404, usedPage(ctx, at === STUDIO_SITE ? 'clients' : 'prototypes'), USED);
 
 async function showLink(ctx: Ctx, review: Review, at: HostScope, token: string): Promise<Response> {
-  const { siteName, request } = ctx;
+  const { request } = ctx;
   const person = await ask(() => review.peekLink(at, token));
   if (person === undefined) return storeDown(request);
   return person
-    ? page(request, 200, linkPage(siteName, person), OPEN_IN_BROWSER, {
+    ? page(request, 200, linkPage(ctx, person), OPEN_IN_BROWSER, {
         referrer: 'same-origin',
         cookie: tryCookie(),
       })
@@ -528,16 +564,10 @@ async function formOf(request: Request): Promise<URLSearchParams> {
 
 /** The code page, with a fresh `try` cookie for its Sign in: for a fetch, its one sentence. */
 const codeAnswer = (ctx: Ctx, status: number, state: CodeState) =>
-  page(
-    ctx.request,
-    status,
-    codePage(ctx.siteName, state),
-    state.problem ? CODE_HINTS[state.problem] : CODE_SENT,
-    {
-      ...FORM_PAGE,
-      cookie: tryCookie(),
-    },
-  );
+  page(ctx.request, status, codePage(ctx, state), state.problem ? CODE_HINTS[state.problem] : CODE_SENT, {
+    ...FORM_PAGE,
+    cookie: tryCookie(),
+  });
 
 /**
  * Mails a code, after the response, and records the answer for Studio
@@ -842,11 +872,11 @@ async function proven({ review, place, route }: Found, request: Request, pathnam
  * a used link's answer; nothing is used up by a HEAD or a POST.
  */
 async function openHandoff(ctx: Ctx, { review, place }: Found, token: string): Promise<Response> {
-  const { request, siteName } = ctx;
+  const { request } = ctx;
   if (request.method !== 'GET') return plain(request, 405, 'Method not allowed', { allow: 'GET' });
   const claimed = await ask(() => review.claimHandoff(place.scope, token));
   if (claimed === undefined) return storeDown(request);
-  if (!claimed) return page(request, 404, usedPage(siteName), USED);
+  if (!claimed) return page(request, 404, usedPage(ctx), USED);
   const to = claimed.project ? `/${claimed.project}/` : '/';
   return signedIn(await sessionFor(place.gate, claimed.person, ctx.at), to);
 }
@@ -857,7 +887,7 @@ const PICK_A_CLIENT = 'Open a client from the list of clients.';
 
 /** A handoff that did not start, for a browser the stopped page, for anything else its text. */
 const stopped = (ctx: Ctx, status: number, why: string, extra: Extra = {}) =>
-  page(ctx.request, status, stoppedPage(ctx.siteName, why), why, extra);
+  page(ctx.request, status, stoppedPage(ctx, why), why, extra);
 
 /** Form bodies the studio hub sends: two slugs, never more than this. */
 const MAX_FORM_BYTES = 1024;

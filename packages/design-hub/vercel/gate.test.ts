@@ -292,7 +292,10 @@ onAcme('a link shows who it is for on GET, escaped, and uses nothing up', async 
     assert.equal(shown.headers.get('referrer-policy'), 'same-origin');
     const html = await shown.text();
     assert.match(html, /data-gate="link"/);
-    assert.match(html, /Rae &lt;b&gt;<\/strong>, Acme &amp; Co/);
+    assert.match(
+      html,
+      /<h1>Sign in as Rae &lt;b&gt;<\/h1>\n<p class="lead">You were invited for Acme &amp; Co\./,
+    );
     assert.match(html, /<title>Studio &lt;Hub&gt;<\/title>/);
     assert.match(html, /<form method="post">/);
   }
@@ -529,7 +532,7 @@ onAcme('only the gate font and favicon load before sign-in', async () => {
 test('the dev preview renders each gate page with the same policy', async () => {
   assert.match((await gatePreview(null)).html, /data-gate="sign-in"/);
   assert.match((await gatePreview('link')).html, /data-gate="link"/);
-  assert.match((await gatePreview('used', 'A & B')).html, /<h1>A &amp; B<\/h1>/);
+  assert.match((await gatePreview('used', 'A & B')).html, /<p class="brand">A &amp; B<\/p>/);
   assert.match((await gatePreview('nope')).csp, /script-src 'none'/);
   // Names on Object.prototype fall back to the sign-in page instead of throwing.
   for (const name of ['__proto__', 'constructor', 'toString', 'hasOwnProperty'])
@@ -2067,8 +2070,8 @@ onMail(
     );
     assert.match(html, /<input id="email" name="email" type="email" autocomplete="email"/);
     assert.doesNotMatch(html, /autofocus|Acme/);
-    // Today's words stay, word for word, above the form.
-    assert.match(html, /Sign in with the link the studio sent you\./);
+    // The link is the one line under the form.
+    assert.match(html, /Have a link from the studio\? Open it instead\./);
 
     const asked = await proxy(askFor('  Rae@Acme.example ', { next: '/rebrand/open-plan/?v=2' }));
     assert.equal(asked.status, 200);
@@ -2533,7 +2536,7 @@ test('the dev preview renders each email page and state with the same policy', a
     ['code-expired', /That code expired\./],
     ['code-tries', /Too many tries\. Send another\./],
     ['code-long', /rae\.chen-montgomery/],
-    ['slow', /data-gate="slow"[\s\S]*Too many tries\. Wait a minute/],
+    ['slow', /data-gate="slow"[\s\S]*Too many tries<\/h1>\n<p class="lead">Wait a minute/],
   ];
   for (const [name, shown] of pages) {
     const preview = await gatePreview(name);
@@ -2590,9 +2593,9 @@ onMail('`next` whose path a URL parser turns into `//host` goes to `/`', async (
   }
 });
 
-test('the help on the code page and the email field’s hint are one short line each', async () => {
+test('the help on the code page and the line over the email field are one short line each', async () => {
   const code = (await gatePreview('code')).html;
   assert.match(code, /<p class="help">No code\? Check spam or ask the studio\.<\/p>/);
   const email = (await gatePreview('email')).html;
-  assert.match(email, /<p class="hint" id="email-hint">Or get a sign-in code by email\.<\/p>/);
+  assert.match(email, /<p class="lead">Get a sign-in code by email\.<\/p>/);
 });
