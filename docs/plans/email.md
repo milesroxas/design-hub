@@ -1,6 +1,6 @@
 # Email sign-in: a way back in without asking the studio
 
-Status: slices 1, 2 and 3a done, of four slices with the third in three parts. Replaces slice 7 of `collaboration.md` and changes its D7 to D9.
+Status: slices 1, 2, 3a and 3b done, of four slices with the third in three parts. Replaces slice 7 of `collaboration.md` and changes its D7 to D9.
 
 Read before building: `AGENTS.md` (root and `packages/design-hub/`). The orchestrator also reads `studios.md` sections 6 and 7. A builder or reviewer reads `studios.md` sections 2 and 4, and in `collaboration.md` section 10, which records how a link and a session work today. This plan adds to those; it does not repeat them.
 
@@ -209,6 +209,16 @@ For slice 4:
 - The site reads `RESEND_API_KEY` and `MAIL_FROM` through `chooseMailer`; the studio's name in a mail is the name part of `MAIL_FROM`.
 - `mail` is a reserved client name now, with no check for a studio that already has a client called that.
 - The guide should say a code form needs Safari 14 or newer, and that with no script a press shows no busy state.
+
+Shipped: slice 3b, in one part, committed and not published. One review with one finding (a double press on Create link in the People card could send the invite before the address was read back), fixed with a test that failed first; a UI review with three fails (an error scrolled out of view, the mail's button 40px tall, Escape's focus), cleared in the one fix pass and checked against the new screenshots. The rest are the backlog item "Invite mail review notes left unfixed". Decided in the build: the invite's idempotency key is `invite-<person id>`, since the link's id is a hash only the service sees; the page sends `mail: false` unless the address check was shown, so nothing is mailed before it; **Email them the link** sits under Options; a Studio person added on a client's host gets no invite (`mailed: 'off'`), since they sign in by email only at `studio.<apex>`, so the panel hides the checkbox for kind Studio and the studio hub mails both kinds; after the check opens, Send link ignores a mouse press for 600 ms (`checkSettled` in `shell/review/view.ts`); Back puts focus in the address and Escape returns it to Create link; the answer reads "Emailed to <name>" with the spam line; the failing line shows in every open People panel. `mailCode` in `server/gate.ts` now shares `sendAndRecord` with the invite, with no answer, status or header changed. The real run was `pnpm dev` on the sample project with a mailer that wrote each mail to a file, driven in a browser by the orchestrator; nothing was deployed and no mail was sent. Not seen in a browser: `people add` on a real studio, a real touch device, forced colors and `prefers-contrast: more`, the mail in a dark mail client, a Studio-kind add on a real client's host.
+
+For slice 3c:
+- The invite mail is `inviteMail` in `server/mailer.ts`, in the 3c pages' words ("Sign in as <name>", "Next time, sign in with your email"); like the code mail it stays white in a dark mail client.
+- 3b changed no gate page; its one change in `server/gate.ts` is `mailCode` calling the shared `sendAndRecord`.
+
+For slice 4:
+- `people add` mails only when the studio folder's `.env` holds `RESEND_API_KEY` (the send-only key) and `MAIL_FROM`, the names the site reads; `RESEND_FULL_KEY` alone does not. `studio email` writes both there too.
+- The People tab's lines (E14) go beside the failing line, which `People.tsx` already shows in the panel and the studio hub.
 
 Sizes, to be checked at step 0 of each part: 2 about 1,200 changed lines, 3a about 1,600, 3b about 800, 3c about 600, 4 about 2,000. A part over 3,000 is cut again first.
 
