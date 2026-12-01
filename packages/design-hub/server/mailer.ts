@@ -47,8 +47,8 @@ const spacedCode = (code: string) => `${code.slice(0, 4)} ${code.slice(4)}`;
 export function codeMail(studio: string, to: string, code: string, key: string): Mail {
   const spaced = spacedCode(code);
   const subject = `${spaced} is your sign-in code for ${studio}`;
-  const lasts = `It works once, for ${CODE.minutes} minutes.`;
-  const ignore = 'If you did not ask for it, you can ignore this email.';
+  const lasts = `It works once and lasts ${CODE.minutes} minutes.`;
+  const ignore = 'If you did not ask for it, ignore this email.';
   const text = `Your sign-in code for ${studio}:\n\n${spaced}\n\n${lasts}\n\n${ignore}\n`;
   const font = 'font-family:-apple-system,BlinkMacSystemFont,&quot;Segoe UI&quot;,Helvetica,Arial,sans-serif';
   const html = `<!doctype html>

@@ -2074,7 +2074,7 @@ onMail(
     assert.equal(asked.status, 200);
     const codePage = await asked.text();
     assert.match(codePage, /data-gate="code"/);
-    assert.match(codePage, /If <strong>Rae@Acme\.example<\/strong> is on the list, a code is on its way\./);
+    assert.match(codePage, /If <strong>Rae@Acme\.example<\/strong> has access, a code is on its way\./);
     assert.match(codePage, /autocomplete="one-time-code"/);
     assert.match(codePage, /name="next" value="\/rebrand\/open-plan\/\?v=2"/);
     assert.doesNotMatch(codePage, /autofocus|Acme</);
@@ -2317,7 +2317,7 @@ onMail(
       assert.match(html, /aria-invalid="true"/);
       tries = Number(html.match(/name="tries" value="(\d+)"/)?.[1]);
       assert.equal(tries, i);
-      assert.match(html, i < 5 ? /That code did not work\./ : /Too many tries on that code\. Send another\./);
+      assert.match(html, i < 5 ? /That code did not work\. Try again\./ : /Too many tries\. Send another\./);
     }
     // Dead: the right code too.
     assert.equal((await proxy(tryCode('rae@acme.example', codeIn(), { sent, tries: '5' }))).status, 401);
@@ -2330,7 +2330,7 @@ onMail(
     clock += 10 * 60_000;
     const late = await proxy(tryCode('rae@acme.example', fresh, { sent: asked }));
     assert.equal(late.status, 401);
-    assert.match(await late.text(), /That code has expired\. Send another\./);
+    assert.match(await late.text(), /That code expired\. Send another\./);
   },
 );
 
@@ -2507,7 +2507,7 @@ onAcme(
     // Plain text for anything but a page.
     const bareOver = await acme.gate(new Request(`${ORIGIN}/invite/${token}`), one);
     assert.equal(bareOver.status, 429);
-    assert.match(await bareOver.text(), /^Too many tries from this network/);
+    assert.match(await bareOver.text(), /^Too many tries\. Wait a minute/);
     // Views and POSTs count apart: Continue still works from the same address.
     assert.equal((await acme.gate(form(`/invite/${token}`), one)).status, 303);
   },
@@ -2530,10 +2530,10 @@ test('the dev preview renders each email page and state with the same policy', a
     ['email', /data-gate="sign-in"[\s\S]*action="\/_gate\/code"/],
     ['code', /data-gate="code"[\s\S]*The 8 digits from the email\./],
     ['code-wrong', /That code did not work\./],
-    ['code-expired', /That code has expired\./],
-    ['code-tries', /Too many tries on that code\./],
+    ['code-expired', /That code expired\./],
+    ['code-tries', /Too many tries\. Send another\./],
     ['code-long', /rae\.chen-montgomery/],
-    ['slow', /data-gate="slow"[\s\S]*Too many tries from this network\./],
+    ['slow', /data-gate="slow"[\s\S]*Too many tries\. Wait a minute/],
   ];
   for (const [name, shown] of pages) {
     const preview = await gatePreview(name);
@@ -2590,9 +2590,9 @@ onMail('`next` whose path a URL parser turns into `//host` goes to `/`', async (
   }
 });
 
-test('the help on the code page and the email field’s hint are short enough for one line at 320', async () => {
+test('the help on the code page and the email field’s hint are one short line each', async () => {
   const code = (await gatePreview('code')).html;
-  assert.match(code, /<p class="help">Check spam, then ask the studio\.<\/p>/);
+  assert.match(code, /<p class="help">No code\? Check spam or ask the studio\.<\/p>/);
   const email = (await gatePreview('email')).html;
-  assert.match(email, /<p class="hint" id="email-hint">Get a code by email to sign in\.<\/p>/);
+  assert.match(email, /<p class="hint" id="email-hint">Or get a sign-in code by email\.<\/p>/);
 });

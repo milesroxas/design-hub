@@ -180,7 +180,7 @@ const hidden = (fields: Record<string, string | number>) =>
 const emailForm = (next: string) => `<form method="post" action="${CODE_ASK}">${hidden({ next })}
 <div class="field"><label for="email">Email</label>
 <input id="email" name="email" type="email" autocomplete="email" spellcheck="false" maxlength="254" required aria-describedby="email-hint">
-<p class="hint" id="email-hint">Get a code by email to sign in.</p></div>
+<p class="hint" id="email-hint">Or get a sign-in code by email.</p></div>
 <button class="go" type="submit">Send code</button></form>`;
 
 /** The sign-in page; `next` (a path on this host) adds the email form, given only when the studio has a mailer. */
@@ -195,12 +195,12 @@ const signInPage = (siteName: string, next: string | null = null) =>
 /** What the code page says under its field: nothing wrong yet, a wrong code, or a code that is dead. */
 type CodeProblem = null | 'wrong' | 'expired' | 'tries';
 const CODE_HINTS: Record<Exclude<CodeProblem, null>, string> = {
-  wrong: 'That code did not work.',
-  expired: 'That code has expired. Send another.',
-  tries: 'Too many tries on that code. Send another.',
+  wrong: 'That code did not work. Try again.',
+  expired: 'That code expired. Send another.',
+  tries: 'Too many tries. Send another.',
 };
 const CODE_HINT = `The ${CODE.digits} digits from the email.`;
-const CODE_SENT = 'If that address is on the list, a code is on its way.';
+const CODE_SENT = 'If that address has access, a code is on its way.';
 
 /**
  * Where a code page is in its tries, carried by the page itself: the
@@ -219,18 +219,18 @@ const codePage = (siteName: string, { email, next, sent, tries, problem }: CodeS
   return shell(
     siteName,
     'code',
-    `<p>If ${who} is on the list, a code is on its way.</p>
+    `<p>If ${who} has access, a code is on its way.</p>
 <form method="post" action="${CODE_USE}">${hidden({ email, next, sent, tries })}
 <div class="field"><label for="code">Code</label>
 <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" spellcheck="false" maxlength="12" required aria-describedby="code-hint"${invalid}>
 ${hint}</div>
 <button class="go" type="submit">Sign in</button></form>
 <form method="post" action="${CODE_ASK}">${hidden({ email, next })}<button class="go alt" type="submit">Send another</button></form>
-<p class="help">Check spam, then ask the studio.</p>`,
+<p class="help">No code? Check spam or ask the studio.</p>`,
   );
 };
 
-const SLOW = 'Too many tries from this network. Wait a minute, then try again.';
+const SLOW = 'Too many tries. Wait a minute, then try again.';
 /** The cap's answer, the same whatever was typed. */
 const slowPage = (siteName: string) => shell(siteName, 'slow', `<p>${SLOW}</p>`);
 

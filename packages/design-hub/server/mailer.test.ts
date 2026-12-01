@@ -145,9 +145,9 @@ test('the code mail: the code first in the subject, in two groups of four, how l
   assert.equal(mail.key, 'code-p1-abc');
   assert.match(
     mail.text,
-    /^Your sign-in code for Suits <&> Sandals:\n\n0123 4567\n\nIt works once, for 10 minutes\.\n\n/,
+    /^Your sign-in code for Suits <&> Sandals:\n\n0123 4567\n\nIt works once and lasts 10 minutes\.\n\n/,
   );
-  assert.match(mail.text, /If you did not ask for it, you can ignore this email\./);
+  assert.match(mail.text, /If you did not ask for it, ignore this email\./);
   assert.match(mail.html, /Your sign-in code for Suits &lt;&amp;&gt; Sandals:/);
   assert.match(mail.html, />0123 4567</);
   for (const part of [mail.text, mail.html]) assert.doesNotMatch(part, /https?:|<a |<img|<script|—/);
