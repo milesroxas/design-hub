@@ -2255,6 +2255,35 @@ test('studio host: a Studio address gets its code there, a Client address gets n
   assert.match(await elsewhere.text(), /data-gate="sign-in"/);
 });
 
+test('a Studio person signed out on Open signs in with a code and lands on /, never on a gate route; a page path is kept', async () => {
+  const studioMailer = fakeMailer();
+  const { site, ed, cookie } = await studioHostSite({ mailer: studioMailer });
+  await review().setEmail('studio', root, ed.id, 'ed@studio.example');
+  const signIn = async (next: string) => {
+    // Past one code a minute and five an hour (E6), so each sign-in gets a code of its own.
+    clock += 13 * 60_000;
+    await site.gate(submit('/_gate/code', { email: 'ed@studio.example', next }, {}, STUDIO));
+    await afterResponses();
+    const code = codeIn(studioMailer.sent.at(-1));
+    const used = await site.gate(
+      submit('/_gate/code/use', { email: 'ed@studio.example', code, next }, {}, STUDIO),
+    );
+    assert.equal(used.status, 303);
+    return used.headers.get('location');
+  };
+  // Open with the session ended (signed out everywhere): the sign-in page, whose form carries where to go after.
+  await review().signOutEverywhere('studio', root, ed.id);
+  const open = await site.gate(openOn(cookie, 'client=acme'));
+  assert.equal(open.status, 401);
+  const next = (await open.text()).match(/name="next" value="([^"]*)"/)?.[1];
+  assert.equal(next, '/');
+  // Whatever the form was sent with, a gate route is never where a sign-in lands: GET there is 405.
+  for (const sent of ['/_gate/handoff', '/_gate/code', '/_gate/code/use', '/_gate/', '/x/../_gate/handoff'])
+    assert.equal(await signIn(sent), '/', sent);
+  assert.equal(await signIn('/rebrand/x'), '/rebrand/x');
+  assert.equal(await signIn('/rebrand/x?state=2'), '/rebrand/x?state=2');
+});
+
 onMail(
   'a code POST from another origin is refused, sends nothing and uses nothing; other methods are 405',
   async () => {

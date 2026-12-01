@@ -438,6 +438,9 @@ const signInExtra = (ctx: Ctx) => (ctx.mailer ? FORM_PAGE : {});
  * Where a sign-in goes on to (E9): `value` when it is a path on this host,
  * otherwise `/`. Resolved against a host nothing can name, so a `//host`,
  * a backslash or a tab that a URL parser would turn into another host is `/`.
+ * The gate's own routes (`/_gate/…`) are `/` too: they answer a POST, so a
+ * sign-in sent back to one with a GET (Open pressed with the session ended)
+ * would meet "Method not allowed".
  */
 function safeNext(value: string | null): string {
   if (!value || value.length > 2048 || !value.startsWith('/')) return '/';
@@ -445,6 +448,7 @@ function safeNext(value: string | null): string {
     const url = new URL(value, 'https://next.invalid');
     // A path the parser left starting `//` (`/.//host`, `/..//host`, `/./\\host`) is another host to a browser.
     if (url.origin !== 'https://next.invalid' || /^[/\\]{2}/.test(url.pathname)) return '/';
+    if (url.pathname === '/_gate' || url.pathname.startsWith('/_gate/')) return '/';
     return `${url.pathname}${url.search}`;
   } catch {
     return '/';
