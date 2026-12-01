@@ -9,7 +9,9 @@ import {
   formFailure,
   initialView,
   lensOf,
+  metaLine,
   roundOf,
+  rowActions,
   scopeOf,
   signedOutState,
   stepFrom,
@@ -284,4 +286,31 @@ test('a form’s failure is shown beside it: the words the panel would show, and
   assert.deepEqual(formFailure({ message: 'Failed to fetch' }), { text: 'Failed to fetch', field: null });
   // A 401 is the session that ended: the panel signs out, and no form shows it.
   assert.equal(formFailure({ status: 401, message: 'Sign in first.', problems: [] }), null);
+});
+
+test('a person’s line says team and kind once when they are the same word, then where their access stands', () => {
+  assert.equal(metaLine('Acme', 'Client', 'until 1 Mar 2027'), 'Acme · Client · until 1 Mar 2027');
+  assert.equal(metaLine('Client', 'Client', 'until 1 Mar 2027'), 'Client · until 1 Mar 2027');
+  assert.equal(metaLine('studio', 'Studio', 'open-ended'), 'Studio · open-ended');
+  assert.equal(metaLine('Studio Co', 'Studio', 'revoked'), 'Studio Co · Studio · revoked');
+});
+
+test('a row shows its common actions and keeps the rest behind More, Revoke last; your own row only your address', () => {
+  const at = (own: boolean, ended: boolean, email: boolean) => rowActions({ own, ended, email });
+  // Someone with no address: a new link, and the nudge to add one; the rest wait in More.
+  assert.deepEqual(at(false, false, false), {
+    shown: ['link', 'email'],
+    more: ['access', 'signOut', 'revoke'],
+  });
+  // With an address, changing it is rare: it joins More.
+  assert.deepEqual(at(false, false, true), {
+    shown: ['link'],
+    more: ['email', 'access', 'signOut', 'revoke'],
+  });
+  // Access ended: a link would open nothing, so the fix is the visible action.
+  assert.deepEqual(at(false, true, true), { shown: ['access'], more: ['email', 'revoke'] });
+  assert.deepEqual(at(false, true, false), { shown: ['access', 'email'], more: ['revoke'] });
+  // Your own row: only your address, never a menu.
+  assert.deepEqual(at(true, false, false), { shown: ['email'], more: [] });
+  assert.deepEqual(at(true, true, true), { shown: ['email'], more: [] });
 });

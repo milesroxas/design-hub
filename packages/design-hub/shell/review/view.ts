@@ -204,3 +204,33 @@ export function formFailure(f: Failure): { text: string; field: string | null } 
   const first = f.problems?.[0];
   return { text: (afterFailure(f) as { error: string }).error, field: first ? first.split(':')[0] : null };
 }
+
+/**
+ * A person's line after their name: team, kind and where their access
+ * stands, with kind left out when it says the same word as the team (a
+ * Client whose team is "Client", Studio's "Studio").
+ */
+export function metaLine(team: string, kind: string, status: string): string {
+  const parts = team.trim().toLowerCase() === kind.toLowerCase() ? [kind, status] : [team, kind, status];
+  return parts.join(' · ');
+}
+
+/** What a person's row can do. */
+export type RowAction = 'link' | 'email' | 'access' | 'signOut' | 'revoke';
+
+/**
+ * Which actions a row shows and which wait behind More. Shown: the one
+ * Studio reaches for (a new link, or, once access has ended, the access
+ * that would make a link work again) and Add email while the person has
+ * none, as the nudge. The rest in More, Revoke last. Your own row offers
+ * only your address: nobody revokes, signs out or limits themselves here.
+ */
+export function rowActions({ own, ended, email }: { own: boolean; ended: boolean; email: boolean }): {
+  shown: RowAction[];
+  more: RowAction[];
+} {
+  if (own) return { shown: ['email'], more: [] };
+  const first: RowAction = ended ? 'access' : 'link';
+  const rest: RowAction[] = ended ? ['revoke'] : ['access', 'signOut', 'revoke'];
+  return email ? { shown: [first], more: ['email', ...rest] } : { shown: [first, 'email'], more: rest };
+}

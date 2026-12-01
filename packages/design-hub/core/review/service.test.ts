@@ -2790,15 +2790,22 @@ test('E6: wrong tries that land while a new code is being written still count: t
   const ed = await r.addStudioPerson({ ...studio, id: 'cli' }, { name: 'Ed', team: 'Studio' });
   await r.addPerson(ACME, ed, { name: 'Rae', email: 'rae@acme.test' });
   let release = () => {};
+  let reached = () => {};
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
-  // askCode has written the new code; any write it makes to the tries after that waits here.
-  g.onCall((op, key) =>
-    (op === 'hdel' || op === 'hset') && key === keyOf(ACME, 'tries') ? held : undefined,
-  );
+  const there = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  // askCode has written the new code; whatever it does to the tries after that (a try counts by HINCRBY, so
+  // anything else is askCode's) waits here, and the test goes on only once it has got there.
+  g.onCall((op, key) => {
+    if (op === 'hincrby' || key !== keyOf(ACME, 'tries')) return undefined;
+    reached();
+    return held;
+  });
   const asking = r.askCode(ACME, 'rae@acme.test');
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  await there;
   for (let i = 0; i < 5; i++) assert.equal(await tryCode(r, ACME, 'rae@acme.test', '00000000'), null);
   release();
   const sent = await asking;

@@ -1,6 +1,6 @@
 import { Icon } from '@kit/Icon';
 import { Badge, Button } from '@kit/ui';
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { HANDOFF_START } from '../../core/prototype';
 import { createReviewStore, type Me, useReviewState } from '../review/client';
 import { People } from '../review/People';
@@ -110,6 +110,15 @@ type PeopleStore = ReturnType<typeof createReviewStore>;
  * What a section's panel holds: the People controls; a load that failed, in
  * place, with Try again; or, once the session ended, the hub's signed-out card.
  */
+/** Where a row's actions sit (hub.css): at the right end of the name's line from 601px, under the address below it. */
+const ACTIONS_AT_END = '(min-width: 601px)';
+const atEnd = () => matchMedia(ACTIONS_AT_END).matches;
+const onWidth = (change: () => void) => {
+  const query = matchMedia(ACTIONS_AT_END);
+  query.addEventListener('change', change);
+  return () => query.removeEventListener('change', change);
+};
+
 function PeopleBody({
   store,
   me,
@@ -126,6 +135,8 @@ function PeopleBody({
   onRetry: () => void;
 }) {
   const s = useReviewState(store);
+  // The More menu opens from the edge its row's actions sit on: the right end when wide, the left below.
+  const wide = useSyncExternalStore(onWidth, atEnd, () => true);
   if (s.status === 'guest') return <Failed signedOut />;
   if (failed && s.people === null)
     return (
@@ -150,6 +161,7 @@ function PeopleBody({
         access={s.access}
         only={client ? 'client' : 'studio'}
         menuClassName=""
+        menuAlign={wide ? 'end' : 'start'}
       />
     </>
   );

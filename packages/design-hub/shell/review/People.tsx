@@ -1,16 +1,19 @@
 // The People card, for Studio: add someone, hand over their one-time link,
 // and see who can comment and until when. A link signs in one device, then
-// stops working, so each row offers another link for another device, a sign
-// out everywhere, a change of access length, the address they sign in with
-// by email (optional, shown to Studio only), and Revoke.
+// stops working, so each row offers another link for another device, and
+// Add email while the person has none; the rarer actions (their address,
+// access length, sign out everywhere, Revoke) wait behind More. Whatever a
+// row opens (an editor, a confirm, a new link) opens inside the row, in the
+// actions' place, so a row never shows two groups of controls at once.
 import { fmtDate } from '@kit/format';
-import { Button, Select } from '@kit/ui';
+import { Button, Chevron, type MenuEntry, Select, useMenu } from '@kit/ui';
 import {
   createContext,
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
   type Ref,
+  type RefObject,
   useContext,
   useEffect,
   useId,
@@ -20,7 +23,7 @@ import {
 import { type Access, LIMITS, LINK_DAYS, type PersonKind } from '../../core/review/model';
 import { Action } from './Card';
 import { act, type Me, type ReviewStore } from './client';
-import { type Failure, formFailure } from './view';
+import { type Failure, formFailure, metaLine, type RowAction, rowActions } from './view';
 
 type Link = { name: string; href: string };
 
@@ -45,6 +48,8 @@ const LENGTH_OPTIONS: { value: Access; label: string }[] = [
 
 /** The class every select's popup carries: the review panel's harness material, unless the page says otherwise. */
 const MenuClass = createContext('rv-menu');
+/** Which edge of More its menu lines up with: its start in the panel, its end where More sits at a row's right end. */
+const MoreAlign = createContext<'start' | 'end'>('start');
 
 /** The add form's choices: the default for this kind first, then each length. */
 function accessOptions(kind: PersonKind, clientDefault: Access | null) {
@@ -90,29 +95,37 @@ function FormError({ id, text }: { id: string; text: string }) {
 }
 
 /**
- * An email field and its label: Studio types someone else's address, so the
- * browser's own autofill and a password manager's are kept out of it.
+ * An email field: its label, the input, and what goes under it (a hint, or
+ * the refusal that names this field), so a refusal sits under its own field
+ * at every width. Studio types someone else's address, so the browser's own
+ * autofill and a password manager's are kept out of it.
  */
 function EmailField({
   label,
   defaultValue,
   inputRef,
-  describedBy,
+  below,
+  belowId,
   invalid,
 }: {
   label: ReactNode;
   defaultValue?: string;
   inputRef?: Ref<HTMLInputElement>;
-  describedBy?: string;
+  below?: ReactNode;
+  belowId?: string;
   invalid?: boolean;
 }) {
+  const id = useId();
   return (
-    <label className="field">
-      <span className="field-label">{label}</span>
+    <div className="field">
+      <label className="field-label" htmlFor={id}>
+        {label}
+      </label>
       <input
+        id={id}
         ref={inputRef}
         className="input"
-        aria-describedby={describedBy}
+        aria-describedby={below ? belowId : undefined}
         aria-invalid={invalid || undefined}
         type="email"
         name="email"
@@ -123,7 +136,8 @@ function EmailField({
         data-1p-ignore=""
         data-lpignore="true"
       />
-    </label>
+      {below}
+    </div>
   );
 }
 
@@ -144,6 +158,16 @@ function KindField({ kind, onKind }: { kind: PersonKind; onKind: (k: PersonKind)
         onChange={(next) => onKind(next as PersonKind)}
       />
     </div>
+  );
+}
+
+/** How links behave, in one quiet line under the button that makes them. */
+function HowLinksWork() {
+  return (
+    <p className="rv-muted rv-disclosure rv-invite-note">
+      A link signs one person in on one device, then stops. Unused, it lasts {LINK_DAYS} days. Revoke ends
+      their access everywhere.
+    </p>
   );
 }
 
@@ -186,6 +210,7 @@ function AddForm({
         .finally(() => setBusy(false)),
     );
   };
+  const onEmail = failure?.field === 'email';
   return (
     <form className="rv-invite" onSubmit={add} onInput={failure ? clear : undefined}>
       <label className="field">
@@ -205,8 +230,9 @@ function AddForm({
             Email <span className="rv-optional">(optional)</span>
           </>
         }
-        invalid={failure?.field === 'email'}
-        describedBy={failure ? errorId : undefined}
+        invalid={onEmail}
+        belowId={errorId}
+        below={onEmail && failure ? <FormError id={errorId} text={failure.text} /> : null}
       />
       {only ? null : <KindField kind={kind} onKind={setKind} />}
       <div className="field">
@@ -222,12 +248,14 @@ function AddForm({
         />
       </div>
       <Button type="submit" kind="primary" size={null} label="Create link" busy={busy} />
-      {failure ? <FormError id={errorId} text={failure.text} /> : null}
+      {failure && !onEmail ? <FormError id={errorId} text={failure.text} /> : null}
+      <HowLinksWork />
     </form>
   );
 }
 
-function ShareLink({ link }: { link: Link }) {
+/** A new link to hand over, with Copy; in a row, Done puts the row's actions back. */
+function ShareLink({ link, onDone }: { link: Link; onDone?: () => void }) {
   const [copied, setCopied] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const copy = () =>
@@ -238,10 +266,7 @@ function ShareLink({ link }: { link: Link }) {
     );
   return (
     <div className="rv-share" role="status">
-      <p>
-        Send this link to {link.name} only. It signs in one device, then stops working. Unused, it lasts{' '}
-        {LINK_DAYS} days.
-      </p>
+      <p>Send this link to {link.name} only. It signs in one device, then stops working.</p>
       <div className="rv-share-row">
         <input
           ref={field}
@@ -253,17 +278,12 @@ function ShareLink({ link }: { link: Link }) {
         />
         <Button size={null} className="rv-copy" label={copied ? 'Copied' : 'Copy'} onClick={copy} />
       </div>
+      {onDone ? (
+        <div className="rv-row">
+          <Action label="Done" onClick={onDone} />
+        </div>
+      ) : null}
     </div>
-  );
-}
-
-/** How links behave, said once where Studio shares them. */
-function HowLinksWork() {
-  return (
-    <p className="rv-muted rv-disclosure">
-      Each person gets their own link. A link signs in one device, then stops working, so a second device
-      needs a new link. An unused link lasts {LINK_DAYS} days. Revoking someone ends their access everywhere.
-    </p>
   );
 }
 
@@ -271,13 +291,28 @@ const ended = (p: Me) => p.accessEndsAt !== null && p.accessEndsAt <= new Date()
 
 /** When someone's access ends, as the row says it. */
 function accessText(p: Me): string {
+  if (p.revokedAt) return 'revoked';
   if (p.accessEndsAt === null) return 'open-ended';
   const day = fmtDate(p.accessEndsAt.slice(0, 10));
   return ended(p) ? `access ended ${day}` : `until ${day}`;
 }
 
-type Mode = 'idle' | 'signOut' | 'revoke' | 'access' | 'email';
+/** Who a row is: the name and its line on one line, the address under it. Editing it, the field holds the address. */
+function Who({ person, editing }: { person: Me; editing?: boolean }) {
+  return (
+    <div className="rv-who">
+      <div className="rv-person">
+        <strong>{person.name}</strong>
+        <span className="rv-muted">{metaLine(person.team, KIND_NAMES[person.kind], accessText(person))}</span>
+      </div>
+      {person.email && !editing ? <span className="rv-muted rv-email">{person.email}</span> : null}
+    </div>
+  );
+}
 
+type Mode = 'idle' | 'email' | 'access' | 'signOut' | 'revoke' | 'link';
+
+/** A question with its answer and a way out, in the row. */
 function Confirm({
   text,
   label,
@@ -291,9 +326,11 @@ function Confirm({
 }) {
   return (
     <>
-      <span className="rv-confirm">{text}</span>
-      <Action label={label} danger onClick={onYes} />
-      <Action label="Keep" onClick={onNo} />
+      <p className="rv-confirm">{text}</p>
+      <div className="rv-row">
+        <Action label={label} danger onClick={onYes} />
+        <Action label="Keep" onClick={onNo} />
+      </div>
     </>
   );
 }
@@ -303,18 +340,20 @@ function AccessPicker({ person, store, onDone }: { person: Me; store: PeopleStor
   const menu = useContext(MenuClass);
   return (
     <>
-      <span id={label} className="rv-confirm">
+      <p id={label} className="rv-confirm">
         Access from today
-      </span>
-      <Select
-        labelId={label}
-        menuClassName={menu}
-        value={null}
-        placeholder="Choose"
-        options={LENGTH_OPTIONS}
-        onChange={(next) => act(store.setAccess(person.id, next as Access).then(onDone))}
-      />
-      <Action label="Cancel" onClick={onDone} />
+      </p>
+      <div className="rv-row">
+        <Select
+          labelId={label}
+          menuClassName={menu}
+          value={null}
+          placeholder="Choose"
+          options={LENGTH_OPTIONS}
+          onChange={(next) => act(store.setAccess(person.id, next as Access).then(onDone))}
+        />
+        <Action label="Cancel" onClick={onDone} />
+      </div>
     </>
   );
 }
@@ -322,9 +361,8 @@ function AccessPicker({ person, store, onDone }: { person: Me; store: PeopleStor
 /**
  * Sets, changes or clears the address someone signs in with by email. Left
  * empty, they sign in by link only. Focus moves to the field where a mouse
- * opened it, never on touch, where it would raise the keyboard. Escape
- * cancels, as it does a reply. A refusal takes the hint's place below the
- * field, so the editor keeps its height.
+ * opened it, never on touch, where it would raise the keyboard. A refusal
+ * takes the hint's place under the field, so the editor keeps its height.
  */
 function EmailEditor({ person, store, onDone }: { person: Me; store: PeopleStore; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
@@ -346,29 +384,24 @@ function EmailEditor({ person, store, onDone }: { person: Me; store: PeopleStore
         .finally(() => setBusy(false)),
     );
   };
-  const onKey = (e: KeyboardEvent<HTMLFormElement>) => {
-    if (e.key !== 'Escape' || busy) return;
-    // The panel closes on Escape; here it steps back out of the editor only.
-    e.preventDefault();
-    e.stopPropagation();
-    onDone();
-  };
   return (
-    <form className="rv-email-edit" onSubmit={save} onKeyDown={onKey} onInput={failure ? clear : undefined}>
+    <form className="rv-email-edit" onSubmit={save} onInput={failure ? clear : undefined}>
       <EmailField
         label="Email"
         defaultValue={person.email ?? ''}
         inputRef={field}
-        describedBy={below}
+        belowId={below}
         invalid={failure?.field === 'email'}
+        below={
+          failure ? (
+            <FormError id={below} text={failure.text} />
+          ) : (
+            <p id={below} className="rv-muted rv-disclosure">
+              Leave it empty for links only.
+            </p>
+          )
+        }
       />
-      {failure ? (
-        <FormError id={below} text={failure.text} />
-      ) : (
-        <p id={below} className="rv-muted rv-disclosure">
-          Leave it empty for links only.
-        </p>
-      )}
       <div className="rv-row">
         <Button type="submit" size={null} label="Save email" busy={busy} />
         <Action label="Cancel" onClick={onDone} />
@@ -377,79 +410,142 @@ function EmailEditor({ person, store, onDone }: { person: Me; store: PeopleStore
   );
 }
 
-/** `own` is the signed-in person's own row: it offers their address alone, never a revoke, sign out or access of themselves. */
-type RowProps = { person: Me; store: PeopleStore; onLink: (link: Link) => void; own: boolean };
+/** What each action is called on its button or in More. */
+const ACTION_LABEL: Record<Exclude<RowAction, 'email'>, string> = {
+  link: 'New link',
+  access: 'Change access',
+  signOut: 'Sign out everywhere',
+  revoke: 'Revoke',
+};
+const labelOf = (a: RowAction, person: Me) =>
+  a === 'email' ? (person.email ? 'Change email' : 'Add email') : ACTION_LABEL[a];
 
-function PersonActions({
+/** `own` is the signed-in person's own row: it offers their address alone, never a revoke, sign out or access of themselves. */
+type RowProps = { person: Me; store: PeopleStore; own: boolean };
+
+/**
+ * A row's one line of actions: what Studio reaches for, then More with the
+ * rest, Revoke last and set apart. `run` starts one; `refs` let focus come
+ * back to the button that opened an editor once it closes.
+ */
+function Actions({
   person,
-  store,
-  onLink,
   own,
-  setMode,
-  emailButton,
-}: RowProps & { setMode: (m: Mode) => void; emailButton: Ref<HTMLButtonElement> }) {
-  const linked = (pending: Promise<string>) =>
-    act(pending.then((href) => onLink({ name: person.name, href })));
-  // A Button, not an Action, so focus can come back to it when the editor closes.
-  const email = (
-    <Button
-      ref={emailButton}
-      kind="tertiary"
-      size={null}
-      className="rv-act"
-      label={person.email ? 'Change email' : 'Add email'}
-      onClick={() => setMode('email')}
-    />
-  );
-  if (own) return email;
-  // A link would open nothing once access has ended, so the row offers the fix instead.
-  if (ended(person))
-    return (
-      <>
-        <Action label="Change access" onClick={() => setMode('access')} />
-        {email}
-        <Action label="Revoke" onClick={() => setMode('revoke')} />
-      </>
-    );
+  run,
+  refs,
+  busy,
+}: {
+  person: Me;
+  own: boolean;
+  /** The shown action whose request is out (a new link): its button says so, and a second press waits. */
+  busy: RowAction | null;
+  run: (a: RowAction, from: string) => void;
+  refs: RefObject<Record<string, HTMLButtonElement | null>>;
+}) {
+  const menuClass = useContext(MenuClass);
+  const align = useContext(MoreAlign);
+  const { shown, more } = rowActions({ own, ended: ended(person), email: !!person.email });
+  const items: MenuEntry[] = more.flatMap((a): MenuEntry[] => [
+    ...(a === 'revoke' ? (['-'] as const) : []),
+    { label: labelOf(a, person), value: a, danger: a === 'revoke' },
+  ]);
+  const { triggerProps, menu } = useMenu({
+    items,
+    align,
+    className: menuClass,
+    label: `More for ${person.name}`,
+    onSelect: (value) => run(value as RowAction, 'more'),
+  });
   return (
-    <>
-      <Action label="New link" onClick={() => linked(store.newLink(person.id))} />
-      <Action label="Sign out everywhere" onClick={() => setMode('signOut')} />
-      <Action label="Access" onClick={() => setMode('access')} />
-      {email}
-      <Action label="Revoke" onClick={() => setMode('revoke')} />
-    </>
+    <div className="rv-row rv-acts">
+      {shown.map((a) => (
+        <Button
+          key={a}
+          ref={(el: HTMLButtonElement | null) => {
+            refs.current[a] = el;
+          }}
+          kind="tertiary"
+          size={null}
+          className="rv-act"
+          label={labelOf(a, person)}
+          busy={busy === a}
+          onClick={() => run(a, a)}
+        />
+      ))}
+      {more.length ? (
+        <>
+          <Button
+            {...triggerProps}
+            ref={(el: HTMLButtonElement | null) => {
+              triggerProps.ref(el);
+              refs.current.more = el;
+            }}
+            kind="tertiary"
+            size={null}
+            className="rv-act rv-more"
+            label="More"
+            aria-label={`More for ${person.name}`}
+            trailing={<Chevron />}
+          />
+          {menu}
+        </>
+      ) : null}
+    </div>
   );
 }
 
-function PersonRow({ person, store, onLink, own }: RowProps) {
+/**
+ * What takes focus when a row opens something: the choice for access, Keep
+ * on a question (never the destructive answer), Copy on a new link. None for
+ * the email editor, which focuses its field on a pointer and not on touch.
+ */
+const FIRST_FOCUS: Record<Exclude<Mode, 'idle'>, string> = {
+  email: ':not(*)',
+  access: '.select',
+  revoke: '.rv-row > .btn:last-child',
+  signOut: '.rv-row > .btn:last-child',
+  link: '.rv-copy',
+};
+
+function PersonRow({ person, store, own }: RowProps) {
   const [mode, setMode] = useState<Mode>('idle');
-  const idle = () => setMode('idle');
-  const emailButton = useRef<HTMLButtonElement>(null);
-  const backToEmail = useRef(false);
-  // After Save or Cancel the editor is gone: focus goes back to the button that opened it.
+  const [link, setLink] = useState<Link | null>(null);
+  const [busy, setBusy] = useState<RowAction | null>(null);
+  const refs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const back = useRef<string | null>(null);
+  const inline = useRef<HTMLFieldSetElement>(null);
+  // Whatever closes in the row hands focus back to the button that opened it, or to More; what opens takes it
+  // (the email editor focuses its own field).
   useEffect(() => {
-    if (mode !== 'idle' || !backToEmail.current) return;
-    backToEmail.current = false;
-    emailButton.current?.focus();
+    if (mode !== 'idle') {
+      inline.current?.querySelector<HTMLElement>(FIRST_FOCUS[mode])?.focus();
+      return;
+    }
+    if (!back.current) return;
+    (refs.current[back.current] ?? refs.current.more)?.focus();
+    back.current = null;
   }, [mode]);
-  const emailDone = () => {
-    backToEmail.current = true;
-    idle();
+  const idle = () => setMode('idle');
+  const showLink = (href: string) => {
+    setLink({ name: person.name, href });
+    setMode('link');
   };
-  const views: Record<Mode, () => ReactNode> = {
-    idle: () => (
-      <PersonActions
-        person={person}
-        store={store}
-        onLink={onLink}
-        own={own}
-        setMode={setMode}
-        emailButton={emailButton}
-      />
-    ),
+  const run = (a: RowAction, from: string) => {
+    back.current = from;
+    if (a !== 'link') return setMode(a);
+    if (busy) return;
+    setBusy('link');
+    act(
+      store
+        .newLink(person.id)
+        .then(showLink)
+        .finally(() => setBusy(null)),
+    );
+  };
+  const views: Record<Exclude<Mode, 'idle'>, () => ReactNode> = {
+    email: () => <EmailEditor person={person} store={store} onDone={idle} />,
     access: () => <AccessPicker person={person} store={store} onDone={idle} />,
-    email: () => <EmailEditor person={person} store={store} onDone={emailDone} />,
+    link: () => (link ? <ShareLink key={link.href} link={link} onDone={idle} /> : null),
     revoke: () => (
       <Confirm
         text={`Remove ${person.name}’s access everywhere?`}
@@ -462,25 +558,37 @@ function PersonRow({ person, store, onLink, own }: RowProps) {
       <Confirm
         text={`Sign ${person.name} out of every device? They get one new link.`}
         label="Sign out"
-        onYes={() =>
-          act(
-            store.signOut(person.id).then((href) => {
-              onLink({ name: person.name, href });
-              idle();
-            }),
-          )
-        }
+        onYes={() => act(store.signOut(person.id).then(showLink))}
         onNo={idle}
       />
     ),
   };
-  return <div className="rv-row rv-acts">{views[mode]()}</div>;
+  // Escape steps back out of what the row opened, unless a menu inside it owns the key.
+  const onKey = (e: KeyboardEvent<HTMLFieldSetElement>) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('.menu.is-open')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    idle();
+  };
+  return (
+    <>
+      <Who person={person} editing={mode === 'email'} />
+      {mode === 'idle' ? (
+        <Actions person={person} own={own} run={run} refs={refs} busy={busy} />
+      ) : (
+        <fieldset ref={inline} className="rv-inline" aria-label={person.name} onKeyDown={onKey}>
+          {views[mode]()}
+        </fieldset>
+      )}
+    </>
+  );
 }
 
 /**
  * `only` fixes the kind the form adds, for a list that holds one kind (the
  * studio hub's sections); `menuClassName` is the class of every select's
- * popup, the review panel's harness material unless a page gives its own.
+ * and menu's popup, the review panel's harness material unless a page gives
+ * its own; `menuAlign` the edge of More its menu lines up with.
  */
 export function People({
   store,
@@ -489,6 +597,7 @@ export function People({
   access,
   only,
   menuClassName = 'rv-menu',
+  menuAlign = 'start',
 }: {
   store: PeopleStore;
   me: Me | null;
@@ -496,36 +605,35 @@ export function People({
   access: Access | null;
   only?: PersonKind;
   menuClassName?: string;
+  menuAlign?: 'start' | 'end';
 }) {
   const [link, setLink] = useState<Link | null>(null);
   return (
     <MenuClass.Provider value={menuClassName}>
-      <div className="rv-body">
-        <AddForm store={store} clientDefault={access} only={only} onLink={setLink} />
-        {/* Keyed by the link, so a second one starts on Copy again. */}
-        {link && <ShareLink key={link.href} link={link} />}
-        <HowLinksWork />
-        {people === null ? (
-          <p className="rv-muted">Loading people…</p>
-        ) : (
-          <ul className="rv-people">
-            {people.map((p) => (
-              <li key={p.id} data-revoked={p.revokedAt ? '' : undefined}>
-                <div className="rv-person">
-                  <strong>{p.name}</strong>
-                  <span className="rv-muted">
-                    {p.team} · {KIND_NAMES[p.kind]} · {p.revokedAt ? 'revoked' : accessText(p)}
-                  </span>
-                  {p.email ? <span className="rv-muted rv-email">{p.email}</span> : null}
-                </div>
-                {p.revokedAt ? null : (
-                  <PersonRow person={p} store={store} onLink={setLink} own={p.id === me?.id} />
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      <MoreAlign.Provider value={menuAlign}>
+        <div className="rv-body">
+          <section className="rv-add" aria-label="Add someone">
+            <AddForm store={store} clientDefault={access} only={only} onLink={setLink} />
+            {/* Keyed by the link, so a second one starts on Copy again. */}
+            {link && <ShareLink key={link.href} link={link} />}
+          </section>
+          {people === null ? (
+            <p className="rv-muted">Loading people…</p>
+          ) : (
+            <ul className="rv-people">
+              {people.map((p) => (
+                <li key={p.id} data-revoked={p.revokedAt ? '' : undefined}>
+                  {p.revokedAt ? (
+                    <Who person={p} />
+                  ) : (
+                    <PersonRow person={p} store={store} own={p.id === me?.id} />
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </MoreAlign.Provider>
     </MenuClass.Provider>
   );
 }
