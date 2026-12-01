@@ -3,13 +3,16 @@
 // actions behind its one trailing menu (a new link, their address, access,
 // sign out everywhere, Revoke). Whatever a row opens (an editor, a question,
 // a new link) opens inside the row, and the row's menu steps aside meanwhile,
-// so a row never shows two groups of controls at once.
+// so a row never shows two groups of controls at once. When the studio sends
+// mail, an add with an address mails the person their link, once Studio has
+// seen the address again (a typo would hand a working link to a stranger).
 import { fmtDate } from '@kit/format';
-import { Badge, Button, Chevron, type MenuEntry, Select, useMenu } from '@kit/ui';
+import { Badge, Button, Checkbox, Chevron, type MenuEntry, Select, useMenu } from '@kit/ui';
 import {
   createContext,
   type FormEvent,
   type KeyboardEvent,
+  type MouseEvent,
   type ReactNode,
   type Ref,
   useContext,
@@ -20,8 +23,9 @@ import {
 } from 'react';
 import { type Access, LIMITS, LINK_DAYS, type PersonKind } from '../../core/review/model';
 import { Action } from './Card';
-import { act, type Me, type ReviewStore } from './client';
+import { act, type Mailed, type MailState, type Me, type ReviewStore } from './client';
 import {
+  checkSettled,
   type Failure,
   formFailure,
   menuActions,
@@ -31,7 +35,8 @@ import {
   stateBadge,
 } from './view';
 
-type Link = { name: string; href: string };
+/** A link to hand over, and, for a new person, what became of their invite. */
+type Link = { name: string; href: string; mailed?: Mailed };
 
 const KIND_NAMES: Record<PersonKind, string> = { studio: 'Studio', client: 'Client' };
 
@@ -80,11 +85,13 @@ type Shown = { text: string; field: string | null };
  */
 function useFailure(store: PeopleStore) {
   const [failure, setFailure] = useState<Shown | null>(null);
+  /** Shows a form's failure beside the form; false when it is not the form's to show. */
   const caught = (error: unknown) => {
     const shown = formFailure(error as Failure);
-    if (!shown) return;
+    if (!shown) return false;
     setFailure(shown);
     store.clearError();
+    return true;
   };
   return { failure, caught, clear: () => setFailure(null) };
 }
@@ -176,60 +183,189 @@ function escapeTo(back: () => void) {
 }
 
 /**
- * Adding someone, once Add person is pressed: their name and address first;
- * kind and access keep their defaults behind Options. Focus starts on the
- * name. Create link hands the new link back (`onLink`); Cancel or Escape
- * closes the form.
+ * Whether an add here can mail an invite: the studio sends mail, and this
+ * place mails this kind. The review panel is on a client's host, which mails
+ * its Client people only: a Studio person signs in by email on the studio's
+ * own host, so the studio hub (`only` set) mails them.
  */
-function AddForm({
-  store,
-  clientDefault,
-  only,
-  onLink,
-  onCancel,
+const mailsHere = (mail: MailState | null, kind: PersonKind, only?: PersonKind) =>
+  (mail === 'on' || mail === 'failing') && (only !== undefined || kind === 'client');
+
+/** What the form holds while its address is checked: kept, so Back returns to it as it was. */
+type Draft = { name: string; email: string };
+
+/**
+ * Before an invite goes, the address shown back: Send link adds the person
+ * and mails them; Back returns to the form to change it, Escape closes the
+ * check onto Create link. Focus moves to the question, so a held Enter cannot
+ * send it; Send link is the next Tab. A pointer press in the first moments
+ * is ignored (checkSettled): it is the second half of a double press on
+ * Create link, which this opened under. While it sends, nothing goes back.
+ */
+function AddressCheck({
+  email,
+  busy,
+  onSend,
+  onBack,
+  onEscape,
 }: {
-  store: PeopleStore;
-  clientDefault: Access | null;
-  only?: PersonKind;
-  onLink: (link: Link) => void;
-  onCancel: () => void;
+  email: string;
+  busy: boolean;
+  onSend: () => void;
+  onBack: () => void;
+  onEscape: () => void;
 }) {
-  const [chosen, setKind] = useState<PersonKind>('client');
-  const kind = only ?? chosen;
-  const [access, setAccess] = useState('default');
+  const box = useRef<HTMLFieldSetElement>(null);
+  const [opened] = useState(() => performance.now());
+  const question = useId();
+  const address = useId();
+  useEffect(() => box.current?.focus(), []);
+  // A keyboard press has detail 0: it reached Send link by Tab, after the check opened.
+  const send = (e: MouseEvent<HTMLButtonElement>) => {
+    if (e.detail > 0 && !checkSettled(opened, e.timeStamp)) return;
+    onSend();
+  };
+  return (
+    <fieldset
+      ref={box}
+      className="rv-invite rv-check"
+      aria-labelledby={question}
+      aria-describedby={address}
+      tabIndex={-1}
+      onKeyDown={escapeTo(() => {
+        if (!busy) onEscape();
+      })}
+    >
+      <div className="rv-check-text">
+        <p id={question} className="rv-check-question">
+          Send to this address?
+        </p>
+        <p id={address} className="rv-check-address">
+          {email}
+        </p>
+      </div>
+      <div className="rv-row rv-form-actions">
+        <Button kind="primary" size={null} label="Send link" busy={busy} onClick={send} />
+        <Button
+          kind="tertiary"
+          size={null}
+          className="rv-act"
+          label="Back"
+          disabled={busy}
+          onClick={onBack}
+        />
+      </div>
+    </fieldset>
+  );
+}
+
+/** What the form holds as typed: its name and address, the address empty for links only. */
+const draftOf = (f: FormData): Draft => ({ name: String(f.get('name') ?? ''), email: emailValue(f) ?? '' });
+
+/** Who a new person is, besides their name and address: their kind, and their access (null takes the default). */
+type Choice = { kind: PersonKind; access: Access | null };
+
+/** Where focus goes when the form shows again: the address, to change it, or Create link, which opened the check. */
+type FocusTo = { to: 'address' | 'create' };
+
+/**
+ * The add's sending half: the values kept while the address is checked, the
+ * add itself (busy, so a second press is ignored), and its failure, which
+ * shows the form with focus on the address and the whole field, its refusal
+ * under it, scrolled into view.
+ */
+function useAdd(store: PeopleStore, onLink: (link: Link) => void) {
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState(false);
-  const { failure, caught, clear } = useFailure(store);
-  const name = useRef<HTMLInputElement>(null);
-  const errorId = useId();
-  useEffect(() => name.current?.focus(), []);
-  const add = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    // Enter again while the add is out would send it twice: a busy button is not a disabled one.
+  const [focus, setFocus] = useState<FocusTo | null>(null);
+  const failed = useFailure(store);
+  const email = useRef<HTMLInputElement>(null);
+  const create = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (focus?.to === 'create') return create.current?.focus();
+    if (!focus) return;
+    email.current?.focus({ preventScroll: true });
+    email.current?.closest('.field')?.scrollIntoView({ block: 'nearest' });
+  }, [focus]);
+  // A new object each time, so the same target twice still moves focus.
+  const toForm = (to: FocusTo['to']) => {
+    setChecking(false);
+    setFocus({ to });
+  };
+  const send = (d: Draft, choice: Choice, mailIt: boolean) => {
+    // A second press while the add is out would send it twice: a busy button is not a disabled one.
     if (busy) return;
-    const f = new FormData(e.currentTarget);
-    const named = String(f.get('name') ?? '');
     setBusy(true);
-    clear();
+    failed.clear();
     act(
       store
-        .addPerson(named, kind, access === 'default' ? null : (access as Access), emailValue(f))
-        .then((href) => onLink({ name: named, href }))
-        .catch(caught)
+        .addPerson(d.name, choice.kind, choice.access, d.email || null, mailIt)
+        .then(({ href, mailed }) => onLink({ name: d.name, href, mailed }))
+        .catch((error: unknown) => toForm(failed.caught(error) ? 'address' : 'create'))
         .finally(() => setBusy(false)),
     );
   };
+  /** Keeps what was typed; with `check`, shows the address back before anything is sent. */
+  const keep = (d: Draft, check: boolean) => {
+    setDraft(d);
+    setChecking(check);
+  };
+  return { draft, checking, busy, failed, email, create, toForm, send, keep };
+}
+
+/**
+ * The form's fields and buttons: the name (focused when the form first
+ * opens), the address with its refusal under it, Options, and Create link.
+ */
+function AddFields({
+  draft,
+  emailRef,
+  createRef,
+  failure,
+  onClear,
+  busy,
+  options,
+  onSubmit,
+  onCancel,
+}: {
+  draft: Draft | null;
+  emailRef: Ref<HTMLInputElement>;
+  createRef: Ref<HTMLButtonElement>;
+  failure: Shown | null;
+  onClear: () => void;
+  busy: boolean;
+  options: ReactNode;
+  onSubmit: (e: FormEvent<HTMLFormElement>) => void;
+  onCancel: () => void;
+}) {
+  const name = useRef<HTMLInputElement>(null);
+  const errorId = useId();
+  // Only when the form first opens: back from the address check, focus goes to the address.
+  const first = draft === null;
+  useEffect(() => {
+    if (first) name.current?.focus();
+  }, [first]);
   const onEmail = failure?.field === 'email';
   return (
     <form
       className="rv-invite"
       aria-label="Add a person"
-      onSubmit={add}
+      onSubmit={onSubmit}
       onKeyDown={escapeTo(onCancel)}
-      onInput={failure ? clear : undefined}
+      onInput={failure ? onClear : undefined}
     >
       <label className="field">
         <span className="field-label">Name</span>
-        <input ref={name} className="input" name="name" required maxLength={LIMITS.name} autoComplete="off" />
+        <input
+          ref={name}
+          className="input"
+          name="name"
+          required
+          maxLength={LIMITS.name}
+          autoComplete="off"
+          defaultValue={draft?.name}
+        />
       </label>
       <EmailField
         label={
@@ -237,20 +373,16 @@ function AddForm({
             Email <span className="rv-optional">(optional)</span>
           </>
         }
+        defaultValue={draft?.email}
+        inputRef={emailRef}
         invalid={onEmail}
         belowId={errorId}
         below={onEmail && failure ? <FormError id={errorId} text={failure.text} /> : null}
       />
-      <AddOptions
-        kind={kind}
-        onKind={only ? null : setKind}
-        access={access}
-        onAccess={setAccess}
-        clientDefault={clientDefault}
-      />
+      {options}
       {failure && !onEmail ? <FormError id={errorId} text={failure.text} /> : null}
       <div className="rv-row rv-form-actions">
-        <Button type="submit" kind="primary" size={null} label="Create link" busy={busy} />
+        <Button ref={createRef} type="submit" kind="primary" size={null} label="Create link" busy={busy} />
         <Action label="Cancel" onClick={onCancel} />
       </div>
       <p className="rv-muted rv-disclosure">
@@ -260,19 +392,99 @@ function AddForm({
   );
 }
 
-/** Options: the kind (unless the list holds one) and the access, at their defaults until asked for. */
+/**
+ * Adding someone, once Add person is pressed: their name and address first;
+ * kind, access and the invite keep their defaults behind Options. Create
+ * link hands the new link back (`onLink`), after the address check when an
+ * invite will go; Cancel or Escape closes the form.
+ */
+function AddForm({
+  store,
+  clientDefault,
+  mail,
+  only,
+  onLink,
+  onCancel,
+}: {
+  store: PeopleStore;
+  clientDefault: Access | null;
+  mail: MailState | null;
+  only?: PersonKind;
+  onLink: (link: Link) => void;
+  onCancel: () => void;
+}) {
+  const [chosen, setKind] = useState<PersonKind>('client');
+  const kind = only ?? chosen;
+  const [access, setAccess] = useState('default');
+  const [invite, setInvite] = useState(true);
+  const add = useAdd(store, onLink);
+  const choice: Choice = { kind, access: access === 'default' ? null : (access as Access) };
+  const mailable = mailsHere(mail, kind, only);
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (add.busy) return;
+    const d = draftOf(new FormData(e.currentTarget));
+    const check = mailable && invite && d.email !== '';
+    add.keep(d, check);
+    if (!check) add.send(d, choice, false);
+  };
+  const { draft } = add;
+  if (add.checking && draft)
+    return (
+      <AddressCheck
+        email={draft.email}
+        busy={add.busy}
+        onSend={() => add.send(draft, choice, true)}
+        onBack={() => add.toForm('address')}
+        onEscape={() => add.toForm('create')}
+      />
+    );
+  return (
+    <AddFields
+      draft={draft}
+      emailRef={add.email}
+      createRef={add.create}
+      failure={add.failed.failure}
+      onClear={add.failed.clear}
+      busy={add.busy}
+      onSubmit={submit}
+      onCancel={onCancel}
+      options={
+        <AddOptions
+          kind={kind}
+          onKind={only ? null : setKind}
+          access={access}
+          onAccess={setAccess}
+          clientDefault={clientDefault}
+          invite={mailable ? invite : null}
+          onInvite={setInvite}
+        />
+      }
+    />
+  );
+}
+
+/**
+ * Options: the kind (unless the list holds one), the access, and whether to
+ * email the link (only where an invite can go, `invite` null elsewhere), at
+ * their defaults until asked for.
+ */
 function AddOptions({
   kind,
   onKind,
   access,
   onAccess,
   clientDefault,
+  invite,
+  onInvite,
 }: {
   kind: PersonKind;
   onKind: ((k: PersonKind) => void) | null;
   access: string;
   onAccess: (a: string) => void;
   clientDefault: Access | null;
+  invite: boolean | null;
+  onInvite: (on: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const menu = useContext(MenuClass);
@@ -305,6 +517,12 @@ function AddOptions({
               onChange={onAccess}
             />
           </div>
+          {invite === null ? null : (
+            <label className="rv-check-row">
+              <Checkbox checked={invite} onChange={(e) => onInvite(e.currentTarget.checked)} />
+              <span>Email them the link</span>
+            </label>
+          )}
         </div>
       ) : null}
     </div>
@@ -319,10 +537,12 @@ function AddOptions({
 function AddPerson({
   store,
   clientDefault,
+  mail,
   only,
 }: {
   store: PeopleStore;
   clientDefault: Access | null;
+  mail: MailState | null;
   only?: PersonKind;
 }) {
   const [stage, setStage] = useState<'closed' | 'form' | 'link'>('closed');
@@ -343,6 +563,7 @@ function AddPerson({
       <AddForm
         store={store}
         clientDefault={clientDefault}
+        mail={mail}
         only={only}
         onCancel={close}
         onLink={(made) => {
@@ -366,7 +587,18 @@ function AddPerson({
   );
 }
 
-/** A new link to hand over, with Copy; Done closes it. Copy takes focus, so the link is one key away. */
+/** What the share box says first: how to hand the link over, or what became of the invite. */
+const SHARE_LINE: Record<Mailed, (link: Link) => string> = {
+  off: ({ name }) => `Send this link to ${name} only. It signs in one device, then stops working.`,
+  sent: ({ name }) => `Emailed to ${name}. If it does not arrive, have them check spam.`,
+  refused: ({ name }) => `The email was not sent. Send this link to ${name} yourself.`,
+  down: ({ name }) => `The email service did not answer. Send this link to ${name} yourself.`,
+};
+
+/**
+ * A new link to hand over, with Copy, and, for a new person, whether their
+ * invite went; Done closes it. Copy takes focus, so the link is one key away.
+ */
 function ShareLink({ link, onDone }: { link: Link; onDone: () => void }) {
   const [copied, setCopied] = useState(false);
   const field = useRef<HTMLInputElement>(null);
@@ -380,7 +612,7 @@ function ShareLink({ link, onDone }: { link: Link; onDone: () => void }) {
     );
   return (
     <div className="rv-share" role="status" onKeyDown={escapeTo(onDone)}>
-      <p>Send this link to {link.name} only. It signs in one device, then stops working.</p>
+      <p>{SHARE_LINE[link.mailed ?? 'off'](link)}</p>
       <div className="rv-share-row">
         <input
           ref={field}
@@ -704,6 +936,7 @@ export function People({
   me,
   people,
   access,
+  mail,
   only,
   menuClassName = 'rv-menu',
 }: {
@@ -711,6 +944,7 @@ export function People({
   me: Me | null;
   people: Me[] | null;
   access: Access | null;
+  mail: MailState | null;
   only?: PersonKind;
   menuClassName?: string;
 }) {
@@ -718,6 +952,11 @@ export function People({
   return (
     <MenuClass.Provider value={menuClassName}>
       <div className="rv-body">
+        {mail === 'failing' ? (
+          <p className="rv-mail-failing" role="status">
+            Sign-in emails are failing. Links still work.
+          </p>
+        ) : null}
         {people === null ? (
           <p className="rv-muted">Loading people…</p>
         ) : people.length === 0 ? (
@@ -729,7 +968,7 @@ export function People({
             ))}
           </ul>
         )}
-        <AddPerson store={store} clientDefault={access} only={only} />
+        <AddPerson store={store} clientDefault={access} mail={mail} only={only} />
       </div>
     </MenuClass.Provider>
   );

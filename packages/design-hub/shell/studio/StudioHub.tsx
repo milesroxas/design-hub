@@ -148,6 +148,7 @@ function PeopleBody({
         me={me}
         people={s.people}
         access={s.access}
+        mail={s.mail}
         only={client ? 'client' : 'studio'}
         menuClassName=""
       />

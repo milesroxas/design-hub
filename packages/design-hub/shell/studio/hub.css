@@ -108,6 +108,20 @@ body { background: var(--bg-primary); }
 :root[data-motion="reduce"] .studio-people .btn.rv-disclose .btn-chevron { transition: none; }
 .studio-people .rv-options-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
 .studio-people .rv-form-actions { gap: 8px; }
+.studio-people .rv-invite .field { scroll-margin-block: 16px; }
+/* Email them the link: the box, its words and the gap between are one hit area, 44px tall on touch. */
+.studio-people .rv-check-row { grid-column: 1 / -1; display: flex; align-self: flex-start; justify-self: start; align-items: center; gap: 8px; min-height: 36px; cursor: pointer; color: var(--text-secondary); }
+@media (pointer: coarse) { .studio-people .rv-check-row { min-height: 44px; } }
+/* The ticked box wears the primary button's pair, so its mark shows in both themes. */
+.studio-people .rv-check-row .checkbox:checked { background: var(--button-primary-bg); border-color: var(--button-primary-bg); color: var(--button-primary-fg); }
+/* Before an invite goes: the question and the address as one group, then the answer. */
+.studio-people .rv-check { min-width: 0; margin: 0; padding: 0; border: 0; }
+.studio-people .rv-check:focus-visible { outline: none; box-shadow: none; }
+.studio-people .rv-check-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.studio-people .rv-check-question { color: var(--text-secondary); }
+.studio-people .rv-check-address { color: var(--text-primary); font-weight: 600; overflow-wrap: anywhere; }
+/* While the last sign-in email failed: one line, in the tone that asks for attention. */
+.studio-people .rv-mail-failing { color: var(--utility-warning-700); }
 @media (max-width: 600px) {
   .studio-people .rv-invite, .studio-people .rv-options-fields { grid-template-columns: minmax(0, 1fr); }
 }

@@ -307,7 +307,7 @@ function PeopleCard({ store, s, onClose }: { store: ReviewStore; s: State; onClo
           onClick={onClose}
         />
       </header>
-      <People store={store} me={s.me} people={s.people} access={s.access} />
+      <People store={store} me={s.me} people={s.people} access={s.access} mail={s.mail} />
     </Card>
   );
 }

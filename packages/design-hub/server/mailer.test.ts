@@ -2,7 +2,7 @@
 // reaches Resend. The answers are those findings (d) recorded.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseMailer, codeMail, senderName } from './mailer.ts';
+import { chooseMailer, codeMail, inviteMail, senderName } from './mailer.ts';
 import { fakeMailer } from './mailers/fake.ts';
 import { resendMailer } from './mailers/resend.ts';
 
@@ -151,6 +151,44 @@ test('the code mail: the code first in the subject, in two groups of four, how l
   assert.match(mail.html, /Your sign-in code for Suits &lt;&amp;&gt; Sandals:/);
   assert.match(mail.html, />0123 4567</);
   for (const part of [mail.text, mail.html]) assert.doesNotMatch(part, /https?:|<a |<img|<script|—/);
+});
+
+test('the invite: who gave access, the link as a button and as text, once on one device, and the address to sign in at next time', () => {
+  const link = 'https://zebra.example.com/invite/abc_DEF-123';
+  const person = { id: 'p1', name: 'Rae <b>Chen</b>', email: 'rae@acme.example' };
+  const mail = inviteMail('Suits <&> Sandals', person, link, 'zebra.example.com');
+  assert.equal(mail.to, 'rae@acme.example');
+  assert.equal(mail.key, 'invite-p1');
+  assert.equal(mail.subject, 'Your sign-in link for Suits <&> Sandals');
+  assert.equal(
+    mail.text,
+    `Sign in as Rae <b>Chen</b>\n\nSuits <&> Sandals gave you access. This link works once, on one device.\n\n${link}\n\nNext time, sign in with your email at https://zebra.example.com\n`,
+  );
+  // Every name is escaped; the link is the button and the plain text; the address is a link of its own.
+  assert.match(mail.html, /Sign in as Rae &lt;b&gt;Chen&lt;\/b&gt;/);
+  assert.match(mail.html, />Suits &lt;&amp;&gt; Sandals gave you access\./);
+  assert.match(mail.html, /<a href="https:\/\/zebra\.example\.com\/invite\/abc_DEF-123"[^>]*>Sign in<\/a>/);
+  assert.match(mail.html, /word-break:break-all">https:\/\/zebra\.example\.com\/invite\/abc_DEF-123</);
+  assert.match(mail.html, /<a href="https:\/\/zebra\.example\.com"[^>]*>zebra\.example\.com<\/a>/);
+  assert.doesNotMatch(mail.html, /<b>/);
+  for (const part of [mail.text, mail.html]) {
+    assert.doesNotMatch(part, /<img|<script|—/);
+    assert.deepEqual([...new Set(part.match(/https:\/\/[^/"<\s]+/g))], ['https://zebra.example.com']);
+  }
+});
+
+test('the invite’s Sign in button is at least 44px tall: its line height and its top and bottom padding', () => {
+  const { html } = inviteMail(
+    'Studio',
+    { id: 'p1', name: 'Rae', email: 'rae@acme.example' },
+    'https://a.example/invite/x',
+    'a.example',
+  );
+  const style = html.match(/<a href="https:\/\/a\.example\/invite\/x" style="([^"]+)"/)?.[1] ?? '';
+  const lineHeight = Number(style.match(/(?:^|;)line-height:(\d+)px/)?.[1] ?? 0);
+  const vertical = Number(style.match(/(?:^|;)padding:(\d+)px/)?.[1] ?? 0);
+  assert.match(style, /display:inline-block/);
+  assert.ok(lineHeight + 2 * vertical >= 44, style);
 });
 
 test('the fake mailer keeps every mail and answers what the test sets', async () => {

@@ -38,6 +38,8 @@ test('without a studio link, people is the dev store’s, and its links sign in 
   assert.equal(local.store, 'local');
   assert.match(String(local.link), /^\/invite\/[\w-]{43}$/);
   assert.match(String(local.next), /signs in nowhere/);
+  // The dev store has no mailer: an address is kept and nothing is sent.
+  assert.equal(people(project(), ['add'], { ...base, email: 'rae@acme.test' }).mailed, 'off');
 });
 
 test('an unlinked project with a store’s credentials in its .env never reaches that store', () => {

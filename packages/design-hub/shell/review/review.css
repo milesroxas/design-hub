@@ -564,6 +564,20 @@
 :root[data-motion="reduce"] .rv .btn.rv-disclose .btn-chevron { transition: none; }
 .rv-options-fields { display: flex; flex-direction: column; gap: 12px; }
 .rv-form-actions { gap: 4px; }
+/* A field scrolled to after a refusal keeps a margin, so its refusal never sits on the card's edge. */
+.rv-invite .field { scroll-margin-block: 16px; }
+/* Email them the link: the box, its words and the gap between are one hit area. The box takes the panel's accent. */
+.rv-check-row { display: flex; align-self: flex-start; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; color: var(--harness-fg); }
+.rv .rv-check-row .checkbox:checked { background: var(--rv-accent); border-color: var(--rv-accent); color: var(--rv-on-accent); }
+@media (pointer: coarse) { .rv-check-row { min-height: 44px; } }
+/* Before an invite goes: the question and the address as one group, then the answer. Focus lands on the group, for a screen reader. */
+.rv-check { min-width: 0; margin: 0; padding: 0; border: 0; }
+.rv-check:focus-visible { outline: none; box-shadow: none; }
+.rv-check-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rv-check-question { color: var(--harness-fg); }
+.rv-check-address { color: var(--rv-fg-strong); font-weight: 600; overflow-wrap: anywhere; }
+/* While the last sign-in email failed: one line, in the tone that asks for attention. */
+.rv-mail-failing { color: var(--utility-warning-700); }
 .rv-share { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 10px; background: var(--rv-fill); }
 .rv-share-row { display: flex; gap: 6px; }
 .rv-share-row .input { flex: 1; min-width: 0; }

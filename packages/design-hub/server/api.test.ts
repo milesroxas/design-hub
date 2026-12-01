@@ -7,6 +7,7 @@ import { type KV, keyOf, memoryKV } from '../core/review/store.ts';
 import { actorFrom, handleReview, studioHandler } from './api.ts';
 import { hostCache } from './hosts.ts';
 import { LOCAL_SCOPE } from './local.ts';
+import { type FakeMailer, fakeMailer } from './mailers/fake.ts';
 import { issuePersonToken, PERSON_COOKIE, studioGate } from './session.ts';
 import { fakeUpstash } from './stores/fake-upstash.ts';
 import { upstashKV } from './stores/upstash.ts';
@@ -91,7 +92,7 @@ test('adding a person returns a one-time link that signs that person in', async 
 });
 
 test('the project default is read and set by Studio only', async () => {
-  assert.deepEqual((await call(get('access'))).body, { access: '3m' });
+  assert.deepEqual((await call(get('access'))).body, { access: '3m', mail: 'off' });
   assert.deepEqual((await call(post({ op: 'access.set', access: 'open' }))).body, { access: 'open' });
   const added = (await call(post({ op: 'people.add', name: 'Rae', team: 'Acme' }))).body.person;
   assert.equal(added.accessEndsAt, null);
@@ -468,12 +469,12 @@ test('on a client’s host the People tab reads and sets one default access, the
     const res = await handleReview(r, { review, actor, scope: acme });
     return { status: res.status, body: (await res.json()) as Record<string, any> };
   };
-  assert.deepEqual((await inClient(get('access'))).body, { access: '6m' });
+  assert.deepEqual((await inClient(get('access'))).body, { access: '6m', mail: 'off' });
   assert.deepEqual((await inClient(post({ op: 'access.set', access: 'open' }))).body, { access: 'open' });
-  assert.deepEqual((await inClient(get('access'))).body, { access: 'open' });
+  assert.deepEqual((await inClient(get('access'))).body, { access: 'open', mail: 'off' });
   assert.equal(await review.studioAccess(studio), '6m');
   assert.equal((await inClient(post({ op: 'access.set', access: '3m' }), rae)).status, 403);
-  assert.deepEqual((await inClient(get('access'))).body, { access: 'open' });
+  assert.deepEqual((await inClient(get('access'))).body, { access: 'open', mail: 'off' });
 });
 
 test('a studio’s review function takes its scope from the host, and the project only when it is the client’s', async () => {
@@ -687,6 +688,230 @@ test('people.email on the studio’s own host: a client’s person from its sect
     const sam = await go({ op: 'people.add', name: 'Sam', kind: 'studio', email: 'sam@studio.test' });
     assert.equal(sam.body.person.email, 'sam@studio.test');
     assert.equal((await deployed.person({ client: 'acme' }, rae.id))?.email, 'rae@acme.test');
+  } finally {
+    for (const k of Object.keys(env)) delete process.env[k];
+    globalThis.fetch = realFetch;
+  }
+});
+
+/** An add on a client's host, as its review function runs it: acme's scope, a mailer, and acme's host from its record. */
+const ACME_HOST = 'zebra.studio.test';
+const onAcme =
+  (mailer: FakeMailer | null, actor: Person | null = studio) =>
+  async (body: Record<string, unknown>) => {
+    const res = await handleReview(post(body), { review, actor, scope: S, mailer, host: ACME_HOST });
+    return { status: res.status, body: (await res.json()) as Record<string, any> };
+  };
+const tokenOf = (link: string) => link.split('/invite/')[1];
+
+test('people.add with an email mails one invite: to that person, holding their link and their client’s address', async () => {
+  const mailer = fakeMailer('Suits & Sandals');
+  const added = await onAcme(mailer)({
+    op: 'people.add',
+    name: 'Rae Chen',
+    team: 'Acme',
+    email: 'Rae@Acme.test',
+  });
+  assert.equal(added.status, 200);
+  assert.equal(added.body.mailed, 'sent');
+  assert.match(added.body.link, /^\/invite\/[\w-]{43}$/);
+  assert.equal(mailer.sent.length, 1);
+  const [mail] = mailer.sent;
+  assert.equal(mail.to, 'rae@acme.test');
+  assert.equal(mail.key, `invite-${added.body.person.id}`);
+  // The link Studio is shown, whole on the client's own host; the address to sign in at, that host and no other.
+  const link = `https://${ACME_HOST}${added.body.link}`;
+  for (const part of [mail.text, mail.html]) {
+    assert.ok(part.includes(link), 'the link');
+    assert.ok(part.includes(`https://${ACME_HOST}`), 'the address');
+    assert.equal(
+      part.match(/https:\/\/[^/"<\s]+/g)?.every((u) => u === `https://${ACME_HOST}`),
+      true,
+    );
+  }
+  assert.match(mail.text, /^Sign in as Rae Chen\n/);
+  assert.match(mail.text, /Suits & Sandals gave you access\. This link works once, on one device\./);
+  assert.match(mail.text, /Next time, sign in with your email at https:\/\/zebra\.studio\.test\n$/);
+  assert.match(mail.html, /<a href="https:\/\/zebra\.studio\.test\/invite\/[\w-]{43}"[^>]*>Sign in<\/a>/);
+  assert.doesNotMatch(mail.html, /<img|<script/i);
+  assert.equal(mail.subject, 'Your sign-in link for Suits & Sandals');
+  // The link in the mail is the one that signs them in, once.
+  assert.equal((await review.useLink(S, tokenOf(added.body.link)))?.email, 'rae@acme.test');
+  const record = await review.mailRecord();
+  assert.deepEqual([record.okAt !== null, record.failedAt], [true, null]);
+});
+
+test('with mail: false, no email, or no mailer, nothing is sent and the answer is today’s plus mailed: off', async () => {
+  const mailer = fakeMailer();
+  const off = [
+    await onAcme(mailer)({
+      op: 'people.add',
+      name: 'Rae',
+      team: 'Acme',
+      email: 'rae@acme.test',
+      mail: false,
+    }),
+    await onAcme(mailer)({ op: 'people.add', name: 'Kim', team: 'Acme' }),
+    await onAcme(null)({ op: 'people.add', name: 'Oz', team: 'Acme', email: 'oz@acme.test' }),
+    await call(post({ op: 'people.add', name: 'Bo', team: 'Acme', email: 'bo@acme.test' })),
+  ];
+  for (const { status, body } of off) {
+    assert.equal(status, 200);
+    assert.deepEqual(Object.keys(body).sort(), ['link', 'mailed', 'person']);
+    assert.equal(body.mailed, 'off');
+    assert.match(body.link, /^\/invite\/[\w-]{43}$/);
+  }
+  assert.equal(mailer.sent.length, 0);
+  assert.deepEqual(await review.mailRecord(), { okAt: null, failedAt: null });
+  // A refused add mails nothing either.
+  const bad = await onAcme(mailer)({ op: 'people.add', name: '', team: 'Acme', email: 'x@acme.test' });
+  assert.equal(bad.status, 422);
+  assert.equal(mailer.sent.length, 0);
+});
+
+test('a Studio person added on a client’s host gets no invite: their email sign-in is on the studio’s host, which this one does not know', async () => {
+  const mailer = fakeMailer();
+  const added = await onAcme(mailer)({
+    op: 'people.add',
+    name: 'Sam',
+    kind: 'studio',
+    email: 'sam@studio.test',
+  });
+  assert.equal(added.status, 200);
+  assert.equal(added.body.mailed, 'off');
+  assert.equal(mailer.sent.length, 0);
+});
+
+test('a refused or unreached invite still answers the link, is recorded as a failed code is, and access says failing until a mail goes', async () => {
+  const mailer = fakeMailer();
+  const add = onAcme(mailer);
+  const access = async (actor: Person | null = studio) => {
+    const res = await handleReview(get('access'), { review, actor, scope: S, mailer, host: ACME_HOST });
+    return { status: res.status, body: (await res.json()) as Record<string, any> };
+  };
+  assert.deepEqual((await access()).body, { access: '3m', mail: 'on' });
+  mailer.answer = 'refused';
+  const refused = await add({ op: 'people.add', name: 'Rae', team: 'Acme', email: 'rae@acme.test' });
+  assert.equal(refused.body.mailed, 'refused');
+  assert.match(refused.body.link, /^\/invite\/[\w-]{43}$/);
+  assert.equal((await review.useLink(S, tokenOf(refused.body.link)))?.name, 'Rae');
+  const failed = await review.mailRecord();
+  assert.notEqual(failed.failedAt, null);
+  assert.deepEqual((await access()).body, { access: '3m', mail: 'failing' });
+  // A mailer that throws is not reached: down, and the person and link stand.
+  mailer.answer = 'throw';
+  const down = await add({ op: 'people.add', name: 'Kim', team: 'Acme', email: 'kim@acme.test' });
+  assert.deepEqual([down.status, down.body.mailed], [200, 'down']);
+  assert.equal((await access()).body.mail, 'failing');
+  // An add that mails nothing leaves it failing; the next mail that is sent clears it.
+  mailer.answer = 'sent';
+  await add({ op: 'people.add', name: 'Oz', team: 'Acme', email: 'oz@acme.test', mail: false });
+  assert.equal((await access()).body.mail, 'failing');
+  assert.equal(
+    (await add({ op: 'people.add', name: 'Bo', team: 'Acme', email: 'bo@acme.test' })).body.mailed,
+    'sent',
+  );
+  assert.equal((await access()).body.mail, 'on');
+  // A Client never gets the field: access is Studio's alone. Without a mailer it is off.
+  const client = await review.person(S, refused.body.person.id);
+  const refusedClient = await access(client);
+  assert.equal(refusedClient.status, 403);
+  assert.equal('mail' in refusedClient.body, false);
+  assert.equal('mail' in (await call(get('me'), client)).body, false);
+  assert.deepEqual((await call(get('access'))).body, { access: '3m', mail: 'off' });
+});
+
+test('the studio hub’s add mails a client’s person their own client’s address, never the studio’s or another client’s; a Studio person the studio’s', async () => {
+  const site = 'https://kv-invite.test';
+  const env = { GATE_SECRET: gate.secret, KV_REST_API_URL: site, KV_REST_API_TOKEN: 't' };
+  const realFetch = globalThis.fetch;
+  Object.assign(process.env, env);
+  try {
+    globalThis.fetch = fakeUpstash();
+    const deployed = createReview(upstashKV({ url: site, token: 't' }));
+    const ed = await deployed.addStudioPerson(studio, { name: 'Ed', team: 'Studio' });
+    await deployed.setStudioHost(ed, 'studio.studio.test');
+    // acme on a codename host (S9): the invite names it, not acme.<apex>.
+    for (const [slug, host] of [
+      ['acme', 'zebra.studio.test'],
+      ['bravo', 'bravo.studio.test'],
+    ]) {
+      await deployed.addClient(ed, { slug, host, name: slug });
+      await deployed.endProof({ client: slug }, ed);
+    }
+    const cookie = `${PERSON_COOKIE}=${await issuePersonToken(studioGate({ secret: gate.secret, site }), ed, null)}`;
+    const host = 'studio.studio.test';
+    const mailer = fakeMailer();
+    const send = async (r: Request) => {
+      const res = await studioHandler(r, null, hostCache(), mailer);
+      return { status: res.status, body: (await res.json()) as Record<string, any> };
+    };
+    const go = (body: Record<string, unknown>) =>
+      send(
+        new Request(`https://${host}/api/review`, {
+          method: 'POST',
+          headers: {
+            cookie,
+            'content-type': 'application/json',
+            origin: `https://${host}`,
+            host,
+            'sec-fetch-site': 'same-origin',
+          },
+          body: JSON.stringify(body),
+        }),
+      );
+    const rae = await go({ op: 'people.add', client: 'acme', name: 'Rae', email: 'rae@acme.test' });
+    assert.equal(rae.body.mailed, 'sent');
+    assert.match(rae.body.link, /^https:\/\/zebra\.studio\.test\/invite\/[\w-]{43}$/);
+    const bea = await go({ op: 'people.add', client: 'bravo', name: 'Bea', email: 'bea@bravo.test' });
+    const sam = await go({ op: 'people.add', name: 'Sam', kind: 'studio', email: 'sam@studio.test' });
+    assert.match(sam.body.link, /^https:\/\/studio\.studio\.test\/invite\//);
+    assert.deepEqual(
+      mailer.sent.map((m) => [m.to, [...new Set(m.text.match(/https:\/\/[^/\s]+/g))]]),
+      [
+        ['rae@acme.test', ['https://zebra.studio.test']],
+        ['bea@bravo.test', ['https://bravo.studio.test']],
+        ['sam@studio.test', ['https://studio.studio.test']],
+      ],
+    );
+    // Each mail holds the link that person's answer holds, and it signs in that person, where they belong.
+    const answered = [rae, bea, sam].map((a) => a.body.link);
+    assert.deepEqual(
+      mailer.sent.map((m, i) => m.text.includes(answered[i])),
+      [true, true, true],
+    );
+    assert.equal((await deployed.peekLink({ client: 'acme' }, tokenOf(rae.body.link)))?.name, 'Rae');
+    assert.equal(await deployed.peekLink({ client: 'acme' }, tokenOf(bea.body.link)), null);
+    // A client the studio does not have mails no one; access says how mail stands, in every section.
+    const nobody = await go({ op: 'people.add', client: 'nope', name: 'Nobody', email: 'no@x.test' });
+    assert.equal(nobody.status, 404);
+    assert.equal(mailer.sent.length, 3);
+    const access = async (query: string) =>
+      (await send(new Request(`https://${host}/api/review?op=access${query}`, { headers: { cookie } }))).body;
+    assert.deepEqual(await access(''), { access: '3m', mail: 'on' });
+    mailer.answer = 'refused';
+    const kim = await go({ op: 'people.add', client: 'acme', name: 'Kim', email: 'kim@acme.test' });
+    assert.deepEqual([kim.status, kim.body.mailed], [200, 'refused']);
+    assert.match(kim.body.link, /^https:\/\/zebra\.studio\.test\/invite\//);
+    assert.deepEqual(await access('&client=acme'), { access: '3m', mail: 'failing' });
+    assert.equal((await access('')).mail, 'failing');
+    // On a client's host, its own record's host; with no mailer in the env, off.
+    const acmeCookie = `${PERSON_COOKIE}=${await issuePersonToken(
+      {
+        ...gate,
+        site,
+        client: 'acme',
+        since: ((await deployed.siteOfHost('zebra.studio.test')) as { createdAt: string }).createdAt,
+      },
+      ed,
+      null,
+    )}`;
+    const onHost = await studioHandler(
+      new Request('https://zebra.studio.test/api/review?op=access', { headers: { cookie: acmeCookie } }),
+      null,
+      hostCache(),
+    );
+    assert.deepEqual(await onHost.json(), { access: '3m', mail: 'off' });
   } finally {
     for (const k of Object.keys(env)) delete process.env[k];
     globalThis.fetch = realFetch;

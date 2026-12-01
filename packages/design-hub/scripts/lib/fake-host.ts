@@ -269,6 +269,8 @@ export function fakeDeps(home: string, cwd = home) {
       if (args[0] === 'install') writeFileSync(join(dir, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n");
       return { status: 0, stdout: '', stderr: '' };
     },
+    // No mail key in a fake studio's .env: a test that mails sets one.
+    mailer: () => null,
   };
   return { deps, fake, kv, review, files, ensured, released, hosts, clock, pnpmFails, dns };
 }

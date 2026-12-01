@@ -182,6 +182,17 @@ export const signedOutState = () => ({
 export type Failure = { status?: number; message: string; problems?: string[] };
 
 /**
+ * How long the address check ignores a pointer press after it opens. The
+ * check opens where Create link was, so the second press of a double press
+ * would land on Send link and mail the link before the address was read.
+ * Longer than a slow double click.
+ */
+export const CHECK_SETTLE_MS = 600;
+
+/** Whether a press at `at` counts on an address check that opened at `openedAt` (both in ms, one clock). */
+export const checkSettled = (openedAt: number, at: number) => at - openedAt >= CHECK_SETTLE_MS;
+
+/**
  * What an action's failure leaves in the store. A 401 is the session that
  * ended, whether the review API sent it in JSON or the gate in front of it
  * sent its plain text: read by status, never by body. Anything else is the

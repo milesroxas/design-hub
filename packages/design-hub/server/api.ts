@@ -26,6 +26,7 @@ import {
 } from '../core/review/service.ts';
 import { jevTriager } from '../core/review/triage.ts';
 import { type HostLookup, hostOf } from './hosts.ts';
+import { chooseMailer, type Mailed, type Mailer, sendInvite } from './mailer.ts';
 import {
   clearedCookie,
   type Gate,
@@ -66,8 +67,19 @@ function prototypeOf(v: unknown): string {
   return s;
 }
 
-/** One request: the service, who is signed in, and the scope every op runs in. */
-export type ApiContext = { review: Review; actor: Person | null; scope: Scope };
+/**
+ * One request: the service, who is signed in, and the scope every op runs
+ * in. `mailer` is the studio's, or none (no invite is mailed); `host` is the
+ * host the scope's Client people sign in on, named in their invite: on a
+ * studio site the client's own, from its record.
+ */
+export type ApiContext = {
+  review: Review;
+  actor: Person | null;
+  scope: Scope;
+  mailer?: Mailer | null;
+  host?: string | null;
+};
 
 /** The scope of an op about prototypes and comments, which needs a project: without one, there is none to find. */
 function projectScope(scope: Scope): Scope {
@@ -78,11 +90,8 @@ function projectScope(scope: Scope): Scope {
 /** What a client's hub shows of a project: its slug, for the link, and its name. */
 const listed = ({ slug, name }: Project) => ({ slug, name });
 
-async function query(
-  op: string,
-  params: URLSearchParams,
-  { review, actor, scope }: ApiContext,
-): Promise<unknown> {
+async function query(op: string, params: URLSearchParams, ctx: ApiContext): Promise<unknown> {
+  const { review, actor, scope } = ctx;
   switch (op) {
     case 'me':
       // The client is this request's: the page judges its controls in it, as the service does every op.
@@ -108,11 +117,21 @@ async function query(
       return { projects: (await review.listProjects(scope, actor)).map(listed) };
     case 'people':
       return { people: (await review.listPeople(scope, actor)).map(visible) };
-    case 'access':
-      return { access: await review.defaultAccess(scope, actor) };
+    case 'access': {
+      // The default first: it refuses anyone but Studio, so a Client never learns how mail stands.
+      const access = await review.defaultAccess(scope, actor);
+      return { access, mail: await mailState(review, ctx.mailer ?? null) };
+    }
     default:
       return undefined;
   }
+}
+
+/** How sign-in mail stands, for Studio: off with no mailer, failing while the last failed send is newer than the last that went (email.md, "When mail breaks"). */
+async function mailState(review: Review, mailer: Mailer | null): Promise<'off' | 'on' | 'failing'> {
+  if (!mailer) return 'off';
+  const { okAt, failedAt } = await review.mailRecord();
+  return failedAt !== null && (okAt === null || failedAt > okAt) ? 'failing' : 'on';
 }
 
 /** A person and a new link's token, as the service issues them. */
@@ -120,6 +139,30 @@ type Issued = { person: Person; token: string };
 
 /** A link as a client's host answers it: at its own root, where its gate answers it. */
 const link = (r: Issued) => ({ person: visible(r.person), link: `/invite/${r.token}` });
+
+/**
+ * How an invite goes out where a person is added: the studio's mailer, and
+ * the host the person signs in on by email, named in the mail and holding its
+ * link, or null where none is mailed.
+ */
+type Invites = { mailer: Mailer | null; homeOf: (person: Person) => string | null };
+
+/**
+ * Mails a new person their invite (email.md, E10), unless Studio said not to
+ * (`mail: false`), they have no address, the studio has no mailer, or there
+ * is no host to name (sendInvite).
+ */
+async function invite(
+  review: Review,
+  { mailer, homeOf }: Invites,
+  issued: Issued,
+  wanted: unknown,
+): Promise<Mailed> {
+  const { person, token } = issued;
+  const home = wanted === false ? null : homeOf(person);
+  if (!mailer || !home || !person.email) return 'off';
+  return sendInvite(mailer, review, { ...person, email: person.email }, token, home);
+}
 
 /**
  * Where a people op runs and how it answers a link: in a client's scope with
@@ -131,25 +174,26 @@ type PeopleContext = {
   actor: Person | null;
   at: HostScope;
   link: (r: Issued) => { person: ReturnType<typeof visible>; link: string };
+  invites: Invites;
 };
 
 /** Studio's commands over people, their links and how long they keep access. */
 async function peopleCommand(
   op: string,
   b: Record<string, unknown>,
-  { review, actor, at, link }: PeopleContext,
+  { review, actor, at, link, invites }: PeopleContext,
 ): Promise<unknown> {
   switch (op) {
-    case 'people.add':
-      return link(
-        await review.addPerson(at, actor, {
-          name: b.name,
-          team: b.team,
-          kind: b.kind,
-          access: b.access,
-          email: b.email,
-        }),
-      );
+    case 'people.add': {
+      const issued = await review.addPerson(at, actor, {
+        name: b.name,
+        team: b.team,
+        kind: b.kind,
+        access: b.access,
+        email: b.email,
+      });
+      return { ...link(issued), mailed: await invite(review, invites, issued, b.mail) };
+    }
     case 'people.link':
       return link(await review.newLink(at, actor, str(b.id)));
     case 'people.signOut':
@@ -178,10 +222,22 @@ const PROJECT_COMMANDS: readonly string[] = [
   'control.audience',
 ];
 
+/**
+ * Invites where a client's people are added: a Client's names the host the
+ * context gives, their client's own. A Studio person signs in by email on
+ * the studio's own host, which a client's host does not know, so none is
+ * mailed here; the studio hub mails them.
+ */
+const clientInvites = ({ mailer = null, host = null }: ApiContext): Invites => ({
+  mailer,
+  homeOf: (p) => (p.client === null ? null : host),
+});
+
 async function command(op: string, b: Record<string, unknown>, ctx: ApiContext): Promise<unknown> {
   const { review, actor } = ctx;
   if (op === 'access.set') return { access: await review.setDefaultAccess(ctx.scope, actor, b.access) };
-  if (!PROJECT_COMMANDS.includes(op)) return peopleCommand(op, b, { review, actor, at: ctx.scope, link });
+  if (!PROJECT_COMMANDS.includes(op))
+    return peopleCommand(op, b, { review, actor, at: ctx.scope, link, invites: clientInvites(ctx) });
   const scope = projectScope(ctx.scope);
   const at = () => ({ prototype: prototypeOf(b.prototype), id: str(b.id) });
   switch (op) {
@@ -316,7 +372,7 @@ const PEOPLE_COMMANDS: readonly string[] = [
  * No client's host has any of this: there `clients` is an unknown query, and
  * a `client` parameter is never read (S10).
  */
-const studioOps = (review: Review, actor: Person, host: string): Ops => {
+const studioOps = (review: Review, actor: Person, host: string, mailer: Mailer | null): Ops => {
   const where = async (client: unknown) => {
     if (client === undefined || client === null) return { at: STUDIO_SITE, host } as const;
     const c = await review.studioClient(actor, client);
@@ -324,14 +380,14 @@ const studioOps = (review: Review, actor: Person, host: string): Ops => {
   };
   const people = async (client: unknown): Promise<PeopleContext> => {
     const w = await where(client);
+    // The host a person signs in on: a Client's from their client's record, never this request's; a Studio person's this one.
+    const homeOf = (p: Person) => (p.client === null ? host : w.host);
     return {
       review,
       actor,
       at: w.at,
-      link: (r) => ({
-        person: visible(r.person),
-        link: `https://${r.person.client === null ? host : w.host}/invite/${r.token}`,
-      }),
+      link: (r) => ({ person: visible(r.person), link: `https://${homeOf(r.person)}/invite/${r.token}` }),
+      invites: { mailer, homeOf },
     };
   };
   return {
@@ -347,6 +403,7 @@ const studioOps = (review: Review, actor: Person, host: string): Ops => {
         return {
           access:
             at === STUDIO_SITE ? await review.studioAccess(actor) : await review.defaultAccess(at, actor),
+          mail: await mailState(review, mailer),
         };
       // A client's section lists its own people; the Studio people have a section of their own.
       const listed = await review.listPeople(at, actor);
@@ -446,35 +503,41 @@ const signedOut = (request: Request) =>
  */
 async function opsFor(
   request: Request,
-  { review, keys }: { review: Review; keys: GateKeys },
+  { review, keys, mailer }: { review: Review; keys: GateKeys; mailer: Mailer | null },
   { host, site }: { host: string; site: Client | typeof STUDIO_SITE },
 ): Promise<Ops | Response> {
   if (site === STUDIO_SITE) {
     const actor = await actorFrom(request, review, studioGate(keys), STUDIO_SITE);
-    return actor ? studioOps(review, actor, host) : signedOut(request);
+    return actor ? studioOps(review, actor, host, mailer) : signedOut(request);
   }
   const client = site.slug;
   const actor = await actorFrom(request, review, { ...keys, client, since: site.createdAt }, { client });
   if (!actor) return signedOut(request);
   const scope = await studioScope(request, review, client);
-  return scope ? clientOps({ review, actor, scope }) : json(404, { error: 'Not found.' });
+  // An invite names the client's host from its record, as its links are on it (S9: a codename host too).
+  return scope
+    ? clientOps({ review, actor, scope, mailer, host: site.host })
+    : json(404, { error: 'Not found.' });
 }
 
 /**
  * A studio site's review function: the host's client is the scope, and the
  * gate's client, of every op; the studio's own host has the studio hub's.
+ * `mailer` is the studio's, chosen from the env as the gate chooses it
+ * (chooseMailer), unless a test gives one or null.
  */
 export async function studioHandler(
   request: Request,
   checks: Checks | null,
   hosts: HostLookup,
+  mailer: Mailer | null = chooseMailer(process.env),
 ): Promise<Response> {
   const setup = studioReview(process.env, checks);
   if ('error' in setup) return json(503, { error: setup.error });
   let ops: Ops | Response;
   try {
     const found = await hostSite(request, setup.review, hosts);
-    ops = found ? await opsFor(request, setup, found) : json(404, { error: 'Not found.' });
+    ops = found ? await opsFor(request, { ...setup, mailer }, found) : json(404, { error: 'Not found.' });
   } catch (error) {
     console.error('[review]', error);
     return json(503, { error: STORE_DOWN }, { 'retry-after': '30' });

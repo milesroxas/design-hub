@@ -61,7 +61,7 @@ import {
 import { type CapKind, type HostScope, type Review, ReviewError } from '../core/review/service.ts';
 import { studioReview } from './api.ts';
 import { type HostLookup, hostCache, hostOf } from './hosts.ts';
-import { chooseMailer, codeMail, type Mailer } from './mailer.ts';
+import { chooseMailer, codeMail, type Mailer, sendAndRecord } from './mailer.ts';
 import {
   clearedCookie,
   type Gate,
@@ -581,11 +581,11 @@ async function mailCode(
   asked: { person: Person; code: string; hash: string },
 ) {
   const { person, code, hash } = asked;
-  const mail = codeMail(mailer.name, person.email ?? '', code, `${person.id}-${hash}`);
-  const answer = await mailer.send(mail).catch(() => 'down' as const);
-  await review
-    .recordMail(answer)
-    .catch((error: unknown) => console.error('[gate] mail not recorded:', error));
+  await sendAndRecord(
+    mailer,
+    review,
+    codeMail(mailer.name, person.email ?? '', code, `${person.id}-${hash}`),
+  );
 }
 
 /**

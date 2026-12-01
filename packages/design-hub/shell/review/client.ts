@@ -11,6 +11,11 @@ import { afterFailure, signedOutState } from './view';
 
 export type Me = Omit<Person, 'epoch'>;
 
+/** How sign-in mail stands, for Studio: off with no mail key, failing while the last send failed. */
+export type MailState = 'off' | 'on' | 'failing';
+/** What an add says of the invite: Resend took it, refused it, did not answer, or none was sent. */
+export type Mailed = 'sent' | 'refused' | 'down' | 'off';
+
 /**
  * The scope the page judges its own controls in: the client this page is
  * in, as `me` names it. Studio has no client of its own, so its person's
@@ -30,6 +35,8 @@ type State = {
   people: Me[] | null;
   /** The project default access length, loaded with the people. */
   access: Access | null;
+  /** How sign-in mail stands, loaded with the people. */
+  mail: MailState | null;
   error: string | null;
 };
 
@@ -119,6 +126,7 @@ export function createReviewStore(prototype: string, client?: string) {
     comments: [],
     people: null,
     access: null,
+    mail: null,
     error: null,
   };
   const listeners = new Set<() => void>();
@@ -253,21 +261,37 @@ export function createReviewStore(prototype: string, client?: string) {
 
     loadPeople: () =>
       attempt(async () => {
-        const [{ people }, { access }] = await Promise.all([
+        const [{ people }, { access, mail }] = await Promise.all([
           call<{ people: Me[] }>('people', undefined, at),
-          call<{ access: Access }>('access', undefined, at),
+          call<{ access: Access; mail: MailState }>('access', undefined, at),
         ]);
-        set({ people, access });
+        set({ people, access, mail });
       }),
     /**
      * A new person; `access` null takes the default for their kind, `email`
-     * null is links only. Resolves to their link. The server names their
-     * team: the studio's for Studio, the client's for a Client.
+     * null is links only, `mail` false sends them no invite. Resolves to their
+     * link and what became of the invite, which also says how mail stands now.
+     * The server names their team: the studio's for Studio, the client's for a Client.
      */
-    addPerson: (name: string, kind: PersonKind, access: Access | null, email: string | null) =>
-      linkOf(
-        call('people.add', { name, kind, ...(access ? { access } : {}), ...(email ? { email } : {}), ...at }),
-      ),
+    addPerson: async (
+      name: string,
+      kind: PersonKind,
+      access: Access | null,
+      email: string | null,
+      mail: boolean,
+    ) => {
+      const pending = call<{ person: Me; link: string; mailed: Mailed }>('people.add', {
+        name,
+        kind,
+        ...(access ? { access } : {}),
+        ...(email ? { email, mail } : {}),
+        ...at,
+      });
+      const href = await linkOf(pending);
+      const { mailed } = await pending;
+      if (mailed !== 'off' && state.mail !== 'off') set({ mail: mailed === 'sent' ? 'on' : 'failing' });
+      return { href, mailed };
+    },
     /** Another one-time link, for another device. */
     newLink: (id: string) => linkOf(call('people.link', { id, ...at })),
     /** Ends every session and unused link; resolves to the one new link. */

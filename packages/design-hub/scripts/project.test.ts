@@ -21,6 +21,7 @@ import type { Person } from '../core/review/model.ts';
 import { REUSE_SECONDS } from '../core/review/service.ts';
 import { keyOf, memoryKV } from '../core/review/store.ts';
 import { localStudio } from '../server/local.ts';
+import { fakeMailer } from '../server/mailers/fake.ts';
 import { FILES_MARK } from '../server/mark.ts';
 import { run as client, spec as clientSpec } from './client.ts';
 import { run as comments } from './comments.ts';
@@ -627,9 +628,67 @@ test('people in a linked project are its client’s, and each link is on the cli
     'kind',
     'local',
     'name',
+    'no-mail',
     'studio',
     'team',
   ]);
+});
+
+test('people add mails a person with an address their link and their own client’s address, unless --no-mail or the studio has no mailer', async () => {
+  const p = await aProject();
+  await p.link();
+  const add = (given: Record<string, unknown>) =>
+    people({ positionals: ['add'], flags: peopleFlags(given) }, p.deps);
+  // The studio's .env has no mail key: added as today, mailed off.
+  const plain = await add({ email: 'bo@acme.example' });
+  assert.equal(plain.mailed, 'off');
+  const mailer = fakeMailer('North Studio');
+  p.deps.mailer = () => mailer;
+  const rae = await add({ name: 'Rae Example', email: 'rae@acme.example' });
+  assert.equal(rae.mailed, 'sent');
+  assert.equal(mailer.sent.length, 1);
+  const [mail] = mailer.sent;
+  assert.equal(mail.to, 'rae@acme.example');
+  assert.ok(mail.text.includes(String(rae.link)));
+  assert.deepEqual([...new Set(mail.text.match(/https:\/\/[^/\s]+/g))], ['https://acme.example.com']);
+  // --no-mail, or no address: nothing sent.
+  assert.equal(
+    (await add({ name: 'Kim Example', email: 'kim@acme.example', 'no-mail': true })).mailed,
+    'off',
+  );
+  assert.equal((await add({ name: 'Oz Example' })).mailed, 'off');
+  assert.equal(mailer.sent.length, 1);
+  // A refused send still prints the link, and is recorded for Studio.
+  mailer.answer = 'refused';
+  const kim = await add({ name: 'Jo Example', email: 'jo@acme.example' });
+  assert.deepEqual([kim.mailed, typeof kim.link], ['refused', 'string']);
+  assert.notEqual((await p.review.mailRecord()).failedAt, null);
+  // The studio's own people: the invite names studio.<apex>.
+  mailer.answer = 'sent';
+  const sam = await people(
+    {
+      positionals: ['add'],
+      flags: peopleFlags({
+        kind: undefined,
+        team: undefined,
+        studio: 'north',
+        name: 'Sam Example',
+        email: 's@north.example',
+      }),
+    },
+    p.deps,
+  );
+  assert.equal(sam.mailed, 'sent');
+  assert.deepEqual(
+    [...new Set(mailer.sent.at(-1)?.text.match(/https:\/\/[^/\s]+/g))],
+    ['https://studio.example.com'],
+  );
+  // A Studio person added in the project before the studio's host answers: their link on acme's, and no mail.
+  await p.kv.hdel(keyOf('studio', 'settings'), 'hostProvenAt');
+  const early = await add({ kind: 'studio', name: 'Al Example', email: 'al@north.example' });
+  assert.match(String(early.link), /^https:\/\/acme\.example\.com\/invite\//);
+  assert.equal(early.mailed, 'off');
+  assert.equal(mailer.sent.length, 3);
 });
 
 test('people refuse to act when the link and the studio disagree', async () => {

@@ -16,6 +16,7 @@ import type { KV } from '../../core/review/store.ts';
 import { blobFiles } from '../../server/blob.ts';
 import { readEnv } from '../../server/env.ts';
 import { localStudio } from '../../server/local.ts';
+import { chooseMailer, type Mailer } from '../../server/mailer.ts';
 import { claimFiles, mustBeOwnDatabase } from '../../server/mark.ts';
 import { chooseStore, type StoreChoice } from '../../server/stores/index.ts';
 import { CliError } from './cli.ts';
@@ -44,6 +45,8 @@ export type StudioDeps = {
   files(studio: Studio): Files;
   /** pnpm with these arguments in the studio folder, its output captured; null when pnpm is missing. */
   pnpm(dir: string, args: string[]): Run | null;
+  /** The studio's mailer, by the site's own rule (chooseMailer) on the studio's `.env`: null without its mail key and sender. */
+  mailer(studio: Studio): Mailer | null;
 };
 
 const pull = (dir: string) => ({
@@ -100,6 +103,7 @@ export function realDeps(): StudioDeps {
       if (out.error) return null;
       return { status: out.status ?? 1, stdout: out.stdout ?? '', stderr: out.stderr ?? '' };
     },
+    mailer: ({ dir }) => chooseMailer(readEnv(dir)),
   };
 }
 

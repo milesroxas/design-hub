@@ -4,8 +4,8 @@
 // refused or down; whoever sends records the answer for Studio (recordMail),
 // and a person is never shown it (E7).
 import { escapeHtml } from '../core/html.ts';
-import { CODE } from '../core/review/model.ts';
-import type { Sent } from '../core/review/service.ts';
+import { CODE, type Person } from '../core/review/model.ts';
+import type { Review, Sent } from '../core/review/service.ts';
 import { resendMailer } from './mailers/resend.ts';
 
 export type { Sent };
@@ -66,3 +66,77 @@ export function codeMail(studio: string, to: string, code: string, key: string):
 `;
   return { to, subject, text, html, key: `code-${key}` };
 }
+
+/**
+ * The invite (email.md, E10): who gave them access, their one-time link as
+ * one button and as plain text, that it works once on one device, and the
+ * address to sign in at with this email from then on: their client's own
+ * host, or the studio's for a Studio person, never another's. Its words are
+ * the link page's ("Sign in as", "Next time, sign in with your email"). No
+ * tracking, no image. `key` is the person's id: one add, one mail.
+ */
+export function inviteMail(
+  studio: string,
+  person: { id: string; name: string; email: string },
+  link: string,
+  address: string,
+): Mail {
+  const subject = `Your sign-in link for ${studio}`;
+  const title = `Sign in as ${person.name}`;
+  const lead = `${studio} gave you access. This link works once, on one device.`;
+  const home = `https://${address}`;
+  const text = `${title}\n\n${lead}\n\n${link}\n\nNext time, sign in with your email at ${home}\n`;
+  const font = 'font-family:-apple-system,BlinkMacSystemFont,&quot;Segoe UI&quot;,Helvetica,Arial,sans-serif';
+  const muted = 'color:#585858';
+  const html = `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(subject)}</title></head>
+<body style="margin:0;padding:32px 16px;background:#ffffff;color:#171717;${font};font-size:14px;line-height:20px">
+<div style="max-width:360px;margin:0 auto">
+<p style="margin:0 0 12px;${muted}">${escapeHtml(studio)}</p>
+<p style="margin:0 0 8px;font-size:20px;line-height:28px;font-weight:600;overflow-wrap:anywhere">${escapeHtml(title)}</p>
+<p style="margin:0 0 20px">${escapeHtml(lead)}</p>
+<p style="margin:0 0 20px"><a href="${escapeHtml(link)}" style="display:inline-block;padding:12px 20px;line-height:20px;border-radius:8px;background:#171717;color:#ffffff;font-weight:600;text-decoration:none">Sign in</a></p>
+<p style="margin:0 0 20px">Next time, sign in with your email at <a href="${escapeHtml(home)}" style="color:#171717">${escapeHtml(address)}</a>.</p>
+<p style="margin:0 0 4px;font-size:12px;line-height:16px;${muted}">If the button does not open, paste this link into your browser:</p>
+<p style="margin:0;font-size:12px;line-height:16px;${muted};word-break:break-all">${escapeHtml(link)}</p>
+</div>
+</body>
+</html>
+`;
+  return { to: person.email, subject, text, html, key: `invite-${person.id}` };
+}
+
+/** What an add says of the invite: what the mailer answered, or off when none was sent. */
+export type Mailed = Sent | 'off';
+
+/**
+ * Sends one mail and records the answer for Studio (recordMail, email.md,
+ * "When mail breaks"): the one way the studio's mail goes out, a code's or an
+ * invite's. Never rejects: a mailer that throws is down, and a record that
+ * fails is logged, so the answer stands whatever the store does.
+ */
+export async function sendAndRecord(
+  mailer: Mailer,
+  review: Pick<Review, 'recordMail'>,
+  mail: Mail,
+): Promise<Sent> {
+  const answer = await mailer.send(mail).catch(() => 'down' as const);
+  await review.recordMail(answer).catch((error: unknown) => console.error('[mail] not recorded:', error));
+  return answer;
+}
+
+/**
+ * Mails a new person their invite, with their link on `home`, the host they
+ * sign in on, and records the answer as a code's is (sendAndRecord). Waits
+ * for the send, since whoever adds is Studio (E7 is about the person signing
+ * in). Never throws: the person and their link stand whatever happens.
+ */
+export const sendInvite = (
+  mailer: Mailer,
+  review: Pick<Review, 'recordMail'>,
+  person: Person & { email: string },
+  token: string,
+  home: string,
+): Promise<Sent> =>
+  sendAndRecord(mailer, review, inviteMail(mailer.name, person, `https://${home}/invite/${token}`, home));

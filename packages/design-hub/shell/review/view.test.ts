@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   afterFailure,
+  CHECK_SETTLE_MS,
+  checkSettled,
   type Draft,
   draftOf,
   filtered,
@@ -323,4 +325,14 @@ test('a row’s menu: a new link first, the address, access, sign out, Revoke la
   assert.deepEqual(menuActions({ own: false, ended: true }), ['access', 'email', 'revoke']);
   assert.deepEqual(menuActions({ own: true, ended: false }), ['email']);
   assert.deepEqual(menuActions({ own: true, ended: true }), ['email']);
+});
+
+test('the address check ignores a press that lands within the settle time, so a double press on Create link never sends', () => {
+  const opened = 10_000;
+  // The second press of a double click: a few hundred milliseconds after the check opened under it.
+  for (const after of [0, 120, 300, 500])
+    assert.equal(checkSettled(opened, opened + after), false, String(after));
+  assert.ok(CHECK_SETTLE_MS > 500, 'longer than a slow double click');
+  assert.equal(checkSettled(opened, opened + CHECK_SETTLE_MS), true);
+  assert.equal(checkSettled(opened, opened + 2_000), true);
 });

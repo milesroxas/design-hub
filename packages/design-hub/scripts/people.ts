@@ -10,10 +10,13 @@
 // person, the owner too, gets a new link without a session. Studio also adds
 // people from the People tab and the studio hub. Without a link to a studio,
 // and with --local, they are this machine's dev store's, whose links open
-// nothing anywhere.
+// nothing anywhere. When the studio sends mail (its .env holds the site's
+// RESEND_API_KEY and MAIL_FROM), add mails a person with an address their
+// link, unless --no-mail: the flag is the yes the People tab asks for.
 import { ACCESS, PERSON_KINDS, type Person, STUDIO_SITE } from '../core/review/model.ts';
 import type { HostScope, Review } from '../core/review/service.ts';
 import { localStudio } from '../server/local.ts';
+import { type Mailed, type Mailer, sendInvite } from '../server/mailer.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
 import { type ProjectDeps, readLink, realProjectDeps } from './lib/linked.ts';
 import { cliReview } from './lib/review.ts';
@@ -60,6 +63,11 @@ export const spec = {
       type: 'boolean',
       description: 'For email: removes their address, so they sign in by link only.',
     },
+    'no-mail': {
+      type: 'boolean',
+      description:
+        'For add: do not email them their link. Absent, a person with --email is mailed it when the studio sends mail (RESEND_API_KEY and MAIL_FROM in its .env), and mailed says how that went.',
+    },
     studio: {
       type: 'string',
       description:
@@ -71,7 +79,7 @@ export const spec = {
     },
   },
   output:
-    '{ ok, store, studio?, people } or { ok, store, studio?, person, link, next?, notice? } or { ok, store, studio?, person } or { ok, store, studio?, access }; store is studio in a linked project, with studio: { studio, client, host, project }, and notice when a Studio person is added there; store is studio with studio: { studio, host } for the studio’s own people (the studio folder or --studio); local otherwise. A Studio person’s link is on studio.<apex> once it answers.',
+    '{ ok, store, studio?, people } or { ok, store, studio?, person, link, mailed?, next?, notice? } or { ok, store, studio?, person } or { ok, store, studio?, access }; store is studio in a linked project, with studio: { studio, client, host, project }, and notice when a Studio person is added there; store is studio with studio: { studio, host } for the studio’s own people (the studio folder or --studio); local otherwise. A Studio person’s link is on studio.<apex> once it answers. mailed, on add: sent (Resend took the invite; have them check spam if it does not show), refused or down (it did not go: send the link yourself), or off (none was sent).',
 } as const satisfies CommandSpec;
 
 type Flags = Args<typeof spec>['flags'];
@@ -84,6 +92,10 @@ type Context = {
   id: string | undefined;
   /** The host a person's link signs them in on, or undefined for the dev store's, which has none. */
   hostFor: (person: Person) => Promise<string | undefined>;
+  /** The studio's mailer, or null: the dev store's, or a studio whose .env has no mail key. */
+  mailer: Mailer | null;
+  /** The host a person signs in on by email, named in their invite, or undefined where none is mailed. */
+  homeFor: (person: Person) => Promise<string | undefined>;
 };
 
 /** A link on the host it signs in on; a local one is a path the dev server never asks for. */
@@ -107,6 +119,18 @@ function needId(action: string, id: string | undefined): string {
 
 async function withLink(r: { person: Person; token: string }, c: Context) {
   return { person: strip(r.person), ...linkFor(r.token, await c.hostFor(r.person)) };
+}
+
+/**
+ * The invite to a new person with an address (email.md, E10), unless
+ * --no-mail or the studio has no mailer: their link, on the host they sign in
+ * on (homeFor), a Client's client's own, a Studio person's studio.<apex>.
+ */
+async function invite(c: Context, r: { person: Person; token: string }): Promise<Mailed> {
+  const { person, token } = r;
+  if (c.flags['no-mail'] || !c.mailer || !person.email) return 'off';
+  const home = await c.homeFor(person);
+  return home ? sendInvite(c.mailer, c.review, { ...person, email: person.email }, token, home) : 'off';
 }
 
 /** One person's access with an id, else the default for a new Client: read it, or set it with --access. */
@@ -147,17 +171,16 @@ const LINKING = new Set(['add', 'link', 'sign-out']);
 
 const ACTIONS: Record<string, (c: Context) => Promise<Record<string, unknown>>> = {
   list: async ({ review, at, actor }) => ({ people: (await review.listPeople(at, actor)).map(strip) }),
-  add: async (c) =>
-    withLink(
-      await c.review.addPerson(c.at, c.actor, {
-        name: c.flags.name,
-        team: c.flags.team,
-        kind: c.flags.kind ?? (c.at === STUDIO_SITE ? 'studio' : 'client'),
-        access: c.flags.access,
-        email: c.flags.email,
-      }),
-      c,
-    ),
+  add: async (c) => {
+    const added = await c.review.addPerson(c.at, c.actor, {
+      name: c.flags.name,
+      team: c.flags.team,
+      kind: c.flags.kind ?? (c.at === STUDIO_SITE ? 'studio' : 'client'),
+      access: c.flags.access,
+      email: c.flags.email,
+    });
+    return { ...(await withLink(added, c)), mailed: await invite(c, added) };
+  },
   link: async (c) => withLink(await c.review.newLink(c.at, c.actor, needId('link', c.id)), c),
   'sign-out': async (c) =>
     withLink(await c.review.signOutEverywhere(c.at, c.actor, needId('sign-out', c.id)), c),
@@ -216,6 +239,8 @@ async function studioPeople(flags: Flags, deps: ProjectDeps): Promise<Found> {
     studio: { studio: slug, host: studioHost(apex) },
     // Checked before the action runs (canLink), so a person, a link or a sign out is never made for no link.
     hostFor: async () => studioHost(apex),
+    mailer: deps.mailer(studio),
+    homeFor: async () => studioHost(apex),
     async canLink() {
       if (await answeringStudioHost(review, actor, apex)) return;
       throw new CliError(`${studioHost(apex)} does not answer yet; nothing was changed.`, {
@@ -235,7 +260,10 @@ async function projectPeople(flags: Flags, deps: ProjectDeps): Promise<Found> {
   const found = await cliReview(flags.local, deps);
   const { review, store, scope, actor } = found;
   const where = found.studio;
-  if (!where) return { review, store, at: scope, actor, hostFor: async () => undefined };
+  const none = async () => undefined;
+  if (!where) return { review, store, at: scope, actor, hostFor: none, mailer: null, homeFor: none };
+  const studio = findStudio(deps.home, where.studio, deps.cwd);
+  const studioHome = async () => answeringStudioHost(review, actor, studio.config.apex);
   return {
     review,
     store,
@@ -243,9 +271,12 @@ async function projectPeople(flags: Flags, deps: ProjectDeps): Promise<Found> {
     actor,
     studio: where,
     async hostFor(person) {
-      if (person.client !== null) return where.host;
-      const { apex } = findStudio(deps.home, where.studio, deps.cwd).config;
-      return (await answeringStudioHost(review, actor, apex)) ?? where.host;
+      return person.client !== null ? where.host : ((await studioHome()) ?? where.host);
+    },
+    mailer: deps.mailer(studio),
+    // A Studio person signs in by email on the studio's own host alone: until it answers, they are not mailed.
+    async homeFor(person) {
+      return person.client !== null ? where.host : ((await studioHome()) ?? undefined);
     },
   };
 }
