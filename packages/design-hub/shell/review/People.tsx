@@ -820,6 +820,12 @@ function RowMenu({
 
 type Mode = 'idle' | Exclude<RowAction, 'link'> | 'link';
 
+/** Where access stands: Ended or Revoked as a badge, a running end date as plain words. */
+function AccessState({ state }: { state: NonNullable<ReturnType<typeof stateBadge>> }) {
+  if (!state.chip) return <span className="rv-until">{state.text}</span>;
+  return <Badge tone={state.tone ?? undefined}>{state.text}</Badge>;
+}
+
 /** A row's badges: who they are (when the list mixes them) and where their access stands. */
 function Badges({ person, role }: { person: Me; role: string | null }) {
   const state = stateBadge(
@@ -830,7 +836,7 @@ function Badges({ person, role }: { person: Me; role: string | null }) {
   return (
     <div className="rv-tags">
       {role ? <Badge>{role}</Badge> : null}
-      {state ? <Badge tone={state.tone ?? undefined}>{state.text}</Badge> : null}
+      {state ? <AccessState state={state} /> : null}
     </div>
   );
 }

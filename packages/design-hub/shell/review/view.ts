@@ -228,17 +228,20 @@ export const rolesShown = (labels: string[]): (string | null)[] =>
   new Set(labels).size > 1 ? labels : labels.map(() => null);
 
 /**
- * Where a person's access stands, as a badge, or nothing while it is open
- * and live. `day` is the end date as the page writes it. Only an access that
- * ended asks for attention; revoked is said plainly, the row itself recedes.
+ * Where a person's access stands, or nothing while it is open and live.
+ * `day` is the end date as the page writes it. Only an access that ended asks
+ * for attention; revoked is said plainly, the row itself recedes. Both are
+ * badges (`chip`); a running end date is a plain fact, words with no chip.
  */
 export function stateBadge(
   { endsAt, revoked, now }: { endsAt: string | null; revoked: boolean; now: string },
   day: string,
-): { text: string; tone: 'warning' | null } | null {
-  if (revoked) return { text: 'Revoked', tone: null };
+): { text: string; tone: 'warning' | null; chip: boolean } | null {
+  if (revoked) return { text: 'Revoked', tone: null, chip: true };
   if (endsAt === null) return null;
-  return endsAt <= now ? { text: 'Ended', tone: 'warning' } : { text: `Until ${day}`, tone: null };
+  return endsAt <= now
+    ? { text: 'Ended', tone: 'warning', chip: true }
+    : { text: `Until ${day}`, tone: null, chip: false };
 }
 
 /** What a person's row can do. */

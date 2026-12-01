@@ -302,15 +302,16 @@ test('a row’s role is its team, or its kind when the two are the same word, an
   assert.deepEqual(rolesShown([]), []);
 });
 
-test('a row’s state: nothing while access is open and live, the end date while it runs, Ended and Revoked with a tone', () => {
+test('a row’s state: nothing while access is open and live, the end date as plain text while it runs, Ended and Revoked as badges', () => {
   const now = '2030-01-01T00:00:00.000Z';
   const at = (endsAt: string | null, revoked = false) => stateBadge({ endsAt, revoked, now }, '1 Mar 2030');
   assert.equal(at(null), null);
-  assert.deepEqual(at('2030-03-01T00:00:00.000Z'), { text: 'Until 1 Mar 2030', tone: null });
-  assert.deepEqual(at('2029-12-01T00:00:00.000Z'), { text: 'Ended', tone: 'warning' });
-  assert.deepEqual(at(now), { text: 'Ended', tone: 'warning' });
-  assert.deepEqual(at(null, true), { text: 'Revoked', tone: null });
-  assert.deepEqual(at('2030-03-01T00:00:00.000Z', true), { text: 'Revoked', tone: null });
+  // A running end date is a fact about the row, not something to act on: words, no chip (Miles).
+  assert.deepEqual(at('2030-03-01T00:00:00.000Z'), { text: 'Until 1 Mar 2030', tone: null, chip: false });
+  assert.deepEqual(at('2029-12-01T00:00:00.000Z'), { text: 'Ended', tone: 'warning', chip: true });
+  assert.deepEqual(at(now), { text: 'Ended', tone: 'warning', chip: true });
+  assert.deepEqual(at(null, true), { text: 'Revoked', tone: null, chip: true });
+  assert.deepEqual(at('2030-03-01T00:00:00.000Z', true), { text: 'Revoked', tone: null, chip: true });
 });
 
 test('a row’s menu: a new link first, the address, access, sign out, Revoke last; ended access leads with its fix; your own row only your address', () => {

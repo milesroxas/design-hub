@@ -596,6 +596,9 @@
 .rv-people [data-revoked] .rv-who { opacity: 0.55; }
 .rv-tags { grid-column: 1; display: flex; flex-wrap: wrap; gap: 4px; }
 .rv .badge { height: 20px; padding: 0 6px; border-radius: 6px; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
+/* A running end date is words, not a chip: the badges' size and line, the quiet tone, set a step apart from a badge before it. */
+.rv-until { font-size: 12px; line-height: 20px; color: var(--harness-fg-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rv-tags .badge + .rv-until { margin-inline-start: 4px; }
 /* The menu's 32px button centres on the name's 18px line, its glyph on the row's right edge. */
 .rv .btn.rv-row-menu { grid-column: 2; grid-row: 1; margin: -7px -6px -7px 0; color: var(--harness-fg-muted); }
 /* A row with one action shows it by name, its text ending on the edge the menus end on. */
