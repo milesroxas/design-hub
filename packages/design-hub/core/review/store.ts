@@ -78,8 +78,20 @@ const DIRECTORY: readonly string[] = ['clients', 'hosts', 'claims', 'held'];
  * the answer the gate gives for that ask (PROOF_PATH in prototype.ts).
  * `handoffs`: Studio opening this client from the studio's host,
  * hex(sha256(token)) to a Handoff, deleted when the client's host claims it.
+ *
+ * Email sign-in, kept the same way for a client's people and the studio's
+ * own: `emails`, an address to the id of the one live person holding it,
+ * claimed with HSETNX and released when the address changes or the person is
+ * revoked. `codes`, a person's id to their one live Code; a dead or expired
+ * one stays until a new code replaces it or a right answer removes it.
+ * `tries`, `<person id>:<code's end, ms>` to the wrong tries on that code,
+ * raised by HINCRBY before each compare, so each code counts its own and no
+ * reset is ever raced; ended codes' fields go when a new code is made. `sends`,
+ * `<person id>:<hour>` (hours since the epoch) to the codes made for them
+ * that hour, raised by HINCRBY before a code is made, so the count is the
+ * limit; their other hours' fields go on their next ask.
  */
-type ClientName = 'people' | 'revoked' | 'epochs' | 'links';
+type ClientName = 'people' | 'revoked' | 'epochs' | 'links' | 'emails' | 'codes' | 'tries' | 'sends';
 type ClientOnlyName = 'projects' | 'proof' | 'handoffs';
 
 /**

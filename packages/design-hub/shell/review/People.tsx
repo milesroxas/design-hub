@@ -1,10 +1,21 @@
 // The People card, for Studio: add someone, hand over their one-time link,
 // and see who can comment and until when. A link signs in one device, then
 // stops working, so each row offers another link for another device, a sign
-// out everywhere, a change of access length, and Revoke.
+// out everywhere, a change of access length, the address they sign in with
+// by email (optional, shown to Studio only), and Revoke.
 import { fmtDate } from '@kit/format';
 import { Button, Select } from '@kit/ui';
-import { createContext, type FormEvent, type ReactNode, useContext, useId, useRef, useState } from 'react';
+import {
+  createContext,
+  type FormEvent,
+  type ReactNode,
+  type Ref,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { type Access, LIMITS, LINK_DAYS, type PersonKind } from '../../core/review/model';
 import { Action } from './Card';
 import { act, type Me, type ReviewStore } from './client';
@@ -41,7 +52,48 @@ function accessOptions(kind: PersonKind, clientDefault: Access | null) {
 }
 
 /** The People ops the card calls: the review store's, wherever it runs. */
-type PeopleStore = Pick<ReviewStore, 'addPerson' | 'newLink' | 'signOut' | 'setAccess' | 'revoke'>;
+type PeopleStore = Pick<
+  ReviewStore,
+  'addPerson' | 'newLink' | 'signOut' | 'setAccess' | 'setEmail' | 'revoke'
+>;
+
+/** What an email field leaves empty: links only. */
+const emailValue = (f: FormData) => String(f.get('email') ?? '').trim() || null;
+
+/**
+ * An email field and its label: Studio types someone else's address, so the
+ * browser's own autofill and a password manager's are kept out of it.
+ */
+function EmailField({
+  label,
+  defaultValue,
+  inputRef,
+  describedBy,
+}: {
+  label: ReactNode;
+  defaultValue?: string;
+  inputRef?: Ref<HTMLInputElement>;
+  describedBy?: string;
+}) {
+  return (
+    <label className="field">
+      <span className="field-label">{label}</span>
+      <input
+        ref={inputRef}
+        className="input"
+        aria-describedby={describedBy}
+        type="email"
+        name="email"
+        maxLength={254}
+        defaultValue={defaultValue}
+        autoComplete="off"
+        spellCheck={false}
+        data-1p-ignore=""
+        data-lpignore="true"
+      />
+    </label>
+  );
+}
 
 /** Who the form adds: a choice of kind, or the one kind a section holds (`only`), with no choice shown. */
 function KindField({ kind, onKind }: { kind: PersonKind; onKind: (k: PersonKind) => void }) {
@@ -82,13 +134,15 @@ function AddForm({
   const accessLabel = useId();
   const add = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    // Enter again while the add is out would send it twice: a busy button is not a disabled one.
+    if (busy) return;
     const form = e.currentTarget;
     const f = new FormData(form);
     const name = String(f.get('name') ?? '');
     setBusy(true);
     act(
       store
-        .addPerson(name, kind, access === 'default' ? null : (access as Access))
+        .addPerson(name, kind, access === 'default' ? null : (access as Access), emailValue(f))
         .then((href) => {
           onLink({ name, href });
           form.reset();
@@ -109,6 +163,13 @@ function AddForm({
           data-autofocus=""
         />
       </label>
+      <EmailField
+        label={
+          <>
+            Email <span className="rv-optional">optional</span>
+          </>
+        }
+      />
       {only ? null : <KindField kind={kind} onKind={setKind} />}
       <div className="field">
         <span id={accessLabel} className="field-label">
@@ -176,7 +237,7 @@ function accessText(p: Me): string {
   return ended(p) ? `access ended ${day}` : `until ${day}`;
 }
 
-type Mode = 'idle' | 'signOut' | 'revoke' | 'access';
+type Mode = 'idle' | 'signOut' | 'revoke' | 'access' | 'email';
 
 function Confirm({
   text,
@@ -219,16 +280,79 @@ function AccessPicker({ person, store, onDone }: { person: Me; store: PeopleStor
   );
 }
 
-type RowProps = { person: Me; store: PeopleStore; onLink: (link: Link) => void };
+/**
+ * Sets, changes or clears the address someone signs in with by email. Left
+ * empty, they sign in by link only. Focus moves to the field where a mouse
+ * opened it, never on touch, where it would raise the keyboard.
+ */
+function EmailEditor({ person, store, onDone }: { person: Me; store: PeopleStore; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const hint = useId();
+  useEffect(() => {
+    if (matchMedia('(pointer: fine)').matches) field.current?.focus();
+  }, []);
+  const save = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    act(
+      store
+        .setEmail(person.id, emailValue(new FormData(e.currentTarget)))
+        .then(onDone)
+        .finally(() => setBusy(false)),
+    );
+  };
+  return (
+    <form className="rv-email-edit" onSubmit={save}>
+      <EmailField
+        label={`${person.name}’s email`}
+        defaultValue={person.email ?? ''}
+        inputRef={field}
+        describedBy={hint}
+      />
+      <p id={hint} className="rv-muted rv-disclosure">
+        Leave it empty and they sign in by link only.
+      </p>
+      <div className="rv-row">
+        <Button type="submit" kind="primary" size={null} label="Save email" busy={busy} />
+        <Action label="Cancel" onClick={onDone} />
+      </div>
+    </form>
+  );
+}
 
-function PersonActions({ person, store, onLink, setMode }: RowProps & { setMode: (m: Mode) => void }) {
+/** `own` is the signed-in person's own row: it offers their address alone, never a revoke, sign out or access of themselves. */
+type RowProps = { person: Me; store: PeopleStore; onLink: (link: Link) => void; own: boolean };
+
+function PersonActions({
+  person,
+  store,
+  onLink,
+  own,
+  setMode,
+  emailButton,
+}: RowProps & { setMode: (m: Mode) => void; emailButton: Ref<HTMLButtonElement> }) {
   const linked = (pending: Promise<string>) =>
     act(pending.then((href) => onLink({ name: person.name, href })));
+  // A Button, not an Action, so focus can come back to it when the editor closes.
+  const email = (
+    <Button
+      ref={emailButton}
+      kind="tertiary"
+      size={null}
+      className="rv-act"
+      label={person.email ? 'Change email' : 'Add email'}
+      onClick={() => setMode('email')}
+    />
+  );
+  if (own) return email;
   // A link would open nothing once access has ended, so the row offers the fix instead.
   if (ended(person))
     return (
       <>
         <Action label="Change access" onClick={() => setMode('access')} />
+        {email}
         <Action label="Revoke" onClick={() => setMode('revoke')} />
       </>
     );
@@ -237,17 +361,40 @@ function PersonActions({ person, store, onLink, setMode }: RowProps & { setMode:
       <Action label="New link" onClick={() => linked(store.newLink(person.id))} />
       <Action label="Sign out everywhere" onClick={() => setMode('signOut')} />
       <Action label="Access" onClick={() => setMode('access')} />
+      {email}
       <Action label="Revoke" onClick={() => setMode('revoke')} />
     </>
   );
 }
 
-function PersonRow({ person, store, onLink }: RowProps) {
+function PersonRow({ person, store, onLink, own }: RowProps) {
   const [mode, setMode] = useState<Mode>('idle');
   const idle = () => setMode('idle');
+  const emailButton = useRef<HTMLButtonElement>(null);
+  const backToEmail = useRef(false);
+  // After Save or Cancel the editor is gone: focus goes back to the button that opened it.
+  useEffect(() => {
+    if (mode !== 'idle' || !backToEmail.current) return;
+    backToEmail.current = false;
+    emailButton.current?.focus();
+  }, [mode]);
+  const emailDone = () => {
+    backToEmail.current = true;
+    idle();
+  };
   const views: Record<Mode, () => ReactNode> = {
-    idle: () => <PersonActions person={person} store={store} onLink={onLink} setMode={setMode} />,
+    idle: () => (
+      <PersonActions
+        person={person}
+        store={store}
+        onLink={onLink}
+        own={own}
+        setMode={setMode}
+        emailButton={emailButton}
+      />
+    ),
     access: () => <AccessPicker person={person} store={store} onDone={idle} />,
+    email: () => <EmailEditor person={person} store={store} onDone={emailDone} />,
     revoke: () => (
       <Confirm
         text={`Remove ${person.name}’s access everywhere?`}
@@ -314,8 +461,11 @@ export function People({
                   <span className="rv-muted">
                     {p.team} · {KIND_NAMES[p.kind]} · {p.revokedAt ? 'revoked' : accessText(p)}
                   </span>
+                  {p.email ? <span className="rv-muted rv-email">{p.email}</span> : null}
                 </div>
-                {p.id !== me?.id && !p.revokedAt && <PersonRow person={p} store={store} onLink={setLink} />}
+                {p.revokedAt ? null : (
+                  <PersonRow person={p} store={store} onLink={setLink} own={p.id === me?.id} />
+                )}
               </li>
             ))}
           </ul>

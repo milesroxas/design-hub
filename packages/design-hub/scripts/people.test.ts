@@ -61,3 +61,35 @@ test('in a studio folder, people are the studio’s own: a Client person is refu
   const studio = people(dir, ['add'], { ...base, kind: 'studio' }, preamble);
   assert.match(String(studio.error), /not a studio's settings/);
 });
+
+test('people add --email keeps an address; people email <id> sets, changes and clears it, one of --email or --clear', () => {
+  const dir = project();
+  const added = people(dir, ['add'], { ...base, email: ' Rae@Acme.TEST ' });
+  const person = added.person as { id: string; email: string | null };
+  assert.equal(person.email, 'rae@acme.test');
+  const changed = people(dir, ['email', person.id], { local: false, clear: false, email: 'rae@new.test' });
+  assert.equal((changed.person as { email: string }).email, 'rae@new.test');
+  // Another person here with that address is refused, the field named.
+  const taken = people(dir, ['add'], { ...base, name: 'Oz', email: 'rae@new.test' });
+  assert.match(String(taken.error), /already signs in with that address/);
+  const cleared = people(dir, ['email', person.id], { local: false, clear: true });
+  assert.equal((cleared.person as { email: string | null }).email, null);
+  // Neither flag, or both, says what to give; no id names whom.
+  for (const flags of [{ clear: false }, { clear: true, email: 'x@acme.test' }]) {
+    const refused = people(dir, ['email', person.id], { local: false, ...flags });
+    assert.match(String(refused.error), /Give an address or clear it/);
+    assert.match(String(refused.fix), /--clear/);
+  }
+  assert.match(String(people(dir, ['email'], { local: false, clear: true }).error), /Name the person/);
+  const listed = people(dir, ['list'], { local: false });
+  assert.deepEqual(
+    (listed.people as { name: string; email: string | null }[]).map((p) => [p.name, p.email]),
+    [['Rae', null]],
+  );
+});
+
+test('an unknown action names every action people has, email included', () => {
+  const refused = people(project(), ['nope'], { local: false });
+  assert.match(String(refused.error), /Unknown action nope/);
+  assert.equal(refused.fix, 'list, add, link, sign-out, revoke, email or access');
+});

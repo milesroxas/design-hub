@@ -142,7 +142,13 @@ async function peopleCommand(
   switch (op) {
     case 'people.add':
       return link(
-        await review.addPerson(at, actor, { name: b.name, team: b.team, kind: b.kind, access: b.access }),
+        await review.addPerson(at, actor, {
+          name: b.name,
+          team: b.team,
+          kind: b.kind,
+          access: b.access,
+          email: b.email,
+        }),
       );
     case 'people.link':
       return link(await review.newLink(at, actor, str(b.id)));
@@ -152,6 +158,9 @@ async function peopleCommand(
       return { person: visible(await review.revoke(at, actor, str(b.id))) };
     case 'people.access':
       return { person: visible(await review.setAccess(at, actor, str(b.id), b.access)) };
+    case 'people.email':
+      // `email` must be sent: an address sets or changes it, null or empty clears it.
+      return { person: visible(await review.setEmail(at, actor, str(b.id), b.email)) };
     default:
       return undefined;
   }
@@ -293,6 +302,7 @@ const PEOPLE_COMMANDS: readonly string[] = [
   'people.signOut',
   'people.revoke',
   'people.access',
+  'people.email',
 ];
 
 /**
@@ -389,6 +399,8 @@ export function studioReview(
     keys,
     review: createReview(store.open(), {
       triage: jevTriager(env.TYPESAFE_API_KEY ?? '', checks),
+      // Sign-in codes are kept as an HMAC under the gate's secret (email.md, section 4).
+      codeKey: keys.secret,
       ...(now ? { now } : {}),
     }),
   };

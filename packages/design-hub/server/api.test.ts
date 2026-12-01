@@ -7,7 +7,7 @@ import { type KV, keyOf, memoryKV } from '../core/review/store.ts';
 import { actorFrom, handleReview, studioHandler } from './api.ts';
 import { hostCache } from './hosts.ts';
 import { LOCAL_SCOPE } from './local.ts';
-import { issuePersonToken, PERSON_COOKIE } from './session.ts';
+import { issuePersonToken, PERSON_COOKIE, studioGate } from './session.ts';
 import { fakeUpstash } from './stores/fake-upstash.ts';
 import { upstashKV } from './stores/upstash.ts';
 
@@ -598,6 +598,95 @@ test('a People op on a host answer an instance kept from before its client was a
     );
     assert.equal(await cli.peekLink({ client: 'acme' }, token), null);
     assert.equal(await cli.studioAccess(studio), '3m');
+  } finally {
+    for (const k of Object.keys(env)) delete process.env[k];
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('people.email: Studio sets, changes and clears an address; people.add takes one; every refusal is named', async () => {
+  const added = await call(post({ op: 'people.add', name: 'Rae', team: 'Acme', email: ' Rae@Acme.test ' }));
+  assert.equal(added.status, 200);
+  assert.equal(added.body.person.email, 'rae@acme.test');
+  const id = added.body.person.id;
+  const set = (body: Record<string, unknown>, actor: Person | null = studio) =>
+    call(post({ op: 'people.email', id, ...body }), actor);
+  const changed = await set({ email: 'rae@new.test' });
+  assert.deepEqual([changed.status, changed.body.person.email], [200, 'rae@new.test']);
+  assert.equal('epoch' in changed.body.person, false);
+  assert.equal((await set({ email: null })).body.person.email, null);
+  assert.equal((await set({ email: 'rae@new.test' })).body.person.email, 'rae@new.test');
+  assert.equal((await set({ email: '' })).body.person.email, null);
+  // The list shows it to Studio.
+  await set({ email: 'rae@acme.test' });
+  const listed = (await call(get('people'))).body.people.find((p: Person) => p.id === id);
+  assert.equal(listed.email, 'rae@acme.test');
+  // Another person here with that address, by add or by people.email: refused, the field named.
+  const dup = await call(post({ op: 'people.add', name: 'Oz', team: 'Acme', email: 'RAE@acme.test' }));
+  assert.deepEqual([dup.status, dup.body.problems], [422, ['email: another person’s here']]);
+  const kim = (await call(post({ op: 'people.add', name: 'Kim', team: 'Acme' }))).body.person;
+  const taken = await call(post({ op: 'people.email', id: kim.id, email: 'rae@acme.test' }));
+  assert.deepEqual([taken.status, taken.body.problems], [422, ['email: another person’s here']]);
+  // No email sent at all, or one that is no address: 422. An unknown id: 404.
+  for (const body of [{}, { email: 'nope' }, { email: 42 }]) {
+    const bad = await set(body);
+    assert.equal(bad.status, 422, JSON.stringify(body));
+    assert.match(bad.body.problems[0], /^email: /);
+  }
+  assert.equal((await call(post({ op: 'people.email', id: 'nope', email: 'x@acme.test' }))).status, 404);
+  // A Client, or someone signed out, sets nothing.
+  const client = await review.person(S, kim.id);
+  assert.equal((await set({ email: 'x@acme.test' }, client)).status, 403);
+  assert.equal((await set({ email: 'x@acme.test' }, null)).status, 401);
+  assert.equal((await review.person(S, id))?.email, 'rae@acme.test');
+});
+
+test('people.email on the studio’s own host: a client’s person from its section, the studio’s own without one, never another client’s', async () => {
+  const site = 'https://kv-mail.test';
+  const env = { GATE_SECRET: gate.secret, KV_REST_API_URL: site, KV_REST_API_TOKEN: 't' };
+  const realFetch = globalThis.fetch;
+  Object.assign(process.env, env);
+  try {
+    globalThis.fetch = fakeUpstash();
+    const deployed = createReview(upstashKV({ url: site, token: 't' }));
+    const ed = await deployed.addStudioPerson(studio, { name: 'Ed', team: 'Studio' });
+    await deployed.setStudioHost(ed, 'studio.studio.test');
+    for (const slug of ['acme', 'bravo']) {
+      await deployed.addClient(ed, { slug, host: `${slug}.studio.test`, name: slug });
+      await deployed.endProof({ client: slug }, ed);
+    }
+    const rae = (await deployed.addPerson({ client: 'acme' }, ed, { name: 'Rae', team: 'Acme' })).person;
+    const cookie = `${PERSON_COOKIE}=${await issuePersonToken(studioGate({ secret: gate.secret, site }), ed, null)}`;
+    const host = 'studio.studio.test';
+    const go = async (body: Record<string, unknown>) => {
+      const r = new Request(`https://${host}/api/review`, {
+        method: 'POST',
+        headers: {
+          cookie,
+          'content-type': 'application/json',
+          origin: `https://${host}`,
+          host,
+          'sec-fetch-site': 'same-origin',
+        },
+        body: JSON.stringify(body),
+      });
+      const res = await studioHandler(r, null, hostCache());
+      return { status: res.status, body: (await res.json()) as Record<string, any> };
+    };
+    const set = await go({ op: 'people.email', client: 'acme', id: rae.id, email: 'rae@acme.test' });
+    assert.deepEqual([set.status, set.body.person.email], [200, 'rae@acme.test']);
+    // From bravo's section, or the studio's own, acme's person is no one.
+    assert.equal(
+      (await go({ op: 'people.email', client: 'bravo', id: rae.id, email: 'x@a.test' })).status,
+      404,
+    );
+    assert.equal((await go({ op: 'people.email', id: rae.id, email: 'x@a.test' })).status, 404);
+    // The studio's own people: no client named.
+    const own = await go({ op: 'people.email', id: ed.id, email: 'ed@studio.test' });
+    assert.deepEqual([own.status, own.body.person.email], [200, 'ed@studio.test']);
+    const sam = await go({ op: 'people.add', name: 'Sam', kind: 'studio', email: 'sam@studio.test' });
+    assert.equal(sam.body.person.email, 'sam@studio.test');
+    assert.equal((await deployed.person({ client: 'acme' }, rae.id))?.email, 'rae@acme.test');
   } finally {
     for (const k of Object.keys(env)) delete process.env[k];
     globalThis.fetch = realFetch;

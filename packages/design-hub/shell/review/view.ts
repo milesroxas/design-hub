@@ -1,6 +1,9 @@
 // What the review layer shows. Pure, so node:test runs it: no React, no DOM
 // beyond the Element type a draft points at.
 
+// A .ts path, so node:test runs this file as it is.
+import { NOT_VALID } from '../../core/review/model.ts';
+
 /**
  * A new comment being placed: the element it is about and where on it, as
  * fractions of its box, or neither for the whole page. `body` is words given
@@ -182,7 +185,10 @@ export type Failure = { status?: number; message: string; problems?: string[] };
  * What an action's failure leaves in the store. A 401 is the session that
  * ended, whether the review API sent it in JSON or the gate in front of it
  * sent its plain text: read by status, never by body. Anything else is the
- * error the panel shows, its problems when the server named them.
+ * error the panel shows: the server's own sentence, or, when it says only
+ * that fields are not valid, the problems it named.
  */
 export const afterFailure = (f: Failure) =>
-  f.status === 401 ? signedOutState() : { error: f.problems?.length ? f.problems.join('. ') : f.message };
+  f.status === 401
+    ? signedOutState()
+    : { error: f.problems?.length && f.message === NOT_VALID ? f.problems.join('. ') : f.message };

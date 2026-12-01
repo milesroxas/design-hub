@@ -92,6 +92,8 @@ const addStudioPerson = (deps: ReturnType<typeof south>['deps']) =>
         team: 'South Studio',
         kind: undefined,
         access: undefined,
+        email: undefined,
+        clear: false,
         studio: undefined,
         local: false,
       },

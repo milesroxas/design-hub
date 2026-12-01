@@ -90,9 +90,11 @@ body { background: var(--bg-primary); }
 .studio-people .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .studio-people .field-label { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--text-secondary); }
 .studio-people .btn { position: relative; height: 40px; padding: 0 14px; }
-/* Name, access and the button on one line, wide enough; stacked on a phone. */
-.studio-people .rv-invite { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 200px) auto; align-items: end; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--border-secondary); }
+/* Name, email, access and the button on one line, wide enough; two by two narrower; stacked on a phone. */
+.studio-people .rv-invite { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 200px) auto; align-items: end; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--border-secondary); }
+@media (max-width: 860px) { .studio-people .rv-invite { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 @media (max-width: 600px) { .studio-people .rv-invite { grid-template-columns: minmax(0, 1fr); } }
+.studio-people .rv-optional { color: var(--text-tertiary); font-weight: 400; }
 /* A new link, as the review panel shows one: what it does, the link to copy, and Copy. */
 .studio-people .rv-share { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--radius-md); background: var(--bg-secondary); }
 .studio-people .rv-share-row { display: flex; gap: 8px; }
@@ -111,6 +113,12 @@ body { background: var(--bg-primary); }
 .studio-people .rv-acts { margin-inline: -10px; }
 .studio-people .rv-acts .rv-confirm { flex: 1 1 100%; padding: 0 10px; color: var(--text-secondary); }
 .studio-people .rv-acts .select { width: auto; min-width: 160px; }
+/* Setting an address: the field no wider than an address needs, what empty means, then Save and Cancel. */
+.studio-people .rv-email { min-width: 0; color: var(--text-secondary); overflow-wrap: anywhere; }
+.studio-people .rv-email-edit { flex: 1 1 100%; min-width: 0; max-width: 440px; display: flex; flex-direction: column; gap: 8px; padding: 4px 10px 8px; }
+.studio-people .rv-email-edit .rv-row { gap: 8px; }
+/* 16px on a touch screen or a phone, as kit/base.css sets every input, so iOS does not zoom into a field. */
+@media (pointer: coarse), (max-width: 767px) { .studio-people .input { font-size: 16px; } }
 .studio-people .btn.rv-act { height: 36px; padding: 0 10px; color: var(--text-tertiary); font-weight: 500; }
 .studio-people .btn.rv-act-danger { color: var(--text-error-primary); }
 @media (hover: hover) and (pointer: fine) {

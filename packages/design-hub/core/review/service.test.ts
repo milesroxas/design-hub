@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
-import { type Anchor, accessEnd, type Comment, type Person, type Scope, threadLabel } from './model.ts';
+import { type Anchor, accessEnd, CODE, type Comment, type Person, type Scope, threadLabel } from './model.ts';
 import { createReview, REUSE_SECONDS, type Review, ReviewError } from './service.ts';
 import { type KV, keyOf, type Snapshot } from './store.ts';
 import { suiteKV } from './suite-kv.ts';
@@ -1166,6 +1166,7 @@ const OPS: [string, (s: Scope, actor: Person, ids: Ids) => Promise<unknown>][] =
   ['signOutEverywhere', (s, a, ids) => review.signOutEverywhere(s, a, ids.person)],
   ['revoke', (s, a, ids) => review.revoke(s, a, ids.person)],
   ['setAccess', (s, a, ids) => review.setAccess(s, a, ids.person, 'open')],
+  ['setEmail', (s, a, ids) => review.setEmail(s, a, ids.person, 'bea@bravo.test')],
   ['defaultAccess', (s, a) => review.defaultAccess(s, a)],
   ['setDefaultAccess', (s, a) => review.setDefaultAccess(s, a, 'open')],
   ['listComments', (s, a) => review.listComments(s, a, anchor.prototype)],
@@ -1231,6 +1232,7 @@ const BY_ID = new Set([
   'signOutEverywhere',
   'revoke',
   'setAccess',
+  'setEmail',
   'reply',
   'edit',
   'remove',
@@ -1245,6 +1247,8 @@ const ACTORLESS = [
   'sessionPerson',
   'peekLink',
   'useLink',
+  'askCode',
+  'useCode',
   'audienceOf',
   'clientOfHost',
   'siteOfHost',
@@ -2385,4 +2389,495 @@ test('the studio host’s proof is Studio’s to start and end, answers only its
   const at = await kv.hget(keyOf('studio', 'settings'), 'hostProvenAt');
   await r.endStudioProof(ed);
   assert.equal(await kv.hget(keyOf('studio', 'settings'), 'hostProvenAt'), at);
+});
+
+// ── Email sign-in: an address on a person, and the code rules (email.md, E4 to E8) ──
+
+/** The key codes are kept under in these tests, as a studio site's gate secret would be. */
+const CODE_KEY = 'c'.repeat(32);
+const ACME: Scope = { client: 'acme' };
+const BRAVO: Scope = { client: 'bravo' };
+const MINUTE = 60_000;
+/** useCode, by a name no lint reads as a React hook, for the loops that call it. */
+const tryCode = (r: Review, ...args: Parameters<Review['useCode']>) => r.useCode.apply(r, args);
+
+/** Clients acme and bravo, live; Studio's Ed; a service given a code key, on a clock a test moves. */
+async function mailStudio() {
+  let snapshot = '';
+  const kv = suiteKV(LIVE, (s) => {
+    snapshot = JSON.stringify(s);
+  });
+  let t = Date.parse('2030-01-01T00:00:00Z');
+  const r = createReview(kv, { now: () => new Date(t), codeKey: CODE_KEY });
+  const ed = await r.addStudioPerson({ ...studio, id: 'cli' }, { name: 'Ed', team: 'Studio' });
+  const add = async (at: Scope | 'studio', name: string, email: string | null, access?: string) =>
+    (
+      await r.addPerson(at, ed, {
+        name,
+        kind: at === 'studio' ? 'studio' : 'client',
+        email,
+        ...(access ? { access } : {}),
+      })
+    ).person;
+  return { kv, r, ed, add, move: (ms: number) => (t += ms), written: () => snapshot };
+}
+
+test('an email is optional on a person, kept trimmed and lower case; a profile stored without one reads as null', async () => {
+  const { kv, r, ed, add } = await mailStudio();
+  assert.equal((await add(ACME, 'Rae', '  Rae@Acme.TEST ')).email, 'rae@acme.test');
+  assert.equal((await add(ACME, 'Kim', null)).email, null);
+  assert.equal((await add(ACME, 'Lu', '')).email, null);
+  assert.equal((await r.addPerson(ACME, ed, { name: 'Mo' })).person.email, null);
+  // A profile written before email existed has no field at all: a person with no address.
+  const old = { id: 'old1', name: 'Old', team: 'Acme', kind: 'client', accessEndsAt: null, createdAt: '' };
+  await kv.hset(keyOf(ACME, 'people'), 'old1', JSON.stringify(old));
+  assert.equal((await r.person(ACME, 'old1'))?.email, null);
+  assert.ok((await r.listPeople(ACME, ed)).some((p) => p.id === 'old1' && p.email === null));
+  // Something that is not an address is refused, with the field named, and no one is added.
+  const before = (await r.listPeople(ACME, ed)).length;
+  for (const email of ['nope', 'a@b', 'a b@acme.test', 'a@acme.test, b@acme.test', '<a@acme.test>', 42, {}])
+    await assert.rejects(
+      r.addPerson(ACME, ed, { name: 'Oz', email }),
+      (e: unknown) => e instanceof ReviewError && e.problems.some((p) => p.startsWith('email:')),
+      String(email),
+    );
+  await rejects(r.addPerson(ACME, ed, { name: 'Oz', email: `${'a'.repeat(250)}@acme.test` }), 'invalid');
+  assert.equal((await r.listPeople(ACME, ed)).length, before);
+});
+
+test('E5: within one client, or the studio’s own people, an address belongs to one live person; another client’s may hold it too', async () => {
+  const { kv, r, ed, add } = await mailStudio();
+  const rae = await add(ACME, 'Rae', 'same@mail.test');
+  const kim = await add(ACME, 'Kim', null);
+  // A second Acme person with Rae's address, in any case: refused, and nothing written.
+  const people = JSON.stringify(await kv.hgetall(keyOf(ACME, 'people')));
+  await rejects(r.addPerson(ACME, ed, { name: 'Oz', email: 'SAME@mail.test' }), 'invalid');
+  assert.equal(JSON.stringify(await kv.hgetall(keyOf(ACME, 'people'))), people);
+  await rejects(r.setEmail(ACME, ed, kim.id, 'same@mail.test'), 'invalid');
+  assert.equal((await r.person(ACME, kim.id))?.email, null);
+  // Bravo's people and the studio's own are other lists: each may hold it once.
+  const bea = await add(BRAVO, 'Bea', 'same@mail.test');
+  const sam = await add('studio', 'Sam', 'same@mail.test');
+  assert.deepEqual([bea.email, sam.email], ['same@mail.test', 'same@mail.test']);
+  await rejects(
+    r.addPerson('studio', ed, { name: 'Jo', kind: 'studio', email: 'same@mail.test' }),
+    'invalid',
+  );
+  await rejects(r.addStudioPerson(ed, { name: 'Jo', team: 'Studio', email: 'same@mail.test' }), 'invalid');
+  assert.deepEqual(await kv.hgetall(keyOf(ACME, 'emails')), { 'same@mail.test': rae.id });
+  assert.deepEqual(await kv.hgetall(keyOf(BRAVO, 'emails')), { 'same@mail.test': bea.id });
+  assert.deepEqual(await kv.hgetall(keyOf('studio', 'emails')), { 'same@mail.test': sam.id });
+});
+
+test('E5: a revoked person frees their address; a person past their access end keeps it, and longer access brings their sign-in back', async () => {
+  const { r, ed, add, move } = await mailStudio();
+  const rae = await add(ACME, 'Rae', 'rae@acme.test');
+  await r.revoke(ACME, ed, rae.id);
+  const again = await add(ACME, 'Rae', 'rae@acme.test');
+  assert.equal((await r.askCode(ACME, 'rae@acme.test'))?.person.id, again.id);
+  // Kim's access runs out: she keeps her address, so nobody else may take it, and no code goes to her.
+  const kim = await add(ACME, 'Kim', 'kim@acme.test', '3m');
+  move(100 * DAY);
+  await rejects(r.addPerson(ACME, ed, { name: 'Oz', email: 'kim@acme.test' }), 'invalid');
+  assert.equal(await r.askCode(ACME, 'kim@acme.test'), null);
+  await r.setAccess(ACME, ed, kim.id, '6m');
+  assert.equal((await r.askCode(ACME, 'kim@acme.test'))?.person.id, kim.id);
+});
+
+test('setting, changing and clearing an address: Studio only, the old one freed, and the live code ended', async () => {
+  const { kv, r, ed, add, move } = await mailStudio();
+  const rae = await add(ACME, 'Rae', null);
+  assert.equal((await r.setEmail(ACME, ed, rae.id, ' Rae@Acme.test')).email, 'rae@acme.test');
+  // The same address again changes nothing.
+  assert.equal((await r.setEmail(ACME, ed, rae.id, 'rae@acme.test')).email, 'rae@acme.test');
+  const sent = await r.askCode(ACME, 'rae@acme.test');
+  assert.ok(sent);
+  assert.equal((await r.setEmail(ACME, ed, rae.id, 'rae@new.test')).email, 'rae@new.test');
+  // The code went to the old address: it signs in on neither.
+  assert.equal(await r.useCode(ACME, 'rae@acme.test', sent.code), null);
+  assert.equal(await r.useCode(ACME, 'rae@new.test', sent.code), null);
+  // The old address is free for someone else; the new one is Rae's.
+  assert.equal((await add(ACME, 'Kim', 'rae@acme.test')).email, 'rae@acme.test');
+  assert.deepEqual(await kv.hgetall(keyOf(ACME, 'emails')), {
+    'rae@new.test': rae.id,
+    'rae@acme.test': (await r.listPeople(ACME, ed)).find((p) => p.name === 'Kim')?.id,
+  });
+  // Cleared, by null or empty: links only again, and the address is free.
+  move(MINUTE);
+  assert.ok(await r.askCode(ACME, 'rae@new.test'));
+  assert.equal((await r.setEmail(ACME, ed, rae.id, '')).email, null);
+  assert.deepEqual(await kv.hget(keyOf(ACME, 'codes'), rae.id), null);
+  assert.equal(await kv.hget(keyOf(ACME, 'emails'), 'rae@new.test'), null);
+  assert.equal((await r.setEmail(ACME, ed, rae.id, 'rae@new.test')).email, 'rae@new.test');
+  assert.equal((await r.setEmail(ACME, ed, rae.id, null)).email, null);
+  // Refused: no address given, a malformed one, a revoked person, a Client, someone signed out, an unknown id.
+  await rejects(r.setEmail(ACME, ed, rae.id, undefined), 'invalid');
+  await rejects(r.setEmail(ACME, ed, rae.id, 'nope'), 'invalid');
+  const client = (await r.addPerson(ACME, ed, { name: 'Bo' })).person;
+  await rejects(r.setEmail(ACME, client, rae.id, 'x@acme.test'), 'forbidden');
+  await rejects(r.setEmail(ACME, null, rae.id, 'x@acme.test'), 'unauthorized');
+  await rejects(r.setEmail(ACME, ed, 'nobody', 'x@acme.test'), 'not_found');
+  await r.revoke(ACME, ed, rae.id);
+  await rejects(r.setEmail(ACME, ed, rae.id, 'x@acme.test'), 'invalid');
+  // On the studio's own host, the studio's own people only.
+  const sam = await add('studio', 'Sam', null);
+  assert.equal((await r.setEmail('studio', ed, sam.id, 'sam@studio.test')).email, 'sam@studio.test');
+  await rejects(r.setEmail('studio', ed, client.id, 'bo@acme.test'), 'not_found');
+  await rejects(r.setEmail('studio', client, sam.id, 'x@studio.test'), 'forbidden');
+});
+
+test('an entry left by a change or a revoke that stopped part way locks nobody out', async () => {
+  const { kv, r, ed, add } = await mailStudio();
+  const rae = await add(ACME, 'Rae', 'rae@acme.test');
+  // Rae moved on to a new address, but the old entry stayed, as if the release never ran.
+  await r.setEmail(ACME, ed, rae.id, 'rae@new.test');
+  await kv.hset(keyOf(ACME, 'emails'), 'rae@acme.test', rae.id);
+  const kim = await add(ACME, 'Kim', 'rae@acme.test');
+  assert.equal(await kv.hget(keyOf(ACME, 'emails'), 'rae@acme.test'), kim.id);
+  // A revoke that stopped before it freed the address: the entry names someone revoked, so it is free.
+  const lu = await add(ACME, 'Lu', 'lu@acme.test');
+  await r.revoke(ACME, ed, lu.id);
+  await kv.hset(keyOf(ACME, 'emails'), 'lu@acme.test', lu.id);
+  assert.equal((await add(ACME, 'Lu', 'lu@acme.test')).email, 'lu@acme.test');
+  // An entry naming nobody at all is free as well.
+  await kv.hset(keyOf(ACME, 'emails'), 'ghost@acme.test', 'nobody');
+  assert.equal((await add(ACME, 'Lu', 'ghost@acme.test')).email, 'ghost@acme.test');
+  // A Studio entry is never a client's, and the other way: each list is its own.
+  assert.equal(await kv.hget(keyOf('studio', 'emails'), 'rae@acme.test'), null);
+});
+
+test('E6: a code is 8 digits, signs in once, and the store keeps only its HMAC under the key the service was given', async () => {
+  const { kv, r, add, written } = await mailStudio();
+  const rae = await add(ACME, 'Rae', 'rae@acme.test');
+  const sent = await r.askCode(ACME, ' RAE@acme.test ');
+  assert.ok(sent);
+  assert.match(sent.code, /^\d{8}$/);
+  assert.equal(sent.person.id, rae.id);
+  assert.equal(written().includes(sent.code), false);
+  const stored = JSON.parse((await kv.hget(keyOf(ACME, 'codes'), rae.id)) ?? '{}');
+  assert.match(stored.hash, /^[0-9a-f]{64}$/);
+  assert.equal(stored.expiresAt, '2030-01-01T00:10:00.000Z');
+  // A service with another key cannot check it, nor one with none at all.
+  const other = createReview(kv, { now: () => new Date('2030-01-01T00:01:00Z'), codeKey: 'x'.repeat(32) });
+  assert.equal(await other.useCode(ACME, 'rae@acme.test', sent.code), null);
+  await assert.rejects(createReview(kv).useCode(ACME, 'rae@acme.test', sent.code), /no key/);
+  await assert.rejects(createReview(kv).askCode(ACME, 'rae@acme.test'), /no key/);
+  // Typed with a space between the halves, it signs Rae in, once.
+  const typed = `${sent.code.slice(0, 4)} ${sent.code.slice(4)}`;
+  assert.equal((await r.useCode(ACME, 'rae@acme.test', typed))?.id, rae.id);
+  assert.equal(await r.useCode(ACME, 'rae@acme.test', sent.code), null);
+  assert.equal(await kv.hget(keyOf(ACME, 'codes'), rae.id), null);
+});
+
+test('E6: the 6th wrong try kills the code, a right answer included; 5 tries are counted, never got past by many at once', async () => {
+  const { r, add, move } = await mailStudio();
+  await add(ACME, 'Rae', 'rae@acme.test');
+  const wrong = (code: string) => String((Number(code) + 1) % 1e8).padStart(8, '0');
+  // Four wrong, then right on the 5th: signed in.
+  const first = await r.askCode(ACME, 'rae@acme.test');
+  assert.ok(first);
+  for (let i = 0; i < 4; i++) assert.equal(await tryCode(r, ACME, 'rae@acme.test', wrong(first.code)), null);
+  assert.ok(await r.useCode(ACME, 'rae@acme.test', first.code));
+  // Five wrong, then right on the 6th: dead. A new code starts the tries again.
+  move(MINUTE);
+  const second = await r.askCode(ACME, 'rae@acme.test');
+  assert.ok(second);
+  for (let i = 0; i < 5; i++) assert.equal(await tryCode(r, ACME, 'rae@acme.test', wrong(second.code)), null);
+  assert.equal(await r.useCode(ACME, 'rae@acme.test', second.code), null);
+  move(MINUTE);
+  const third = await r.askCode(ACME, 'rae@acme.test');
+  assert.ok(third);
+  // Ten wrong tries at once: the count is the limit, so the right one after them is the 11th, and dead.
+  await Promise.all(Array.from({ length: 10 }, () => r.useCode(ACME, 'rae@acme.test', wrong(third.code))));
+  assert.equal(await r.useCode(ACME, 'rae@acme.test', third.code), null);
+});
+
+test('E6: a code lasts 10 minutes: in its 11th minute it is dead', async () => {
+  const { r, add, move } = await mailStudio();
+  const rae = await add(ACME, 'Rae', 'rae@acme.test');
+  const early = await r.askCode(ACME, 'rae@acme.test');
+  assert.ok(early);
+  move(10 * MINUTE - 1000);
+  assert.equal((await r.useCode(ACME, 'rae@acme.test', early.code))?.id, rae.id);
+  const late = await r.askCode(ACME, 'rae@acme.test');
+  assert.ok(late);
+  move(10 * MINUTE);
+  assert.equal(await r.useCode(ACME, 'rae@acme.test', late.code), null);
+});
+
+test('E6: one code a minute, a new one replaces the old, and 5 an hour; the next hour gives one again', async () => {
+  const { kv, r, add, move } = await mailStudio();
+  const rae = await add(ACME, 'Rae', 'rae@acme.test');
+  const one = await r.askCode(ACME, 'rae@acme.test');
+  assert.ok(one);
+  // A second ask inside the minute: nothing made, nothing counted.
+  move(MINUTE - 1000);
+  assert.equal(await r.askCode(ACME, 'rae@acme.test'), null);
+  move(1000);
+  const two = await r.askCode(ACME, 'rae@acme.test');
+  assert.ok(two);
+  assert.equal(await r.useCode(ACME, 'rae@acme.test', one.code), null);
+  // Three more, a minute apart, make five this hour; the 6th is refused.
+  for (let i = 0; i < 3; i++) {
+    move(MINUTE);
+    assert.ok(await r.askCode(ACME, 'rae@acme.test'), `code ${i + 3}`);
+  }
+  move(MINUTE);
+  assert.equal(await r.askCode(ACME, 'rae@acme.test'), null);
+  // The next hour gives one again, and the earlier hour's count goes.
+  move(60 * MINUTE);
+  assert.ok(await r.askCode(ACME, 'rae@acme.test'));
+  // The try counted earlier went once its code had ended.
+  assert.deepEqual(await kv.hgetall(keyOf(ACME, 'tries')), {});
+  assert.deepEqual(Object.keys(await kv.hgetall(keyOf(ACME, 'sends'))), [
+    `${rae.id}:${Math.floor(Date.parse('2030-01-01T01:05:00Z') / 3_600_000)}`,
+  ]);
+});
+
+test('E6: asks at once all count toward the hour, so no more than 5 codes are ever made in it', async () => {
+  const { r, add } = await mailStudio();
+  await add(ACME, 'Rae', 'rae@acme.test');
+  const made = await Promise.all(Array.from({ length: 8 }, () => r.askCode(ACME, 'rae@acme.test')));
+  assert.equal(made.filter(Boolean).length, 5);
+});
+
+test('E6: of two right answers at once, one signs in', async () => {
+  const { r, add } = await mailStudio();
+  const rae = await add(ACME, 'Rae', 'rae@acme.test');
+  const sent = await r.askCode(ACME, 'rae@acme.test');
+  assert.ok(sent);
+  const both = await Promise.all([
+    r.useCode(ACME, 'rae@acme.test', sent.code),
+    r.useCode(ACME, 'rae@acme.test', sent.code),
+  ]);
+  assert.deepEqual(both.map((p) => p?.id ?? null).sort(), [rae.id, null].sort());
+});
+
+test('every askCode refusal is null, and those before any limit write nothing: malformed, unknown, revoked, past access end', async () => {
+  const { r, ed, add, move, written } = await mailStudio();
+  const rae = await add(ACME, 'Rae', 'rae@acme.test');
+  await add(ACME, 'Kim', 'kim@acme.test', '3m');
+  const lu = await add(ACME, 'Lu', 'lu@acme.test');
+  await r.revoke(ACME, ed, lu.id);
+  move(100 * DAY);
+  await r.setAccess(ACME, ed, rae.id, 'open');
+  const before = written();
+  const asks: unknown[] = [
+    undefined,
+    null,
+    42,
+    '',
+    'rae',
+    'rae@acme',
+    'rae @acme.test',
+    ['rae@acme.test'],
+    { email: 'rae@acme.test' },
+    `${'r'.repeat(300)}@acme.test`,
+    'nobody@acme.test',
+    'lu@acme.test',
+    'kim@acme.test',
+  ];
+  for (const email of asks) assert.equal(await r.askCode(ACME, email), null, String(email));
+  assert.equal(written(), before);
+  // useCode answers null the same way, for each of those and for a code that is not 8 digits.
+  const sent = await r.askCode(ACME, 'rae@acme.test');
+  assert.ok(sent);
+  for (const email of asks) assert.equal(await tryCode(r, ACME, email, sent.code), null, String(email));
+  for (const code of [undefined, null, 12345678, '1234567', '123456789', 'abcdefgh', `${sent.code}x`])
+    assert.equal(await tryCode(r, ACME, 'rae@acme.test', code), null, String(code));
+  // None of them raised a try: the right code still signs Rae in.
+  assert.equal((await r.useCode(ACME, 'rae@acme.test', sent.code))?.id, rae.id);
+  // With no live code, a try finds nothing to count.
+  assert.equal(await r.useCode(ACME, 'rae@acme.test', sent.code), null);
+});
+
+test('E4: an address answers only where its person signs in; anywhere else it is an unknown address, and nothing is written', async () => {
+  const { r, ed, add, written } = await mailStudio();
+  const rae = await add(ACME, 'Rae', 'rae@acme.test');
+  const sam = await add('studio', 'Sam', 'sam@studio.test');
+  await r.setEmail('studio', ed, ed.id, 'ed@studio.test');
+  const before = written();
+  // A Studio address on a client's host, a Client's on the studio's host or another client's host: nobody.
+  for (const [at, email] of [
+    [ACME, 'sam@studio.test'],
+    [ACME, 'ed@studio.test'],
+    ['studio', 'rae@acme.test'],
+    [BRAVO, 'rae@acme.test'],
+  ] as const)
+    assert.equal(await r.askCode(at, email), null, `${JSON.stringify(at)} ${email}`);
+  assert.equal(written(), before);
+  // Each signs in where it belongs, and its code is nobody's anywhere else.
+  const forRae = await r.askCode(ACME, 'rae@acme.test');
+  const forSam = await r.askCode('studio', 'sam@studio.test');
+  assert.ok(forRae && forSam);
+  assert.equal(await r.useCode(BRAVO, 'rae@acme.test', forRae.code), null);
+  assert.equal(await r.useCode('studio', 'rae@acme.test', forRae.code), null);
+  assert.equal(await r.useCode(ACME, 'sam@studio.test', forSam.code), null);
+  assert.equal((await r.useCode(ACME, 'rae@acme.test', forRae.code))?.id, rae.id);
+  assert.equal((await r.useCode('studio', 'sam@studio.test', forSam.code))?.id, sam.id);
+  // Bravo's person with the same address is Bravo's alone.
+  const bea = await add(BRAVO, 'Bea', 'rae@acme.test');
+  assert.equal((await r.askCode(BRAVO, 'rae@acme.test'))?.person.id, bea.id);
+});
+
+test('a sign out everywhere ends the live code, and a revoke between the compare and the claim signs nobody in', async () => {
+  const kv = suiteKV(LIVE);
+  let between: (() => Promise<unknown>) | null = null;
+  const watched: KV = {
+    ...kv,
+    hdel: async (key, field) => {
+      const run = key === keyOf(ACME, 'codes') ? between : null;
+      between = null;
+      await run?.();
+      return kv.hdel(key, field);
+    },
+  };
+  let t = Date.parse('2030-01-01T00:00:00Z');
+  const r = createReview(watched, { now: () => new Date(t), codeKey: CODE_KEY });
+  const ed = await r.addStudioPerson({ ...studio, id: 'cli' }, { name: 'Ed', team: 'Studio' });
+  const rae = (await r.addPerson(ACME, ed, { name: 'Rae', email: 'rae@acme.test' })).person;
+  const sent = await r.askCode(ACME, 'rae@acme.test');
+  assert.ok(sent);
+  await r.signOutEverywhere(ACME, ed, rae.id);
+  assert.equal(await r.useCode(ACME, 'rae@acme.test', sent.code), null);
+  t += MINUTE;
+  const next = await r.askCode(ACME, 'rae@acme.test');
+  assert.ok(next);
+  // The revoke lands after the code was checked, before it is claimed.
+  between = () => r.revoke(ACME, ed, rae.id);
+  assert.equal(await r.useCode(ACME, 'rae@acme.test', next.code), null);
+  assert.ok((await r.person(ACME, rae.id))?.revokedAt);
+});
+
+// ── Fix pass: the tries are a code's own ──
+
+/** A store in which a test can hold one call back until it lets go. */
+function gatedKV(kv: KV) {
+  let hold: ((op: string, key: string) => Promise<void> | undefined) | null = null;
+  const wrapped = Object.fromEntries(
+    Object.entries(kv).map(([name, op]) => [
+      name,
+      async (...args: string[]) => {
+        await hold?.(name, args[0]);
+        return (op as (...a: string[]) => Promise<unknown>)(...args);
+      },
+    ]),
+  ) as unknown as KV;
+  return { kv: wrapped, onCall: (h: typeof hold) => (hold = h) };
+}
+
+/** A store whose every call first waits a few ticks, chosen by `seed`, so calls at once interleave in many orders. */
+function jitterKV(kv: KV, seed: number): KV {
+  let s = seed;
+  const ticks = () => {
+    s = (s * 1103515245 + 12345) & 0x7fffffff;
+    return (s >>> 16) % 4;
+  };
+  return Object.fromEntries(
+    Object.entries(kv).map(([name, op]) => [
+      name,
+      async (...args: string[]) => {
+        for (let i = ticks(); i > 0; i--) await new Promise((r) => setImmediate(r));
+        return (op as (...a: string[]) => Promise<unknown>)(...args);
+      },
+    ]),
+  ) as unknown as KV;
+}
+
+test('E6: wrong tries that land while a new code is being written still count: the 10th try, right, is dead', async () => {
+  const g = gatedKV(suiteKV(LIVE));
+  const r = createReview(g.kv, { now: () => new Date('2030-01-01T00:00:00Z'), codeKey: CODE_KEY });
+  const ed = await r.addStudioPerson({ ...studio, id: 'cli' }, { name: 'Ed', team: 'Studio' });
+  await r.addPerson(ACME, ed, { name: 'Rae', email: 'rae@acme.test' });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  // askCode has written the new code; any write it makes to the tries after that waits here.
+  g.onCall((op, key) =>
+    (op === 'hdel' || op === 'hset') && key === keyOf(ACME, 'tries') ? held : undefined,
+  );
+  const asking = r.askCode(ACME, 'rae@acme.test');
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  for (let i = 0; i < 5; i++) assert.equal(await tryCode(r, ACME, 'rae@acme.test', '00000000'), null);
+  release();
+  const sent = await asking;
+  g.onCall(null);
+  assert.ok(sent && sent.code !== '00000000');
+  for (let i = 0; i < 4; i++) assert.equal(await tryCode(r, ACME, 'rae@acme.test', '00000000'), null);
+  assert.equal(await r.useCode(ACME, 'rae@acme.test', sent.code), null);
+});
+
+test('E6: new codes and guesses at once never compare more than 5 guesses a code, 25 an hour, in any order tried', async () => {
+  for (let seed = 1; seed <= 6; seed++) {
+    let compared = 0;
+    const base = suiteKV(LIVE);
+    const counting: KV = {
+      ...base,
+      hincrby: async (key, field, by) => {
+        const n = await base.hincrby(key, field, by);
+        if (key === keyOf(ACME, 'tries') && n <= CODE.tries) compared++;
+        return n;
+      },
+    };
+    let t = Date.parse('2030-01-01T00:00:00Z');
+    const r = createReview(jitterKV(counting, seed), { now: () => new Date(t), codeKey: CODE_KEY });
+    const ed = await r.addStudioPerson({ ...studio, id: 'cli' }, { name: 'Ed', team: 'Studio' });
+    await r.addPerson(ACME, ed, { name: 'Rae', email: 'rae@acme.test' });
+    for (let minute = 0; minute < 8; minute++) {
+      const work: Promise<unknown>[] = [r.askCode(ACME, 'rae@acme.test')];
+      for (let i = 0; i < 12; i++) work.push(tryCode(r, ACME, 'rae@acme.test', '00000000'));
+      await Promise.all(work);
+      t += MINUTE + 1;
+    }
+    assert.ok(compared <= 5 * CODE.tries, `seed ${seed}: ${compared} guesses compared in one hour`);
+  }
+});
+
+test('saving the same address again mends a person whose entry is missing or names someone no longer holding it', async () => {
+  const { kv, r, ed, add } = await mailStudio();
+  const rae = await add(ACME, 'Rae', 'rae@acme.test');
+  // The entry is gone, as a change at the same moment can leave it: no code goes to Rae.
+  await kv.hdel(keyOf(ACME, 'emails'), 'rae@acme.test');
+  assert.equal(await r.askCode(ACME, 'rae@acme.test'), null);
+  assert.equal((await r.setEmail(ACME, ed, rae.id, 'rae@acme.test')).email, 'rae@acme.test');
+  assert.equal((await r.askCode(ACME, 'rae@acme.test'))?.person.id, rae.id);
+  // The entry names a person since revoked: saving it again takes it back.
+  const kim = await add(ACME, 'Kim', 'kim@acme.test');
+  const gone = await add(ACME, 'Gone', null);
+  await r.revoke(ACME, ed, gone.id);
+  await kv.hset(keyOf(ACME, 'emails'), 'kim@acme.test', gone.id);
+  assert.equal(await r.askCode(ACME, 'kim@acme.test'), null);
+  await r.setEmail(ACME, ed, kim.id, 'kim@acme.test');
+  assert.equal((await r.askCode(ACME, 'kim@acme.test'))?.person.id, kim.id);
+  // While a live person holds it, saving it on someone else is still refused, the address named.
+  const lu = await add(ACME, 'Lu', null);
+  await assert.rejects(r.setEmail(ACME, ed, lu.id, 'kim@acme.test'), /already signs in with that address/);
+});
+
+test('a refused address is said in a sentence, taken or malformed, by add and by setEmail; other refusals still name their fields', async () => {
+  const { r, ed, add } = await mailStudio();
+  const rae = await add(ACME, 'Rae', 'rae@acme.test');
+  const kim = await add(ACME, 'Kim', null);
+  const said = (p: Promise<unknown>, message: string, problems: string[]) =>
+    assert.rejects(p, (e: unknown) => {
+      assert.ok(e instanceof ReviewError);
+      assert.deepEqual([e.message, e.problems], [message, problems]);
+      return true;
+    });
+  const TAKEN = 'Someone here already signs in with that address.';
+  const MALFORMED = 'That is not an email address. Use one such as name@example.com, or leave it empty.';
+  const PROBLEM = 'email: an address such as name@example.com, or empty for links only';
+  await said(r.setEmail(ACME, ed, kim.id, 'rae@acme.test'), TAKEN, ['email: another person’s here']);
+  await said(r.addPerson(ACME, ed, { name: 'Oz', email: 'rae@acme.test' }), TAKEN, [
+    'email: another person’s here',
+  ]);
+  await said(r.setEmail(ACME, ed, kim.id, 'rae@acme'), MALFORMED, [PROBLEM]);
+  await said(r.addPerson(ACME, ed, { name: 'Oz', email: 'rae@acme' }), MALFORMED, [PROBLEM]);
+  // With another field wrong too, every problem is named, as before.
+  await said(r.addPerson(ACME, ed, { name: '', email: 'rae@acme' }), 'Some fields are not valid.', [
+    'name: required',
+    PROBLEM,
+  ]);
+  assert.equal((await r.person(ACME, rae.id))?.email, 'rae@acme.test');
 });

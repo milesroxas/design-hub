@@ -234,10 +234,23 @@ test('an action that meets the end of the session signs the panel out, as a load
     assert.deepEqual(afterFailure({ status: 401, message, problems: [] }), signedOutState());
   assert.equal(signedOutState().status, 'guest');
   assert.deepEqual(
-    afterFailure({ status: 400, message: 'Bad request.', problems: ['body: empty', 'too long'] }),
+    afterFailure({
+      status: 422,
+      message: 'Some fields are not valid.',
+      problems: ['body: empty', 'too long'],
+    }),
     {
       error: 'body: empty. too long',
     },
+  );
+  // A refusal with words of its own says them, not the field it names.
+  assert.deepEqual(
+    afterFailure({
+      status: 422,
+      message: 'Someone here already signs in with that address.',
+      problems: ['email: another person’s here'],
+    }),
+    { error: 'Someone here already signs in with that address.' },
   );
   assert.deepEqual(afterFailure({ status: 403, message: 'Not yours.', problems: [] }), {
     error: 'Not yours.',

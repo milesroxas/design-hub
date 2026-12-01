@@ -561,6 +561,14 @@
 .rv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .rv-acts { gap: 0; margin: 0 -8px -4px; }
 .rv-acts .rv-confirm { flex: 1; min-width: 0; padding: 0 8px; }
+/* Someone's address, beside their name: a long one breaks anywhere rather than widen the card. */
+.rv-email { min-width: 0; overflow-wrap: anywhere; }
+.rv-optional { color: var(--harness-fg-muted); font-weight: 400; }
+/* Setting an address takes the actions' place: the field, what empty means, then Save and Cancel. */
+.rv-email-edit { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 2px 8px 8px; }
+.rv-email-edit .rv-row { gap: 4px; }
+/* iOS zooms into any field under 16px: the panel's 13px fields step up where the pointer is a finger. */
+@media (pointer: coarse) { .rv .input { font-size: 16px; } }
 
 /* ---------- a phone ---------- */
 /* The card becomes a bottom sheet: docked to the edge, a grab handle on top,

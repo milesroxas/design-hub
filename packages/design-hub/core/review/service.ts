@@ -21,6 +21,8 @@ import {
   authorOf,
   type Checked,
   type Client,
+  CODE,
+  type Code,
   type Comment,
   checkAccess,
   checkAnchor,
@@ -28,6 +30,7 @@ import {
   checkBody,
   checkClientInput,
   checkControl,
+  checkEmail,
   checkPersonInput,
   checkProjectInput,
   checkPrototypeAudience,
@@ -35,6 +38,8 @@ import {
   checkTriage,
   checkViewAs,
   DEFAULT_ACCESS,
+  EMAIL_PROBLEM,
+  emailOf,
   HANDOFF_SECONDS,
   type Handoff,
   HOST_SECONDS,
@@ -46,6 +51,8 @@ import {
   LINK_DAYS,
   type Link,
   LOCAL_CLIENT,
+  NOT_AN_EMAIL,
+  NOT_VALID,
   type Person,
   type PersonKind,
   type Profile,
@@ -62,6 +69,10 @@ import { type Action, audienceFor, can, inScope, viewOf, visibleTo } from './pol
 import { type KV, keyOf, sweepPrefix } from './store.ts';
 
 export type ErrorCode = 'unauthorized' | 'forbidden' | 'not_found' | 'invalid';
+
+/** What a refusal over fields says: a sentence when the address is the one thing wrong, else that fields are not valid. */
+const notValid = (problems: string[]) =>
+  problems.length === 1 && problems[0] === EMAIL_PROBLEM ? NOT_AN_EMAIL : NOT_VALID;
 
 export class ReviewError extends Error {
   code: ErrorCode;
@@ -81,15 +92,64 @@ export type Deps = {
   now: () => Date;
   random: (bytes: number) => Uint8Array;
   triage: Triager | null;
+  /**
+   * The key a sign-in code is stored under, as an HMAC (on a studio site, the
+   * gate's secret). The service reads no environment: a caller that makes or
+   * checks codes gives it; without one, askCode and useCode throw.
+   */
+  codeKey: string | null;
 };
 
 const DAY_MS = 86_400_000;
+const MINUTE_MS = 60_000;
+const HOUR_MS = 3_600_000;
 
 const defaults: Deps = {
   now: () => new Date(),
   random: (n) => crypto.getRandomValues(new Uint8Array(n)),
   triage: null,
+  codeKey: null,
 };
+
+const encoder = new TextEncoder();
+
+/** HMAC-SHA256 of `message` under `key`, as hex. */
+async function hmacHex(key: string, message: string): Promise<string> {
+  const k = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(key),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  return hex(new Uint8Array(await crypto.subtle.sign('HMAC', k, encoder.encode(message))));
+}
+
+/** Whether two hex digests are equal, looking at every character whatever differs. */
+function sameDigest(a: string, b: string): boolean {
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i % (b.length || 1));
+  return diff === 0;
+}
+
+/** What a typed code is: its digits, spaces allowed between them, exactly CODE.digits of them; else null. */
+function codeOf(input: unknown): string | null {
+  if (typeof input !== 'string') return null;
+  const digits = input.replace(/\s+/g, '');
+  return digits.length === CODE.digits && /^\d+$/.test(digits) ? digits : null;
+}
+
+/** A stored code that is well formed, or null. */
+function readCode(json: string | null): Code | null {
+  try {
+    const c = json === null ? null : JSON.parse(json);
+    return c && typeof c.hash === 'string' && typeof c.expiresAt === 'string' && typeof c.sentAt === 'string'
+      ? { hash: c.hash, expiresAt: c.expiresAt, sentAt: c.sentAt }
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 /** What a link's token looks like: 32 random bytes, base64url. Anything else is never looked up. */
 const LINK_TOKEN = /^[\w-]{20,100}$/;
@@ -224,14 +284,14 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
   }
 
   function valid<T>(checked: Checked<T>): T {
-    if (!checked.ok) throw new ReviewError('invalid', 'Some fields are not valid.', checked.problems);
+    if (!checked.ok) throw new ReviewError('invalid', notValid(checked.problems), checked.problems);
     return checked.value;
   }
 
   // Every field checked before any throws, so one save names every problem.
   function validAll<T extends unknown[]>(...checks: { [K in keyof T]: Checked<T[K]> }): T {
     const problems = checks.flatMap((c) => (c.ok ? [] : c.problems));
-    if (problems.length) throw new ReviewError('invalid', 'Some fields are not valid.', problems);
+    if (problems.length) throw new ReviewError('invalid', NOT_VALID, problems);
     return checks.map((c) => (c as { value: unknown }).value) as T;
   }
 
@@ -253,7 +313,8 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     // Any revocation record means revoked, an empty one included: it reads as the start of time.
     const revokedAt = revoked == null ? null : revoked || new Date(0).toISOString();
     const client = home === 'studio' ? null : home.client;
-    return { ...profile, client, revokedAt, epoch: Number(epoch ?? 0) };
+    // A profile stored before email existed has none: links only.
+    return { ...profile, email: profile.email ?? null, client, revokedAt, epoch: Number(epoch ?? 0) };
   };
   const personAt = async (home: Home, id: string): Promise<Person | null> => {
     const [json, revoked, epoch] = await Promise.all([
@@ -282,6 +343,110 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     kv.hset(keyOf(homeOf({ client }), 'people'), profile.id, JSON.stringify(profile satisfies Profile));
   /** Not revoked, and their access has not ended. */
   const active = (p: Person | null): p is Person => !!p && hasAccess(p, deps.now());
+
+  // Email sign-in. An address belongs to one live person among their home's
+  // people (a client's, or the studio's own): the `emails` entry is the claim,
+  // taken before the profile names the address, so it is the one truth a code
+  // is sent by. A person past their access end keeps theirs (E5).
+
+  /** Whether someone at `home` still holds `address`: there, not revoked, and their profile names it. */
+  const holds = async (home: Home, id: string, address: string) => {
+    const p = await personAt(home, id);
+    return !!p && p.revokedAt === null && p.email === address;
+  };
+
+  /**
+   * Claims `address` for `p` among their home's people: true when it is
+   * theirs. An entry whose holder no longer holds it (revoked, gone, or on
+   * another address, after a revoke or a change that stopped part way) is
+   * taken over; a live holder's is refused.
+   */
+  async function claimEmail(p: Person, address: string): Promise<boolean> {
+    const key = keyOf(homeOf(p), 'emails');
+    if (await kv.hsetnx(key, address, p.id)) return true;
+    const holder = await kv.hget(key, address);
+    if (holder === p.id) return true;
+    if (holder !== null && (await holds(homeOf(p), holder, address))) return false;
+    if (holder !== null) await kv.hdel(key, address);
+    return kv.hsetnx(key, address, p.id);
+  }
+
+  /** Frees `address` when `p` holds it; an entry someone else holds stays. */
+  async function releaseEmail(p: Person, address: string | null): Promise<void> {
+    if (address === null) return;
+    const key = keyOf(homeOf(p), 'emails');
+    if ((await kv.hget(key, address)) === p.id) await kv.hdel(key, address);
+  }
+
+  const takenEmail = () =>
+    new ReviewError('invalid', 'Someone here already signs in with that address.', [
+      'email: another person’s here',
+    ]);
+
+  /** Saves a new person, their address claimed first: one a live person here holds is refused, with nothing written. */
+  async function saveNew(p: Person): Promise<void> {
+    if (p.email !== null && !(await claimEmail(p, p.email))) throw takenEmail();
+    await savePerson(p);
+  }
+
+  /**
+   * Who an address signs in where `at` is: on a client's host, that client's
+   * people only; on the studio's own host, the studio's own. A Studio address
+   * on a client's host is nobody (E4), and so is another client's address.
+   * Null too for someone who may not sign in, or whose profile has moved on.
+   */
+  async function emailPerson(at: HostScope, address: string): Promise<Person | null> {
+    const home: Home = at === STUDIO_SITE ? 'studio' : { client: at.client };
+    const id = await kv.hget(keyOf(home, 'emails'), address);
+    const p = id === null ? null : await personAt(home, id);
+    return active(p) && p.email === address && reaches(p, at) ? p : null;
+  }
+
+  /** The key codes are stored under; a service given none cannot make or check one. */
+  function codeKey(): string {
+    if (!deps.codeKey) throw new Error('The review service was given no key for sign-in codes.');
+    return deps.codeKey;
+  }
+
+  /** What a code's HMAC is taken over: the person, so one code's hash says nothing of another's. */
+  const codeHash = (key: string, id: string, code: string) => hmacHex(key, `code\n${id}\n${code}`);
+
+  /** CODE.digits random digits, each value equally likely. */
+  function newCode(): string {
+    const space = 10 ** CODE.digits;
+    // The largest multiple of `space` four bytes hold: a value at or past it is drawn again, so no code is likelier.
+    const limit = Math.floor(2 ** 32 / space) * space;
+    for (;;) {
+      const n = deps.random(4).reduce((acc, byte) => acc * 256 + byte, 0);
+      if (n < limit) return String(n % space).padStart(CODE.digits, '0');
+    }
+  }
+
+  /** Removes one person's fields, `<id>:<suffix>`, from `key`, but those whose suffix `keep` says to keep. */
+  async function dropFields(key: string, id: string, keep: (suffix: string) => boolean): Promise<void> {
+    for (const field of Object.keys(await kv.hgetall(key)))
+      if (field.startsWith(`${id}:`) && !keep(field.slice(id.length + 1))) await kv.hdel(key, field);
+  }
+
+  /**
+   * Counts one more code made for a person this hour, before it is made: the
+   * count is the limit, so of two asks at once both count and neither is a
+   * 6th that passes. Their earlier hours' fields go. True while within CODE.perHour.
+   */
+  async function countSend(home: Home, id: string, at: number): Promise<boolean> {
+    const hour = String(Math.floor(at / HOUR_MS));
+    const key = keyOf(home, 'sends');
+    const n = await kv.hincrby(key, `${id}:${hour}`, 1);
+    await dropFields(key, id, (h) => h === hour);
+    return n <= CODE.perHour;
+  }
+
+  /**
+   * The field a code's wrong tries are counted in: the person and when the
+   * code ends. Each code counts its own, so a new code starts at none with no
+   * reset that a try landing at the same moment could slip past.
+   */
+  const triesField = (id: string, code: Code) => `${id}:${Date.parse(code.expiresAt)}`;
 
   async function issueLink(p: Person): Promise<string> {
     // The link carries the token; the store keeps only its hash, so a leaked store signs nobody in.
@@ -347,13 +512,12 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       ...fields,
       team,
       client: null,
-      email: null,
       accessEndsAt: accessEnd(access ?? 'open', deps.now()),
       createdAt: now(),
       revokedAt: null,
       epoch: 0,
     };
-    await savePerson(p);
+    await saveNew(p);
     return p;
   }
 
@@ -640,7 +804,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     async setStudioHost(actor: Person | null, host: string): Promise<'added' | 'kept'> {
       allowStudio(actor);
       if (hostName(host) !== host)
-        throw new ReviewError('invalid', 'Some fields are not valid.', ['host: a host name in lower case']);
+        throw new ReviewError('invalid', NOT_VALID, ['host: a host name in lower case']);
       const hosts = keyOf('studio', 'hosts');
       if (await kv.hsetnx(hosts, host, STUDIO_SITE)) return 'added';
       if ((await kv.hget(hosts, host)) === STUDIO_SITE) return 'kept';
@@ -938,8 +1102,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
      */
     async startBuild(scope: Scope, actor: Person | null, build: unknown): Promise<void> {
       await allow(scope, actor, 'setup', NO_PROJECT);
-      if (!isBuildId(build))
-        throw new ReviewError('invalid', 'Some fields are not valid.', ['build: a build id']);
+      if (!isBuildId(build)) throw new ReviewError('invalid', NOT_VALID, ['build: a build id']);
       if (!(await projectAt(scope))) throw new ReviewError('not_found', NO_PROJECT);
       const key = keyOf(scope, 'builds');
       const n = await kv.hincrby(key, 'next', 1);
@@ -962,8 +1125,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
      */
     async setBuild(scope: Scope, actor: Person | null, build: unknown): Promise<Project> {
       await allow(scope, actor, 'setup', NO_PROJECT);
-      if (!isBuildId(build))
-        throw new ReviewError('invalid', 'Some fields are not valid.', ['build: a build id']);
+      if (!isBuildId(build)) throw new ReviewError('invalid', NOT_VALID, ['build: a build id']);
       const p = await projectAt(scope);
       if (!p) throw new ReviewError('not_found', NO_PROJECT);
       const key = keyOf(scope, 'builds');
@@ -1023,14 +1185,16 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
      * an access length, a Client gets the default and Studio is open-ended.
      * Without a team, a Studio person gets the studio's, which every Studio
      * person carries, so the adder's; a Client gets their client's name.
+     * An email, when given, is claimed first: an address a live person of
+     * the same home holds is refused, with nothing written. The service
+     * never mails anyone; whoever calls it does.
      */
     async addPerson(at: HostScope, actor: Person | null, input: unknown): Promise<Issued> {
       const by = await allowPeople(at, actor);
       const { access, team, ...fields } = valid(checkPersonInput(input));
       // A Client belongs to one client: the studio's own host names none.
       const scope = fields.kind === 'studio' ? null : at;
-      if (scope === STUDIO_SITE)
-        throw new ReviewError('invalid', 'Some fields are not valid.', ['kind: studio here']);
+      if (scope === STUDIO_SITE) throw new ReviewError('invalid', NOT_VALID, ['kind: studio here']);
       // S13: the person's own length, else (a Client) the client's default, then the studio's, then 3m.
       const length = access ?? (scope ? await readDefault(scope) : 'open');
       const p: Person = {
@@ -1038,13 +1202,12 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
         ...fields,
         team: team ?? (scope ? ((await clientAt(scope.client))?.name ?? 'Client') : by.team),
         client: scope ? scope.client : null,
-        email: null,
         accessEndsAt: accessEnd(length, deps.now()),
         createdAt: now(),
         revokedAt: null,
         epoch: 0,
       };
-      await savePerson(p);
+      await saveNew(p);
       return { person: p, token: await issueLink(p) };
     },
 
@@ -1055,12 +1218,14 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       return { person: p, token: await issueLink(p) };
     },
 
-    /** Ends every session they hold and every unused link, and gives one new link. */
+    /** Ends every session they hold, every unused link and their sign-in code, and gives one new link. */
     async signOutEverywhere(scope: HostScope, actor: Person | null, id: string): Promise<Issued> {
       await allowPeople(scope, actor);
       const p = await needActive(scope, id);
       // The epoch first: a failure after it has still ended every session. Atomic, so two at once raise it twice.
       const next = { ...p, epoch: await kv.hincrby(keyOf(homeOf(p), 'epochs'), id, 1) };
+      // An unused code is an unused way in, as a link is.
+      await kv.hdel(keyOf(homeOf(p), 'codes'), id);
       await dropLinks(p);
       return { person: next, token: await issueLink(next) };
     },
@@ -1074,6 +1239,9 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       // person; a leftover link opens nothing for someone revoked.
       if (!p.revokedAt) await kv.hset(keyOf(homeOf(p), 'revoked'), id, revokedAt);
       const epoch = await kv.hincrby(keyOf(homeOf(p), 'epochs'), id, 1);
+      // Revoked, they hold their address no more: someone added again may have it (E5). Their code
+      // signs nobody in, since useCode reads them again.
+      await releaseEmail(p, p.email);
       await dropLinks(p);
       return { ...p, revokedAt, epoch };
     },
@@ -1086,6 +1254,29 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       if (p.revokedAt) throw new ReviewError('invalid', 'That person is revoked; add them again.');
       await savePerson({ ...p, accessEndsAt: accessEnd(length, deps.now()) });
       // Read back, so the answer carries a revocation or epoch that landed meanwhile.
+      return (await personAt(homeOf(p), id)) as Person;
+    },
+
+    /**
+     * Sets, changes or clears (null, or empty) the address one person signs
+     * in with by code. The new address is claimed before the profile names
+     * it, and refused while another live person of the same home holds it;
+     * the old one is freed after. The same address saved again claims it
+     * again, which mends an entry left missing or stale. Any change ends their live code, which was
+     * sent to the old address. Studio only (the `people` action).
+     */
+    async setEmail(at: HostScope, actor: Person | null, id: string, email: unknown): Promise<Person> {
+      await allowPeople(at, actor);
+      const address = valid(checkEmail(email));
+      const p = await needPerson(at, id);
+      if (p.revokedAt) throw new ReviewError('invalid', 'That person is revoked; add them again.');
+      // Claimed even when the profile names it already: saving it again mends an entry that a change at
+      // the same moment, or a step that stopped part way, left missing or someone else's.
+      if (address !== null && !(await claimEmail(p, address))) throw takenEmail();
+      if (address === p.email) return p;
+      await savePerson({ ...p, email: address });
+      await releaseEmail(p, p.email);
+      await kv.hdel(keyOf(homeOf(p), 'codes'), id);
       return (await personAt(homeOf(p), id)) as Person;
     },
 
@@ -1166,6 +1357,69 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       // dropLinks reaches this link: read again, and sign in only someone still active on the same epoch.
       const after = await personAt(found.home, p.id);
       return active(after) && after.epoch === p.epoch ? after : null;
+    },
+
+    /**
+     * A new sign-in code for whoever holds `email` where `at` is (emailPerson),
+     * asked by the gate with no actor, in place of their live one: the person
+     * and the code, for the caller to mail, or null. Null, never a throw, for
+     * an address that is malformed, unknown here, revoked, past its access
+     * end, asked again inside a minute, or past CODE.perHour this hour, so
+     * the gate gives one answer whatever comes back. The store keeps only the
+     * code's HMAC; the new code's wrong tries are counted apart from any other's.
+     */
+    async askCode(at: HostScope, email: unknown): Promise<{ person: Person; code: string } | null> {
+      const key = codeKey();
+      const address = emailOf(email);
+      const p = address === null ? null : await emailPerson(at, address);
+      if (!p) return null;
+      const home = homeOf(p);
+      const t = deps.now().getTime();
+      const live = readCode(await kv.hget(keyOf(home, 'codes'), p.id));
+      // One a minute, read from the live code; two asks at once may both pass it, and both count below.
+      if (live && t - Date.parse(live.sentAt) < CODE.gapSeconds * 1000) return null;
+      if (!(await countSend(home, p.id, t))) return null;
+      const code = newCode();
+      const stored: Code = {
+        hash: await codeHash(key, p.id, code),
+        expiresAt: new Date(t + CODE.minutes * MINUTE_MS).toISOString(),
+        sentAt: new Date(t).toISOString(),
+      };
+      await kv.hset(keyOf(home, 'codes'), p.id, JSON.stringify(stored));
+      // The counts of codes already past their end go; a try counted on one after this is refused
+      // by useCode's second look at the end, so no code ever gets its count back.
+      await dropFields(keyOf(home, 'tries'), p.id, (end) => Number(end) > t);
+      return { person: p, code };
+    },
+
+    /**
+     * Signs in with a code, asked by the gate with no actor: who it signs in,
+     * or null. The wrong tries are raised before the compare, so the count is
+     * the limit: past CODE.tries the code is dead, a right answer too, and no
+     * two requests at once get a 6th try. The compare runs in constant time.
+     * The delete is the claim, as useLink's: of two right answers at once,
+     * one signs in. The person is read again after it, so a revoke, a sign
+     * out everywhere or a changed address that landed meanwhile signs nobody in.
+     */
+    async useCode(at: HostScope, email: unknown, code: unknown): Promise<Person | null> {
+      const key = codeKey();
+      const address = emailOf(email);
+      const given = codeOf(code);
+      const p = address === null || given === null ? null : await emailPerson(at, address);
+      if (!p || given === null) return null;
+      const home = homeOf(p);
+      const codes = keyOf(home, 'codes');
+      const live = readCode(await kv.hget(codes, p.id));
+      if (!live || live.expiresAt <= now()) return null;
+      if ((await kv.hincrby(keyOf(home, 'tries'), triesField(p.id, live), 1)) > CODE.tries) return null;
+      // The end again, after the count: a count dropped as ended (askCode) and raised again is never compared.
+      if (live.expiresAt <= now()) return null;
+      if (!sameDigest(await codeHash(key, p.id, given), live.hash)) return null;
+      if ((await kv.hdel(codes, p.id)) !== 1) return null;
+      const after = await personAt(home, p.id);
+      return active(after) && after.epoch === p.epoch && after.email === address && reaches(after, at)
+        ? after
+        : null;
     },
 
     /**
@@ -1361,7 +1615,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     ): Promise<{ view: PersonKind } & Marks> {
       const by = await allow(scope, actor, 'read', NO_PROTOTYPE);
       if (!isPrototypeSlug(prototype))
-        throw new ReviewError('invalid', 'Some fields are not valid.', ['prototype: a prototype slug']);
+        throw new ReviewError('invalid', NOT_VALID, ['prototype: a prototype slug']);
       const view = viewOf(by);
       if (!(await reachable(scope, view, prototype))) throw new ReviewError('not_found', NO_PROTOTYPE);
       return { view, ...readMarks(await kv.hgetall(keyOf(scope, 'controls', prototype))) };

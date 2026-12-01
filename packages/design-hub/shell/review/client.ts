@@ -259,10 +259,15 @@ export function createReviewStore(prototype: string, client?: string) {
         ]);
         set({ people, access });
       }),
-    /** A new person; `access` null takes the default for their kind. Resolves to their link. */
-    /** The server names their team: the studio's for Studio, the client's for a Client. */
-    addPerson: (name: string, kind: PersonKind, access: Access | null) =>
-      linkOf(call('people.add', { name, kind, ...(access ? { access } : {}), ...at })),
+    /**
+     * A new person; `access` null takes the default for their kind, `email`
+     * null is links only. Resolves to their link. The server names their
+     * team: the studio's for Studio, the client's for a Client.
+     */
+    addPerson: (name: string, kind: PersonKind, access: Access | null, email: string | null) =>
+      linkOf(
+        call('people.add', { name, kind, ...(access ? { access } : {}), ...(email ? { email } : {}), ...at }),
+      ),
     /** Another one-time link, for another device. */
     newLink: (id: string) => linkOf(call('people.link', { id, ...at })),
     /** Ends every session and unused link; resolves to the one new link. */
@@ -270,6 +275,11 @@ export function createReviewStore(prototype: string, client?: string) {
     setAccess: (id: string, access: Access) =>
       attempt(async () =>
         mergePerson((await call<{ person: Me }>('people.access', { id, access, ...at })).person),
+      ),
+    /** Sets or changes the address they sign in with by email; null clears it, links only. */
+    setEmail: (id: string, email: string | null) =>
+      attempt(async () =>
+        mergePerson((await call<{ person: Me }>('people.email', { id, email, ...at })).person),
       ),
     revoke: (id: string) =>
       attempt(async () => mergePerson((await call<{ person: Me }>('people.revoke', { id, ...at })).person)),

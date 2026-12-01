@@ -23,14 +23,14 @@ import { findStudio, isStudioFolder, studioHost } from './lib/studios.ts';
 export const spec = {
   name: 'people',
   summary:
-    'List or add the people who comment on the deployed prototypes, give them sign-in links, sign them out, revoke them, and set how long they keep access.',
+    'List or add the people who comment on the deployed prototypes, give them sign-in links, sign them out, revoke them, set how long they keep access, and set the address they sign in with by email.',
   positionals: [
     {
       name: 'action',
       description:
-        'list (default): everyone. add: a new person and their link. link <id>: another one-time link, for another device. sign-out <id>: ends every session and unused link, and gives one new link. revoke <id>: ends their access everywhere. access [id]: with an id and --access, sets that person’s access from now; without an id, reads the default a new Client gets (in a project the client’s own, else the studio’s; in the studio folder or with --studio the studio’s), or sets it with --access.',
+        'list (default): everyone. add: a new person and their link. link <id>: another one-time link, for another device. sign-out <id>: ends every session and unused link, and gives one new link. revoke <id>: ends their access everywhere. email <id>: sets or changes their address with --email, or clears it with --clear. access [id]: with an id and --access, sets that person’s access from now; without an id, reads the default a new Client gets (in a project the client’s own, else the studio’s; in the studio folder or with --studio the studio’s), or sets it with --access.',
     },
-    { name: 'id', description: 'The person, for link, sign-out, revoke and access' },
+    { name: 'id', description: 'The person, for link, sign-out, revoke, email and access' },
   ],
   flags: {
     name: { type: 'string', description: 'For add: their name as it shows on comments.' },
@@ -50,6 +50,15 @@ export const spec = {
       choices: ACCESS,
       description:
         'How long they keep access: 3m, 6m or open. For add, absent means the client’s default for a client (people access reads it) and open for studio.',
+    },
+    email: {
+      type: 'string',
+      description:
+        'For add and email: the address they sign in with by email, kept lower case. Optional: without one they sign in by link only. Within one client, or the studio’s own people, one person holds an address.',
+    },
+    clear: {
+      type: 'boolean',
+      description: 'For email: removes their address, so they sign in by link only.',
     },
     studio: {
       type: 'string',
@@ -119,6 +128,16 @@ async function access({ review, at, actor, flags, id }: Context) {
   };
 }
 
+/** Sets or changes one person's address with --email, or clears it with --clear; never both, never neither. */
+async function email({ review, at, actor, flags, id }: Context) {
+  const person = needId('email', id);
+  if ((flags.email === undefined) === !flags.clear)
+    throw new CliError('Give an address or clear it, one of the two.', {
+      fix: 'pnpm people email <id> --email name@example.com, or pnpm people email <id> --clear.',
+    });
+  return { person: strip(await review.setEmail(at, actor, person, flags.clear ? null : flags.email)) };
+}
+
 /** What adding a Studio person from a linked project means, in plain words, with --kind studio or --studio alike. */
 const studioWide = ({ studio, client }: { studio: string; client: string }, link: string) =>
   `A Studio person sees every client of studio ${studio}, not only ${client}: every project, comment and person. This link signs them in on ${new URL(link).host}. For someone who should see ${client} alone, add them in this project with --kind client and no --studio.`;
@@ -135,6 +154,7 @@ const ACTIONS: Record<string, (c: Context) => Promise<Record<string, unknown>>> 
         team: c.flags.team,
         kind: c.flags.kind ?? (c.at === STUDIO_SITE ? 'studio' : 'client'),
         access: c.flags.access,
+        email: c.flags.email,
       }),
       c,
     ),
@@ -144,6 +164,7 @@ const ACTIONS: Record<string, (c: Context) => Promise<Record<string, unknown>>> 
   revoke: async ({ review, at, actor, id }) => ({
     person: strip(await review.revoke(at, actor, needId('revoke', id))),
   }),
+  email,
   access,
 };
 
@@ -235,7 +256,9 @@ export async function run(
 ): Promise<Record<string, unknown>> {
   const act = Object.hasOwn(ACTIONS, action) ? ACTIONS[action] : undefined;
   if (!act)
-    throw new CliError(`Unknown action ${action}.`, { fix: 'list, add, link, sign-out, revoke or access' });
+    throw new CliError(`Unknown action ${action}.`, {
+      fix: 'list, add, link, sign-out, revoke, email or access',
+    });
   // The studio's own people: named by --studio, or the studio folder this runs in.
   const own =
     flags.studio !== undefined || (!flags.local && !readLink(deps.root) && isStudioFolder(deps.root));

@@ -622,6 +622,8 @@ test('people in a linked project are its client’s, and each link is on the cli
   // A link is never printed under another address: no flag names one (--studio names a studio, whose host is its own).
   assert.deepEqual(Object.keys(peopleSpec.flags).sort(), [
     'access',
+    'clear',
+    'email',
     'kind',
     'local',
     'name',

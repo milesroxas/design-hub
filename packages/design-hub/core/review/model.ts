@@ -89,7 +89,12 @@ export type Person = {
    * client. Never stored in the profile: it is where the person's records live.
    */
   client: string | null;
-  /** Always null until email sign-in exists. */
+  /**
+   * The address they sign in with by code (lower case, trimmed), or null for
+   * links only. Within one client's people, or the studio's own, one live
+   * person holds an address (`emails` in store.ts). A profile stored before
+   * email existed reads as null.
+   */
   email: string | null;
   /** When their access ends (ISO time), or null for open-ended. Their sessions end with it. */
   accessEndsAt: string | null;
@@ -150,6 +155,17 @@ export type Project = { slug: string; client: string; name: string; build: strin
 
 /** A one-time sign-in link, stored under the hash of its token and deleted when used. */
 export type Link = { person: string; expiresAt: string };
+
+/**
+ * A person's one live sign-in code (`codes` in store.ts): an HMAC of the code
+ * under a key the service is given, never the code or a bare digest, since
+ * 8 digits can be tried in full. A new code replaces it; a right answer
+ * removes it.
+ */
+export type Code = { hash: string; expiresAt: string; sentAt: string };
+
+/** The code rules (E6): 8 digits, 10 minutes, 5 wrong tries, one a minute and 5 an hour per person. */
+export const CODE = { digits: 8, minutes: 10, tries: 5, gapSeconds: 60, perHour: 5 } as const;
 
 /**
  * A handoff: a Studio person, signed in on the studio's host, opening one
@@ -239,7 +255,8 @@ const PROFILE_RULES: [string, (v: unknown) => boolean][] = [
   ['name', isText],
   ['team', isText],
   ['kind', (v) => PERSON_KINDS.includes(v as PersonKind)],
-  ['email', isTextOrNull],
+  // Absent on a profile stored before email existed: it reads as null (no migration).
+  ['email', (v) => v === undefined || isTextOrNull(v)],
   ['accessEndsAt', isTextOrNull],
   ['createdAt', isText],
 ];
@@ -273,6 +290,12 @@ export const isRoot = (c: Comment) => c.thread === c.id;
 
 export type Checked<T> = { ok: true; value: T } | { ok: false; problems: string[] };
 
+/** What a refusal says when it names fields only: the panel then shows the fields' problems. */
+export const NOT_VALID = 'Some fields are not valid.';
+/** What a refusal says when an address is the one thing wrong, so a person reads a sentence, not a field. */
+export const NOT_AN_EMAIL =
+  'That is not an email address. Use one such as name@example.com, or leave it empty.';
+
 const text = (v: unknown, path: string, max: number, problems: string[]): string => {
   if (typeof v !== 'string' || !v.trim()) {
     problems.push(`${path}: required`);
@@ -293,13 +316,39 @@ export function checkAccess(input: unknown): Checked<Access> {
   return isAccess(input) ? { ok: true, value: input } : { ok: false, problems: [ACCESS_PROBLEM] };
 }
 
-/** `team` absent: the service fills it, the studio's name for Studio and the client's for a Client. */
-export type PersonInput = Pick<Person, 'name' | 'kind'> & { team?: string; access: Access | null };
+/**
+ * What an address may be: the form a browser's email field takes (WHATWG),
+ * lower case, 254 characters at most. Nothing in it can split a mail header
+ * or name a second recipient: no space, comma, semicolon, angle bracket or quote.
+ */
+const EMAIL =
+  /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+const EMAIL_MAX = 254;
+export const EMAIL_PROBLEM = 'email: an address such as name@example.com, or empty for links only';
+
+/** An address as stored: trimmed and lower case, or null when it is not one. */
+export function emailOf(input: unknown): string | null {
+  if (typeof input !== 'string') return null;
+  const address = input.trim().toLowerCase();
+  return address.length <= EMAIL_MAX && EMAIL.test(address) ? address : null;
+}
+
+/** An address as Studio sets it: null, or empty, is links only; anything else must be an address. */
+export function checkEmail(input: unknown): Checked<string | null> {
+  if (input === null || (typeof input === 'string' && input.trim() === '')) return { ok: true, value: null };
+  const address = emailOf(input);
+  return address ? { ok: true, value: address } : { ok: false, problems: [EMAIL_PROBLEM] };
+}
+
+/** `team` absent: the service fills it, the studio's name for Studio and the client's for a Client. `email` absent is links only. */
+export type PersonInput = Pick<Person, 'name' | 'kind' | 'email'> & { team?: string; access: Access | null };
 
 export function checkPersonInput(input: unknown): Checked<PersonInput> {
   const i = (input ?? {}) as Record<string, unknown>;
   const problems: string[] = [];
   const name = text(i.name, 'name', LIMITS.name, problems);
+  const email = checkEmail(i.email ?? null);
+  if (!email.ok) problems.push(...email.problems);
   const team = i.team === undefined ? undefined : text(i.team, 'team', LIMITS.team, problems);
   // Most people added are on the client's side; Studio is the deliberate choice.
   const kind = i.kind ?? 'client';
@@ -315,6 +364,7 @@ export function checkPersonInput(input: unknown): Checked<PersonInput> {
           name,
           ...(team === undefined ? {} : { team }),
           kind: kind as PersonKind,
+          email: email.ok ? email.value : null,
           access: access as Access | null,
         },
       };
