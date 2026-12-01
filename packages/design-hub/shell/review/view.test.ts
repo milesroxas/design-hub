@@ -9,11 +9,13 @@ import {
   formFailure,
   initialView,
   lensOf,
-  metaLine,
+  menuActions,
+  roleLabel,
+  rolesShown,
   roundOf,
-  rowActions,
   scopeOf,
   signedOutState,
+  stateBadge,
   stepFrom,
   stepTarget,
   threadOf,
@@ -288,29 +290,37 @@ test('a form’s failure is shown beside it: the words the panel would show, and
   assert.equal(formFailure({ status: 401, message: 'Sign in first.', problems: [] }), null);
 });
 
-test('a person’s line says team and kind once when they are the same word, then where their access stands', () => {
-  assert.equal(metaLine('Acme', 'Client', 'until 1 Mar 2027'), 'Acme · Client · until 1 Mar 2027');
-  assert.equal(metaLine('Client', 'Client', 'until 1 Mar 2027'), 'Client · until 1 Mar 2027');
-  assert.equal(metaLine('studio', 'Studio', 'open-ended'), 'Studio · open-ended');
-  assert.equal(metaLine('Studio Co', 'Studio', 'revoked'), 'Studio Co · Studio · revoked');
+test('a row’s role is its team, or its kind when the two are the same word, and none when every row shares it', () => {
+  assert.equal(roleLabel('Acme', 'Client'), 'Acme');
+  assert.equal(roleLabel('client', 'Client'), 'Client');
+  assert.equal(roleLabel(' Studio ', 'Studio'), 'Studio');
+  // True of everyone says nothing: one client's section, all its people Acme.
+  assert.deepEqual(rolesShown(['Acme', 'Acme', 'Acme']), [null, null, null]);
+  assert.deepEqual(rolesShown(['Acme', 'Studio', 'Acme']), ['Acme', 'Studio', 'Acme']);
+  assert.deepEqual(rolesShown([]), []);
 });
 
-test('a row shows its common actions and keeps the rest behind More, Revoke last; your own row only your address', () => {
-  const at = (own: boolean, ended: boolean, email: boolean) => rowActions({ own, ended, email });
-  // Someone with no address: a new link, and the nudge to add one; the rest wait in More.
-  assert.deepEqual(at(false, false, false), {
-    shown: ['link', 'email'],
-    more: ['access', 'signOut', 'revoke'],
-  });
-  // With an address, changing it is rare: it joins More.
-  assert.deepEqual(at(false, false, true), {
-    shown: ['link'],
-    more: ['email', 'access', 'signOut', 'revoke'],
-  });
-  // Access ended: a link would open nothing, so the fix is the visible action.
-  assert.deepEqual(at(false, true, true), { shown: ['access'], more: ['email', 'revoke'] });
-  assert.deepEqual(at(false, true, false), { shown: ['access', 'email'], more: ['revoke'] });
-  // Your own row: only your address, never a menu.
-  assert.deepEqual(at(true, false, false), { shown: ['email'], more: [] });
-  assert.deepEqual(at(true, true, true), { shown: ['email'], more: [] });
+test('a row’s state: nothing while access is open and live, the end date while it runs, Ended and Revoked with a tone', () => {
+  const now = '2030-01-01T00:00:00.000Z';
+  const at = (endsAt: string | null, revoked = false) => stateBadge({ endsAt, revoked, now }, '1 Mar 2030');
+  assert.equal(at(null), null);
+  assert.deepEqual(at('2030-03-01T00:00:00.000Z'), { text: 'Until 1 Mar 2030', tone: null });
+  assert.deepEqual(at('2029-12-01T00:00:00.000Z'), { text: 'Ended', tone: 'warning' });
+  assert.deepEqual(at(now), { text: 'Ended', tone: 'warning' });
+  assert.deepEqual(at(null, true), { text: 'Revoked', tone: null });
+  assert.deepEqual(at('2030-03-01T00:00:00.000Z', true), { text: 'Revoked', tone: null });
+});
+
+test('a row’s menu: a new link first, the address, access, sign out, Revoke last; ended access leads with its fix; your own row only your address', () => {
+  assert.deepEqual(menuActions({ own: false, ended: false }), [
+    'link',
+    'email',
+    'access',
+    'signOut',
+    'revoke',
+  ]);
+  // A link would open nothing once access has ended, and there is no session to end.
+  assert.deepEqual(menuActions({ own: false, ended: true }), ['access', 'email', 'revoke']);
+  assert.deepEqual(menuActions({ own: true, ended: false }), ['email']);
+  assert.deepEqual(menuActions({ own: true, ended: true }), ['email']);
 });

@@ -206,31 +206,41 @@ export function formFailure(f: Failure): { text: string; field: string | null } 
 }
 
 /**
- * A person's line after their name: team, kind and where their access
- * stands, with kind left out when it says the same word as the team (a
- * Client whose team is "Client", Studio's "Studio").
+ * Who a row is, as a badge: the team, or the kind when the team is the same
+ * word (a Client whose team is "Client", Studio's "Studio").
  */
-export function metaLine(team: string, kind: string, status: string): string {
-  const parts = team.trim().toLowerCase() === kind.toLowerCase() ? [kind, status] : [team, kind, status];
-  return parts.join(' · ');
+export const roleLabel = (team: string, kind: string): string =>
+  team.trim().toLowerCase() === kind.toLowerCase() ? kind : team.trim();
+
+/** Every row's role, or none at all when every row has the same one: a badge true of everyone says nothing. */
+export const rolesShown = (labels: string[]): (string | null)[] =>
+  new Set(labels).size > 1 ? labels : labels.map(() => null);
+
+/**
+ * Where a person's access stands, as a badge, or nothing while it is open
+ * and live. `day` is the end date as the page writes it. Only an access that
+ * ended asks for attention; revoked is said plainly, the row itself recedes.
+ */
+export function stateBadge(
+  { endsAt, revoked, now }: { endsAt: string | null; revoked: boolean; now: string },
+  day: string,
+): { text: string; tone: 'warning' | null } | null {
+  if (revoked) return { text: 'Revoked', tone: null };
+  if (endsAt === null) return null;
+  return endsAt <= now ? { text: 'Ended', tone: 'warning' } : { text: `Until ${day}`, tone: null };
 }
 
 /** What a person's row can do. */
 export type RowAction = 'link' | 'email' | 'access' | 'signOut' | 'revoke';
 
 /**
- * Which actions a row shows and which wait behind More. Shown: the one
- * Studio reaches for (a new link, or, once access has ended, the access
- * that would make a link work again) and Add email while the person has
- * none, as the nudge. The rest in More, Revoke last. Your own row offers
- * only your address: nobody revokes, signs out or limits themselves here.
+ * A row's menu, in order: a new link, their address, access, sign out
+ * everywhere, then Revoke, set apart. Once access has ended a link would
+ * open nothing and no session is left to end, so the fix leads. Your own
+ * row holds only your address: nobody revokes, signs out or limits
+ * themselves here.
  */
-export function rowActions({ own, ended, email }: { own: boolean; ended: boolean; email: boolean }): {
-  shown: RowAction[];
-  more: RowAction[];
-} {
-  if (own) return { shown: ['email'], more: [] };
-  const first: RowAction = ended ? 'access' : 'link';
-  const rest: RowAction[] = ended ? ['revoke'] : ['access', 'signOut', 'revoke'];
-  return email ? { shown: [first], more: ['email', ...rest] } : { shown: [first, 'email'], more: rest };
+export function menuActions({ own, ended }: { own: boolean; ended: boolean }): RowAction[] {
+  if (own) return ['email'];
+  return ended ? ['access', 'email', 'revoke'] : ['link', 'email', 'access', 'signOut', 'revoke'];
 }

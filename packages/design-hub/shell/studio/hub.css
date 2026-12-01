@@ -90,51 +90,61 @@ body { background: var(--bg-primary); }
 .studio-people .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .studio-people .field-label { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--text-secondary); }
 .studio-people .btn { position: relative; height: 40px; padding: 0 14px; }
-/* Adding someone: the form, its line on how links behave, the new link it made; a rule, then the list. */
-.studio-people .rv-add { display: flex; flex-direction: column; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--border-secondary); }
-/* Name, email, access and the button on one line, wide enough; two by two narrower; stacked on a phone. Each field
-   is its label, its input and what goes under it, so the cells align at the top and a refusal sits under its own
-   field; the button steps down by a label's line and its gap (18px + 6px) to sit level with the inputs. */
-.studio-people .rv-invite { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 200px) auto; align-items: start; gap: 12px; }
-.studio-people .rv-invite > .btn { margin-top: calc(18px + 6px); }
-.studio-people .rv-invite > .rv-form-error, .studio-people .rv-invite-note { grid-column: 1 / -1; }
-@media (max-width: 860px) { .studio-people .rv-invite { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+/* Add person, the surface's one primary, at the start of the section; it opens the form in its place. */
+.studio-people .btn.rv-add-person { align-self: flex-start; }
+/* The open form: name and address side by side when wide, stacked on a phone; each field is its label, its input
+   and what goes under it, so the cells align at the top and a refusal sits under its own field. */
+.studio-people .rv-invite { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px 16px; max-width: 720px; }
+.studio-people .rv-invite > :not(.field) { grid-column: 1 / -1; }
+/* Open, the form keeps its distance from the list it adds to. */
+.studio-people .rv-body > .rv-invite, .studio-people .rv-body > .rv-share { margin-bottom: 8px; }
+.studio-people .rv-options { display: flex; flex-direction: column; gap: 8px; }
+.studio-people .rv-options > .rv-disclose { align-self: flex-start; margin-inline-start: -11px; gap: 2px; padding-inline-end: 6px; }
+.studio-people .btn.rv-disclose .btn-chevron { width: 16px; height: 16px; }
+/* Open is said by the chevron alone: no resting fill, the fill only under the pointer and on press. */
+.studio-people .btn.rv-disclose[aria-expanded="true"]:not(:active) { background: transparent; }
+@media (hover: hover) and (pointer: fine) { .studio-people .btn.rv-disclose[aria-expanded="true"]:hover:not(:active) { background: var(--button-tertiary-bg_hover); } }
+:root[data-motion="reduce"] .studio-people .btn.rv-disclose .btn-chevron { transition: none; }
+.studio-people .rv-options-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.studio-people .rv-form-actions { gap: 8px; }
 @media (max-width: 600px) {
-  .studio-people .rv-invite { grid-template-columns: minmax(0, 1fr); }
-  .studio-people .rv-invite > .btn { margin-top: 4px; }
+  .studio-people .rv-invite, .studio-people .rv-options-fields { grid-template-columns: minmax(0, 1fr); }
 }
 .studio-people .rv-optional { color: var(--text-tertiary); font-weight: 400; }
 /* A new link, as the review panel shows one: what it does, the link to copy, and Copy. */
-.studio-people .rv-share { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--radius-md); background: var(--bg-secondary); }
+.studio-people .rv-share { display: flex; flex-direction: column; gap: 8px; max-width: 560px; padding: 12px; border-radius: var(--radius-md); background: var(--bg-secondary); }
 .studio-people .rv-share-row { display: flex; gap: 8px; }
 .studio-people .rv-share-row .input { flex: 1; min-width: 0; font-family: var(--sys-font-mono); font-size: 13px; }
 /* 16px on a touch screen or a phone, as kit/base.css sets every input, so iOS does not zoom into the link. */
 @media (pointer: coarse), (max-width: 767px) { .studio-people .rv-share-row .input { font-size: 16px; } }
 .studio-people .btn.rv-copy { flex: none; width: 80px; padding: 0; }
-/* The list: rows set apart by space, not rules; inside a row its lines sit close, so each reads as one person. */
-.studio-people .rv-people { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 20px; }
-.studio-people .rv-people li { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.studio-people .rv-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.studio-people .rv-person { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; }
-.studio-people .rv-person strong { font-weight: 600; color: var(--text-primary); }
-.studio-people .rv-people [data-revoked] { opacity: 0.55; }
-.studio-people .rv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 4px; }
-/* A row's one line of text actions; it steps back by a ghost button's padding and border (10px + 1px), so its
-   text lines up with the name. Wide enough, the line moves to the right end of the name's line, where the eye
-   reads a row as a person on the left and what to do on the right. */
-.studio-people .rv-acts { flex-wrap: nowrap; gap: 0; }
-.studio-people .rv-acts, .studio-people .rv-inline .rv-row:has(> .rv-act:first-child) { margin-inline-start: -11px; }
-@media (min-width: 601px) {
-  .studio-people .rv-people li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; align-items: start; }
-  /* The 36px buttons centre on the name's 20px line; the last one's text ends at the panel's edge. */
-  .studio-people .rv-people li > .rv-acts { margin: -8px -11px 0 0; }
-  .studio-people .rv-people li > .rv-inline { grid-column: 1 / -1; }
+/* The list: a row is a person, parted from the next by one hairline. Wide, one line: the name over its address
+   on the left, the badges and the one menu on the right edge, the address cut to one line (its full text is
+   its title and the editor's). The menu's column is kept on a revoked row too, so every badge ends on one edge.
+   On a phone the badges go under the address, which wraps. */
+.studio-people .rv-people { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.studio-people .rv-people li { display: grid; grid-template-columns: minmax(0, 1fr) auto 32px; gap: 6px 12px; align-items: start; padding: 12px 0; }
+.studio-people .rv-people li + li { border-top: 1px solid var(--border-secondary); }
+.studio-people .rv-who { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.studio-people .rv-name { font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
+.studio-people .rv-email { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio-people .rv-people [data-revoked] .rv-who { opacity: 0.55; }
+.studio-people .rv-tags { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: -2px; }
+.studio-people .badge { font-variant-numeric: tabular-nums; }
+/* The menu's 32px button centres on the name's 20px line, its glyph on the row's right edge; a finger gets 44px. */
+.studio-people .btn.rv-row-menu { grid-column: 3; grid-row: 1; width: 32px; height: 32px; margin: -6px -6px -6px 0; padding: 0; color: var(--text-tertiary); }
+.studio-people .rv-people .btn.rv-row-menu::before { inset: -6px; }
+@media (max-width: 600px) {
+  .studio-people .rv-people li { grid-template-columns: minmax(0, 1fr) 32px; }
+  .studio-people .rv-email { white-space: normal; overflow-wrap: anywhere; }
+  .studio-people .rv-tags { grid-column: 1; grid-row: 2; justify-content: flex-start; margin-top: 0; }
+  .studio-people .btn.rv-row-menu { grid-column: 2; }
 }
-.studio-people .btn.rv-more { gap: 2px; padding-inline-end: 6px; }
-.studio-people .btn.rv-more .btn-chevron { width: 16px; height: 16px; }
-.studio-people .rv-email { min-width: 0; overflow-wrap: anywhere; }
-/* What a row opens (an editor, a question, a new link) takes its actions' place, under the address. */
-.studio-people .rv-inline { display: flex; flex-direction: column; gap: 8px; min-width: 0; max-width: 440px; margin: 4px 0 0; padding: 0; border: 0; }
+.studio-people .rv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 4px; }
+/* A line that starts with a ghost button steps back by its padding and border (10px + 1px), so its text lines up. */
+.studio-people .rv-inline .rv-row:has(> .rv-act:first-child), .studio-people .rv-form-actions:has(> .rv-act:first-child) { margin-inline-start: -11px; }
+/* What a row opens (an editor, a question, a new link) spans the row, under the name. */
+.studio-people .rv-inline { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; min-width: 0; max-width: 440px; margin: 0; padding: 0; border: 0; }
 .studio-people .rv-inline .rv-confirm { margin: 0; color: var(--text-secondary); }
 .studio-people .rv-inline .select { width: auto; min-width: 160px; }
 .studio-people .rv-email-edit { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -142,6 +152,16 @@ body { background: var(--bg-primary); }
 /* A refusal, under the field it names, at the hint's size. */
 .studio-people .rv-form-error { font-size: 13px; line-height: 18px; color: var(--text-error-primary); }
 .studio-people .input[aria-invalid="true"] { border-color: var(--border-error); }
+/* A focused field says so with its edge alone: the border steps up to the ring's own grey (light 3.2:1 against the
+   resting border and 4.7:1 against the field; dark 4.9:1 and 7.6:1), no ring. kit/ui draws the ring on every
+   focused field, for prototypes too, so it is quieted here for the hub's fields only. Buttons and menu items keep
+   the ring. Asked for more contrast, fields get it back; in forced colours the kit's transparent outline is drawn
+   in the system colour. */
+.studio-people .input:focus-visible { box-shadow: var(--shadow-xs); border-color: var(--border-brand); }
+.studio-people .input[aria-invalid="true"]:focus-visible { border-color: var(--border-error); }
+@media (prefers-contrast: more) { .studio-people .input:focus-visible { box-shadow: var(--focus-ring), var(--shadow-xs); } }
+/* Every button shows the ring to the keyboard, the primary too, whose own shadow would otherwise win. */
+.studio-people .btn:focus-visible { box-shadow: var(--focus-ring), var(--shadow-xs); }
 /* 16px on a touch screen or a phone, as kit/base.css sets every input, so iOS does not zoom into a field. */
 @media (pointer: coarse), (max-width: 767px) { .studio-people .input { font-size: 16px; } }
 .studio-people .btn.rv-act { height: 36px; padding: 0 10px; color: var(--text-tertiary); font-weight: 500; }

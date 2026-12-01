@@ -1,19 +1,17 @@
-// The People card, for Studio: add someone, hand over their one-time link,
-// and see who can comment and until when. A link signs in one device, then
-// stops working, so each row offers another link for another device, and
-// Add email while the person has none; the rarer actions (their address,
-// access length, sign out everywhere, Revoke) wait behind More. Whatever a
-// row opens (an editor, a confirm, a new link) opens inside the row, in the
-// actions' place, so a row never shows two groups of controls at once.
+// The People card, for Studio: who can comment, and until when. The list
+// leads; adding someone waits behind one Add person button, and a row's
+// actions behind its one trailing menu (a new link, their address, access,
+// sign out everywhere, Revoke). Whatever a row opens (an editor, a question,
+// a new link) opens inside the row, and the row's menu steps aside meanwhile,
+// so a row never shows two groups of controls at once.
 import { fmtDate } from '@kit/format';
-import { Button, Chevron, type MenuEntry, Select, useMenu } from '@kit/ui';
+import { Badge, Button, Chevron, type MenuEntry, Select, useMenu } from '@kit/ui';
 import {
   createContext,
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
   type Ref,
-  type RefObject,
   useContext,
   useEffect,
   useId,
@@ -23,7 +21,15 @@ import {
 import { type Access, LIMITS, LINK_DAYS, type PersonKind } from '../../core/review/model';
 import { Action } from './Card';
 import { act, type Me, type ReviewStore } from './client';
-import { type Failure, formFailure, metaLine, type RowAction, rowActions } from './view';
+import {
+  type Failure,
+  formFailure,
+  menuActions,
+  type RowAction,
+  roleLabel,
+  rolesShown,
+  stateBadge,
+} from './view';
 
 type Link = { name: string; href: string };
 
@@ -48,8 +54,6 @@ const LENGTH_OPTIONS: { value: Access; label: string }[] = [
 
 /** The class every select's popup carries: the review panel's harness material, unless the page says otherwise. */
 const MenuClass = createContext('rv-menu');
-/** Which edge of More its menu lines up with: its start in the panel, its end where More sits at a row's right end. */
-const MoreAlign = createContext<'start' | 'end'>('start');
 
 /** The add form's choices: the default for this kind first, then each length. */
 function accessOptions(kind: PersonKind, clientDefault: Access | null) {
@@ -161,68 +165,71 @@ function KindField({ kind, onKind }: { kind: PersonKind; onKind: (k: PersonKind)
   );
 }
 
-/** How links behave, in one quiet line under the button that makes them. */
-function HowLinksWork() {
-  return (
-    <p className="rv-muted rv-disclosure rv-invite-note">
-      A link signs one person in on one device, then stops. Unused, it lasts {LINK_DAYS} days. Revoke ends
-      their access everywhere.
-    </p>
-  );
+/** Escape steps back out of a form or what a row opened, unless a menu inside it owns the key. */
+function escapeTo(back: () => void) {
+  return (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('.menu.is-open')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    back();
+  };
 }
 
+/**
+ * Adding someone, once Add person is pressed: their name and address first;
+ * kind and access keep their defaults behind Options. Focus starts on the
+ * name. Create link hands the new link back (`onLink`); Cancel or Escape
+ * closes the form.
+ */
 function AddForm({
   store,
   clientDefault,
   only,
   onLink,
+  onCancel,
 }: {
   store: PeopleStore;
   clientDefault: Access | null;
   only?: PersonKind;
   onLink: (link: Link) => void;
+  onCancel: () => void;
 }) {
   const [chosen, setKind] = useState<PersonKind>('client');
   const kind = only ?? chosen;
-  const menu = useContext(MenuClass);
   const [access, setAccess] = useState('default');
   const [busy, setBusy] = useState(false);
   const { failure, caught, clear } = useFailure(store);
-  const accessLabel = useId();
+  const name = useRef<HTMLInputElement>(null);
   const errorId = useId();
+  useEffect(() => name.current?.focus(), []);
   const add = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     // Enter again while the add is out would send it twice: a busy button is not a disabled one.
     if (busy) return;
-    const form = e.currentTarget;
-    const f = new FormData(form);
-    const name = String(f.get('name') ?? '');
+    const f = new FormData(e.currentTarget);
+    const named = String(f.get('name') ?? '');
     setBusy(true);
     clear();
     act(
       store
-        .addPerson(name, kind, access === 'default' ? null : (access as Access), emailValue(f))
-        .then((href) => {
-          onLink({ name, href });
-          form.reset();
-        })
+        .addPerson(named, kind, access === 'default' ? null : (access as Access), emailValue(f))
+        .then((href) => onLink({ name: named, href }))
         .catch(caught)
         .finally(() => setBusy(false)),
     );
   };
   const onEmail = failure?.field === 'email';
   return (
-    <form className="rv-invite" onSubmit={add} onInput={failure ? clear : undefined}>
+    <form
+      className="rv-invite"
+      aria-label="Add a person"
+      onSubmit={add}
+      onKeyDown={escapeTo(onCancel)}
+      onInput={failure ? clear : undefined}
+    >
       <label className="field">
         <span className="field-label">Name</span>
-        <input
-          className="input"
-          name="name"
-          required
-          maxLength={LIMITS.name}
-          autoComplete="off"
-          data-autofocus=""
-        />
+        <input ref={name} className="input" name="name" required maxLength={LIMITS.name} autoComplete="off" />
       </label>
       <EmailField
         label={
@@ -234,30 +241,134 @@ function AddForm({
         belowId={errorId}
         below={onEmail && failure ? <FormError id={errorId} text={failure.text} /> : null}
       />
-      {only ? null : <KindField kind={kind} onKind={setKind} />}
-      <div className="field">
-        <span id={accessLabel} className="field-label">
-          Access
-        </span>
-        <Select
-          labelId={accessLabel}
-          menuClassName={menu}
-          value={access}
-          options={accessOptions(kind, clientDefault)}
-          onChange={setAccess}
-        />
-      </div>
-      <Button type="submit" kind="primary" size={null} label="Create link" busy={busy} />
+      <AddOptions
+        kind={kind}
+        onKind={only ? null : setKind}
+        access={access}
+        onAccess={setAccess}
+        clientDefault={clientDefault}
+      />
       {failure && !onEmail ? <FormError id={errorId} text={failure.text} /> : null}
-      <HowLinksWork />
+      <div className="rv-row rv-form-actions">
+        <Button type="submit" kind="primary" size={null} label="Create link" busy={busy} />
+        <Action label="Cancel" onClick={onCancel} />
+      </div>
+      <p className="rv-muted rv-disclosure">
+        A link signs one person in on one device, then stops. Unused, it lasts {LINK_DAYS} days.
+      </p>
     </form>
   );
 }
 
-/** A new link to hand over, with Copy; in a row, Done puts the row's actions back. */
-function ShareLink({ link, onDone }: { link: Link; onDone?: () => void }) {
+/** Options: the kind (unless the list holds one) and the access, at their defaults until asked for. */
+function AddOptions({
+  kind,
+  onKind,
+  access,
+  onAccess,
+  clientDefault,
+}: {
+  kind: PersonKind;
+  onKind: ((k: PersonKind) => void) | null;
+  access: string;
+  onAccess: (a: string) => void;
+  clientDefault: Access | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const menu = useContext(MenuClass);
+  const accessLabel = useId();
+  const id = useId();
+  return (
+    <div className="rv-options">
+      <Button
+        kind="tertiary"
+        size={null}
+        className="rv-act rv-disclose"
+        label="Options"
+        aria-expanded={open}
+        aria-controls={id}
+        trailing={<Chevron />}
+        onClick={() => setOpen(!open)}
+      />
+      {open ? (
+        <div id={id} className="rv-options-fields">
+          {onKind ? <KindField kind={kind} onKind={onKind} /> : null}
+          <div className="field">
+            <span id={accessLabel} className="field-label">
+              Access
+            </span>
+            <Select
+              labelId={accessLabel}
+              menuClassName={menu}
+              value={access}
+              options={accessOptions(kind, clientDefault)}
+              onChange={onAccess}
+            />
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Add person, the surface's one primary: it opens the form, the form hands
+ * over the new link, and Done closes it. Focus goes back to Add person.
+ */
+function AddPerson({
+  store,
+  clientDefault,
+  only,
+}: {
+  store: PeopleStore;
+  clientDefault: Access | null;
+  only?: PersonKind;
+}) {
+  const [stage, setStage] = useState<'closed' | 'form' | 'link'>('closed');
+  const [link, setLink] = useState<Link | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const back = useRef(false);
+  useEffect(() => {
+    if (stage !== 'closed' || !back.current) return;
+    back.current = false;
+    button.current?.focus();
+  }, [stage]);
+  const close = () => {
+    back.current = true;
+    setStage('closed');
+  };
+  if (stage === 'form')
+    return (
+      <AddForm
+        store={store}
+        clientDefault={clientDefault}
+        only={only}
+        onCancel={close}
+        onLink={(made) => {
+          setLink(made);
+          setStage('link');
+        }}
+      />
+    );
+  if (stage === 'link' && link) return <ShareLink key={link.href} link={link} onDone={close} />;
+  return (
+    <Button
+      ref={button}
+      kind="primary"
+      size={null}
+      className="rv-add-person"
+      label="Add person"
+      onClick={() => setStage('form')}
+    />
+  );
+}
+
+/** A new link to hand over, with Copy; Done closes it. Copy takes focus, so the link is one key away. */
+function ShareLink({ link, onDone }: { link: Link; onDone: () => void }) {
   const [copied, setCopied] = useState(false);
   const field = useRef<HTMLInputElement>(null);
+  const copyButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => copyButton.current?.focus(), []);
   const copy = () =>
     navigator.clipboard.writeText(link.href).then(
       () => setCopied(true),
@@ -265,7 +376,7 @@ function ShareLink({ link, onDone }: { link: Link; onDone?: () => void }) {
       () => field.current?.select(),
     );
   return (
-    <div className="rv-share" role="status">
+    <div className="rv-share" role="status" onKeyDown={escapeTo(onDone)}>
       <p>Send this link to {link.name} only. It signs in one device, then stops working.</p>
       <div className="rv-share-row">
         <input
@@ -276,43 +387,24 @@ function ShareLink({ link, onDone }: { link: Link; onDone?: () => void }) {
           aria-label={`Sign-in link for ${link.name}`}
           onFocus={(e) => e.currentTarget.select()}
         />
-        <Button size={null} className="rv-copy" label={copied ? 'Copied' : 'Copy'} onClick={copy} />
+        <Button
+          ref={copyButton}
+          size={null}
+          className="rv-copy"
+          label={copied ? 'Copied' : 'Copy'}
+          onClick={copy}
+        />
       </div>
-      {onDone ? (
-        <div className="rv-row">
-          <Action label="Done" onClick={onDone} />
-        </div>
-      ) : null}
+      <div className="rv-row">
+        <Action label="Done" onClick={onDone} />
+      </div>
     </div>
   );
 }
 
 const ended = (p: Me) => p.accessEndsAt !== null && p.accessEndsAt <= new Date().toISOString();
 
-/** When someone's access ends, as the row says it. */
-function accessText(p: Me): string {
-  if (p.revokedAt) return 'revoked';
-  if (p.accessEndsAt === null) return 'open-ended';
-  const day = fmtDate(p.accessEndsAt.slice(0, 10));
-  return ended(p) ? `access ended ${day}` : `until ${day}`;
-}
-
-/** Who a row is: the name and its line on one line, the address under it. Editing it, the field holds the address. */
-function Who({ person, editing }: { person: Me; editing?: boolean }) {
-  return (
-    <div className="rv-who">
-      <div className="rv-person">
-        <strong>{person.name}</strong>
-        <span className="rv-muted">{metaLine(person.team, KIND_NAMES[person.kind], accessText(person))}</span>
-      </div>
-      {person.email && !editing ? <span className="rv-muted rv-email">{person.email}</span> : null}
-    </div>
-  );
-}
-
-type Mode = 'idle' | 'email' | 'access' | 'signOut' | 'revoke' | 'link';
-
-/** A question with its answer and a way out, in the row. */
+/** A question with its answer and a way out, in the row. Keep takes focus, never the destructive answer. */
 function Confirm({
   text,
   label,
@@ -324,12 +416,14 @@ function Confirm({
   onYes: () => void;
   onNo: () => void;
 }) {
+  const keep = useRef<HTMLButtonElement>(null);
+  useEffect(() => keep.current?.focus(), []);
   return (
     <>
       <p className="rv-confirm">{text}</p>
       <div className="rv-row">
-        <Action label={label} danger onClick={onYes} />
-        <Action label="Keep" onClick={onNo} />
+        <Button kind="tertiary" size={null} className="rv-act rv-act-danger" label={label} onClick={onYes} />
+        <Button ref={keep} kind="tertiary" size={null} className="rv-act" label="Keep" onClick={onNo} />
       </div>
     </>
   );
@@ -338,12 +432,14 @@ function Confirm({
 function AccessPicker({ person, store, onDone }: { person: Me; store: PeopleStore; onDone: () => void }) {
   const label = useId();
   const menu = useContext(MenuClass);
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => row.current?.querySelector<HTMLElement>('.select')?.focus(), []);
   return (
     <>
       <p id={label} className="rv-confirm">
         Access from today
       </p>
-      <div className="rv-row">
+      <div ref={row} className="rv-row">
         <Select
           labelId={label}
           menuClassName={menu}
@@ -410,7 +506,7 @@ function EmailEditor({ person, store, onDone }: { person: Me; store: PeopleStore
   );
 }
 
-/** What each action is called on its button or in More. */
+/** What each action is called in a row's menu. */
 const ACTION_LABEL: Record<Exclude<RowAction, 'email'>, string> = {
   link: 'New link',
   access: 'Change access',
@@ -420,126 +516,117 @@ const ACTION_LABEL: Record<Exclude<RowAction, 'email'>, string> = {
 const labelOf = (a: RowAction, person: Me) =>
   a === 'email' ? (person.email ? 'Change email' : 'Add email') : ACTION_LABEL[a];
 
-/** `own` is the signed-in person's own row: it offers their address alone, never a revoke, sign out or access of themselves. */
-type RowProps = { person: Me; store: PeopleStore; own: boolean };
-
 /**
- * A row's one line of actions: what Studio reaches for, then More with the
- * rest, Revoke last and set apart. `run` starts one; `refs` let focus come
- * back to the button that opened an editor once it closes.
+ * A row's one trailing control: an icon button that opens its menu, Revoke
+ * last and set apart. Busy while a new link is on its way.
  */
-function Actions({
+function RowMenu({
   person,
   own,
-  run,
-  refs,
   busy,
+  run,
+  buttonRef,
 }: {
   person: Me;
   own: boolean;
-  /** The shown action whose request is out (a new link): its button says so, and a second press waits. */
-  busy: RowAction | null;
-  run: (a: RowAction, from: string) => void;
-  refs: RefObject<Record<string, HTMLButtonElement | null>>;
+  busy: boolean;
+  run: (a: RowAction) => void;
+  buttonRef: Ref<HTMLButtonElement>;
 }) {
   const menuClass = useContext(MenuClass);
-  const align = useContext(MoreAlign);
-  const { shown, more } = rowActions({ own, ended: ended(person), email: !!person.email });
-  const items: MenuEntry[] = more.flatMap((a): MenuEntry[] => [
+  const items: MenuEntry[] = menuActions({ own, ended: ended(person) }).flatMap((a): MenuEntry[] => [
     ...(a === 'revoke' ? (['-'] as const) : []),
     { label: labelOf(a, person), value: a, danger: a === 'revoke' },
   ]);
   const { triggerProps, menu } = useMenu({
     items,
-    align,
+    align: 'end',
     className: menuClass,
-    label: `More for ${person.name}`,
-    onSelect: (value) => run(value as RowAction, 'more'),
+    label: `Actions for ${person.name}`,
+    onSelect: (value) => run(value as RowAction),
   });
   return (
-    <div className="rv-row rv-acts">
-      {shown.map((a) => (
-        <Button
-          key={a}
-          ref={(el: HTMLButtonElement | null) => {
-            refs.current[a] = el;
-          }}
-          kind="tertiary"
-          size={null}
-          className="rv-act"
-          label={labelOf(a, person)}
-          busy={busy === a}
-          onClick={() => run(a, a)}
-        />
-      ))}
-      {more.length ? (
-        <>
-          <Button
-            {...triggerProps}
-            ref={(el: HTMLButtonElement | null) => {
-              triggerProps.ref(el);
-              refs.current.more = el;
-            }}
-            kind="tertiary"
-            size={null}
-            className="rv-act rv-more"
-            label="More"
-            aria-label={`More for ${person.name}`}
-            trailing={<Chevron />}
-          />
-          {menu}
-        </>
-      ) : null}
+    <>
+      <Button
+        {...triggerProps}
+        ref={(el: HTMLButtonElement | null) => {
+          triggerProps.ref(el);
+          if (typeof buttonRef === 'function') buttonRef(el);
+          else if (buttonRef) buttonRef.current = el;
+        }}
+        kind="tertiary"
+        size={null}
+        className="rv-row-menu"
+        icon="dots-horizontal"
+        iconSize={20}
+        busy={busy}
+        aria-label={`Actions for ${person.name}`}
+      />
+      {menu}
+    </>
+  );
+}
+
+type Mode = 'idle' | Exclude<RowAction, 'link'> | 'link';
+
+/** A row's badges: who they are (when the list mixes them) and where their access stands. */
+function Badges({ person, role }: { person: Me; role: string | null }) {
+  const state = stateBadge(
+    { endsAt: person.accessEndsAt, revoked: !!person.revokedAt, now: new Date().toISOString() },
+    person.accessEndsAt ? fmtDate(person.accessEndsAt.slice(0, 10)) : '',
+  );
+  if (!role && !state) return null;
+  return (
+    <div className="rv-tags">
+      {role ? <Badge>{role}</Badge> : null}
+      {state ? <Badge tone={state.tone ?? undefined}>{state.text}</Badge> : null}
     </div>
   );
 }
 
 /**
- * What takes focus when a row opens something: the choice for access, Keep
- * on a question (never the destructive answer), Copy on a new link. None for
- * the email editor, which focuses its field on a pointer and not on touch.
+ * One person: the name, the address under it, their badges, the one menu.
+ * A revoked person has no menu.
  */
-const FIRST_FOCUS: Record<Exclude<Mode, 'idle'>, string> = {
-  email: ':not(*)',
-  access: '.select',
-  revoke: '.rv-row > .btn:last-child',
-  signOut: '.rv-row > .btn:last-child',
-  link: '.rv-copy',
-};
-
-function PersonRow({ person, store, own }: RowProps) {
+function PersonRow({
+  person,
+  store,
+  own,
+  role,
+}: {
+  person: Me;
+  store: PeopleStore;
+  own: boolean;
+  role: string | null;
+}) {
   const [mode, setMode] = useState<Mode>('idle');
   const [link, setLink] = useState<Link | null>(null);
-  const [busy, setBusy] = useState<RowAction | null>(null);
-  const refs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const back = useRef<string | null>(null);
-  const inline = useRef<HTMLFieldSetElement>(null);
-  // Whatever closes in the row hands focus back to the button that opened it, or to More; what opens takes it
-  // (the email editor focuses its own field).
+  const [busy, setBusy] = useState(false);
+  const button = useRef<HTMLButtonElement | null>(null);
+  const back = useRef(false);
+  // Whatever closes in the row hands focus back to the menu button that opened it.
   useEffect(() => {
-    if (mode !== 'idle') {
-      inline.current?.querySelector<HTMLElement>(FIRST_FOCUS[mode])?.focus();
-      return;
-    }
-    if (!back.current) return;
-    (refs.current[back.current] ?? refs.current.more)?.focus();
-    back.current = null;
+    if (mode !== 'idle' || !back.current) return;
+    back.current = false;
+    button.current?.focus();
   }, [mode]);
-  const idle = () => setMode('idle');
+  const idle = () => {
+    back.current = true;
+    setMode('idle');
+  };
   const showLink = (href: string) => {
     setLink({ name: person.name, href });
     setMode('link');
   };
-  const run = (a: RowAction, from: string) => {
-    back.current = from;
+  const run = (a: RowAction) => {
     if (a !== 'link') return setMode(a);
     if (busy) return;
-    setBusy('link');
+    setBusy(true);
     act(
       store
         .newLink(person.id)
         .then(showLink)
-        .finally(() => setBusy(null)),
+        .finally(() => setBusy(false)),
     );
   };
   const views: Record<Exclude<Mode, 'idle'>, () => ReactNode> = {
@@ -563,24 +650,27 @@ function PersonRow({ person, store, own }: RowProps) {
       />
     ),
   };
-  // Escape steps back out of what the row opened, unless a menu inside it owns the key.
-  const onKey = (e: KeyboardEvent<HTMLFieldSetElement>) => {
-    if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('.menu.is-open')) return;
-    e.preventDefault();
-    e.stopPropagation();
-    idle();
-  };
+  const editing = mode === 'email';
   return (
-    <>
-      <Who person={person} editing={mode === 'email'} />
-      {mode === 'idle' ? (
-        <Actions person={person} own={own} run={run} refs={refs} busy={busy} />
-      ) : (
-        <fieldset ref={inline} className="rv-inline" aria-label={person.name} onKeyDown={onKey}>
+    <li data-revoked={person.revokedAt ? '' : undefined}>
+      <div className="rv-who">
+        <strong className="rv-name">{person.name}</strong>
+        {person.email && !editing ? (
+          <span className="rv-muted rv-email" title={person.email}>
+            {person.email}
+          </span>
+        ) : null}
+      </div>
+      <Badges person={person} role={role} />
+      {person.revokedAt || mode !== 'idle' ? null : (
+        <RowMenu person={person} own={own} busy={busy} run={run} buttonRef={button} />
+      )}
+      {mode === 'idle' ? null : (
+        <fieldset className="rv-inline" aria-label={person.name} onKeyDown={escapeTo(idle)}>
           {views[mode]()}
         </fieldset>
       )}
-    </>
+    </li>
   );
 }
 
@@ -588,7 +678,7 @@ function PersonRow({ person, store, own }: RowProps) {
  * `only` fixes the kind the form adds, for a list that holds one kind (the
  * studio hub's sections); `menuClassName` is the class of every select's
  * and menu's popup, the review panel's harness material unless a page gives
- * its own; `menuAlign` the edge of More its menu lines up with.
+ * its own.
  */
 export function People({
   store,
@@ -597,7 +687,6 @@ export function People({
   access,
   only,
   menuClassName = 'rv-menu',
-  menuAlign = 'start',
 }: {
   store: PeopleStore;
   me: Me | null;
@@ -605,35 +694,24 @@ export function People({
   access: Access | null;
   only?: PersonKind;
   menuClassName?: string;
-  menuAlign?: 'start' | 'end';
 }) {
-  const [link, setLink] = useState<Link | null>(null);
+  const roles = rolesShown((people ?? []).map((p) => roleLabel(p.team, KIND_NAMES[p.kind])));
   return (
     <MenuClass.Provider value={menuClassName}>
-      <MoreAlign.Provider value={menuAlign}>
-        <div className="rv-body">
-          <section className="rv-add" aria-label="Add someone">
-            <AddForm store={store} clientDefault={access} only={only} onLink={setLink} />
-            {/* Keyed by the link, so a second one starts on Copy again. */}
-            {link && <ShareLink key={link.href} link={link} />}
-          </section>
-          {people === null ? (
-            <p className="rv-muted">Loading people…</p>
-          ) : (
-            <ul className="rv-people">
-              {people.map((p) => (
-                <li key={p.id} data-revoked={p.revokedAt ? '' : undefined}>
-                  {p.revokedAt ? (
-                    <Who person={p} />
-                  ) : (
-                    <PersonRow person={p} store={store} own={p.id === me?.id} />
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </MoreAlign.Provider>
+      <div className="rv-body">
+        <AddPerson store={store} clientDefault={access} only={only} />
+        {people === null ? (
+          <p className="rv-muted">Loading people…</p>
+        ) : people.length === 0 ? (
+          <p className="rv-muted">No one here yet.</p>
+        ) : (
+          <ul className="rv-people">
+            {people.map((p, i) => (
+              <PersonRow key={p.id} person={p} store={store} own={p.id === me?.id} role={roles[i]} />
+            ))}
+          </ul>
+        )}
+      </div>
     </MenuClass.Provider>
   );
 }
