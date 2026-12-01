@@ -1,6 +1,6 @@
 # Email sign-in: a way back in without asking the studio
 
-Status: planned, four slices with the third in three parts, none built. Replaces slice 7 of `collaboration.md` and changes its D7 to D9.
+Status: slice 1 done (the learning test), of four slices with the third in three parts. Replaces slice 7 of `collaboration.md` and changes its D7 to D9.
 
 Read before building: `AGENTS.md` (root and `packages/design-hub/`). The orchestrator also reads `studios.md` sections 6 and 7. A builder or reviewer reads `studios.md` sections 2 and 4, and in `collaboration.md` section 10, which records how a link and a session work today. This plan adds to those; it does not repeat them.
 
@@ -151,6 +151,29 @@ Each slice leaves `pnpm check`, `pnpm test` and `pnpm quality` green. One commit
 | 3b | The invite mail on `people.add`, from the People tab, the studio hub and `people add`, with its checkbox and `--no-mail`. | `api.test.ts`: an add with an email mails one invite holding that person's link and their own client's address, never another's; with `mail: false`, no email or no mailer, nothing is sent and the answer is today's plus `mailed: 'off'`; a refused send still answers the link; a failed invite is recorded as 3a records a failed code; `access` answers `mail: 'failing'` to Studio while the last failure is the newer, and `on` again after the next mail that is sent; a Client never gets the field. The add in the People tab and the studio hub sends nothing before the address is confirmed. | `server/{api,mailer}.ts`, `scripts/people.ts`, `shell/review/People.tsx`, the studio hub's people section |
 | 3c | The gate's pages designed as one set (section 3, "The gate's pages"), by Miles with Claude in a separate session, with `emil-prototype` and `gatePreview`. Looks and words only: no route, status, header or rule changes. No builder is spawned: after 3b the orchestrator tells Miles the pages are ready to design, stops, and starts again when he says the design is on main. | One reviewer on the design's diff; 3a's gate tests green with only their page text changed; no script without its hash in the CSP; no client's name on a signed-out page. | `server/gate.ts` (the pages only) |
 | 4 | The command and the words: `studio email` and `--off`, `Dns.records` on the three adapters (Vercel DNS prints its records until findings (b) holds a real run there), the People tab's lines (E14), the guide (with the optional Vercel Firewall rule of section 3), the skills, the version. Then, in this order: run for real on the Suits & Sandals studio from a packed build of this checkout, do section 1's walkthrough, run `release-check`, and only then **publish**. | One test per step of section 3's order with a fake host, DNS and Resend: a run stopped at any step is finished by the next, a domain already verified gets no DNS call, no secret is set before the test mail is accepted, no key is printed; `release-check`; the deployed walkthrough in section 1 | `scripts/studio.ts`, `scripts/lib/{dns,host,vercel-host,studios}.ts`, `shell/review/People.tsx`, `skills/miles-deploy`, `docs/guide/{sharing,help,setup}.md`, both `package.json` |
+
+Shipped: slice 1. Every part of (a) to (f) worked on the account as it is, nothing needed a paid plan, and the record is `email-findings.md`. Decided in the test: the throwaway domain was `dh-mail-test.suits-sandals.com` and the scratch site `dh-mail-test` in `sas-team`, both removed with their four DNS records and the test's send-only key; the mails went to Resend's own test inboxes, seven in all; the full key is named `design-hub` at Resend and is kept as `RESEND_FULL_KEY` in the Suits & Sandals studio folder's `.env`, by Miles's choice, so slice 4 does not ask for it again; Vercel DNS is untested, since `sas-team` serves no zone there; the account's plan cannot be read by the API and is taken to be free from the daily quota header on each send; the three 429 answers are from Resend's documentation, not observed.
+
+For slice 3a:
+- Read findings (c), (d) and (e).
+- A 200 with an `id` is `sent`; every other status is `refused`; read the status, since two errors carry no `name`.
+- The header is `Idempotency-Key`, held 24 hours; the same key with another body answers 409.
+- `waitUntil` from `@vercel/functions` runs the send after the response in the site's middleware.
+- The deployed key reads nothing at Resend, so mail health is only what each send answered.
+
+For slice 3b:
+- Read findings (d).
+- A bounce answers 200 like any send, so `sent` never means arrived.
+
+For slice 4:
+- Read findings (a), (b), (c) and (f).
+- Resend answers four records, one a CNAME, each named relative to the apex.
+- Making a domain twice answers 403: read `GET /domains` first.
+- `suits-sandals.com` is verified there, so the Suits & Sandals run writes no DNS record.
+- A deleted key dies at once: set the new key on the site and deploy before removing the old one, which changes the order of steps 5 and 7 for a second run.
+- An earlier send-only key is found by its name only.
+- The free plan holds 3 verified domains; this account holds one.
+- Do not ask Miles for the Resend key: it is in the studio folder's `.env`.
 
 Sizes, to be checked at step 0 of each part: 2 about 1,200 changed lines, 3a about 1,600, 3b about 800, 3c about 600, 4 about 2,000. A part over 3,000 is cut again first.
 
