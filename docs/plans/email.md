@@ -1,6 +1,6 @@
 # Email sign-in: a way back in without asking the studio
 
-Status: slice 1 done (the learning test), of four slices with the third in three parts. Replaces slice 7 of `collaboration.md` and changes its D7 to D9.
+Status: slices 1 and 2 done, of four slices with the third in three parts. Replaces slice 7 of `collaboration.md` and changes its D7 to D9.
 
 Read before building: `AGENTS.md` (root and `packages/design-hub/`). The orchestrator also reads `studios.md` sections 6 and 7. A builder or reviewer reads `studios.md` sections 2 and 4, and in `collaboration.md` section 10, which records how a link and a session work today. This plan adds to those; it does not repeat them.
 
@@ -174,6 +174,21 @@ For slice 4:
 - An earlier send-only key is found by its name only.
 - The free plan holds 3 verified domains; this account holds one.
 - Do not ask Miles for the Resend key: it is in the studio folder's `.env`.
+
+Shipped: slice 2, in one part, committed and not published. One review, no findings; eight notes were fixed in the one fix pass, the rest are the backlog item "Email code review notes left unfixed". Decided in the build: the service is given its key as `codeKey`, and `server/api.ts` passes the gate's secret; the `emails` entry is claimed before the profile is written and it alone decides who gets a code, so an entry whose holder is revoked, gone or on another address is taken by the next person, and saving the same address again mends a person whose entry was lost; wrong tries are counted per code, in the field `<person id>:<the code's end time>`, so a new code starts at zero with nothing to reset; the 5 an hour count by clock hour; sign out everywhere and a revoke end the live code, and a revoke frees the address; an address is at most 254 characters, of the shape a browser's email field takes, and setting one on a revoked person is refused; `people.email` with no `email` field is 422, and `null` or empty clears; the CLI clears with `people email <id> --clear`; a person's own row offers Add email or Change email and nothing else; a refused address is shown as the server's sentence. The real run was the sample project, by the CLI and the API; the People tab was opened by the builder, not by the orchestrator. Not built, since they are for speed only: one combined read for the address and the person, removing only the last hour's count.
+
+For slice 3a:
+- `askCode` and `useCode` have no caller yet; `askCode` answers `{ person, code }` or `null` and throws only when the service has no `codeKey`.
+- Every service the gate builds must be given `codeKey`, the gate's secret, as `server/api.ts` does.
+- The claim record of the second press is not built: `core/review/store.ts` has no `claims` key yet.
+- The service suite now runs on the fake Upstash too (`server/stores/service.upstash.test.ts`).
+
+For slice 3b:
+- `people.add` already takes `email` and refuses a taken or malformed one with 422 before any person is written.
+- The add form in `People.tsx` has the email field and ignores a second submit while one is in flight: the confirm step goes there.
+
+For slice 4:
+- The People tab's lines (E14) go beside the email field in `shell/review/People.tsx`, which the studio hub reuses.
 
 Sizes, to be checked at step 0 of each part: 2 about 1,200 changed lines, 3a about 1,600, 3b about 800, 3c about 600, 4 about 2,000. A part over 3,000 is cut again first.
 
