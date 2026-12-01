@@ -197,11 +197,13 @@ For slice 3b:
 - Record every invite's answer with the service's `recordMail(answer)`, as the gate does for a code.
 - The fake is `server/mailers/fake.ts` (`fakeMailer`), which keeps what it was sent.
 - `server/api.ts` is not given a mailer yet: the gate alone builds one.
+- The 3c design is on main before this slice (`a23a401`), so the invite mail matches its pages' words: the link's page is titled "Sign in as <name>" and says "Next time, sign in with your email."
 
 For slice 3c:
 - The pages are in `server/gate.ts`; every state opens at `/_gate/?page=` in `pnpm dev`.
 - A page with a code form must keep `referrer-policy: same-origin`, and each help line must stay one line at 390.
 - A dead code still shows Sign in as the main button, and the mail is white in a dark mail client: both are left for the design.
+- The design is on main (`a23a401`), not yet reviewed: no card, the studio's name (the mailer's, else the site's) over the title, the email form first on the sign-in page, and a dead code shows only Send another. The mail in a dark mail client was not touched. The invite's page still names the person's team.
 
 For slice 4:
 - The site reads `RESEND_API_KEY` and `MAIL_FROM` through `chooseMailer`; the studio's name in a mail is the name part of `MAIL_FROM`.
