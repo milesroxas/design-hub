@@ -8,6 +8,8 @@ import { LOCAL_CLIENT, type Scope } from './model.ts';
 
 /** A comment's or a control's prototype: any kebab-case name, so reading one that is reserved finds nothing, as before. */
 const isKebab = (v: unknown): v is string => typeof v === 'string' && SLUG.test(v);
+/** A minute's number in a key: a whole count, never anything that could hold a `:`. */
+const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
 
 export interface KV {
   hget(key: string, field: string): Promise<string | null>;
@@ -49,8 +51,14 @@ const PREFIX = 'hub4:';
  * this database serves (its studio.json `id`), set once by `studio create`
  * and checked by every command before it acts (server/mark.ts). No other
  * key names a studio, so two studios on one database would be one studio.
+ * `mail`, two fields, `okAt` and `failedAt`: when a mail the studio sends was
+ * last taken and last not, set after every send by whoever sent it.
+ * `hits:<minute>` (minutes since the epoch): the gate's cap per network
+ * address, `<kind>:<HMAC of the address>` to the requests counted that
+ * minute, raised by HINCRBY, so the count is the cap; the key of two minutes
+ * before goes on the next count.
  */
-type StudioName = 'people' | 'revoked' | 'epochs' | 'links' | 'settings' | 'mark' | 'proof';
+type StudioName = 'people' | 'revoked' | 'epochs' | 'links' | 'settings' | 'mark' | 'proof' | 'mail';
 
 /**
  * The studio's clients, outside every scope: `clients`, a client's slug to
@@ -89,9 +97,27 @@ const DIRECTORY: readonly string[] = ['clients', 'hosts', 'claims', 'held'];
  * reset is ever raced; ended codes' fields go when a new code is made. `sends`,
  * `<person id>:<hour>` (hours since the epoch) to the codes made for them
  * that hour, raised by HINCRBY before a code is made, so the count is the
- * limit; their other hours' fields go on their next ask.
+ * limit; their other hours' fields go on their next ask. `asks`,
+ * `<person id>:<minute>` to the asks of that clock minute, raised by HINCRBY:
+ * only the ask that raised it to 1 may make a code, so two at once make one;
+ * their other minutes' fields go on their next ask. `used` (email.md
+ * calls it `claims`, which the studio's directory already names), what a
+ * used link or code was claimed by, for a second press from the same browser:
+ * hex(sha256(token)) of a link, or a code's HMAC, to a Claim, written with
+ * HSETNX, so of two claims at once one holds; and a person's id to their one
+ * Claim's field, so their earlier one goes when they make a new one.
  */
-type ClientName = 'people' | 'revoked' | 'epochs' | 'links' | 'emails' | 'codes' | 'tries' | 'sends';
+type ClientName =
+  | 'people'
+  | 'revoked'
+  | 'epochs'
+  | 'links'
+  | 'emails'
+  | 'codes'
+  | 'tries'
+  | 'sends'
+  | 'asks'
+  | 'used';
 type ClientOnlyName = 'projects' | 'proof' | 'handoffs';
 
 /**
@@ -124,7 +150,7 @@ const PROJECT_NAMES: readonly string[] = [
 ];
 const PER_PROTOTYPE: readonly string[] = ['comments', 'controls'];
 
-function part(ok: (v: unknown) => v is string, v: unknown, what: string): string {
+function part<T extends string | number>(ok: (v: unknown) => v is T, v: unknown, what: string): T {
   // A bad part is a bug in the caller, never input to answer: fail closed before any store call.
   if (!ok(v)) throw new Error(`Not a store key: ${what} is ${JSON.stringify(v)}.`);
   return v;
@@ -142,10 +168,13 @@ const projectPrefix = (scope: Scope) =>
  * no part can hold the `:` that joins them.
  */
 export function keyOf(scope: 'studio', name: StudioName | DirectoryName): string;
+export function keyOf(scope: 'studio', name: 'hits', minute: number): string;
 export function keyOf(scope: 'studio' | Scope, name: ClientName): string;
 export function keyOf(scope: Scope, name: ClientOnlyName | ProjectName): string;
 export function keyOf(scope: Scope, name: PrototypeName, prototype: string): string;
-export function keyOf(scope: 'studio' | Scope, name: string, prototype?: string): string {
+export function keyOf(scope: 'studio' | Scope, name: string, prototype?: string | number): string {
+  if (scope === 'studio' && name === 'hits')
+    return `${PREFIX}studio:hits:${part(isCount, prototype, 'minute')}`;
   if (scope === 'studio') return DIRECTORY.includes(name) ? `${PREFIX}${name}` : `${PREFIX}studio:${name}`;
   if (!PROJECT_NAMES.includes(name)) return `${clientPrefix(scope.client)}${name}`;
   const project = `${projectPrefix(scope)}${name}`;

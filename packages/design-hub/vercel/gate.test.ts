@@ -3,12 +3,15 @@ import { createHash, createHmac } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { afterEach, beforeEach, test } from 'node:test';
 import { type Files, filePath, memoryFiles } from '../core/files.ts';
+import { escapeHtml } from '../core/html.ts';
 import type { Person } from '../core/review/model.ts';
 import { REUSE_SECONDS } from '../core/review/service.ts';
 import { keyOf } from '../core/review/store.ts';
 import { studioReview } from '../server/api.ts';
 import { blobFiles } from '../server/blob.ts';
-import { createGate, type Decision, gatePreview } from '../server/gate.ts';
+import { createGate, type Decision, type From, gatePreview } from '../server/gate.ts';
+import type { Mailer } from '../server/mailer.ts';
+import { type FakeMailer, fakeMailer } from '../server/mailers/fake.ts';
 import { issuePersonToken, readGate } from '../server/session.ts';
 import { testStore } from '../server/stores/backends.ts';
 import { chooseStore } from '../server/stores/index.ts';
@@ -31,6 +34,14 @@ const store = testStore();
 const SECRET = 's'.repeat(32);
 const env: Record<string, string> = { GATE_SECRET: SECRET, ...store.env };
 
+/** The work the gate handed on to run after its responses (a code's mail), for a test to wait for. */
+let later: Promise<void>[] = [];
+const afterResponses = async () => {
+  const work = later;
+  later = [];
+  await Promise.all(work);
+};
+
 /**
  * The gate's decision as a response the tests read: its own Response as it
  * is, and a pass as an empty one with the headers it adds, `x-pass: next`
@@ -38,6 +49,10 @@ const env: Record<string, string> = { GATE_SECRET: SECRET, ...store.env };
  */
 function answer(decision: Decision): Response {
   if (decision instanceof Response) return decision;
+  if ('answer' in decision) {
+    later.push(decision.after);
+    return decision.answer;
+  }
   const headers = new Headers(decision.headers);
   if (decision.pass === 'rewrite') headers.set('x-pass-to', decision.to.href);
   else headers.set('x-pass', 'next');
@@ -71,11 +86,11 @@ const LAUNCH = { client: 'bravo', project: 'launch' };
  * `files` is where a test puts builds; the function reads `served`, which is that store unless given.
  * `siteName` is the gate pages' title, the default unless given.
  */
-function studioSite(served?: Files, siteName?: string) {
+function studioSite(served?: Files, siteName?: string, mail: { mailer?: Mailer | null } = {}) {
   const now = () => new Date(clock);
   const files = memoryFiles();
-  const decide = createGate({ now, ...(siteName ? { siteName } : {}) });
-  const gate = async (request: Request) => answer(await decide(request));
+  const decide = createGate({ now, ...(siteName ? { siteName } : {}), ...mail });
+  const gate = async (request: Request, from: From = {}) => answer(await decide(request, from));
   const fn = filesFunction({ files: served ?? files, now });
   const api = studioReviewFunction(null, now);
   /** A request as the deployment runs it: the gate, then the function it rewrites to, if it does. */
@@ -268,7 +283,11 @@ onAcme('a link shows who it is for on GET, escaped, and uses nothing up', async 
   for (let i = 0; i < 3; i++) {
     const shown = await proxy(page(`/invite/${token}`));
     assert.equal(shown.status, 200);
-    assert.equal(shown.headers.get('set-cookie'), null);
+    // No session, only the second press's `try` cookie (email.md, section 3): random, strict, ten minutes.
+    assert.match(
+      shown.headers.get('set-cookie') ?? '',
+      /^__Host-hub_try=[\w-]{43}; Path=\/; Max-Age=600; HttpOnly; Secure; SameSite=Strict$/,
+    );
     // Same-origin, so Continue's POST carries a real Origin even where Sec-Fetch-Site is missing.
     assert.equal(shown.headers.get('referrer-policy'), 'same-origin');
     const html = await shown.text();
@@ -1371,8 +1390,8 @@ test('studio: the host proof answers only its own ask on its own client’s host
 const STUDIO = 'studio.studio.test';
 
 /** Both clients added (their hosts proven), the studio's own host set, and a Studio person signed in there. */
-async function studioHostSite() {
-  const site = studioSite();
+async function studioHostSite(mail: { mailer?: Mailer | null } = {}) {
+  const site = studioSite(undefined, undefined, mail);
   await twoClients(site);
   const r = review();
   await r.endProof({ client: 'acme' }, root);
@@ -1968,4 +1987,612 @@ test('a client host never reads a client parameter: every people op acts in its 
   // bravo has gained no one but Bee, whom the test itself added.
   assert.deepEqual((await bravos()).sort(), [...bravoBefore, bee.person.id].sort());
   assert.equal((await review().person({ client: 'bravo' }, bee.person.id))?.revokedAt, null);
+});
+
+// ── Email sign-in (email.md, slice 3a): the code at the gate ─────────────────
+
+/** The mailer of the test that is running (`onMail`). */
+let mailer: FakeMailer;
+/** A gate test on acme's host with a mailer: a fresh studio site with both clients. */
+const onMail = (name: string, fn: () => Promise<void>) =>
+  test(name, async () => {
+    later = [];
+    mailer = fakeMailer('Studio & Co');
+    acme = studioSite(undefined, 'Studio <Hub>', { mailer });
+    await twoClients(acme);
+    await fn();
+    await afterResponses();
+  });
+
+/** A same-origin form POST of `fields`, as a gate page's form sends it. */
+const submit = (
+  path: string,
+  fields: Record<string, string>,
+  headers: Record<string, string> = {},
+  host = ACME,
+) =>
+  new Request(`https://${host}${path}`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      'sec-fetch-site': 'same-origin',
+      'sec-fetch-dest': 'document',
+      ...headers,
+    },
+    body: new URLSearchParams(fields).toString(),
+  });
+const askFor = (email: string, extra: Record<string, string> = {}, headers: Record<string, string> = {}) =>
+  submit('/_gate/code', { email, next: '/', ...extra }, headers);
+const tryCode = (
+  email: string,
+  code: string,
+  extra: Record<string, string> = {},
+  headers: Record<string, string> = {},
+) =>
+  submit('/_gate/code/use', { email, code, next: '/', sent: String(clock), tries: '0', ...extra }, headers);
+
+/** The code the last mail carried, as typed: its eight digits. */
+function codeIn(mail = mailer.sent.at(-1)): string {
+  const found = mail?.text.match(/\n(\d{4}) (\d{4})\n/);
+  assert.ok(found, 'a code mail');
+  return `${found[1]}${found[2]}`;
+}
+
+/** A person of acme with an address. */
+const withEmail = async (email = 'rae@acme.example', input: Record<string, unknown> = {}) =>
+  (await review().addPerson(S, root, { name: 'Rae', team: 'Acme', email, ...input })).person;
+
+/** A response with the typed address and the `try` cookie's random value taken out: what must match between addresses. */
+async function shape(r: Response, email: string) {
+  const headers = [...r.headers].map(([k, v]) =>
+    k === 'set-cookie' ? [k, v.replace(/=[\w-]{43};/, '=…;')] : [k, v],
+  );
+  const body = (await r.clone().text())
+    .replaceAll(escapeHtml(email), '…')
+    .replace(/name="sent" value="\d+"/, '');
+  return { status: r.status, headers, body };
+}
+
+onMail(
+  'a client gets back in alone: the form, the code page, the mail after it, then the page they asked for',
+  async () => {
+    const rae = await withEmail();
+    const signedOut = await proxy(page('/rebrand/open-plan/?v=2'));
+    assert.equal(signedOut.status, 401);
+    const html = await signedOut.text();
+    assert.match(html, /data-gate="sign-in"/);
+    assert.match(
+      html,
+      /<form method="post" action="\/_gate\/code"><input type="hidden" name="next" value="\/rebrand\/open-plan\/\?v=2">/,
+    );
+    assert.match(html, /<input id="email" name="email" type="email" autocomplete="email"/);
+    assert.doesNotMatch(html, /autofocus|Acme/);
+    // Today's words stay, word for word, above the form.
+    assert.match(html, /To sign in, open the link the studio sent you\./);
+
+    const asked = await proxy(askFor('  Rae@Acme.example ', { next: '/rebrand/open-plan/?v=2' }));
+    assert.equal(asked.status, 200);
+    const codePage = await asked.text();
+    assert.match(codePage, /data-gate="code"/);
+    assert.match(codePage, /If <strong>Rae@Acme\.example<\/strong> is on the list, a code is on its way\./);
+    assert.match(codePage, /autocomplete="one-time-code"/);
+    assert.match(codePage, /name="next" value="\/rebrand\/open-plan\/\?v=2"/);
+    assert.doesNotMatch(codePage, /autofocus|Acme</);
+    await afterResponses();
+    assert.equal(mailer.sent.length, 1);
+    const [mail] = mailer.sent;
+    assert.equal(mail.to, 'rae@acme.example');
+    assert.match(mail.subject, /^\d{4} \d{4} is your sign-in code for Studio & Co$/);
+    assert.match(mail.key, new RegExp(`^code-${rae.id}-[0-9a-f]{64}$`));
+
+    // Typed with a space, as the mail shows it.
+    const code = codeIn();
+    const used = await proxy(
+      tryCode('rae@acme.example', `${code.slice(0, 4)} ${code.slice(4)}`, {
+        next: '/rebrand/open-plan/?v=2',
+      }),
+    );
+    assert.equal(used.status, 303);
+    assert.equal(used.headers.get('location'), '/rebrand/open-plan/?v=2');
+    assert.match(used.headers.get('set-cookie') ?? '', /^__Host-hub_person=p5\./);
+    assert.ok(passed(await proxy(page('/', { cookie: cookieOf(used) }))));
+    // Used: the same code again, from another browser, is refused.
+    assert.equal((await proxy(tryCode('rae@acme.example', code))).status, 401);
+  },
+);
+
+onAcme('with no mailer: no form, and the code paths answer as any unknown path does', async () => {
+  await withEmail();
+  const signedOut = await proxy(page('/'));
+  await assertSignInPage(signedOut);
+  // A path of the hub no route names, beside each code path, byte for byte, signed out and signed in.
+  const { cookie } = await signIn();
+  for (const path of ['/_gate/code', '/_gate/code/use']) {
+    await sameAnswer(await proxy(form(path)), await proxy(form('/_gate/other')), `POST ${path}`);
+    await sameAnswer(await proxy(page(path)), await proxy(page('/_gate/other')), `GET ${path}`);
+    await sameAnswer(
+      await proxy(form(path, { cookie })),
+      await proxy(form('/_gate/other', { cookie })),
+      path,
+    );
+    await sameAnswer(
+      await proxy(page(path, { cookie })),
+      await proxy(page('/_gate/other', { cookie })),
+      path,
+    );
+  }
+});
+
+test('studio host, no mailer: no form, and the code paths are the plain 404 every unknown path is', async () => {
+  const { site } = await studioHostSite();
+  const signedOut = await site.gate(pageAt(STUDIO, '/'));
+  await assertSignInPage(signedOut);
+  for (const path of ['/_gate/code', '/_gate/code/use'])
+    await sameAnswer(
+      await site.gate(submit(path, { email: 'ed@studio.example' }, {}, STUDIO)),
+      await site.gate(submit('/_gate/nothing', { email: 'ed@studio.example' }, {}, STUDIO)),
+      path,
+    );
+});
+
+onMail('links still work with email on, and a mailer that fails or hangs changes no answer', async () => {
+  await withEmail();
+  const { cookie } = await signIn();
+  assert.ok(passed(await proxy(page('/', { cookie }))));
+  const answers = [];
+  for (const failing of ['sent', 'refused', 'down', 'throw', 'hang'] as const) {
+    mailer.answer = failing;
+    clock += 61_000;
+    answers.push(await shape(await proxy(askFor('rae@acme.example')), 'rae@acme.example'));
+    if (failing !== 'hang') await afterResponses();
+  }
+  for (const a of answers.slice(1)) assert.deepEqual(a, answers[0]);
+  assert.equal(mailer.sent.length, 5);
+  later = [];
+  // The code of the mail that hung still signs in: the provider never decides who gets in.
+  assert.equal((await proxy(tryCode('rae@acme.example', codeIn()))).status, 303);
+});
+
+onMail(
+  'nobody learns who is on the list: every address gets the same page, status and headers, and only the known one mail',
+  async () => {
+    await withEmail('rae@acme.example');
+    const gone = await withEmail('gone@acme.example');
+    await review().revoke(S, root, gone.id);
+    await withEmail('ended@acme.example', { access: '3m' });
+    await review().addPerson({ client: 'bravo' }, root, {
+      name: 'Bo',
+      team: 'Bravo',
+      email: 'bo@bravo.example',
+    });
+    await review().addPerson(S, root, {
+      name: 'Ed',
+      team: 'Studio',
+      kind: 'studio',
+      email: 'ed@studio.example',
+    });
+    clock += 92 * DAY_MS;
+    await withEmail('rae2@acme.example');
+    const addresses = [
+      'rae2@acme.example',
+      'nobody@acme.example',
+      'gone@acme.example',
+      'ended@acme.example',
+      'bo@bravo.example',
+      'ed@studio.example',
+      'not an address',
+    ];
+    const shapes = [];
+    for (const email of addresses) shapes.push(await shape(await proxy(askFor(email)), email));
+    for (const [i, s] of shapes.entries()) assert.deepEqual(s, shapes[0], addresses[i]);
+    await afterResponses();
+    assert.deepEqual(
+      mailer.sent.map((m) => m.to),
+      ['rae2@acme.example'],
+    );
+    // A wrong code reads the same for each of them too.
+    const tried = [];
+    for (const email of addresses) tried.push(await shape(await proxy(tryCode(email, '12345678')), email));
+    for (const [i, s] of tried.entries()) assert.deepEqual(s, tried[0], addresses[i]);
+    assert.equal(tried[0].status, 401);
+  },
+);
+
+onMail('a Studio address on a client’s host gets no mail and no session', async () => {
+  await review().addPerson(S, root, {
+    name: 'Ed',
+    team: 'Studio',
+    kind: 'studio',
+    email: 'ed@studio.example',
+  });
+  assert.equal((await proxy(askFor('ed@studio.example'))).status, 200);
+  await afterResponses();
+  assert.equal(mailer.sent.length, 0);
+  for (let i = 0; i < 3; i++) {
+    const r = await proxy(tryCode('ed@studio.example', '00000000'));
+    assert.equal(r.status, 401);
+    assert.doesNotMatch(r.headers.get('set-cookie') ?? '', /hub_person/);
+  }
+});
+
+test('studio host: a Studio address gets its code there, a Client address gets no mail and no session', async () => {
+  const studioMailer = fakeMailer();
+  const { site } = await studioHostSite({ mailer: studioMailer });
+  const r = review();
+  const ed = await r.addStudioPerson(root, { name: 'Edie', team: 'Studio', email: 'edie@studio.example' });
+  await r.addPerson(S, root, { name: 'Rae', team: 'Acme', email: 'rae@acme.example' });
+  const signedOut = await site.gate(pageAt(STUDIO, '/'));
+  assert.match(await signedOut.text(), /action="\/_gate\/code"/);
+  const client = await site.gate(submit('/_gate/code', { email: 'rae@acme.example', next: '/' }, {}, STUDIO));
+  const studio = await site.gate(
+    submit('/_gate/code', { email: 'edie@studio.example', next: '/' }, {}, STUDIO),
+  );
+  assert.deepEqual(await shape(client, 'rae@acme.example'), await shape(studio, 'edie@studio.example'));
+  await afterResponses();
+  assert.deepEqual(
+    studioMailer.sent.map((m) => m.to),
+    ['edie@studio.example'],
+  );
+  const code = codeIn(studioMailer.sent[0]);
+  const refused = await site.gate(
+    submit('/_gate/code/use', { email: 'rae@acme.example', code, next: '/' }, {}, STUDIO),
+  );
+  assert.equal(refused.status, 401);
+  const used = await site.gate(
+    submit('/_gate/code/use', { email: 'edie@studio.example', code, next: '/' }, {}, STUDIO),
+  );
+  assert.equal(used.status, 303);
+  assert.equal(used.headers.get('location'), '/');
+  const hub = await site.gate(pageAt(STUDIO, '/', { cookie: cookieOf(used) }));
+  assert.equal(new URL(hub.headers.get('x-pass-to') ?? '').pathname, '/studio.html');
+  assert.ok(ed.id);
+  // Its cookie is the studio host's: a client's host does not take it.
+  const elsewhere = await site.gate(pageAt(ACME, '/', { cookie: cookieOf(used) }));
+  assert.equal(elsewhere.status, 401);
+  assert.match(await elsewhere.text(), /data-gate="sign-in"/);
+});
+
+onMail(
+  'a code POST from another origin is refused, sends nothing and uses nothing; other methods are 405',
+  async () => {
+    await withEmail();
+    const elsewhere: Record<string, string>[] = [
+      { 'sec-fetch-site': 'cross-site' },
+      { 'sec-fetch-site': '', origin: 'https://evil.example' },
+    ];
+    for (const headers of elsewhere) {
+      assert.equal((await proxy(askFor('rae@acme.example', {}, headers))).status, 403);
+      assert.equal((await proxy(tryCode('rae@acme.example', '12345678', {}, headers))).status, 403);
+    }
+    await afterResponses();
+    assert.equal(mailer.sent.length, 0);
+    assert.equal((await proxy(page('/_gate/code'))).status, 405);
+    assert.equal(
+      (await proxy(new Request(`${ORIGIN}/_gate/code/use`, { method: 'PUT' }))).headers.get('allow'),
+      'POST',
+    );
+    // The cross-site tries spent nothing: the code that follows signs in.
+    await proxy(askFor('rae@acme.example'));
+    await afterResponses();
+    assert.equal((await proxy(tryCode('rae@acme.example', codeIn()))).status, 303);
+  },
+);
+
+onMail('`next` that leaves the host goes to `/`; a path on the host is kept', async () => {
+  await withEmail();
+  const tries: [string, string][] = [
+    ['https://evil.example/x', '/'],
+    ['//evil.example/x', '/'],
+    ['/\\evil.example/x', '/'],
+    ['/\t/evil.example/x', '/'],
+    ['javascript:alert(1)', '/'],
+    ['rebrand/', '/'],
+    ['', '/'],
+    ['/rebrand/open-plan/?a=1', '/rebrand/open-plan/?a=1'],
+  ];
+  for (const [next, to] of tries) {
+    // Apart enough that no clock hour holds more than five codes.
+    clock += 13 * 60_000;
+    const asked = await (await proxy(askFor('rae@acme.example', { next }))).text();
+    assert.match(asked, new RegExp(`name="next" value="${escapeHtml(to).replace(/[?.]/g, '\\$&')}"`), next);
+    await afterResponses();
+    const used = await proxy(tryCode('rae@acme.example', codeIn(), { next }));
+    assert.equal(used.status, 303, next);
+    assert.equal(used.headers.get('location'), to, next);
+  }
+});
+
+onMail(
+  'a wrong code says so under its field; past five tries or ten minutes the page says to send another',
+  async () => {
+    await withEmail();
+    await proxy(askFor('rae@acme.example'));
+    await afterResponses();
+    const sent = String(clock);
+    let tries = 0;
+    for (let i = 1; i <= 5; i++) {
+      const r = await proxy(tryCode('rae@acme.example', '00000000', { sent, tries: String(tries) }));
+      assert.equal(r.status, 401);
+      const html = await r.text();
+      assert.match(html, /aria-invalid="true"/);
+      tries = Number(html.match(/name="tries" value="(\d+)"/)?.[1]);
+      assert.equal(tries, i);
+      assert.match(html, i < 5 ? /That code did not work\./ : /Too many tries on that code\. Send another\./);
+    }
+    // Dead: the right code too.
+    assert.equal((await proxy(tryCode('rae@acme.example', codeIn(), { sent, tries: '5' }))).status, 401);
+    // A new code; ten minutes on it is dead, and the page says so.
+    clock += 61_000;
+    await proxy(askFor('rae@acme.example'));
+    await afterResponses();
+    const fresh = codeIn();
+    const asked = String(clock);
+    clock += 10 * 60_000;
+    const late = await proxy(tryCode('rae@acme.example', fresh, { sent: asked }));
+    assert.equal(late.status, 401);
+    assert.match(await late.text(), /That code has expired\. Send another\./);
+  },
+);
+
+onMail('a code send that fails is recorded for the studio, and the next that is sent clears it', async () => {
+  await withEmail();
+  assert.deepEqual(await review().mailRecord(), { okAt: null, failedAt: null });
+  mailer.answer = 'refused';
+  await proxy(askFor('rae@acme.example'));
+  await afterResponses();
+  const failed = await review().mailRecord();
+  assert.equal(failed.okAt, null);
+  assert.ok(failed.failedAt);
+  clock += 61_000;
+  mailer.answer = 'sent';
+  await proxy(askFor('rae@acme.example'));
+  await afterResponses();
+  const ok = await review().mailRecord();
+  assert.equal(ok.failedAt, failed.failedAt);
+  assert.ok(ok.okAt && ok.okAt > (ok.failedAt ?? ''));
+  // An unknown address sends nothing, so it records nothing.
+  clock += 61_000;
+  mailer.answer = 'down';
+  await proxy(askFor('nobody@acme.example'));
+  await afterResponses();
+  assert.deepEqual(await review().mailRecord(), ok);
+});
+
+/** The `try` cookie a gate page set, as a request sends it back. */
+const tryOf = (r: Response) => {
+  const value = (r.headers.get('set-cookie') ?? '').match(/__Host-hub_try=[\w-]{43}/)?.[0];
+  assert.ok(value, 'a try cookie');
+  return value;
+};
+
+onAcme(
+  'the second press: Continue pressed again by the same browser signs it in; another browser, or a minute on, is refused',
+  async () => {
+    const { token } = await review().addPerson(S, root, { name: 'Rae', team: 'Acme' });
+    const mine = tryOf(await proxy(page(`/invite/${token}`)));
+    const theirs = tryOf(await proxy(page(`/invite/${token}`)));
+    // Both in flight at once, from one browser: both sign it in.
+    const both = await Promise.all([
+      proxy(form(`/invite/${token}`, { cookie: mine })),
+      proxy(form(`/invite/${token}`, { cookie: mine })),
+    ]);
+    assert.deepEqual(
+      both.map((r) => r.status),
+      [303, 303],
+    );
+    for (const r of both) assert.match(r.headers.get('set-cookie') ?? '', /^__Host-hub_person=p5\./);
+    // Its answer dropped, pressed again: signed in again.
+    assert.equal((await proxy(form(`/invite/${token}`, { cookie: mine }))).status, 303);
+    // Another browser, or none, is told it is used.
+    for (const cookie of [theirs, '']) {
+      const r = await proxy(form(`/invite/${token}`, { cookie }));
+      assert.equal(r.status, 404);
+      assert.equal(r.headers.get('set-cookie'), null);
+    }
+    clock += 60_000;
+    assert.equal((await proxy(form(`/invite/${token}`, { cookie: mine }))).status, 404);
+  },
+);
+
+onAcme('the second press: of two browsers pressing Continue at once, one signs in', async () => {
+  const { token } = await review().addPerson(S, root, { name: 'Rae', team: 'Acme' });
+  const a = tryOf(await proxy(page(`/invite/${token}`)));
+  const b = tryOf(await proxy(page(`/invite/${token}`)));
+  const both = await Promise.all([
+    proxy(form(`/invite/${token}`, { cookie: a })),
+    proxy(form(`/invite/${token}`, { cookie: b })),
+  ]);
+  assert.deepEqual(both.map((r) => r.status).sort(), [303, 404]);
+});
+
+onAcme('the second press holds only while the person may still sign in', async () => {
+  const { person, token } = await review().addPerson(S, root, { name: 'Rae', team: 'Acme' });
+  const mine = tryOf(await proxy(page(`/invite/${token}`)));
+  assert.equal((await proxy(form(`/invite/${token}`, { cookie: mine }))).status, 303);
+  await review().signOutEverywhere(S, root, person.id);
+  assert.equal((await proxy(form(`/invite/${token}`, { cookie: mine }))).status, 404);
+});
+
+onMail(
+  'the second press: a right code pressed again by the same browser signs it in; another browser, or a minute on, is refused',
+  async () => {
+    await withEmail();
+    const mine = tryOf(await proxy(askFor('rae@acme.example')));
+    await afterResponses();
+    const code = codeIn();
+    const both = await Promise.all([
+      proxy(tryCode('rae@acme.example', code, {}, { cookie: mine })),
+      proxy(tryCode('rae@acme.example', code, {}, { cookie: mine })),
+    ]);
+    assert.deepEqual(
+      both.map((r) => r.status),
+      [303, 303],
+    );
+    assert.equal((await proxy(tryCode('rae@acme.example', code, {}, { cookie: mine }))).status, 303);
+    // Another browser, on its own code page.
+    const theirs = tryOf(await proxy(askFor('rae@acme.example')));
+    for (const cookie of [theirs, '']) {
+      const r = await proxy(tryCode('rae@acme.example', code, {}, { cookie }));
+      assert.equal(r.status, 401);
+      assert.doesNotMatch(r.headers.get('set-cookie') ?? '', /hub_person/);
+    }
+    clock += 60_000;
+    assert.equal((await proxy(tryCode('rae@acme.example', code, {}, { cookie: mine }))).status, 401);
+  },
+);
+
+onMail('the second press: of two browsers with the right code at once, one signs in', async () => {
+  await withEmail();
+  const a = tryOf(await proxy(askFor('rae@acme.example')));
+  await afterResponses();
+  const b = tryOf(await proxy(askFor('rae@acme.example')));
+  const both = await Promise.all([
+    proxy(tryCode('rae@acme.example', codeIn(), {}, { cookie: a })),
+    proxy(tryCode('rae@acme.example', codeIn(), {}, { cookie: b })),
+  ]);
+  assert.deepEqual(both.map((r) => r.status).sort(), [303, 401]);
+});
+
+const from = (address: string) => ({ address });
+
+onMail(
+  'the cap: the 11th sign-in POST in a minute from one address is 429 whatever was typed; another address and the next minute pass',
+  async () => {
+    await withEmail();
+    clock = Math.floor(clock / 60_000) * 60_000 + 5_000;
+    const one = from('203.0.113.7');
+    const { token } = await review().addPerson(S, root, { name: 'Oz', team: 'Acme' });
+    const sends = [
+      () => askFor('rae@acme.example'),
+      () => tryCode('nobody@acme.example', '12345678'),
+      () => form(`/invite/${'x'.repeat(43)}`),
+    ];
+    for (let i = 0; i < 10; i++)
+      assert.notEqual((await acme.gate(sends[i % 3](), one)).status, 429, String(i));
+    const over = [
+      await acme.gate(askFor('rae@acme.example'), one),
+      await acme.gate(askFor('nobody@acme.example'), one),
+      await acme.gate(tryCode('rae@acme.example', '12345678'), one),
+      await acme.gate(form(`/invite/${token}`), one),
+    ];
+    for (const r of over) {
+      assert.equal(r.status, 429);
+      assert.equal(r.headers.get('retry-after'), '55');
+      assert.equal(r.headers.get('set-cookie'), null);
+    }
+    const [known, unknown] = over;
+    await sameAnswer(known, unknown, 'known and unknown');
+    assert.match(await known.text(), /data-gate="slow"/);
+    // Counted before anyone was looked up: the link over the cap was not used.
+    assert.equal((await acme.gate(form(`/invite/${token}`), from('198.51.100.1'))).status, 303);
+    clock += 60_000;
+    assert.equal((await acme.gate(askFor('nobody@acme.example'), one)).status, 200);
+    // No address from the host: not counted.
+    for (let i = 0; i < 12; i++) assert.equal((await proxy(askFor('nobody@acme.example'))).status, 200);
+  },
+);
+
+onAcme(
+  'the cap: 20 views of a link from one address are not slowed, the 61st is; with no mailer too',
+  async () => {
+    const { token } = await review().addPerson(S, root, { name: 'Rae', team: 'Acme' });
+    clock = Math.floor(clock / 60_000) * 60_000;
+    const one = from('2001:db8::1');
+    for (let i = 0; i < 60; i++)
+      assert.equal((await acme.gate(page(`/invite/${token}`), one)).status, 200, String(i));
+    const r = await acme.gate(page(`/invite/${token}`), one);
+    assert.equal(r.status, 429);
+    assert.equal(r.headers.get('retry-after'), '60');
+    assert.match(r.headers.get('content-security-policy') ?? '', /script-src 'none'/);
+    // Plain text for anything but a page.
+    const bareOver = await acme.gate(new Request(`${ORIGIN}/invite/${token}`), one);
+    assert.equal(bareOver.status, 429);
+    assert.match(await bareOver.text(), /^Too many tries from this network/);
+    // Views and POSTs count apart: Continue still works from the same address.
+    assert.equal((await acme.gate(form(`/invite/${token}`), one)).status, 303);
+  },
+);
+
+test('the cap holds on the studio’s host, and a store that fails while counting is 503', async () => {
+  const one = from('192.0.2.9');
+  const { site } = await studioHostSite();
+  clock = Math.floor(clock / 60_000) * 60_000;
+  const link = (n: number) => submit(`/invite/${String(n).padStart(43, 'y')}`, {}, {}, STUDIO);
+  for (let i = 0; i < 10; i++) assert.equal((await site.gate(link(i), one)).status, 404);
+  assert.equal((await site.gate(link(11), one)).status, 429);
+  store.down();
+  assert.equal((await site.gate(pageAt(ACME, `/invite/${'z'.repeat(43)}`), one)).status, 503);
+  store.up();
+});
+
+test('the dev preview renders each email page and state with the same policy', async () => {
+  const pages: [string, RegExp][] = [
+    ['email', /data-gate="sign-in"[\s\S]*action="\/_gate\/code"/],
+    ['code', /data-gate="code"[\s\S]*The 8 digits from the email\./],
+    ['code-wrong', /That code did not work\./],
+    ['code-expired', /That code has expired\./],
+    ['code-tries', /Too many tries on that code\./],
+    ['code-long', /rae\.chen-montgomery/],
+    ['slow', /data-gate="slow"[\s\S]*Too many tries from this network\./],
+  ];
+  for (const [name, shown] of pages) {
+    const preview = await gatePreview(name);
+    assert.match(preview.html, shown, name);
+    assert.match(preview.csp, /script-src 'none'/, name);
+    assert.doesNotMatch(preview.html, /<script|autofocus/, name);
+  }
+});
+
+onMail(
+  'a page holding a code form sends a same-origin referrer, so Safari 14 to 16.3 posts a real Origin, not null',
+  async () => {
+    await withEmail();
+    const signedOut = await proxy(page('/'));
+    assert.match(await signedOut.clone().text(), /action="\/_gate\/code"/);
+    assert.equal(signedOut.headers.get('referrer-policy'), 'same-origin');
+    const asked = await proxy(askFor('rae@acme.example'));
+    assert.equal(asked.headers.get('referrer-policy'), 'same-origin');
+    const wrong = await proxy(tryCode('rae@acme.example', '00000000'));
+    assert.equal(wrong.status, 401);
+    assert.equal(wrong.headers.get('referrer-policy'), 'same-origin');
+    // What such a Safari then posts: its real Origin and no Sec-Fetch-Site. Send code, Send another and Sign in all pass.
+    const safari = { 'sec-fetch-site': '', origin: ORIGIN };
+    clock += 61_000;
+    assert.equal((await proxy(askFor('rae@acme.example', {}, safari))).status, 200);
+    await afterResponses();
+    assert.equal((await proxy(tryCode('rae@acme.example', codeIn(), {}, safari))).status, 303);
+    // The cap's page holds no form: it keeps no-referrer.
+    const one = from('203.0.113.50');
+    for (let i = 0; i < 10; i++) await acme.gate(askFor('nobody@acme.example'), one);
+    assert.equal(
+      (await acme.gate(askFor('nobody@acme.example'), one)).headers.get('referrer-policy'),
+      'no-referrer',
+    );
+  },
+);
+
+onMail('`next` whose path a URL parser turns into `//host` goes to `/`', async () => {
+  await withEmail();
+  for (const next of [
+    '/.//evil.example/x',
+    '/%2e//evil.example/x',
+    '/x/..//evil.example/x',
+    '/..//evil.example',
+    '/./\\evil.example',
+  ]) {
+    clock += 13 * 60_000;
+    const asked = await (await proxy(askFor('rae@acme.example', { next }))).text();
+    assert.match(asked, /name="next" value="\/"/, next);
+    await afterResponses();
+    const used = await proxy(tryCode('rae@acme.example', codeIn(), { next }));
+    assert.equal(used.status, 303, next);
+    assert.equal(used.headers.get('location'), '/', next);
+  }
+});
+
+test('the help on the code page and the email field’s hint are short enough for one line at 320', async () => {
+  const code = (await gatePreview('code')).html;
+  assert.match(code, /<p class="help">Check spam, then ask the studio\.<\/p>/);
+  const email = (await gatePreview('email')).html;
+  assert.match(email, /<p class="hint" id="email-hint">Get a code by email to sign in\.<\/p>/);
 });

@@ -21,11 +21,24 @@
 // 503, never a sign out. A Client asking for a prototype that is not
 // client-facing, its page or any file built from it under
 // /<project>/_p/<slug>/, gets 404. Without a session a page gets the sign-in
-// page (401), which says what to do and has no form, and anything else a
-// plain-text 401. Without GATE_SECRET or the store the gate fails closed (503).
-import { base64, sha256 } from '../core/bytes.ts';
+// page (401), which says what to do, and anything else a plain-text 401.
+// Without GATE_SECRET or the store the gate fails closed (503).
+//
+// With a mailer (server/mailer.ts: the studio set a mail key and a sender),
+// there is a second way in, on both kinds of host (email.md): the sign-in
+// page has an email field, `POST /_gate/code` asks for a code and always
+// answers the code page, whatever the address (the mail goes after the
+// response), and `POST /_gate/code/use` signs in with it. Without one there
+// is no form, and both paths are what any other path is. A link's page and
+// the code page set a `try` cookie, so a second press of Continue or of a
+// right code signs the same browser in again (the service's claim), and
+// every sign-in POST and link view counts against a cap per network address,
+// when the host's adapter gives one.
+import { base64, base64url, sha256 } from '../core/bytes.ts';
 import { escapeHtml } from '../core/html.ts';
 import {
+  CODE_ASK,
+  CODE_USE,
   GATE_FONT,
   handoffPath,
   hostName,
@@ -38,15 +51,17 @@ import {
 } from '../core/prototype.ts';
 import {
   type Client,
+  CODE,
   type Person,
   type PersonKind,
   type Project,
   type Scope,
   STUDIO_SITE,
 } from '../core/review/model.ts';
-import { type HostScope, type Review, ReviewError } from '../core/review/service.ts';
+import { type CapKind, type HostScope, type Review, ReviewError } from '../core/review/service.ts';
 import { studioReview } from './api.ts';
 import { type HostLookup, hostCache, hostOf } from './hosts.ts';
+import { chooseMailer, codeMail, type Mailer } from './mailer.ts';
 import {
   clearedCookie,
   type Gate,
@@ -74,8 +89,16 @@ export const DEFAULT_SITE_NAME = 'Prototypes';
  */
 export type Decision =
   | Response
+  | Later
   | { pass: 'next'; headers?: Record<string, string> }
   | { pass: 'rewrite'; to: URL; headers: Record<string, string> };
+
+/**
+ * A Response with work to finish after it is sent (a code's mail): the
+ * adapter answers at once and keeps the work running (on Vercel, waitUntil).
+ * The work never rejects, and the answer never waits for it (E7).
+ */
+export type Later = { answer: Response; after: Promise<void> };
 
 // What the gate pages load before sign-in: the hub's face (the Vite plugin
 // emits it at this fixed path, at the host root) and the favicon. Nothing else.
@@ -88,8 +111,8 @@ export { GATE_FONT };
 // font, preloaded so the first paint is already in it.
 const CSS = `
 @font-face{font-family:Geist;src:url(${GATE_FONT}) format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
-:root{color-scheme:light;--bg:oklch(.985 0 0);--surface:oklch(1 0 0);--ink:oklch(.205 0 0);--ink-3:oklch(.46 0 0);--brand:oklch(.205 0 0);--brand-hover:oklch(.3 0 0);--on-brand:oklch(.985 0 0);--ring:0 0 0 2px oklch(1 0 0),0 0 0 4px oklch(.556 0 0);--shadow:0 1px 2px 0 oklch(0 0 0/.05);--raised:0 0 0 1px oklch(0 0 0/.06),0 1px 2px oklch(0 0 0/.05),0 12px 24px -8px oklch(0 0 0/.1);--ease-out:cubic-bezier(.23,1,.32,1);--ease-press:cubic-bezier(.33,1,.68,1);--ease-hover:cubic-bezier(.25,.46,.45,.94)}
-@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:oklch(.145 0 0);--surface:oklch(.175 0 0);--ink:oklch(.985 0 0);--ink-3:oklch(.72 0 0);--brand:oklch(.985 0 0);--brand-hover:oklch(.87 0 0);--on-brand:oklch(.205 0 0);--ring:0 0 0 2px oklch(.175 0 0),0 0 0 4px oklch(.708 0 0);--shadow:0 0 #0000;--raised:0 0 0 1px oklch(1 0 0/.09)}}
+:root{color-scheme:light;--bg:oklch(.985 0 0);--surface:oklch(1 0 0);--ink:oklch(.205 0 0);--ink-3:oklch(.46 0 0);--brand:oklch(.205 0 0);--brand-hover:oklch(.3 0 0);--on-brand:oklch(.985 0 0);--ring:0 0 0 2px oklch(1 0 0),0 0 0 4px oklch(.556 0 0);--shadow:0 1px 2px 0 oklch(0 0 0/.05);--raised:0 0 0 1px oklch(0 0 0/.06),0 1px 2px oklch(0 0 0/.05),0 12px 24px -8px oklch(0 0 0/.1);--line:oklch(.87 0 0);--line-strong:oklch(.556 0 0);--danger:oklch(.505 .213 27.518);--ease-out:cubic-bezier(.23,1,.32,1);--ease-press:cubic-bezier(.33,1,.68,1);--ease-hover:cubic-bezier(.25,.46,.45,.94)}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:oklch(.145 0 0);--surface:oklch(.175 0 0);--ink:oklch(.985 0 0);--ink-3:oklch(.72 0 0);--brand:oklch(.985 0 0);--brand-hover:oklch(.87 0 0);--on-brand:oklch(.205 0 0);--ring:0 0 0 2px oklch(.175 0 0),0 0 0 4px oklch(.708 0 0);--shadow:0 0 #0000;--raised:0 0 0 1px oklch(1 0 0/.09);--line:oklch(.32 0 0);--line-strong:oklch(.708 0 0);--danger:oklch(.704 .191 22.216)}}
 *{box-sizing:border-box}
 html{height:100%;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
 body{margin:0;min-height:100%;display:grid;place-items:center;padding:max(24px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:var(--bg);color:var(--ink);font:14px/20px Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;font-optical-sizing:auto;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility}
@@ -98,18 +121,32 @@ body{margin:0;min-height:100%;display:grid;place-items:center;padding:max(24px,e
 h1{margin:0 0 4px;font-size:20px;line-height:28px;font-weight:600;letter-spacing:-.02em;text-wrap:balance}
 p{margin:0;color:var(--ink-3);text-wrap:pretty}
 p+p{margin-top:8px}
-strong{font-weight:500;color:var(--ink)}
+strong{font-weight:500;color:var(--ink);overflow-wrap:anywhere}
 form{margin:0}
+.field{margin-top:24px}
+label{display:block;font-weight:500}
+input{display:block;width:100%;height:44px;margin:8px 0 0;padding:0 12px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);font:inherit;outline:2px solid transparent;outline-offset:2px;touch-action:manipulation;transition:border-color 120ms var(--ease-hover)}
+input:focus-visible{border-color:var(--line-strong)}
+input[aria-invalid=true]{border-color:var(--danger)}
+input[inputmode=numeric]{font-variant-numeric:tabular-nums}
+.hint{margin-top:8px}
+.hint[data-error]{color:var(--danger)}
+.help{margin-top:24px}
 .go{display:block;width:100%;height:44px;margin-top:24px;padding:0;border:0;border-radius:6px;background:var(--brand);color:var(--on-brand);font:inherit;font-weight:500;line-height:44px;text-align:center;text-decoration:none;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none;box-shadow:var(--shadow);transition:background-color 120ms var(--ease-hover),transform 160ms var(--ease-press)}
 .go:focus-visible{outline:2px solid transparent;outline-offset:2px;box-shadow:var(--ring)}
 .go:active{transform:scale(.97)}
-@media(hover:hover) and (pointer:fine){.go:hover{background:var(--brand-hover)}}
+.alt{margin-top:8px;background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
+.alt:focus-visible{box-shadow:inset 0 0 0 1px var(--line),var(--ring)}
+@media(hover:hover) and (pointer:fine){.go:hover{background:var(--brand-hover)}.alt:hover{background:var(--bg)}}
+@media(pointer:coarse){input{font-size:16px}}
+@media(prefers-contrast:more){input:focus-visible{box-shadow:var(--ring)}}
 @media(max-width:400px){.gate{padding:24px}}
 @media(prefers-reduced-motion:reduce){.gate{transition:opacity 240ms var(--ease-out)}@starting-style{.gate{transform:none}}.go:active{transform:none}}
+@media(forced-colors:active){input:focus-visible{outline-color:Highlight}}
 `;
 
 /** Which gate page this is, on its main element, so `design-hub share` can tell the sign-in page from anything else. */
-type GatePage = 'sign-in' | 'link' | 'used' | 'stopped';
+type GatePage = 'sign-in' | 'link' | 'used' | 'stopped' | 'code' | 'slow';
 
 function shell(siteName: string, page: GatePage, body: string): string {
   return `<!doctype html>
@@ -134,13 +171,68 @@ ${body}
 `;
 }
 
-const signInPage = (siteName: string) =>
+const hidden = (fields: Record<string, string | number>) =>
+  Object.entries(fields)
+    .map(([name, value]) => `<input type="hidden" name="${name}" value="${escapeHtml(String(value))}">`)
+    .join('');
+
+/** With a mailer, the sign-in page asks for an address: `next` is the path the person asked for. */
+const emailForm = (next: string) => `<form method="post" action="${CODE_ASK}">${hidden({ next })}
+<div class="field"><label for="email">Email</label>
+<input id="email" name="email" type="email" autocomplete="email" spellcheck="false" maxlength="254" required aria-describedby="email-hint">
+<p class="hint" id="email-hint">Get a code by email to sign in.</p></div>
+<button class="go" type="submit">Send code</button></form>`;
+
+/** The sign-in page; `next` (a path on this host) adds the email form, given only when the studio has a mailer. */
+const signInPage = (siteName: string, next: string | null = null) =>
   shell(
     siteName,
     'sign-in',
     `<p>To sign in, open the link the studio sent you. Each link signs in one device, then stops working.</p>
-<p>For another device, or if your link has stopped working, ask the studio for a new one.</p>`,
+<p>For another device, or if your link has stopped working, ask the studio for a new one.</p>${next === null ? '' : `\n${emailForm(next)}`}`,
   );
+
+/** What the code page says under its field: nothing wrong yet, a wrong code, or a code that is dead. */
+type CodeProblem = null | 'wrong' | 'expired' | 'tries';
+const CODE_HINTS: Record<Exclude<CodeProblem, null>, string> = {
+  wrong: 'That code did not work.',
+  expired: 'That code has expired. Send another.',
+  tries: 'Too many tries on that code. Send another.',
+};
+const CODE_HINT = `The ${CODE.digits} digits from the email.`;
+const CODE_SENT = 'If that address is on the list, a code is on its way.';
+
+/**
+ * Where a code page is in its tries, carried by the page itself: the
+ * address, where to go after, when the code was asked for, and the wrong
+ * tries so far. Only the words depend on `sent` and `tries`, never who signs
+ * in: the service counts the tries that count.
+ */
+type CodeState = { email: string; next: string; sent: number; tries: number; problem: CodeProblem };
+
+const codePage = (siteName: string, { email, next, sent, tries, problem }: CodeState) => {
+  const who = email ? `<strong>${escapeHtml(email)}</strong>` : 'that address';
+  const invalid = problem ? ' aria-invalid="true"' : '';
+  const hint = problem
+    ? `<p class="hint" id="code-hint" data-error>${CODE_HINTS[problem]}</p>`
+    : `<p class="hint" id="code-hint">${CODE_HINT}</p>`;
+  return shell(
+    siteName,
+    'code',
+    `<p>If ${who} is on the list, a code is on its way.</p>
+<form method="post" action="${CODE_USE}">${hidden({ email, next, sent, tries })}
+<div class="field"><label for="code">Code</label>
+<input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" spellcheck="false" maxlength="12" required aria-describedby="code-hint"${invalid}>
+${hint}</div>
+<button class="go" type="submit">Sign in</button></form>
+<form method="post" action="${CODE_ASK}">${hidden({ email, next })}<button class="go alt" type="submit">Send another</button></form>
+<p class="help">Check spam, then ask the studio.</p>`,
+  );
+};
+
+const SLOW = 'Too many tries from this network. Wait a minute, then try again.';
+/** The cap's answer, the same whatever was typed. */
+const slowPage = (siteName: string) => shell(siteName, 'slow', `<p>${SLOW}</p>`);
 
 // A GET shows who the link is for and a POST signs them in, so a mail
 // scanner that opens every link never uses it up.
@@ -176,20 +268,34 @@ const SIGNED_OUT = 'Sign in with the link the studio sent you.';
 const USED = 'This link has been used, has expired or was removed.';
 const OPEN_IN_BROWSER = 'Open this link in a browser to sign in.';
 
-const PREVIEWS: Record<GatePage, (siteName: string) => string> = {
-  'sign-in': signInPage,
+const SAMPLE = { email: 'rae@acme.example', next: '/', sent: 0, tries: 0 };
+const LONG_EMAIL = 'rae.chen-montgomery.design-review@product-studio.acme-international.example';
+const sampleCode = (siteName: string, problem: CodeProblem, email = SAMPLE.email) =>
+  codePage(siteName, { ...SAMPLE, email, problem });
+
+const PREVIEWS: Record<string, (siteName: string) => string> = {
+  'sign-in': (siteName) => signInPage(siteName),
+  email: (siteName) => signInPage(siteName, '/'),
   link: (siteName) => linkPage(siteName, { name: 'Rae Chen', team: 'Acme' }),
   used: (siteName) => usedPage(siteName),
   stopped: (siteName) => stoppedPage(siteName, NOT_OPENED),
+  code: (siteName) => sampleCode(siteName, null),
+  'code-wrong': (siteName) => sampleCode(siteName, 'wrong'),
+  'code-expired': (siteName) => sampleCode(siteName, 'expired'),
+  'code-tries': (siteName) => sampleCode(siteName, 'tries'),
+  'code-long': (siteName) => sampleCode(siteName, 'wrong', LONG_EMAIL),
+  slow: slowPage,
 };
 
-// `design-hub dev` has no gate; the Vite plugin serves this at /_gate/ (?page=link or ?page=used) so the pages can be reviewed.
+// `design-hub dev` has no gate; the Vite plugin serves this at /_gate/ so the pages can be reviewed:
+// ?page=link, used, stopped, email (sign-in with the email form), code, code-wrong, code-expired,
+// code-tries, code-long (a long address) and slow (the cap's 429).
 export async function gatePreview(
   page: string | null,
   siteName = DEFAULT_SITE_NAME,
 ): Promise<{ html: string; csp: string }> {
   // hasOwn, so ?page=__proto__ or toString never reaches Object.prototype.
-  const render = page !== null && Object.hasOwn(PREVIEWS, page) ? PREVIEWS[page as GatePage] : signInPage;
+  const render = page !== null && Object.hasOwn(PREVIEWS, page) ? PREVIEWS[page] : PREVIEWS['sign-in'];
   return { html: render(siteName), csp: await csp() };
 }
 
@@ -262,8 +368,75 @@ const NOT_FOUND = 'Not found.';
 export const storeDown = (request: Request) => plain(request, 503, STORE_DOWN, { retryAfter: 30 });
 const STORE_DOWN = 'The review store did not answer. Try again in a minute.';
 
-/** One request at one moment: `at` is the gate's clock, so freshness is tested without waiting. */
-export type Ctx = { siteName: string; request: Request; at: Date };
+/**
+ * One request at one moment: `at` is the gate's clock, so freshness is tested
+ * without waiting. `mailer`: the studio's, or none (no email sign-in).
+ * `address`: the network address the host's adapter gives, never a header
+ * the gate reads itself; none is not counted against the cap.
+ */
+export type Ctx = {
+  siteName: string;
+  request: Request;
+  at: Date;
+  mailer?: Mailer | null;
+  address?: string | null;
+};
+
+/** The page a person who is signed out sees: with a mailer, the email form, sending them back to `request`'s path. */
+const signInFor = ({ siteName, request, mailer }: Ctx) => {
+  const url = new URL(request.url);
+  return signInPage(siteName, mailer ? safeNext(`${url.pathname}${url.search}`) : null);
+};
+
+/**
+ * A page holding a form that POSTs here sends a same-origin referrer, as the
+ * link page does, so the POST carries a real Origin (Safari 14 to 16.3 sends
+ * no Sec-Fetch-Site, and `Origin: null` under no-referrer). Without a mailer
+ * the sign-in page holds no form and keeps no-referrer.
+ */
+const FORM_PAGE = { referrer: 'same-origin' } as const;
+const signInExtra = (ctx: Ctx) => (ctx.mailer ? FORM_PAGE : {});
+
+/**
+ * Where a sign-in goes on to (E9): `value` when it is a path on this host,
+ * otherwise `/`. Resolved against a host nothing can name, so a `//host`,
+ * a backslash or a tab that a URL parser would turn into another host is `/`.
+ */
+function safeNext(value: string | null): string {
+  if (!value || value.length > 2048 || !value.startsWith('/')) return '/';
+  try {
+    const url = new URL(value, 'https://next.invalid');
+    // A path the parser left starting `//` (`/.//host`, `/..//host`, `/./\\host`) is another host to a browser.
+    if (url.origin !== 'https://next.invalid' || /^[/\\]{2}/.test(url.pathname)) return '/';
+    return `${url.pathname}${url.search}`;
+  } catch {
+    return '/';
+  }
+}
+
+// The second press (email.md, section 3): a page that holds a form which uses
+// a link or a code sets this, and the claim keeps its hash.
+const TRY_COOKIE = '__Host-hub_try';
+const TRY_SECONDS = 10 * 60;
+const tryCookie = () =>
+  `${TRY_COOKIE}=${base64url(crypto.getRandomValues(new Uint8Array(32)))}; Path=/; Max-Age=${TRY_SECONDS}; HttpOnly; Secure; SameSite=Strict`;
+const browserOf = (request: Request) => readCookie(request, TRY_COOKIE) ?? null;
+
+/**
+ * Counts one request against the cap per network address, before any person
+ * is looked up: null when it may go on (or the adapter gave no address), the
+ * 429 when it is over, the same whatever was typed, or a 503 when the store
+ * did not answer.
+ */
+async function capped(ctx: Ctx, review: Review, kind: CapKind): Promise<Response | null> {
+  const { address, request } = ctx;
+  if (!address) return null;
+  const within = await ask(() => review.hit(kind, address));
+  if (within === undefined) return storeDown(request);
+  if (within) return null;
+  const retryAfter = 60 - ctx.at.getUTCSeconds();
+  return page(request, 429, slowPage(ctx.siteName), SLOW, { retryAfter });
+}
 
 /** The review service and the gate a request is checked with: the gate's client is the one the request is for. */
 type Setup = { review: Review; gate: Gate };
@@ -294,7 +467,10 @@ async function showLink(ctx: Ctx, review: Review, at: HostScope, token: string):
   const person = await ask(() => review.peekLink(at, token));
   if (person === undefined) return storeDown(request);
   return person
-    ? page(request, 200, linkPage(siteName, person), OPEN_IN_BROWSER, { referrer: 'same-origin' })
+    ? page(request, 200, linkPage(siteName, person), OPEN_IN_BROWSER, {
+        referrer: 'same-origin',
+        cookie: tryCookie(),
+      })
     : noLink(ctx, at);
 }
 
@@ -319,7 +495,7 @@ async function signInWithLink(
   token: string,
 ): Promise<Response> {
   const { request } = ctx;
-  const person = await ask(() => review.useLink(at, token));
+  const person = await ask(() => review.useLink(at, token, browserOf(request)));
   if (person === undefined) return storeDown(request);
   if (!person) return noLink(ctx, at);
   return signedIn(await sessionFor(gate, person, ctx.at), '/');
@@ -331,9 +507,114 @@ async function link(ctx: Ctx, setup: Setup, at: HostScope, token: string): Promi
   if (request.method === 'POST' && !sameOrigin(request)) return plain(request, 403, 'Forbidden');
   if (request.method !== 'POST' && !isRead(request))
     return plain(request, 405, 'Method not allowed', { allow: 'GET, HEAD, POST' });
+  const over = await capped(ctx, setup.review, request.method === 'POST' ? 'post' : 'view');
+  if (over) return over;
   return request.method === 'POST'
     ? signInWithLink(ctx, setup, at, token)
     : showLink(ctx, setup.review, at, token);
+}
+
+/** Form bodies the code pages send: an address, a code, a path and two numbers, never more than this. */
+const MAX_CODE_FORM_BYTES = 4096;
+
+/** A same-origin form's fields; empty for any other body, so it is answered as a form with nothing typed. */
+async function formOf(request: Request): Promise<URLSearchParams> {
+  const type = request.headers.get('content-type') ?? '';
+  if (!type.startsWith('application/x-www-form-urlencoded')) return new URLSearchParams();
+  const text = await request.text();
+  return text.length > MAX_CODE_FORM_BYTES ? new URLSearchParams() : new URLSearchParams(text);
+}
+
+/** The code page, with a fresh `try` cookie for its Sign in: for a fetch, its one sentence. */
+const codeAnswer = (ctx: Ctx, status: number, state: CodeState) =>
+  page(
+    ctx.request,
+    status,
+    codePage(ctx.siteName, state),
+    state.problem ? CODE_HINTS[state.problem] : CODE_SENT,
+    {
+      ...FORM_PAGE,
+      cookie: tryCookie(),
+    },
+  );
+
+/**
+ * Mails a code, after the response, and records the answer for Studio
+ * (email.md, "When mail breaks"). Never rejects: a mailer that fails or
+ * hangs changes nothing a person sees. The idempotency key is the person and
+ * the code's hash, so a second send of one code is one mail.
+ */
+async function mailCode(
+  mailer: Mailer,
+  review: Review,
+  asked: { person: Person; code: string; hash: string },
+) {
+  const { person, code, hash } = asked;
+  const mail = codeMail(mailer.name, person.email ?? '', code, `${person.id}-${hash}`);
+  const answer = await mailer.send(mail).catch(() => 'down' as const);
+  await review
+    .recordMail(answer)
+    .catch((error: unknown) => console.error('[gate] mail not recorded:', error));
+}
+
+/**
+ * POST /_gate/code: a code for whoever holds the address where `at` is. The
+ * answer is the code page, whatever the address: unknown, another client's,
+ * Studio's on a client's host, revoked, over a limit, or known. The mail, if
+ * any, is work after the response.
+ */
+async function askForCode(ctx: Ctx, mailer: Mailer, { review }: Setup, at: HostScope, form: URLSearchParams) {
+  const email = (form.get('email') ?? '').trim();
+  const next = safeNext(form.get('next'));
+  const asked = await ask(() => review.askCode(at, email));
+  if (asked === undefined) return storeDown(ctx.request);
+  const answer = await codeAnswer(ctx, 200, { email, next, sent: ctx.at.getTime(), tries: 0, problem: null });
+  return asked ? { answer, after: mailCode(mailer, review, asked) } : answer;
+}
+
+/** The words a refused code gets, from what the page carried: past the code's time, past its tries, or wrong. */
+function problemOf(sent: number, tries: number, at: Date): CodeProblem {
+  if (at.getTime() - sent >= CODE.minutes * 60_000) return 'expired';
+  return tries >= CODE.tries ? 'tries' : 'wrong';
+}
+
+/** A whole count the page carried, or 0. */
+const countOf = (value: string | null) => {
+  const n = Number(value ?? '');
+  return Number.isSafeInteger(n) && n >= 0 ? n : 0;
+};
+
+/** POST /_gate/code/use: a 303 to `next` with the cookie, or the code page again with what went wrong. */
+async function signInWithCode(ctx: Ctx, { review, gate }: Setup, at: HostScope, form: URLSearchParams) {
+  const { request } = ctx;
+  const email = (form.get('email') ?? '').trim();
+  const next = safeNext(form.get('next'));
+  const person = await ask(() => review.useCode(at, email, form.get('code') ?? '', browserOf(request)));
+  if (person === undefined) return storeDown(request);
+  if (person) return signedIn(await sessionFor(gate, person, ctx.at), next);
+  const sent = countOf(form.get('sent')) || ctx.at.getTime();
+  const tries = Math.min(countOf(form.get('tries')) + 1, CODE.tries);
+  return codeAnswer(ctx, 401, { email, next, sent, tries, problem: problemOf(sent, tries, ctx.at) });
+}
+
+/**
+ * Email sign-in where `at` is, only with a mailer: a same-origin POST,
+ * counted against the cap before anyone is looked up.
+ */
+async function code(
+  ctx: Ctx,
+  mailer: Mailer,
+  setup: Setup,
+  at: HostScope,
+  step: 'ask' | 'use',
+): Promise<Decision> {
+  const { request } = ctx;
+  if (request.method !== 'POST') return plain(request, 405, 'Method not allowed', { allow: 'POST' });
+  if (!sameOrigin(request)) return plain(request, 403, 'Forbidden');
+  const over = await capped(ctx, setup.review, 'post');
+  if (over) return over;
+  const form = await formOf(request);
+  return step === 'ask' ? askForCode(ctx, mailer, setup, at, form) : signInWithCode(ctx, setup, at, form);
 }
 
 /**
@@ -341,10 +622,11 @@ async function link(ctx: Ctx, setup: Setup, at: HostScope, token: string): Promi
  * fetch, a POST to any path but a link) a plain 401: there is nothing to
  * sign in with here. A cookie that was sent but does not hold is cleared.
  */
-function signedOut({ siteName, request }: Ctx, staleCookie: boolean): Promise<Response> | Response {
+function signedOut(ctx: Ctx, staleCookie: boolean): Promise<Response> | Response {
+  const { request } = ctx;
   const extra = staleCookie ? { cookie: clearedCookie(PERSON_COOKIE) } : {};
   if (!isRead(request)) return plain(request, 401, SIGNED_OUT, extra);
-  return page(request, 401, signInPage(siteName), SIGNED_OUT, extra);
+  return page(request, 401, signInFor(ctx), SIGNED_OUT, { ...extra, ...signInExtra(ctx) });
 }
 
 const passHeaders = (cookie?: string) => ({
@@ -377,7 +659,12 @@ export type ProxyOptions = {
   siteName?: string;
   /** The gate's clock; tests move it instead of waiting. */
   now?: () => Date;
+  /** The studio's mailer, or null for none; absent, it is chosen from the env on each request (chooseMailer). */
+  mailer?: Mailer | null;
 };
+
+/** What the host's adapter knows of a request that no header the caller sends can say: its network address. */
+export type From = { address?: string | null };
 
 /** Who a request's host is: its client, and the gate and the client's scope built from that one lookup. */
 export type Place = { client: Client; gate: Gate; scope: Scope };
@@ -602,7 +889,10 @@ async function startHandoff(ctx: Ctx, review: Review, { claim }: Session): Promi
   const person = await ask(() => review.sessionPerson(STUDIO_SITE, claim.id, claim.epoch));
   if (person === undefined) return stopped(ctx, 503, STORE_DOWN, { retryAfter: 30 });
   if (!person)
-    return page(request, 401, signInPage(ctx.siteName), SIGNED_OUT, { cookie: clearedCookie(PERSON_COOKIE) });
+    return page(request, 401, signInFor(ctx), SIGNED_OUT, {
+      cookie: clearedCookie(PERSON_COOKIE),
+      ...signInExtra(ctx),
+    });
   let made: { host: string; token: string };
   try {
     made = await review.startHandoff(person, asked);
@@ -643,6 +933,8 @@ async function studioHost(ctx: Ctx, { review, keys }: Looked, url: URL): Promise
   const where = studioRouteOf(url.pathname);
   const gate = studioGate(keys);
   if (where.kind === 'none') return notFound(request);
+  if (where.kind === 'code')
+    return ctx.mailer ? code(ctx, ctx.mailer, { review, gate }, STUDIO_SITE, where.step) : notFound(request);
   if (where.kind === 'link') return link(ctx, { review, gate }, STUDIO_SITE, where.token);
   if (where.kind === 'proof') return studioProof(ctx, review, where.ask);
   if (where.kind === 'asset' && isRead(request)) return { pass: 'next' };
@@ -656,10 +948,12 @@ async function studioHost(ctx: Ctx, { review, keys }: Looked, url: URL): Promise
 }
 
 /** The gate a host's adapter runs on every request (vercel/proxy.ts on Vercel). Its sign-in page names no client (S10). */
-export function createGate({ siteName = DEFAULT_SITE_NAME, now = () => new Date() }: ProxyOptions = {}) {
+export function createGate(options: ProxyOptions = {}) {
+  const { siteName = DEFAULT_SITE_NAME, now = () => new Date() } = options;
   const hosts = hostCache(now);
-  return async function gate(request: Request): Promise<Decision> {
-    const ctx: Ctx = { siteName, request, at: now() };
+  const mailerNow = () => ('mailer' in options ? (options.mailer ?? null) : chooseMailer(process.env));
+  return async function gate(request: Request, { address = null }: From = {}): Promise<Decision> {
+    const ctx: Ctx = { siteName, request, at: now(), mailer: mailerNow(), address };
     const url = new URL(request.url);
     const looked = await lookUp(request, hosts, ctx.at);
     if ('refused' in looked) return refuse(ctx, looked);
@@ -671,6 +965,8 @@ export function createGate({ siteName = DEFAULT_SITE_NAME, now = () => new Date(
     if (route.kind === 'link')
       return link(ctx, { review: found.review, gate: place.gate }, place.scope, route.token);
     if (route.kind === 'handoff') return openHandoff(ctx, found, route.token);
+    if (route.kind === 'code' && ctx.mailer)
+      return code(ctx, ctx.mailer, { review: found.review, gate: place.gate }, place.scope, route.step);
     if (route.kind === 'asset' && isRead(request)) return { pass: 'next' };
     const admitted = await admit(found, request, ctx.at);
     if ('refused' in admitted) return refuse(ctx, admitted);

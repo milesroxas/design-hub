@@ -25,7 +25,9 @@ const require = createRequire(import.meta.url);
 // The gate pages load before sign-in, so they cannot reach the hashed
 // bundle. Their font goes out at the one fixed path the gate lets through.
 // `design-hub dev` has no gate, so there /_gate/ previews the sign-in page,
-// ?page=link a link's page and ?page=used a used or expired link's.
+// ?page=link a link's page and ?page=used a used or expired link's; email
+// sign-in's pages too: ?page=email, code, code-wrong, code-expired,
+// code-tries, code-long and slow (gatePreview in server/gate.ts).
 const gateFontFile = () =>
   join(dirname(require.resolve('@fontsource-variable/geist')), 'files', 'geist-latin-wght-normal.woff2');
 

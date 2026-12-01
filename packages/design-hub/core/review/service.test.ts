@@ -1249,6 +1249,10 @@ const ACTORLESS = [
   'useLink',
   'askCode',
   'useCode',
+  // The gate's cap and the record of what the mail provider answered: studio-wide, by no person.
+  'hit',
+  'recordMail',
+  'mailRecord',
   'audienceOf',
   'clientOfHost',
   'siteOfHost',
@@ -2634,11 +2638,19 @@ test('E6: one code a minute, a new one replaces the old, and 5 an hour; the next
   ]);
 });
 
-test('E6: asks at once all count toward the hour, so no more than 5 codes are ever made in it', async () => {
-  const { r, add } = await mailStudio();
+test('E6: asks at once make one code: one a minute holds between them, so a double press sends one mail', async () => {
+  const { r, add, move } = await mailStudio();
   await add(ACME, 'Rae', 'rae@acme.test');
-  const made = await Promise.all(Array.from({ length: 8 }, () => r.askCode(ACME, 'rae@acme.test')));
-  assert.equal(made.filter(Boolean).length, 5);
+  const two = await Promise.all([r.askCode(ACME, 'rae@acme.test'), r.askCode(ACME, 'rae@acme.test')]);
+  const made = two.filter((c) => c !== null);
+  assert.equal(made.length, 1);
+  // The one code made is the live one: it signs in.
+  const [only] = made;
+  assert.ok(only);
+  assert.ok(await r.useCode(ACME, 'rae@acme.test', only.code));
+  move(MINUTE);
+  const eight = await Promise.all(Array.from({ length: 8 }, () => r.askCode(ACME, 'rae@acme.test')));
+  assert.equal(eight.filter(Boolean).length, 1);
 });
 
 test('E6: of two right answers at once, one signs in', async () => {

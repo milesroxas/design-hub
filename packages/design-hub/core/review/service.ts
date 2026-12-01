@@ -156,6 +156,43 @@ const LINK_TOKEN = /^[\w-]{20,100}$/;
 const linkKey = async (token: string) => hex(await sha256(token));
 
 /**
+ * What a link or a code was claimed by, for a second press (email.md,
+ * section 3): the person, their epoch then, a hash of the browser's `try`
+ * cookie (null when it sent none), and when.
+ */
+type Claim = { person: string; epoch: number; by: string | null; at: string };
+/** How long a claim stands for the browser that made it: a second press of the same link or code inside it signs that browser in. */
+const CLAIM_SECONDS = 60;
+
+function readClaim(json: string | null): Claim | null {
+  try {
+    const c = json === null ? null : JSON.parse(json);
+    return c && typeof c.person === 'string' && Number.isInteger(c.epoch) && typeof c.at === 'string'
+      ? { person: c.person, epoch: c.epoch, by: typeof c.by === 'string' ? c.by : null, at: c.at }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A browser's `try` cookie as a claim keeps it: its hash, or null for none, or one that is not a value the gate makes. */
+const browserOf = async (value: string | null | undefined) =>
+  typeof value === 'string' && LINK_TOKEN.test(value) ? hex(await sha256(`try\n${value}`)) : null;
+
+/**
+ * The gate's cap per network address, per clock minute (email.md, section 3):
+ * sign-in POSTs (a link's Continue, asking for a code, using one) and views of
+ * a link's page, each counted apart.
+ */
+const CAP = { post: 10, view: 60 } as const;
+export type CapKind = keyof typeof CAP;
+
+/** What a mail provider answered a send: taken, refused, or no answer at all (server/mailer.ts). */
+export type Sent = 'sent' | 'refused' | 'down';
+/** When a mail the studio sent was last taken, and last not: null for never. */
+export type MailRecord = { okAt: string | null; failedAt: string | null };
+
+/**
  * How long a slug or host stays out of reach after its client is archived:
  * twice the time a studio site's instance keeps a host's answer. An instance
  * that cached the archived client's record keeps accepting that client's
@@ -442,11 +479,97 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
   }
 
   /**
+   * Claims this clock minute's code for a person: true for the ask that
+   * raised the count to 1. HINCRBY, so of two asks at once (a double press
+   * of Send code) one makes a code and the other none. Their earlier
+   * minutes' fields go.
+   */
+  async function claimMinute(home: Home, id: string, at: number): Promise<boolean> {
+    const minute = String(Math.floor(at / MINUTE_MS));
+    const key = keyOf(home, 'asks');
+    const n = await kv.hincrby(key, `${id}:${minute}`, 1);
+    await dropFields(key, id, (m) => m === minute);
+    return n === 1;
+  }
+
+  /**
    * The field a code's wrong tries are counted in: the person and when the
    * code ends. Each code counts its own, so a new code starts at none with no
    * reset that a try landing at the same moment could slip past.
    */
   const triesField = (id: string, code: Code) => `${id}:${Date.parse(code.expiresAt)}`;
+
+  /**
+   * Claims `field` (a used link's or code's hash) for `p`, by the browser
+   * `by`: true when this call wrote it. HSETNX, so of two claims at once one
+   * holds, and the loser reads the winner's record (reclaim). The person's
+   * earlier claim goes: they keep one.
+   */
+  async function claimUse(home: Home, field: string, p: Person, by: string | null): Promise<boolean> {
+    const key = keyOf(home, 'used');
+    const record: Claim = { person: p.id, epoch: p.epoch, by, at: now() };
+    if (!(await kv.hsetnx(key, field, JSON.stringify(record)))) return false;
+    const last = await kv.hget(key, p.id);
+    await kv.hset(key, p.id, field);
+    if (last !== null && last !== field) await kv.hdel(key, last);
+    return true;
+  }
+
+  /**
+   * A second press: who the claim on `field` signs in again, for the same
+   * browser (`by`) inside CLAIM_SECONDS, read again and still able to sign in
+   * where `at` is, on the same epoch (and `address`, for a code). Null for
+   * anyone else, or later.
+   */
+  async function reclaim(
+    at: HostScope,
+    home: Home,
+    field: string,
+    by: string | null,
+    address: string | null = null,
+  ): Promise<Person | null> {
+    if (by === null) return null;
+    const c = readClaim(await kv.hget(keyOf(home, 'used'), field));
+    if (!c || c.by === null || !sameDigest(c.by, by)) return null;
+    const age = deps.now().getTime() - Date.parse(c.at);
+    if (!(age >= 0 && age < CLAIM_SECONDS * 1000)) return null;
+    const p = await personAt(home, c.person);
+    if (!active(p) || p.epoch !== c.epoch || !reaches(p, at)) return null;
+    return address === null || p.email === address ? p : null;
+  }
+
+  /** Takes `field` in `key` (a link or a code) after its claim: true when it was there; if not, the claim goes again. */
+  async function take(home: Home, key: string, field: string, claimed: string): Promise<boolean> {
+    if ((await kv.hdel(key, field)) === 1) return true;
+    await kv.hdel(keyOf(home, 'used'), claimed);
+    return false;
+  }
+
+  /**
+   * A code's first use: the wrong tries raised before the compare, so the
+   * count is the limit (past CODE.tries the code is dead, a right answer
+   * too, and no two requests at once get a 6th try), the compare in constant
+   * time, then the claim, then the code taken. True when this answer used
+   * it; false for a wrong, ended or dead code; 'taken' when there is no live
+   * code to try, or another answer claimed it first.
+   */
+  async function firstUse(
+    home: Home,
+    p: Person,
+    hash: string,
+    by: string | null,
+  ): Promise<boolean | 'taken'> {
+    const codes = keyOf(home, 'codes');
+    const live = readCode(await kv.hget(codes, p.id));
+    if (!live) return 'taken';
+    if (live.expiresAt <= now()) return false;
+    if ((await kv.hincrby(keyOf(home, 'tries'), triesField(p.id, live), 1)) > CODE.tries) return 'taken';
+    // The end again, after the count: a count dropped as ended (askCode) and raised again is never compared.
+    if (live.expiresAt <= now()) return false;
+    if (!sameDigest(hash, live.hash)) return false;
+    if (!(await claimUse(home, hash, p, by))) return 'taken';
+    return take(home, codes, p.id, hash);
+  }
 
   async function issueLink(p: Person): Promise<string> {
     // The link carries the token; the store keeps only its hash, so a leaked store signs nobody in.
@@ -480,6 +603,17 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     for (const home of homes) {
       const link = parse<Link>(await kv.hget(keyOf(home, 'links'), hash));
       if (link) return { home, hash, link };
+    }
+    return null;
+  }
+
+  /** A link already used, pressed again: the browser that claimed it, inside CLAIM_SECONDS (reclaim), where `at` reaches. */
+  async function againLink(at: HostScope, token: string, by: string | null): Promise<Person | null> {
+    if (by === null) return null;
+    const hash = await linkKey(token);
+    for (const home of at === STUDIO_SITE ? ['studio' as const] : [at, 'studio' as const]) {
+      const p = await reclaim(at, home, hash, by);
+      if (p) return p;
     }
     return null;
   }
@@ -1340,19 +1474,25 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     },
 
     /**
-     * Uses a link up and returns who it signs in. The delete is the claim: of
-     * two requests with one token, only the one whose delete removed the link
-     * gets a person, so a link signs in one device at most. Who it signs in is
-     * read and checked first, so the delete is the last store call. Only a
-     * link of the scope's client, or a Studio person's, is found at all; on
+     * Uses a link up and returns who it signs in. The claim (HSETNX on
+     * `used`, then the link's delete) decides: of two requests with one
+     * token, only the one that wrote the claim gets a person, so a link signs
+     * in one device at most. The other is a second press: it signs in only
+     * the same browser (`browser`, its `try` cookie) inside CLAIM_SECONDS,
+     * the person read again. Who it signs in is read and checked first. Only
+     * a link of the scope's client, or a Studio person's, is found at all; on
      * the studio's own host, only a Studio person's.
      */
-    async useLink(at: HostScope, token: string): Promise<Person | null> {
+    async useLink(at: HostScope, token: string, browser: string | null = null): Promise<Person | null> {
+      if (!LINK_TOKEN.test(token)) return null;
+      const by = await browserOf(browser);
       const found = await findLink(at, token);
-      // Every read and check comes before the delete, so a store failure before it leaves the link usable.
+      // Every read and check comes before the claim, so a store failure before it leaves the link usable.
       const p = found && (await linkPerson(at, found));
-      if (!found || !p) return null;
-      if ((await kv.hdel(keyOf(found.home, 'links'), found.hash)) !== 1) return null;
+      if (!found) return againLink(at, token, by);
+      if (!p) return null;
+      if (!(await claimUse(found.home, found.hash, p, by))) return reclaim(at, found.home, found.hash, by);
+      if (!(await take(found.home, keyOf(found.home, 'links'), found.hash, found.hash))) return null;
       // A revoke or sign out everywhere can land between the check and the claim, before its
       // dropLinks reaches this link: read again, and sign in only someone still active on the same epoch.
       const after = await personAt(found.home, p.id);
@@ -1366,9 +1506,13 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
      * an address that is malformed, unknown here, revoked, past its access
      * end, asked again inside a minute, or past CODE.perHour this hour, so
      * the gate gives one answer whatever comes back. The store keeps only the
-     * code's HMAC; the new code's wrong tries are counted apart from any other's.
+     * code's HMAC (`hash`, which the mail's idempotency key names); the new
+     * code's wrong tries are counted apart from any other's.
      */
-    async askCode(at: HostScope, email: unknown): Promise<{ person: Person; code: string } | null> {
+    async askCode(
+      at: HostScope,
+      email: unknown,
+    ): Promise<{ person: Person; code: string; hash: string } | null> {
       const key = codeKey();
       const address = emailOf(email);
       const p = address === null ? null : await emailPerson(at, address);
@@ -1376,8 +1520,10 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       const home = homeOf(p);
       const t = deps.now().getTime();
       const live = readCode(await kv.hget(keyOf(home, 'codes'), p.id));
-      // One a minute, read from the live code; two asks at once may both pass it, and both count below.
+      // One a minute, read from the live code; two asks at once may both pass it, and claimMinute lets one on.
       if (live && t - Date.parse(live.sentAt) < CODE.gapSeconds * 1000) return null;
+      // Two asks at once both pass that read: this claim lets one of them on.
+      if (!(await claimMinute(home, p.id, t))) return null;
       if (!(await countSend(home, p.id, t))) return null;
       const code = newCode();
       const stored: Code = {
@@ -1389,7 +1535,32 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       // The counts of codes already past their end go; a try counted on one after this is refused
       // by useCode's second look at the end, so no code ever gets its count back.
       await dropFields(keyOf(home, 'tries'), p.id, (end) => Number(end) > t);
-      return { person: p, code };
+      return { person: p, code, hash: stored.hash };
+    },
+
+    /**
+     * Counts one request from a network address against the gate's cap
+     * (CAP), in this clock minute, before anyone is looked up: true while it
+     * is within. The address is kept as an HMAC under the code key, never as
+     * it is; the minute two before goes, so the store holds about two.
+     */
+    async hit(kind: CapKind, address: string): Promise<boolean> {
+      const minute = Math.floor(deps.now().getTime() / MINUTE_MS);
+      const field = `${kind}:${await hmacHex(codeKey(), `hit\n${address}`)}`;
+      const n = await kv.hincrby(keyOf('studio', 'hits', minute), field, 1);
+      if (minute >= 2) await kv.del(keyOf('studio', 'hits', minute - 2));
+      return n <= CAP[kind];
+    },
+
+    /** Records what a mail the studio sent was answered, for Studio: the time of the last that was taken, or of the last that was not. */
+    async recordMail(answer: Sent): Promise<void> {
+      await kv.hset(keyOf('studio', 'mail'), answer === 'sent' ? 'okAt' : 'failedAt', now());
+    },
+
+    /** When a mail the studio sent was last taken, and last not. */
+    async mailRecord(): Promise<MailRecord> {
+      const record = await kv.hgetall(keyOf('studio', 'mail'));
+      return { okAt: record.okAt ?? null, failedAt: record.failedAt ?? null };
     },
 
     /**
@@ -1397,26 +1568,28 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
      * or null. The wrong tries are raised before the compare, so the count is
      * the limit: past CODE.tries the code is dead, a right answer too, and no
      * two requests at once get a 6th try. The compare runs in constant time.
-     * The delete is the claim, as useLink's: of two right answers at once,
-     * one signs in. The person is read again after it, so a revoke, a sign
-     * out everywhere or a changed address that landed meanwhile signs nobody in.
+     * The claim is useLink's: of two right answers at once, one signs in, and
+     * the other only when it is the same browser pressing again (`browser`).
+     * The person is read again after it, so a revoke, a sign out everywhere
+     * or a changed address that landed meanwhile signs nobody in.
      */
-    async useCode(at: HostScope, email: unknown, code: unknown): Promise<Person | null> {
+    async useCode(
+      at: HostScope,
+      email: unknown,
+      code: unknown,
+      browser: string | null = null,
+    ): Promise<Person | null> {
       const key = codeKey();
       const address = emailOf(email);
       const given = codeOf(code);
       const p = address === null || given === null ? null : await emailPerson(at, address);
-      if (!p || given === null) return null;
+      if (!p || address === null || given === null) return null;
       const home = homeOf(p);
-      const codes = keyOf(home, 'codes');
-      const live = readCode(await kv.hget(codes, p.id));
-      if (!live || live.expiresAt <= now()) return null;
-      if ((await kv.hincrby(keyOf(home, 'tries'), triesField(p.id, live), 1)) > CODE.tries) return null;
-      // The end again, after the count: a count dropped as ended (askCode) and raised again is never compared.
-      if (live.expiresAt <= now()) return null;
-      if (!sameDigest(await codeHash(key, p.id, given), live.hash)) return null;
-      if ((await kv.hdel(codes, p.id)) !== 1) return null;
-      const after = await personAt(home, p.id);
+      const hash = await codeHash(key, p.id, given);
+      const first = await firstUse(home, p, hash, await browserOf(browser));
+      // A code already used, or one this answer did not claim: the browser that claimed it, pressing again.
+      if (first === 'taken') return reclaim(at, home, hash, await browserOf(browser), address);
+      const after = first ? await personAt(home, p.id) : null;
       return active(after) && after.epoch === p.epoch && after.email === address && reaches(after, at)
         ? after
         : null;

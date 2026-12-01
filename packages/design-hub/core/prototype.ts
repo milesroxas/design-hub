@@ -19,8 +19,8 @@ export const RESERVED = [
   'favicon.svg',
 ] as const;
 
-/** Never a client's slug: the studio's own host, and the names a host is often given. */
-export const RESERVED_CLIENTS = ['studio', 'www', 'api'] as const;
+/** Never a client's slug: the studio's own host, the names a host is often given, and `mail`, the default sender's subdomain (email.md, E11). */
+export const RESERVED_CLIENTS = ['studio', 'www', 'api', 'mail'] as const;
 
 /**
  * Everything built from `prototypes/<slug>/` lands under `/_p/<slug>/`, and
@@ -118,6 +118,17 @@ export const handoffPath = (token: string) => `/_gate/handoff/${token}`;
 /** Where the studio hub asks for a handoff, on the studio's own host: a POST of the client and the project. */
 export const HANDOFF_START = '/_gate/handoff';
 /**
+ * Email sign-in, on a client's host and on the studio's (email.md): a POST of
+ * an address asks for a code, a POST of the code uses it. The gate answers
+ * them only when the studio has a mailer; otherwise each is what any other
+ * path there is.
+ */
+export const CODE_ASK = '/_gate/code';
+export const CODE_USE = '/_gate/code/use';
+type CodeStep = 'ask' | 'use';
+const codeStep = (pathname: string): CodeStep | null =>
+  pathname === CODE_ASK ? 'ask' : pathname === CODE_USE ? 'use' : null;
+/**
  * The studio site's functions, at a client host's root: the review API, and
  * the files function the gate rewrites a project's files to. The gate passes
  * them to anyone signed in; each checks the request again itself.
@@ -131,6 +142,7 @@ const FUNCTIONS: readonly string[] = ['review', 'files'];
  * - `link`: `/invite/<token>`, at the host root only.
  * - `handoff`: `/_gate/handoff/<token>`, a handoff's claim, at the host root only.
  * - `asset`: the gate's font and the favicon, served before sign-in.
+ * - `code`: `/_gate/code` and `/_gate/code/use`, email sign-in, when the studio has a mailer.
  * - `hub`: the client's hub page and its own files (`/`, `/index.html`, `/assets/…`, `/_gate/…`).
  * - `api`: a function at the root (`project` null), or a project's review API, `/<project>/api/review`.
  * - `file`: a file of a project's build, as its segments ([] for the project's own page), and
@@ -141,6 +153,7 @@ export type Where =
   | { kind: 'link'; token: string }
   | { kind: 'handoff'; token: string }
   | { kind: 'asset' }
+  | { kind: 'code'; step: CodeStep }
   | { kind: 'hub' }
   | { kind: 'api'; project: string | null }
   | { kind: 'file'; project: string; file: string[]; prototype: string | null };
@@ -168,6 +181,8 @@ function where(pathname: string): Where {
   const handoff = pathname.match(HANDOFF_PATH);
   if (handoff) return { kind: 'handoff', token: handoff[1] };
   if (GATE_ASSETS.includes(pathname)) return { kind: 'asset' };
+  const step = codeStep(pathname);
+  if (step) return { kind: 'code', step };
   const parts = segments(pathname);
   if (!parts) return { kind: 'none' };
   const [first, ...rest] = parts;
@@ -199,6 +214,7 @@ export const STUDIO_PAGE = '/studio.html';
  * - `file`: the studio hub's bundle, below `/_studio/`.
  * - `api`: `/api/review`, where the studio hub reads every client.
  * - `handoff`: `/_gate/handoff`, where the studio hub asks to open a client.
+ * - `code`: `/_gate/code` and `/_gate/code/use`, a Studio person's email sign-in.
  * - `proof`: `/_gate/proof/<ask>`, the host proof `studio create` and
  *   `studio deploy` ask the studio's own host for, as `client add` asks a client's.
  */
@@ -210,6 +226,7 @@ export type StudioWhere =
   | { kind: 'file' }
   | { kind: 'api' }
   | { kind: 'handoff' }
+  | { kind: 'code'; step: CodeStep }
   | { kind: 'proof'; ask: string };
 
 /** The one place a request's path on the studio's own host is read. It fails closed, as routeOf does. */
@@ -220,6 +237,8 @@ export function studioRouteOf(pathname: string): StudioWhere {
   if (pathname === '/') return { kind: 'page' };
   if (pathname === '/api/review') return { kind: 'api' };
   if (pathname === HANDOFF_START) return { kind: 'handoff' };
+  const step = codeStep(pathname);
+  if (step) return { kind: 'code', step };
   const proof = pathname.match(PROOF_PATH);
   if (proof) return { kind: 'proof', ask: proof[1] };
   const parts = segments(pathname);

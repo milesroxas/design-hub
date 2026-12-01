@@ -33,7 +33,8 @@ test('a prototype or project slug is kebab-case and never a first segment the ga
 });
 
 test('a client slug is kebab-case and never the studio’s own host names', () => {
-  assert.deepEqual([...RESERVED_CLIENTS], ['studio', 'www', 'api']);
+  // `mail` too: the default sender's subdomain (email.md, E11).
+  assert.deepEqual([...RESERVED_CLIENTS], ['studio', 'www', 'api', 'mail']);
   for (const reserved of RESERVED_CLIENTS) assert.equal(isClientSlug(reserved), false, reserved);
   assert.equal(isClientSlug('acme'), true);
   // A prototype's reserved names are no concern of a host's.
@@ -143,6 +144,11 @@ test('a studio path goes to the link, the gate’s assets, the client’s hub, a
   for (const path of ['/api/review', '/api/files'])
     assert.deepEqual(route(path), { kind: 'api', project: null }, path);
   assert.deepEqual(route('/rebrand/api/review'), { kind: 'api', project: 'rebrand' });
+  // Email sign-in's two paths, exactly; anything near them is the hub's, as before.
+  assert.deepEqual(route('/_gate/code'), { kind: 'code', step: 'ask' });
+  assert.deepEqual(route('/_gate/code/use'), { kind: 'code', step: 'use' });
+  for (const path of ['/_gate/code/', '/_gate/code/use/', '/_gate/code/other'])
+    assert.deepEqual(route(path), { kind: 'hub' }, path);
   assert.deepEqual(route('/rebrand/'), { kind: 'file', project: 'rebrand', file: [], prototype: null });
   assert.deepEqual(route('/rebrand'), { kind: 'file', project: 'rebrand', file: [], prototype: null });
   assert.deepEqual(route('/rebrand/assets/index-x.js'), {
@@ -229,8 +235,11 @@ test('on the studio’s own host only its hub, its bundle, its API, a link, the 
     ['/api/review', 'api'],
     ['/_gate/handoff', 'handoff'],
     [`/_gate/proof/${token}`, 'proof'],
+    ['/_gate/code', 'code'],
+    ['/_gate/code/use', 'code'],
   ];
   for (const [path, kind] of cases) assert.equal(studioRouteOf(path).kind, kind, path);
+  assert.deepEqual(studioRouteOf('/_gate/code/use'), { kind: 'code', step: 'use' });
   for (const path of [
     STUDIO_PAGE,
     '/index.html',
@@ -244,6 +253,8 @@ test('on the studio’s own host only its hub, its bundle, its API, a link, the 
     '/_studio/%2e%2e/x',
     '/_gate/proof/x',
     `/_gate/handoff/${token}`,
+    '/_gate/code/',
+    '/_gate/code/other',
   ])
     assert.equal(studioRouteOf(path).kind, 'none', path);
   // A client host never reaches the studio hub's files.
