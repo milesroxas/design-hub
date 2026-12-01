@@ -2068,7 +2068,7 @@ onMail(
     assert.match(html, /<input id="email" name="email" type="email" autocomplete="email"/);
     assert.doesNotMatch(html, /autofocus|Acme/);
     // Today's words stay, word for word, above the form.
-    assert.match(html, /To sign in, open the link the studio sent you\./);
+    assert.match(html, /Sign in with the link the studio sent you\./);
 
     const asked = await proxy(askFor('  Rae@Acme.example ', { next: '/rebrand/open-plan/?v=2' }));
     assert.equal(asked.status, 200);

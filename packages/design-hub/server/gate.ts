@@ -188,8 +188,8 @@ const signInPage = (siteName: string, next: string | null = null) =>
   shell(
     siteName,
     'sign-in',
-    `<p>To sign in, open the link the studio sent you. Each link signs in one device, then stops working.</p>
-<p>For another device, or if your link has stopped working, ask the studio for a new one.</p>${next === null ? '' : `\n${emailForm(next)}`}`,
+    `<p>Sign in with the link the studio sent you.</p>
+<p>Each link works once, on one device.<br>Need a new link? Ask the studio.</p>${next === null ? '' : `\n${emailForm(next)}`}`,
   );
 
 /** What the code page says under its field: nothing wrong yet, a wrong code, or a code that is dead. */
