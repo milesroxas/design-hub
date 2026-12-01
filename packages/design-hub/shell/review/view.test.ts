@@ -6,6 +6,7 @@ import {
   draftOf,
   filtered,
   filterNote,
+  formFailure,
   initialView,
   lensOf,
   roundOf,
@@ -256,4 +257,31 @@ test('an action that meets the end of the session signs the panel out, as a load
     error: 'Not yours.',
   });
   assert.deepEqual(afterFailure({ message: 'Failed to fetch' }), { error: 'Failed to fetch' });
+});
+
+test('a form’s failure is shown beside it: the words the panel would show, and the field the server named first', () => {
+  assert.deepEqual(
+    formFailure({
+      status: 422,
+      message: 'Someone here already signs in with that address.',
+      problems: ['email: another person’s here'],
+    }),
+    { text: 'Someone here already signs in with that address.', field: 'email' },
+  );
+  assert.deepEqual(
+    formFailure({
+      status: 422,
+      message: 'Some fields are not valid.',
+      problems: ['name: required', 'email: x'],
+    }),
+    { text: 'name: required. email: x', field: 'name' },
+  );
+  // No field named, or no answer at all: the words alone.
+  assert.deepEqual(formFailure({ status: 503, message: 'The review store did not answer.' }), {
+    text: 'The review store did not answer.',
+    field: null,
+  });
+  assert.deepEqual(formFailure({ message: 'Failed to fetch' }), { text: 'Failed to fetch', field: null });
+  // A 401 is the session that ended: the panel signs out, and no form shows it.
+  assert.equal(formFailure({ status: 401, message: 'Sign in first.', problems: [] }), null);
 });

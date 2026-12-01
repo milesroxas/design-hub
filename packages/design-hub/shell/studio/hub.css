@@ -114,7 +114,12 @@ body { background: var(--bg-primary); }
 .studio-people .rv-acts .rv-confirm { flex: 1 1 100%; padding: 0 10px; color: var(--text-secondary); }
 .studio-people .rv-acts .select { width: auto; min-width: 160px; }
 /* Setting an address: the field no wider than an address needs, what empty means, then Save and Cancel. */
-.studio-people .rv-email { min-width: 0; color: var(--text-secondary); overflow-wrap: anywhere; }
+.studio-people .rv-email { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; }
+.studio-people .rv-people li:has(.rv-email-edit) .rv-email { display: none; }
+/* A refusal beside the form that met it, at the hint's size; in the add form it spans the row. */
+.studio-people .rv-form-error { font-size: 13px; line-height: 18px; color: var(--text-error-primary); }
+.studio-people .rv-invite .rv-form-error { grid-column: 1 / -1; }
+.studio-people .input[aria-invalid="true"] { border-color: var(--border-error); }
 .studio-people .rv-email-edit { flex: 1 1 100%; min-width: 0; max-width: 440px; display: flex; flex-direction: column; gap: 8px; padding: 4px 10px 8px; }
 .studio-people .rv-email-edit .rv-row { gap: 8px; }
 /* 16px on a touch screen or a phone, as kit/base.css sets every input, so iOS does not zoom into a field. */

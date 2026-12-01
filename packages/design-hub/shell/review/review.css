@@ -561,12 +561,17 @@
 .rv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .rv-acts { gap: 0; margin: 0 -8px -4px; }
 .rv-acts .rv-confirm { flex: 1; min-width: 0; padding: 0 8px; }
-/* Someone's address, beside their name: a long one breaks anywhere rather than widen the card. */
-.rv-email { min-width: 0; overflow-wrap: anywhere; }
+/* Someone's address, on its own line under their name, never run on after the dates; a long one breaks rather than widen the card. */
+.rv-email { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; }
+/* While the editor is open its field holds the address: the line above would say it twice. */
+.rv-people li:has(.rv-email-edit) .rv-email { display: none; }
 .rv-optional { color: var(--harness-fg-muted); font-weight: 400; }
 /* Setting an address takes the actions' place: the field, what empty means, then Save and Cancel. */
 .rv-email-edit { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 2px 8px 8px; }
 .rv-email-edit .rv-row { gap: 4px; }
+/* A refusal, said beside the form that met it, at the hint's size: a one-line refusal swaps for the hint and moves nothing. */
+.rv-form-error { font-size: 12px; line-height: 16px; color: var(--rv-danger); }
+.rv .input[aria-invalid="true"] { border-color: var(--rv-danger); }
 /* iOS zooms into any field under 16px: the panel's 13px fields step up where the pointer is a finger. */
 @media (pointer: coarse) { .rv .input { font-size: 16px; } }
 

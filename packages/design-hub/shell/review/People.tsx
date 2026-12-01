@@ -8,6 +8,7 @@ import { Button, Select } from '@kit/ui';
 import {
   createContext,
   type FormEvent,
+  type KeyboardEvent,
   type ReactNode,
   type Ref,
   useContext,
@@ -19,6 +20,7 @@ import {
 import { type Access, LIMITS, LINK_DAYS, type PersonKind } from '../../core/review/model';
 import { Action } from './Card';
 import { act, type Me, type ReviewStore } from './client';
+import { type Failure, formFailure } from './view';
 
 type Link = { name: string; href: string };
 
@@ -54,11 +56,38 @@ function accessOptions(kind: PersonKind, clientDefault: Access | null) {
 /** The People ops the card calls: the review store's, wherever it runs. */
 type PeopleStore = Pick<
   ReviewStore,
-  'addPerson' | 'newLink' | 'signOut' | 'setAccess' | 'setEmail' | 'revoke'
+  'addPerson' | 'newLink' | 'signOut' | 'setAccess' | 'setEmail' | 'revoke' | 'clearError'
 >;
 
 /** What an email field leaves empty: links only. */
 const emailValue = (f: FormData) => String(f.get('email') ?? '').trim() || null;
+
+type Shown = { text: string; field: string | null };
+
+/**
+ * A form's failure, kept beside the form that met it (formFailure) and taken
+ * out of the panel's own error slot, so it is said once, where it was typed.
+ * Editing the form again clears it.
+ */
+function useFailure(store: PeopleStore) {
+  const [failure, setFailure] = useState<Shown | null>(null);
+  const caught = (error: unknown) => {
+    const shown = formFailure(error as Failure);
+    if (!shown) return;
+    setFailure(shown);
+    store.clearError();
+  };
+  return { failure, caught, clear: () => setFailure(null) };
+}
+
+/** A form's failure, read out as it appears. */
+function FormError({ id, text }: { id: string; text: string }) {
+  return (
+    <p id={id} className="rv-form-error" role="alert">
+      {text}
+    </p>
+  );
+}
 
 /**
  * An email field and its label: Studio types someone else's address, so the
@@ -69,11 +98,13 @@ function EmailField({
   defaultValue,
   inputRef,
   describedBy,
+  invalid,
 }: {
   label: ReactNode;
   defaultValue?: string;
   inputRef?: Ref<HTMLInputElement>;
   describedBy?: string;
+  invalid?: boolean;
 }) {
   return (
     <label className="field">
@@ -82,6 +113,7 @@ function EmailField({
         ref={inputRef}
         className="input"
         aria-describedby={describedBy}
+        aria-invalid={invalid || undefined}
         type="email"
         name="email"
         maxLength={254}
@@ -131,7 +163,9 @@ function AddForm({
   const menu = useContext(MenuClass);
   const [access, setAccess] = useState('default');
   const [busy, setBusy] = useState(false);
+  const { failure, caught, clear } = useFailure(store);
   const accessLabel = useId();
+  const errorId = useId();
   const add = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     // Enter again while the add is out would send it twice: a busy button is not a disabled one.
@@ -140,6 +174,7 @@ function AddForm({
     const f = new FormData(form);
     const name = String(f.get('name') ?? '');
     setBusy(true);
+    clear();
     act(
       store
         .addPerson(name, kind, access === 'default' ? null : (access as Access), emailValue(f))
@@ -147,11 +182,12 @@ function AddForm({
           onLink({ name, href });
           form.reset();
         })
+        .catch(caught)
         .finally(() => setBusy(false)),
     );
   };
   return (
-    <form className="rv-invite" onSubmit={add}>
+    <form className="rv-invite" onSubmit={add} onInput={failure ? clear : undefined}>
       <label className="field">
         <span className="field-label">Name</span>
         <input
@@ -166,9 +202,11 @@ function AddForm({
       <EmailField
         label={
           <>
-            Email <span className="rv-optional">optional</span>
+            Email <span className="rv-optional">(optional)</span>
           </>
         }
+        invalid={failure?.field === 'email'}
+        describedBy={failure ? errorId : undefined}
       />
       {only ? null : <KindField kind={kind} onKind={setKind} />}
       <div className="field">
@@ -184,6 +222,7 @@ function AddForm({
         />
       </div>
       <Button type="submit" kind="primary" size={null} label="Create link" busy={busy} />
+      {failure ? <FormError id={errorId} text={failure.text} /> : null}
     </form>
   );
 }
@@ -283,12 +322,15 @@ function AccessPicker({ person, store, onDone }: { person: Me; store: PeopleStor
 /**
  * Sets, changes or clears the address someone signs in with by email. Left
  * empty, they sign in by link only. Focus moves to the field where a mouse
- * opened it, never on touch, where it would raise the keyboard.
+ * opened it, never on touch, where it would raise the keyboard. Escape
+ * cancels, as it does a reply. A refusal takes the hint's place below the
+ * field, so the editor keeps its height.
  */
 function EmailEditor({ person, store, onDone }: { person: Me; store: PeopleStore; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
+  const { failure, caught, clear } = useFailure(store);
   const field = useRef<HTMLInputElement>(null);
-  const hint = useId();
+  const below = useId();
   useEffect(() => {
     if (matchMedia('(pointer: fine)').matches) field.current?.focus();
   }, []);
@@ -296,26 +338,39 @@ function EmailEditor({ person, store, onDone }: { person: Me; store: PeopleStore
     e.preventDefault();
     if (busy) return;
     setBusy(true);
+    clear();
     act(
       store
         .setEmail(person.id, emailValue(new FormData(e.currentTarget)))
-        .then(onDone)
+        .then(onDone, caught)
         .finally(() => setBusy(false)),
     );
   };
+  const onKey = (e: KeyboardEvent<HTMLFormElement>) => {
+    if (e.key !== 'Escape' || busy) return;
+    // The panel closes on Escape; here it steps back out of the editor only.
+    e.preventDefault();
+    e.stopPropagation();
+    onDone();
+  };
   return (
-    <form className="rv-email-edit" onSubmit={save}>
+    <form className="rv-email-edit" onSubmit={save} onKeyDown={onKey} onInput={failure ? clear : undefined}>
       <EmailField
-        label={`${person.name}’s email`}
+        label="Email"
         defaultValue={person.email ?? ''}
         inputRef={field}
-        describedBy={hint}
+        describedBy={below}
+        invalid={failure?.field === 'email'}
       />
-      <p id={hint} className="rv-muted rv-disclosure">
-        Leave it empty and they sign in by link only.
-      </p>
+      {failure ? (
+        <FormError id={below} text={failure.text} />
+      ) : (
+        <p id={below} className="rv-muted rv-disclosure">
+          Leave it empty for links only.
+        </p>
+      )}
       <div className="rv-row">
-        <Button type="submit" kind="primary" size={null} label="Save email" busy={busy} />
+        <Button type="submit" size={null} label="Save email" busy={busy} />
         <Action label="Cancel" onClick={onDone} />
       </div>
     </form>

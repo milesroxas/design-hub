@@ -192,3 +192,15 @@ export const afterFailure = (f: Failure) =>
   f.status === 401
     ? signedOutState()
     : { error: f.problems?.length && f.message === NOT_VALID ? f.problems.join('. ') : f.message };
+
+/**
+ * A failure shown beside the form that met it, so the person reads it where
+ * they typed: the words the panel would show (afterFailure), and the field
+ * the server named first, which the form marks. Null for a 401: the session
+ * ended, and the panel signs out instead.
+ */
+export function formFailure(f: Failure): { text: string; field: string | null } | null {
+  if (f.status === 401) return null;
+  const first = f.problems?.[0];
+  return { text: (afterFailure(f) as { error: string }).error, field: first ? first.split(':')[0] : null };
+}
