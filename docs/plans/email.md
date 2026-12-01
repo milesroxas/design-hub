@@ -1,6 +1,6 @@
 # Email sign-in: a way back in without asking the studio
 
-Status: slices 1 and 2 done, of four slices with the third in three parts. Replaces slice 7 of `collaboration.md` and changes its D7 to D9.
+Status: slices 1, 2 and 3a done, of four slices with the third in three parts. Replaces slice 7 of `collaboration.md` and changes its D7 to D9.
 
 Read before building: `AGENTS.md` (root and `packages/design-hub/`). The orchestrator also reads `studios.md` sections 6 and 7. A builder or reviewer reads `studios.md` sections 2 and 4, and in `collaboration.md` section 10, which records how a link and a session work today. This plan adds to those; it does not repeat them.
 
@@ -189,6 +189,24 @@ For slice 3b:
 
 For slice 4:
 - The People tab's lines (E14) go beside the email field in `shell/review/People.tsx`, which the studio hub reuses.
+
+Shipped: slice 3a, in one part, committed and not published. Two full reviews and a UI review; one finding (Safari 14 to 16.3 got 403 on Send code and Sign in), fixed with a test that failed first, and one fresh read of the fixes with no findings. The rest are the backlog item "Code sign-in review notes left unfixed". Decided in the build: the second press is kept under the store key `used`, since `claims` was taken, and it is written first, with `hsetnx`, before the link or code is removed; the cap counts sign-in POSTs and invite views apart, takes the address from `x-real-ip` as Vercel sets it (`ipAddress()` in `vercel/proxy.ts`, which the gate is handed and never reads itself) and keeps it only as an HMAC; which error the code page shows comes from its own hidden fields, never from the address; the mailer carries the studio's name, read from `MAIL_FROM`; one more key, `asks`, a count per person per minute, so two asks at once make one code and one mail, which is stricter than section 4; a page that holds a code form answers `referrer-policy: same-origin`, as the link page does, and every other page keeps `no-referrer`; a `next` whose path parses to `//` goes to `/`; the help reads "Get a code by email to sign in." and "Check spam, then ask the studio.", one line each at 320 wide. With no mailer two headers are not today's, both from the plan: the style hash in the CSP on every gate page, and the `try` cookie on a view of a live link. These pages run no script, so a press shows no busy state; the second press rule is what a double press meets. `pnpm dev` previews every state at `/_gate/?page=` (`email`, `code`, `code-wrong`, `code-expired`, `code-tries`, `code-long`, `slow`). The real run was the real gate on this machine with a mailer that wrote the code to a file, driven in a browser by the orchestrator; nothing was deployed and no mail was sent. Not seen in a browser: Continue pressed twice on a link, the studio host's form, forced colors, a real touch device, a real Safari before 16.4. Not built, since they are for speed or cost only: an expiry on the cap's keys, one combined read for the second press.
+
+For slice 3b:
+- The port is `server/mailer.ts`: `chooseMailer(env)`, `codeMail`, and `senderName(from)` for the studio's name. `inviteMail` is not written yet.
+- Record every invite's answer with the service's `recordMail(answer)`, as the gate does for a code.
+- The fake is `server/mailers/fake.ts` (`fakeMailer`), which keeps what it was sent.
+- `server/api.ts` is not given a mailer yet: the gate alone builds one.
+
+For slice 3c:
+- The pages are in `server/gate.ts`; every state opens at `/_gate/?page=` in `pnpm dev`.
+- A page with a code form must keep `referrer-policy: same-origin`, and the words of the two help lines must stay one line at 320.
+- A dead code still shows Sign in as the main button, and the mail is white in a dark mail client: both are left for the design.
+
+For slice 4:
+- The site reads `RESEND_API_KEY` and `MAIL_FROM` through `chooseMailer`; the studio's name in a mail is the name part of `MAIL_FROM`.
+- `mail` is a reserved client name now, with no check for a studio that already has a client called that.
+- The guide should say a code form needs Safari 14 or newer, and that with no script a press shows no busy state.
 
 Sizes, to be checked at step 0 of each part: 2 about 1,200 changed lines, 3a about 1,600, 3b about 800, 3c about 600, 4 about 2,000. A part over 3,000 is cut again first.
 
