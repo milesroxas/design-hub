@@ -544,6 +544,7 @@ function RowMenu({
   const { triggerProps, menu } = useMenu({
     items,
     align: 'end',
+    within: '.rv-card, .studio-people',
     className: menuClass,
     label: `Actions for ${person.name}`,
     onSelect: (value) => run(value as RowAction),

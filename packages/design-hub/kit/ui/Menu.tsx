@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon, type IconName } from '../Icon';
-import { afterTransition } from './layer';
+import { afterTransition, placeMenu } from './layer';
 import './ui.css';
 
 export type MenuItem = {
@@ -40,6 +40,8 @@ export type MenuConfig = {
   selected?: string;
   checkable?: boolean;
   role?: 'menu' | 'listbox';
+  /** A selector for the card or panel the trigger sits in: the menu opens on the side that stays inside it. */
+  within?: string;
   /** Added to the popup, which portals to <body>: the way a layer with its own material and stacking dresses its menus. */
   className?: string;
   onSelect?: (value: string | undefined, item: MenuItem) => void;
@@ -162,7 +164,13 @@ function MenuPopup({
     const menu = popupRef.current;
     const trigger = triggerRef.current;
     if (!menu || !trigger) return;
-    place(menu, trigger, typeof config.width === 'function' ? config.width(trigger) : config.width, align);
+    place(
+      menu,
+      trigger,
+      typeof config.width === 'function' ? config.width(trigger) : config.width,
+      align,
+      config.within,
+    );
     const frame = requestAnimationFrame(() => setShown(true));
     const focus = setTimeout(() => {
       const picked = selected != null ? menu.querySelector<HTMLElement>('.menu-item.is-selected') : null;
@@ -265,23 +273,26 @@ const STEP: Record<string, (i: number, last: number) => number> = {
   End: (_, last) => last,
 };
 
-/**
- * Opens below the trigger when it fits, above when it does not, aligned to
- * the trigger's end or start and kept 8px inside the viewport. The origin
- * sits on the trigger, so the menu grows out of it.
- */
-function place(menu: HTMLElement, trigger: HTMLElement, width: number | undefined, align: 'start' | 'end') {
-  const r = trigger.getBoundingClientRect();
+/** Puts the menu where `placeMenu` says, for its trigger and the container it should stay inside. */
+function place(
+  menu: HTMLElement,
+  trigger: HTMLElement,
+  width: number | undefined,
+  align: 'start' | 'end',
+  within: string | undefined,
+) {
   if (width) menu.style.width = `${width}px`;
-  const mw = width || menu.offsetWidth;
-  const mh = menu.offsetHeight;
-  const below = r.bottom + 4 + mh <= innerHeight - 8 || r.top - mh - 4 < 8;
-  const top = below ? r.bottom + 4 : r.top - mh - 4;
-  const left = Math.max(8, Math.min(align === 'end' ? r.right - mw : r.left, innerWidth - mw - 8));
-  menu.dataset.side = below ? 'below' : 'above';
-  menu.style.top = `${top + scrollY}px`;
-  menu.style.left = `${left + scrollX}px`;
-  menu.style.transformOrigin = `${below ? 'top' : 'bottom'} ${align === 'end' ? 'right' : 'left'}`;
+  const at = placeMenu(
+    trigger.getBoundingClientRect(),
+    { width: width || menu.offsetWidth, height: menu.offsetHeight },
+    { width: innerWidth, height: innerHeight },
+    align,
+    within ? trigger.closest(within)?.getBoundingClientRect() : null,
+  );
+  menu.dataset.side = at.side;
+  menu.style.top = `${at.top + scrollY}px`;
+  menu.style.left = `${at.left + scrollX}px`;
+  menu.style.transformOrigin = at.origin;
 }
 
 function MenuKeys({ keys }: { keys: NonNullable<MenuItem['keys']> }) {

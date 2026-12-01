@@ -49,3 +49,44 @@ export function installPressFeedback() {
   document.addEventListener('pointercancel', lift);
   document.addEventListener('pointerleave', lift, true);
 }
+
+type Box = { top: number; bottom: number; left: number; right: number };
+
+/**
+ * Where a menu goes for its trigger. Below when it fits, above when it does
+ * not, on the trigger's end or start edge and 8px inside the viewport. With
+ * `within` (the card or panel the trigger sits in), the side that stays
+ * inside it wins, and when neither does, the side that leaves it least. The
+ * origin is the trigger's own edge, in the menu's pixels, so the menu grows
+ * out of its button even when the viewport pushed it sideways.
+ */
+export function placeMenu(
+  trigger: Box,
+  menu: { width: number; height: number },
+  viewport: { width: number; height: number },
+  align: 'start' | 'end',
+  within?: Box | null,
+) {
+  const GAP = 4;
+  const EDGE = 8;
+  const below = trigger.bottom + GAP + menu.height;
+  const above = trigger.top - GAP - menu.height;
+  const fitsBelow = below <= viewport.height - EDGE;
+  const fitsAbove = above >= EDGE;
+  let down = fitsBelow || !fitsAbove;
+  if (within && fitsBelow && fitsAbove) {
+    const overBelow = Math.max(0, below - within.bottom);
+    const overAbove = Math.max(0, within.top - above);
+    down = overBelow <= overAbove;
+  }
+  const anchor = align === 'end' ? trigger.right : trigger.left;
+  const wanted = align === 'end' ? trigger.right - menu.width : trigger.left;
+  const left = Math.max(EDGE, Math.min(wanted, viewport.width - menu.width - EDGE));
+  const x = Math.max(0, Math.min(anchor - left, menu.width));
+  return {
+    side: down ? ('below' as const) : ('above' as const),
+    top: down ? trigger.bottom + GAP : above,
+    left,
+    origin: `${x}px ${down ? 'top' : 'bottom'}`,
+  };
+}
