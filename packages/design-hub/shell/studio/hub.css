@@ -148,6 +148,8 @@ body { background: var(--bg-primary); }
 .studio-people .rv-name { font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
 .studio-people .rv-email { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .studio-people .rv-people [data-revoked] .rv-who { opacity: 0.55; }
+/* A revoked row has no menu: its name cuts before the badge, never wrapping under it (on a phone too, below). */
+.studio-people .rv-people [data-revoked] .rv-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .studio-people .rv-tags { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: -2px; }
 .studio-people .badge { font-variant-numeric: tabular-nums; }
 /* A running end date is words, not a chip: the badge's line, so it sits where one would, in the quiet tone. */
@@ -163,6 +165,8 @@ body { background: var(--bg-primary); }
   .studio-people .rv-email { white-space: normal; overflow-wrap: anywhere; }
   .studio-people .rv-tags { grid-column: 1; grid-row: 2; justify-content: flex-start; margin-top: -4px; }
   .studio-people .rv-until { line-height: 18px; }
+  /* A revoked row keeps its badge on the name's line, in the menu's slot, ending on the menus' edge. */
+  .studio-people .rv-people [data-revoked] .rv-tags { grid-column: 2; grid-row: 1; margin: -2px 0; }
   .studio-people .btn.rv-row-menu, .studio-people .btn.rv-row-act { grid-column: 2; }
 }
 .studio-people .rv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 4px; }
