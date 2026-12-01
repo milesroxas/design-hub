@@ -28,15 +28,16 @@ import {
   checkSettled,
   type Failure,
   formFailure,
+  groupPeople,
   menuActions,
+  openAfterAdd,
   type RowAction,
-  roleLabel,
-  rolesShown,
+  shownOf,
   stateBadge,
 } from './view';
 
-/** A link to hand over, and, for a new person, what became of their invite. */
-type Link = { name: string; href: string; mailed?: Mailed };
+/** A link to hand over, and, for a new person, what became of their invite and which group they joined. */
+type Link = { name: string; href: string; mailed?: Mailed; kind?: PersonKind };
 
 const KIND_NAMES: Record<PersonKind, string> = { studio: 'Studio', client: 'Client' };
 
@@ -301,7 +302,7 @@ function useAdd(store: PeopleStore, onLink: (link: Link) => void) {
     act(
       store
         .addPerson(d.name, choice.kind, choice.access, d.email || null, mailIt)
-        .then(({ href, mailed }) => onLink({ name: d.name, href, mailed }))
+        .then(({ href, mailed }) => onLink({ name: d.name, href, mailed, kind: choice.kind }))
         .catch((error: unknown) => toForm(failed.caught(error) ? 'address' : 'create'))
         .finally(() => setBusy(false)),
     );
@@ -539,11 +540,14 @@ function AddPerson({
   clientDefault,
   mail,
   only,
+  onAdded,
 }: {
   store: PeopleStore;
   clientDefault: Access | null;
   mail: MailState | null;
   only?: PersonKind;
+  /** The new person's kind, so the list opens their group (openAfterAdd). */
+  onAdded: (kind: PersonKind) => void;
 }) {
   const [stage, setStage] = useState<'closed' | 'form' | 'link'>('closed');
   const [link, setLink] = useState<Link | null>(null);
@@ -567,6 +571,7 @@ function AddPerson({
         only={only}
         onCancel={close}
         onLink={(made) => {
+          if (made.kind) onAdded(made.kind);
           setLink(made);
           setStage('link');
         }}
@@ -826,17 +831,16 @@ function AccessState({ state }: { state: NonNullable<ReturnType<typeof stateBadg
   return <Badge tone={state.tone ?? undefined}>{state.text}</Badge>;
 }
 
-/** A row's badges: who they are (when the list mixes them) and where their access stands. */
-function Badges({ person, role }: { person: Me; role: string | null }) {
+/** Where a row's access stands, when it says anything: its group already says who they are. */
+function Badges({ person }: { person: Me }) {
   const state = stateBadge(
     { endsAt: person.accessEndsAt, revoked: !!person.revokedAt, now: new Date().toISOString() },
     person.accessEndsAt ? fmtDate(person.accessEndsAt.slice(0, 10)) : '',
   );
-  if (!role && !state) return null;
+  if (!state) return null;
   return (
     <div className="rv-tags">
-      {role ? <Badge>{role}</Badge> : null}
-      {state ? <AccessState state={state} /> : null}
+      <AccessState state={state} />
     </div>
   );
 }
@@ -845,17 +849,7 @@ function Badges({ person, role }: { person: Me; role: string | null }) {
  * One person: the name, the address under it, their badges, the one menu.
  * A revoked person has no menu.
  */
-function PersonRow({
-  person,
-  store,
-  own,
-  role,
-}: {
-  person: Me;
-  store: PeopleStore;
-  own: boolean;
-  role: string | null;
-}) {
+function PersonRow({ person, store, own }: { person: Me; store: PeopleStore; own: boolean }) {
   const [mode, setMode] = useState<Mode>('idle');
   const [link, setLink] = useState<Link | null>(null);
   const [busy, setBusy] = useState(false);
@@ -918,7 +912,7 @@ function PersonRow({
           </span>
         ) : null}
       </div>
-      <Badges person={person} role={role} />
+      <Badges person={person} />
       {person.revokedAt || mode !== 'idle' ? null : (
         <RowMenu person={person} own={own} busy={busy} run={run} buttonRef={button} />
       )}
@@ -928,6 +922,56 @@ function PersonRow({
         </fieldset>
       )}
     </li>
+  );
+}
+
+/**
+ * One group of the list: its heading, the kind as the Kind menu names it,
+ * unless the section around it already names it (`titled` false, the studio
+ * hub's), its first rows, and Show N
+ * more for the rest, which Show fewer closes again. The button stays where
+ * focus is while the rows open and close above it.
+ */
+function PeopleGroup({
+  kind,
+  people,
+  titled,
+  open,
+  onOpen,
+  store,
+  me,
+}: {
+  kind: PersonKind;
+  people: Me[];
+  titled: boolean;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+  store: PeopleStore;
+  me: Me | null;
+}) {
+  const { shown, more } = shownOf(people, open);
+  const list = useId();
+  return (
+    <div className="rv-group">
+      {titled ? <h3 className="rv-group-title">{KIND_NAMES[kind]}</h3> : null}
+      <ul id={list} className="rv-people">
+        {shown.map((p) => (
+          <PersonRow key={p.id} person={p} store={store} own={p.id === me?.id} />
+        ))}
+      </ul>
+      {more ? (
+        <Button
+          kind="tertiary"
+          size={null}
+          className="rv-act rv-disclose rv-more"
+          label={open ? 'Show fewer' : `Show ${more} more`}
+          aria-expanded={open}
+          aria-controls={list}
+          trailing={<Chevron />}
+          onClick={() => onOpen(!open)}
+        />
+      ) : null}
+    </div>
   );
 }
 
@@ -954,7 +998,8 @@ export function People({
   only?: PersonKind;
   menuClassName?: string;
 }) {
-  const roles = rolesShown((people ?? []).map((p) => roleLabel(p.team, KIND_NAMES[p.kind])));
+  // Each group folds on its own; one a person was just added to opens.
+  const [open, setOpen] = useState<Record<PersonKind, boolean>>({ client: false, studio: false });
   return (
     <MenuClass.Provider value={menuClassName}>
       <div className="rv-body">
@@ -968,13 +1013,26 @@ export function People({
         ) : people.length === 0 ? (
           <p className="rv-muted">No one here yet.</p>
         ) : (
-          <ul className="rv-people">
-            {people.map((p, i) => (
-              <PersonRow key={p.id} person={p} store={store} own={p.id === me?.id} role={roles[i]} />
-            ))}
-          </ul>
+          groupPeople(people).map((g) => (
+            <PeopleGroup
+              key={g.kind}
+              kind={g.kind}
+              people={g.people}
+              titled={!only}
+              open={open[g.kind]}
+              onOpen={(next) => setOpen({ ...open, [g.kind]: next })}
+              store={store}
+              me={me}
+            />
+          ))
         )}
-        <AddPerson store={store} clientDefault={access} mail={mail} only={only} />
+        <AddPerson
+          store={store}
+          clientDefault={access}
+          mail={mail}
+          only={only}
+          onAdded={(kind) => setOpen((was) => openAfterAdd(was, kind))}
+        />
       </div>
     </MenuClass.Provider>
   );

@@ -588,6 +588,13 @@
 /* The list: a row is a person, parted from the next by one hairline. The name and address on the left, the
    badges under them, the one menu at the right edge; what a row opens spans the row under it. */
 .rv-people { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+/* A group: its heading close over its rows, Show more under them. Groups part by space, never a line. */
+.rv-group { display: flex; flex-direction: column; }
+.rv-group + .rv-group { margin-top: 8px; }
+.rv-group-title { margin: 0; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--harness-fg-muted); }
+/* Show more: its text on the names' left edge, as Options' is; open is said by the chevron alone (.rv-disclose). */
+.rv-group > .rv-more { align-self: flex-start; margin-inline-start: -9px; gap: 2px; padding-inline-end: 4px; }
+@media (pointer: coarse) { .rv .btn.rv-more::before { inset: -8px -2px; } }
 .rv-people li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; align-items: start; padding: 10px 0; }
 .rv-people li + li { border-top: 1px solid var(--harness-border); }
 .rv-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -595,6 +602,9 @@
 .rv-email { min-width: 0; overflow-wrap: anywhere; }
 .rv-people [data-revoked] .rv-who { opacity: 0.55; }
 .rv-tags { grid-column: 1; display: flex; flex-wrap: wrap; gap: 4px; }
+/* What the badges say sits at the row's inner spacing, 2px under the address as the address sits under the name. */
+.rv-people .rv-tags { margin-top: -4px; }
+.rv-people .rv-until { line-height: 18px; }
 .rv .badge { height: 20px; padding: 0 6px; border-radius: 6px; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
 /* A running end date is words, not a chip: the badges' size and line, the quiet tone, set a step apart from a badge before it. */
 .rv-until { font-size: 12px; line-height: 20px; color: var(--harness-fg-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }

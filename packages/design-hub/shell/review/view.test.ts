@@ -9,13 +9,15 @@ import {
   filtered,
   filterNote,
   formFailure,
+  GROUP_SHOWN,
+  groupPeople,
   initialView,
   lensOf,
   menuActions,
-  roleLabel,
-  rolesShown,
+  openAfterAdd,
   roundOf,
   scopeOf,
+  shownOf,
   signedOutState,
   stateBadge,
   stepFrom,
@@ -292,14 +294,33 @@ test('a form’s failure is shown beside it: the words the panel would show, and
   assert.equal(formFailure({ status: 401, message: 'Sign in first.', problems: [] }), null);
 });
 
-test('a row’s role is its team, or its kind when the two are the same word, and none when every row shares it', () => {
-  assert.equal(roleLabel('Acme', 'Client'), 'Acme');
-  assert.equal(roleLabel('client', 'Client'), 'Client');
-  assert.equal(roleLabel(' Studio ', 'Studio'), 'Studio');
-  // True of everyone says nothing: one client's section, all its people Acme.
-  assert.deepEqual(rolesShown(['Acme', 'Acme', 'Acme']), [null, null, null]);
-  assert.deepEqual(rolesShown(['Acme', 'Studio', 'Acme']), ['Acme', 'Studio', 'Acme']);
-  assert.deepEqual(rolesShown([]), []);
+test('the People list: Client people first, then Studio, an empty group left out, each in the order given', () => {
+  const p = (id: string, kind: 'client' | 'studio') => ({ id, kind });
+  assert.deepEqual(
+    groupPeople([p('s1', 'studio'), p('c1', 'client'), p('s2', 'studio'), p('c2', 'client')]),
+    [
+      { kind: 'client', people: [p('c1', 'client'), p('c2', 'client')] },
+      { kind: 'studio', people: [p('s1', 'studio'), p('s2', 'studio')] },
+    ],
+  );
+  assert.deepEqual(groupPeople([p('s1', 'studio')]), [{ kind: 'studio', people: [p('s1', 'studio')] }]);
+  assert.deepEqual(groupPeople([p('c1', 'client')]), [{ kind: 'client', people: [p('c1', 'client')] }]);
+  assert.deepEqual(groupPeople([]), []);
+});
+
+test('a group of more than 3 shows its first 3 until it is opened; a group of 3 or fewer shows all and has nothing more', () => {
+  const five = ['a', 'b', 'c', 'd', 'e'];
+  assert.equal(GROUP_SHOWN, 3);
+  assert.deepEqual(shownOf(five, false), { shown: ['a', 'b', 'c'], more: 2 });
+  assert.deepEqual(shownOf(five, true), { shown: five, more: 2 });
+  assert.deepEqual(shownOf(['a', 'b', 'c'], false), { shown: ['a', 'b', 'c'], more: 0 });
+  assert.deepEqual(shownOf(['a'], true), { shown: ['a'], more: 0 });
+});
+
+test('adding a person opens their group, so the new row shows even when the group was folded; the other group stays as it was', () => {
+  assert.deepEqual(openAfterAdd({ client: false, studio: false }, 'client'), { client: true, studio: false });
+  assert.deepEqual(openAfterAdd({ client: false, studio: true }, 'client'), { client: true, studio: true });
+  assert.deepEqual(openAfterAdd({ client: true, studio: false }, 'studio'), { client: true, studio: true });
 });
 
 test('a row’s state: nothing while access is open and live, the end date as plain text while it runs, Ended and Revoked as badges', () => {

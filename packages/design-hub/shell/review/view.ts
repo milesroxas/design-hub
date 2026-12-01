@@ -216,16 +216,34 @@ export function formFailure(f: Failure): { text: string; field: string | null } 
   return { text: (afterFailure(f) as { error: string }).error, field: first ? first.split(':')[0] : null };
 }
 
-/**
- * Who a row is, as a badge: the team, or the kind when the team is the same
- * word (a Client whose team is "Client", Studio's "Studio").
- */
-export const roleLabel = (team: string, kind: string): string =>
-  team.trim().toLowerCase() === kind.toLowerCase() ? kind : team.trim();
+/** A kind of person, as the People list groups them. */
+type Kind = 'client' | 'studio';
 
-/** Every row's role, or none at all when every row has the same one: a badge true of everyone says nothing. */
-export const rolesShown = (labels: string[]): (string | null)[] =>
-  new Set(labels).size > 1 ? labels : labels.map(() => null);
+/**
+ * The People list as groups, Client people first, then Studio, each in the
+ * order the server gave and left out when it has nobody: the group says what
+ * a role badge on every row used to.
+ */
+export function groupPeople<T extends { kind: Kind }>(people: T[]): { kind: Kind; people: T[] }[] {
+  return (['client', 'studio'] as const)
+    .map((kind) => ({ kind, people: people.filter((p) => p.kind === kind) }))
+    .filter((g) => g.people.length > 0);
+}
+
+/** Which groups are open once a person of `kind` is added: theirs, so the new row is never folded away; the rest as they were. */
+export const openAfterAdd = (open: Record<Kind, boolean>, kind: Kind): Record<Kind, boolean> => ({
+  ...open,
+  [kind]: true,
+});
+
+/** How many of a group show before it is opened. */
+export const GROUP_SHOWN = 3;
+
+/** The rows a group shows, and how many wait behind its disclosure (none for a group of GROUP_SHOWN or fewer). */
+export function shownOf<T>(people: T[], open: boolean): { shown: T[]; more: number } {
+  const more = Math.max(0, people.length - GROUP_SHOWN);
+  return { shown: open ? people : people.slice(0, GROUP_SHOWN), more };
+}
 
 /**
  * Where a person's access stands, or nothing while it is open and live.

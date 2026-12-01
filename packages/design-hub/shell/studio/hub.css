@@ -138,7 +138,11 @@ body { background: var(--bg-primary); }
    its title and the editor's). The menu's column is kept on a revoked row too, so every badge ends on one edge.
    On a phone the badges go under the address, which wraps. */
 .studio-people .rv-people { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
-.studio-people .rv-people li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px 12px; align-items: start; padding: 12px 0; }
+/* A section holds one kind, so its group has no heading; Show more sits under the rows, its text on the names' edge. */
+.studio-people .rv-group { display: flex; flex-direction: column; }
+.studio-people .rv-group > .rv-more { align-self: flex-start; margin-inline-start: -11px; gap: 2px; padding-inline-end: 6px; }
+@media (pointer: coarse) { .studio-people .btn.rv-more { position: relative; } .studio-people .btn.rv-more::before { content: ''; position: absolute; inset: -4px 0; } }
+.studio-people .rv-people li { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(26px, auto); gap: 6px 12px; align-items: start; padding: 12px 0; }
 .studio-people .rv-people li + li { border-top: 1px solid var(--border-secondary); }
 .studio-people .rv-who { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .studio-people .rv-name { font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
@@ -157,7 +161,8 @@ body { background: var(--bg-primary); }
 @media (max-width: 600px) {
   .studio-people .rv-people li { grid-template-columns: minmax(0, 1fr) auto; }
   .studio-people .rv-email { white-space: normal; overflow-wrap: anywhere; }
-  .studio-people .rv-tags { grid-column: 1; grid-row: 2; justify-content: flex-start; margin-top: 0; }
+  .studio-people .rv-tags { grid-column: 1; grid-row: 2; justify-content: flex-start; margin-top: -4px; }
+  .studio-people .rv-until { line-height: 18px; }
   .studio-people .btn.rv-row-menu, .studio-people .btn.rv-row-act { grid-column: 2; }
 }
 .studio-people .rv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 4px; }
