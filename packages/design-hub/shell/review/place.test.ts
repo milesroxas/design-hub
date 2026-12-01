@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { besideButton, besidePoint, distanceToRect, dragOffset, nearest, shouldDismiss } from './place.ts';
+import {
+  besideButton,
+  besidePoint,
+  besideTrigger,
+  distanceToRect,
+  dragOffset,
+  nearest,
+  shouldDismiss,
+} from './place.ts';
 
 const vp = { width: 1280, height: 800 };
 const button = (left: number, top: number) => ({ left, top, right: left + 40, bottom: top + 40 });
@@ -69,4 +77,21 @@ test('a click near a pin lands on the closest pin within reach, or none', () => 
   assert.equal(nearest(142, 110, [a, b], 16)?.id, 'b');
   assert.equal(nearest(110, 160, [a, b], 16), null);
   assert.equal(nearest(110, 110, [], 16), null);
+});
+
+test('by the control that opened it: above a bar at the bottom, its end on the control, growing from it', () => {
+  // The control spans 600 to 632 across; the bar it sits in spans 740 to 784 down.
+  const at = besideTrigger({ left: 600, right: 632, top: 740, bottom: 784 }, 200, vp);
+  assert.deepEqual(at, { left: 312, top: 528, origin: '304px bottom' });
+});
+
+test('by a control at the top: below it', () => {
+  const at = besideTrigger({ left: 600, right: 632, top: 16, bottom: 60 }, 200, vp);
+  assert.deepEqual(at, { left: 312, top: 72, origin: '304px top' });
+});
+
+test('by a control near the left edge: kept on screen, still growing from the control', () => {
+  const at = besideTrigger({ left: 40, right: 72, top: 740, bottom: 784 }, 200, vp);
+  assert.equal(at.left, 16);
+  assert.equal(at.origin, '40px bottom');
 });

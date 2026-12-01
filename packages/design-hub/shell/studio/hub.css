@@ -90,8 +90,9 @@ body { background: var(--bg-primary); }
 .studio-people .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .studio-people .field-label { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--text-secondary); }
 .studio-people .btn { position: relative; height: 40px; padding: 0 14px; }
-/* Add person, a quiet row at the end of the list; its icon sits on the names' left edge, and it opens the form in its place. */
-.studio-people .btn.rv-add-person { align-self: flex-start; margin-inline-start: -13px; }
+/* Add person, a quiet row at the end of the list. Its fill runs the row's width and 10px past the text on both
+   sides, so the icon stays on the names' left edge. */
+.studio-people .btn.rv-add-person { justify-content: flex-start; width: calc(100% + 20px); margin-inline: -10px; }
 /* The open form: name and address side by side when wide, stacked on a phone; each field is its label, its input
    and what goes under it, so the cells align at the top and a refusal sits under its own field. */
 .studio-people .rv-invite { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px 16px; max-width: 720px; }
@@ -123,7 +124,7 @@ body { background: var(--bg-primary); }
    its title and the editor's). The menu's column is kept on a revoked row too, so every badge ends on one edge.
    On a phone the badges go under the address, which wraps. */
 .studio-people .rv-people { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
-.studio-people .rv-people li { display: grid; grid-template-columns: minmax(0, 1fr) auto 32px; gap: 6px 12px; align-items: start; padding: 12px 0; }
+.studio-people .rv-people li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px 12px; align-items: start; padding: 12px 0; }
 .studio-people .rv-people li + li { border-top: 1px solid var(--border-secondary); }
 .studio-people .rv-who { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .studio-people .rv-name { font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
@@ -134,11 +135,13 @@ body { background: var(--bg-primary); }
 /* The menu's 32px button centres on the name's 20px line, its glyph on the row's right edge; a finger gets 44px. */
 .studio-people .btn.rv-row-menu { grid-column: 3; grid-row: 1; width: 32px; height: 32px; margin: -6px -6px -6px 0; padding: 0; color: var(--text-tertiary); }
 .studio-people .rv-people .btn.rv-row-menu::before { inset: -6px; }
+/* A row with one action shows it by name, its text ending on the edge the menus end on. */
+.studio-people .btn.rv-row-act { grid-column: 3; grid-row: 1; margin: -8px -10px -8px 0; }
 @media (max-width: 600px) {
-  .studio-people .rv-people li { grid-template-columns: minmax(0, 1fr) 32px; }
+  .studio-people .rv-people li { grid-template-columns: minmax(0, 1fr) auto; }
   .studio-people .rv-email { white-space: normal; overflow-wrap: anywhere; }
   .studio-people .rv-tags { grid-column: 1; grid-row: 2; justify-content: flex-start; margin-top: 0; }
-  .studio-people .btn.rv-row-menu { grid-column: 2; }
+  .studio-people .btn.rv-row-menu, .studio-people .btn.rv-row-act { grid-column: 2; }
 }
 .studio-people .rv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 4px; }
 /* A line that starts with a ghost button steps back by its padding and border (10px + 1px), so its text lines up. */

@@ -230,6 +230,7 @@ export function Bar(p: Props) {
             size={null}
             icon="dots-horizontal"
             iconSize={16}
+            className="rv-bar-more"
             aria-label="Comment options"
             {...more.triggerProps}
           />

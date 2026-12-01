@@ -294,7 +294,7 @@ function Commenting({ store, s: real, v, dispatch, url, where, states, roots }: 
 
 function PeopleCard({ store, s, onClose }: { store: ReviewStore; s: State; onClose: () => void }) {
   return (
-    <Card at={null} label="People" onDismiss={onClose}>
+    <Card at={null} by=".rv-bar-more" label="People" onDismiss={onClose}>
       <header className="rv-card-head">
         <h2 className="rv-title">People</h2>
         <span className="rv-spacer" />

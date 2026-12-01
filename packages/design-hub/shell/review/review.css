@@ -548,8 +548,9 @@
 /* ---------- people ---------- */
 .rv-card .rv-body { display: flex; flex-direction: column; gap: 12px; padding: 14px; overflow-y: auto; overscroll-behavior: contain; }
 .rv-card .rv-body > * { flex-shrink: 0; }
-/* Add person, a quiet row at the end of the list; its icon sits on the names' left edge, and it opens the form in its place. */
-.rv .btn.rv-add-person { align-self: flex-start; margin-inline-start: -11px; }
+/* Add person, a quiet row at the end of the list. Its fill runs the row's width and 8px past the text on both sides,
+   and the plus is set by eye on the names' left edge (its arms start 3px inside its box); 10px is the card's 16px radius less the 6px left to its edge. */
+.rv .rv-body .btn.rv-add-person:not(.btn-icon) { justify-content: flex-start; width: calc(100% + 16px); height: 32px; margin-inline: -8px; padding: 0 8px 0 5px; border-radius: 10px; }
 .rv-invite { display: flex; flex-direction: column; gap: 12px; }
 /* Open, the form keeps its distance from the list it adds to. */
 .rv-body > .rv-invite, .rv-body > .rv-share { margin-top: 8px; }
@@ -573,7 +574,7 @@
 /* The list: a row is a person, parted from the next by one hairline. The name and address on the left, the
    badges under them, the one menu at the right edge; what a row opens spans the row under it. */
 .rv-people { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
-.rv-people li { display: grid; grid-template-columns: minmax(0, 1fr) 32px; gap: 6px 8px; align-items: start; padding: 10px 0; }
+.rv-people li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; align-items: start; padding: 10px 0; }
 .rv-people li + li { border-top: 1px solid var(--harness-border); }
 .rv-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .rv-name { color: var(--rv-fg-strong); font-weight: 600; overflow-wrap: anywhere; }
@@ -583,6 +584,8 @@
 .rv .badge { height: 20px; padding: 0 6px; border-radius: 6px; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
 /* The menu's 32px button centres on the name's 18px line, its glyph on the row's right edge. */
 .rv .btn.rv-row-menu { grid-column: 2; grid-row: 1; margin: -7px -6px -7px 0; color: var(--harness-fg-muted); }
+/* A row with one action shows it by name, its text ending on the edge the menus end on. */
+.rv .btn.rv-row-act { grid-column: 2; grid-row: 1; margin: -5px -8px -5px 0; }
 @media (pointer: coarse) { .rv .btn.rv-row-menu::before { inset: -6px; } }
 .rv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 /* A ghost button's padding and border sit left of its text, so a line that starts with one steps back by both

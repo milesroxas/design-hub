@@ -521,7 +521,8 @@ const labelOf = (a: RowAction, person: Me) =>
 
 /**
  * A row's one trailing control: an icon button that opens its menu, Revoke
- * last and set apart. Busy while a new link is on its way.
+ * last and set apart, or the action itself by name when there is only one.
+ * Busy while a new link is on its way.
  */
 function RowMenu({
   person,
@@ -537,7 +538,8 @@ function RowMenu({
   buttonRef: Ref<HTMLButtonElement>;
 }) {
   const menuClass = useContext(MenuClass);
-  const items: MenuEntry[] = menuActions({ own, ended: ended(person) }).flatMap((a): MenuEntry[] => [
+  const actions = menuActions({ own, ended: ended(person) });
+  const items: MenuEntry[] = actions.flatMap((a): MenuEntry[] => [
     ...(a === 'revoke' ? (['-'] as const) : []),
     { label: labelOf(a, person), value: a, danger: a === 'revoke' },
   ]);
@@ -549,6 +551,19 @@ function RowMenu({
     label: `Actions for ${person.name}`,
     onSelect: (value) => run(value as RowAction),
   });
+  // One action needs no menu: the row shows it by name.
+  if (actions.length === 1)
+    return (
+      <Button
+        ref={buttonRef}
+        kind="tertiary"
+        size={null}
+        className="rv-act rv-row-act"
+        label={labelOf(actions[0], person)}
+        busy={busy}
+        onClick={() => run(actions[0])}
+      />
+    );
   return (
     <>
       <Button

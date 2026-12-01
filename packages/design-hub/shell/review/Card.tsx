@@ -3,14 +3,20 @@
 // follows the page as it scrolls.
 import { Button } from '@kit/ui';
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { besideButton, besidePoint, type Placement } from './place';
+import { besideButton, besidePoint, besideTrigger, type Placement } from './place';
 import { useKeyboardInset, useNarrow, useRevealPin, useSheetDrag } from './sheet';
 
 const toStyle = (p: Placement): CSSProperties => ({ left: p.left, top: p.top, transformOrigin: p.origin });
 
-function place(at: { x: number; y: number } | null, h: number): CSSProperties {
+function place(at: { x: number; y: number } | null, h: number, by?: string): CSSProperties {
   const vp = { width: innerWidth, height: innerHeight };
   if (at) return toStyle(besidePoint(at, h, vp));
+  const control = by ? document.querySelector(by) : null;
+  if (control) {
+    const c = control.getBoundingClientRect();
+    const bar = (control.closest('.rv-bar') ?? control).getBoundingClientRect();
+    return toStyle(besideTrigger({ left: c.left, right: c.right, top: bar.top, bottom: bar.bottom }, h, vp));
+  }
   const b = document.querySelector('.rv-launch')?.getBoundingClientRect();
   return b ? toStyle(besideButton(b, h, vp)) : { right: 16, bottom: 72 };
 }
@@ -39,12 +45,15 @@ function useFollow() {
 
 export function Card({
   at,
+  by,
   label,
   resolved,
   onDismiss,
   children,
 }: {
   at: { x: number; y: number } | null;
+  /** A selector for the control that opened a card with no pin: the card sits by it, and by the Comments button when it is gone. */
+  by?: string;
   label: string;
   resolved?: boolean;
   /** Dragging the sheet down on a phone calls this. */
@@ -65,17 +74,18 @@ export function Card({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  // A card that closes with focus inside hands it to the button, never to <body>.
+  // A card that closes with focus inside hands it to the control that opened it, or the button, never to <body>.
   useEffect(() => {
     const el = ref.current;
     return () => {
       if (!el?.contains(document.activeElement)) return;
       requestAnimationFrame(() => {
-        if (document.activeElement === document.body)
-          document.querySelector<HTMLElement>('.rv-launch')?.focus();
+        if (document.activeElement !== document.body) return;
+        const opener = by ? document.querySelector<HTMLElement>(by) : null;
+        (opener ?? document.querySelector<HTMLElement>('.rv-launch'))?.focus();
       });
     };
-  }, []);
+  }, [by]);
   return (
     <section
       ref={ref}
@@ -83,7 +93,7 @@ export function Card({
       aria-label={label}
       data-resolved={resolved ? '' : undefined}
       data-sheet={narrow ? '' : undefined}
-      style={narrow ? undefined : place(at, h)}
+      style={narrow ? undefined : place(at, h, by)}
       {...drag}
     >
       {narrow && <span className="rv-grab" aria-hidden="true" />}

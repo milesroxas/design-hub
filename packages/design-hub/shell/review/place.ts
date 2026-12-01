@@ -50,6 +50,23 @@ export function besideButton(b: Rect, h: number, vp: Viewport): Placement {
   return middle ? besideMiddle(b, onRight, h, vp) : besideCorner(b, onRight, h, vp);
 }
 
+/**
+ * By the control that opened it, as a menu would be: above it at the bottom of
+ * the page and below it at the top, its end edge on the control's, kept on
+ * screen. It grows from the control. `b` is the control across and the bar it
+ * sits in up and down, so the card clears the whole bar.
+ */
+export function besideTrigger(b: Rect, h: number, vp: Viewport): Placement {
+  const below = (b.top + b.bottom) / 2 < vp.height / 2;
+  const left = Math.min(Math.max(EDGE, b.right - CARD_WIDTH), vp.width - CARD_WIDTH - EDGE);
+  const x = Math.min(Math.max(0, (b.left + b.right) / 2 - left), CARD_WIDTH);
+  return {
+    left,
+    top: clampTop(below ? b.bottom + AWAY : b.top - AWAY - h, h, vp),
+    origin: `${x}px ${below ? 'top' : 'bottom'}`,
+  };
+}
+
 /** How far a dragged sheet moves for a finger `dy` from where it started: freely down, and only a little up, against resistance. */
 export const dragOffset = (dy: number) => (dy >= 0 ? dy : -Math.sqrt(-dy) * 2);
 
