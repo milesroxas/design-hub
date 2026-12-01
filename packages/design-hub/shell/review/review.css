@@ -548,11 +548,11 @@
 /* ---------- people ---------- */
 .rv-card .rv-body { display: flex; flex-direction: column; gap: 12px; padding: 14px; overflow-y: auto; overscroll-behavior: contain; }
 .rv-card .rv-body > * { flex-shrink: 0; }
-/* Add person, the surface's one primary, at the start of the card; it opens the form in its place. */
-.rv .btn.rv-add-person { align-self: flex-start; }
+/* Add person, a quiet row at the end of the list; its icon sits on the names' left edge, and it opens the form in its place. */
+.rv .btn.rv-add-person { align-self: flex-start; margin-inline-start: -11px; }
 .rv-invite { display: flex; flex-direction: column; gap: 12px; }
 /* Open, the form keeps its distance from the list it adds to. */
-.rv-body > .rv-invite, .rv-body > .rv-share { margin-bottom: 8px; }
+.rv-body > .rv-invite, .rv-body > .rv-share { margin-top: 8px; }
 /* Options: kind and access keep their defaults until asked for. The chevron turns to say open. */
 .rv-options { display: flex; flex-direction: column; gap: 8px; }
 .rv-options > .rv-disclose { align-self: flex-start; margin-inline-start: -9px; gap: 2px; padding-inline-end: 4px; }

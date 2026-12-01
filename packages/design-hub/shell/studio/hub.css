@@ -90,14 +90,14 @@ body { background: var(--bg-primary); }
 .studio-people .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .studio-people .field-label { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--text-secondary); }
 .studio-people .btn { position: relative; height: 40px; padding: 0 14px; }
-/* Add person, the surface's one primary, at the start of the section; it opens the form in its place. */
-.studio-people .btn.rv-add-person { align-self: flex-start; }
+/* Add person, a quiet row at the end of the list; its icon sits on the names' left edge, and it opens the form in its place. */
+.studio-people .btn.rv-add-person { align-self: flex-start; margin-inline-start: -13px; }
 /* The open form: name and address side by side when wide, stacked on a phone; each field is its label, its input
    and what goes under it, so the cells align at the top and a refusal sits under its own field. */
 .studio-people .rv-invite { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px 16px; max-width: 720px; }
 .studio-people .rv-invite > :not(.field) { grid-column: 1 / -1; }
 /* Open, the form keeps its distance from the list it adds to. */
-.studio-people .rv-body > .rv-invite, .studio-people .rv-body > .rv-share { margin-bottom: 8px; }
+.studio-people .rv-body > .rv-invite, .studio-people .rv-body > .rv-share { margin-top: 8px; }
 .studio-people .rv-options { display: flex; flex-direction: column; gap: 8px; }
 .studio-people .rv-options > .rv-disclose { align-self: flex-start; margin-inline-start: -11px; gap: 2px; padding-inline-end: 6px; }
 .studio-people .btn.rv-disclose .btn-chevron { width: 16px; height: 16px; }

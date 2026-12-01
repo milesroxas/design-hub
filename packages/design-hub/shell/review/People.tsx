@@ -312,8 +312,9 @@ function AddOptions({
 }
 
 /**
- * Add person, the surface's one primary: it opens the form, the form hands
- * over the new link, and Done closes it. Focus goes back to Add person.
+ * Add person, a quiet row at the end of the list it adds to: it opens the
+ * form in its place, the form hands over the new link, and Done closes it.
+ * Focus goes back to Add person.
  */
 function AddPerson({
   store,
@@ -354,9 +355,11 @@ function AddPerson({
   return (
     <Button
       ref={button}
-      kind="primary"
+      kind="tertiary"
       size={null}
-      className="rv-add-person"
+      icon="plus"
+      iconSize={16}
+      className="rv-act rv-add-person"
       label="Add person"
       onClick={() => setStage('form')}
     />
@@ -699,7 +702,6 @@ export function People({
   return (
     <MenuClass.Provider value={menuClassName}>
       <div className="rv-body">
-        <AddPerson store={store} clientDefault={access} only={only} />
         {people === null ? (
           <p className="rv-muted">Loading people…</p>
         ) : people.length === 0 ? (
@@ -711,6 +713,7 @@ export function People({
             ))}
           </ul>
         )}
+        <AddPerson store={store} clientDefault={access} only={only} />
       </div>
     </MenuClass.Provider>
   );
