@@ -18,26 +18,39 @@ How a project becomes an app: `design-hub dev` runs Vite with the package's `she
 
 `/` lists every prototype from its README frontmatter (`shell/Index.tsx`, `shell/shell.css`). The page answers one question for a reviewer: which prototype is the feature, and what else was tried around it.
 
+### Sidebar
+
+A sidebar docks to the left edge (248px, `--bg-secondary_subtle`, a hairline right border), so the index reads as navigation rather than one long page. Top to bottom: under a base, **All projects** back to the client's hub; **Search**; then two views. **Prototypes** (`#/`) nests each feature as a jump to its group: the jump is instant and moves focus to the group's heading, from either view. **Tools** (`#/tools`) lists `kind: tool` prototypes, which make assets for several features and so sit apart from every feature group; it shows only once the project has a tool.
+
+- **Search** filters both views at once, by title, summary and slug. `/` focuses it from anywhere, Escape clears it and then leaves it, and the clear button replaces the `/` hint while there is text. While searching, a view or feature with no match dims instead of hiding, so the sidebar never shifts; a view with no match that the other view has says `Nothing here matches` and links to the other view's hits. Typing opens every explorations fold.
+- Search and the view links share one 32px column; features step down to 28px, regular weight and tertiary text, tied to Prototypes by a 1px rail on its icon column.
+- The search field shows focus with its edge alone; under `prefers-contrast: more` the ring comes back.
+- Under 1024px the sidebar becomes a bar across the top: the views in a row, Search under them, and no feature jumps.
+
 ### Which kind
 
 Walk this for every new prototype; the first match wins.
 
-1. The feature's main prototype, the one its walkthrough opens → `sprint`. Exactly one per feature, so a reviewer never has to guess which build is current. `design-hub new --sprint` refuses a second while the first is not archived.
+1. The feature's main prototype, the one its walkthrough opens → `sprint`. Exactly one per feature, so a reviewer never has to guess which build is current. `design-hub new --sprint` refuses a second while the first is open (not archived, not presented).
 2. Another full take on that same flow, built to compare against the primary → `alternate` (`--alternate`). Refused until the primary exists, because an alternate is only legible next to what it replaces.
-3. Anything else: a side question about one part (a menu's motion, a loading state) → `exploration`, the default.
+3. A small app that makes assets for several features (chart skeletons, an icon set) → `tool` (`--tool`). It needs no feature, starts `in-progress`, and lists under Tools, never in a feature group.
+4. Anything else: a side question about one part (a menu's motion, a loading state) → `exploration`, the default.
+
+Statuses: `exploring` (open), `decided`, `ready` (a sprint handed to engineering; shown as Ready for dev), `in-progress` (a tool being built), `presented` (a take the client saw and did not pick; add `presented: <date>`, which the index shows in place of `created`), `archived`.
 
 ### Layout
 
-Groups, in order: one per feature, then `Without a feature` (explorations with an empty `feature:`), then `Archived` (`status: archived`, any kind, plain rows).
+Prototypes, in order: one group per feature, then `Without a feature` (explorations with an empty `feature:`), then `Archived` (`status: archived`, any kind, plain rows). Tools: one plain list under the page title, then `Archived`.
 
 A feature group, top to bottom:
 
 1. **Heading.** The feature's name. `Walkthrough →` ends the line when `docs/sprints/<feature>/guide.md` exists.
 2. **Primary.** The one `sprint` row, its title 16px against 14px for every other row. Size alone marks it; no badge, no new shape.
 3. **Alternates.** Under an `Alternates` caption (12px, 500, quaternary text), indented 20px and joined to the primary by a 1px rail in `--border-secondary` on the primary's text edge. The rail makes them children of that one row; a heading of their own would make them peers of the feature. A stray second `sprint` renders here too.
-4. **Explorations.** A toggle (`Explorations`, the count, a chevron), collapsed by default because explorations are working material, not the feature. The open state persists per group in `localStorage` (`index-explorations-open`). Typing in the filter opens every fold, so a match is never hidden. Open, the explorations are cards on a grid (`minmax(208px, 1fr)`, 8px gap). Every exploration lives here, never in the row list.
+4. **Presented.** Under a `Presented` caption, on a rail like the alternates': the takes the client saw and did not pick, kept so the studio can show what they weighed. A presented sprint leaves the primary's place free.
+5. **Explorations.** A toggle (`Explorations`, the count, a chevron), collapsed by default because explorations are working material, not the feature. The open state persists per group in `localStorage` (`index-explorations-open`). Typing in the search opens every fold, so a match is never hidden. Open, the explorations are cards on a grid (`minmax(208px, 1fr)`, 8px gap). Every exploration lives here, never in the row list.
 
-Within any list: exploring above decided, then newest first.
+Within any list: open work (exploring, in progress) above the rest, then newest first.
 
 Rhythm: inside a group, each block's text sits 20px under the text above it (primary under heading, each caption under the last summary), and a caption sits 8px over what it labels, so it reads as the start of what follows. Groups sit 40px apart, double the inner step, so a group reads as one unit.
 
@@ -45,8 +58,8 @@ Surfaces:
 
 - **Rows** draw no dividers. The hover surface is the only drawn shape and bleeds 12px into the gutter, so every text edge on the page lines up. One page grid reaches every row through subgrid, so the context, status and date columns align across groups without fixed widths; the alternates' indent reaches the first column only.
 - **Cards** take `--radius-lg` and 12px padding, so card text keeps the page's text edge. The title line ends in an arrow (quaternary), because the whole card opens the prototype. The summary drops to caption size (12px/18px, tertiary) so three cards scan as three titles. Context, status and date sit pinned to the bottom so the meta lines up across a row of cards. The edge is an inset ring (`oklch(0 0 0 / 0.08)`) plus two soft layers in light, and a white 9% ring alone in dark, where the tokens drop every shadow. The ring is inset because the fold clips its content while it animates and would cut an outer one. Focus stacks the focus ring on the edge, since both are box-shadows and the edge alone would erase it.
-- **Status** is a 6px dot before the word: ink for exploring, success for decided, quinary for archived. The word stays, so colour is never the only signal.
-- **Foot.** The count alone, in body type over a hairline (the Ledger Foot Rule).
+- **Status** is a 6px dot before the word: ink for exploring and in progress, success for decided, warning for ready, quaternary for presented, quinary for archived. The word stays, so colour is never the only signal.
+- **Meta columns.** Place, status, date, on one page grid through subgrid. The track is not a column: the place says it, and the track filter names it.
 - **Lede.** 18px/28px Geist at 400, secondary text. `--font-voice` resolves to Geist inside the hub's `.sys` scope (`shell/system.css`), so the index never borrows the project's faces.
 
 ### Audience
@@ -57,8 +70,8 @@ Every prototype is Internal until Studio marks it Client-facing; a Client's inde
 
 Nothing animates on a keyboard action.
 
-- **Arrival**, one shot: the head fades over 200ms, then each heading, caption, row and open card rises 4px and fades over 220ms, 30ms apart (stagger capped at eight), then the foot. Keyframes fill backwards only, so a settled row's opacity stays free to transition.
-- **Departure**, pointer only: a clicked row or card holds while the rest of the page fades over 150ms on the Layer Exit curve, filling the wait while the browser fetches the prototype. A modified click or Enter opens instantly; a back-forward restore clears the fade.
+- **Arrival**, one shot: the head fades over 200ms, then each heading, caption, row and open card rises 4px and fades over 220ms, 30ms apart (stagger capped at eight). After a view switch or a search, the list lands at once with no arrival: both are met many times a day. Keyframes fill backwards only, so a settled row's opacity stays free to transition.
+- **Departure**, pointer only: a clicked row or card holds while the rest of the page, sidebar included, fades over 150ms on the Layer Exit curve, filling the wait while the browser fetches the prototype. A modified click or Enter opens instantly; a back-forward restore clears the fade.
 - **Fold:** opens over 220ms (grid row `0fr` to `1fr`, plus the fade) and closes over 150ms, both `--ease-out`; the chevron turns 180°. A keyboard toggle is instant.
 - **Hover:** a row takes the Hover Rule fill. A card stays white and lifts instead (ring and shadow deepen; in dark, the ring brightens and the surface steps up to `--bg-primary_hover`), and its arrow moves 2px right and darkens to secondary. Both lift the summary to secondary. **Press:** `scale(0.97)`.
 - **Reduced motion** keeps the fades and drops the rise, the press, the fold's growth, the chevron's turn and the arrow's nudge.

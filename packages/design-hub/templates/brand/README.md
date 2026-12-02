@@ -3,7 +3,7 @@ title: {{title}}
 summary: One line on what this piece is for.
 context: board
 track: {{track}}
-status: exploring
+status: {{status}}
 kind: {{kind}}
 feature: {{feature}}
 created: {{created}}

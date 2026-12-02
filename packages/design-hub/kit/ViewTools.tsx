@@ -3,10 +3,12 @@ import { createContext, useContext, useEffect, useLayoutEffect, useState } from 
 import { ensureDialRoot } from './dials';
 import {
   type Appearance,
+  pinAppearance,
   prefersReducedMotion,
   setAppearance,
   setForceReduce,
   setSpeed,
+  urlAppearance,
   useAppearance,
 } from './prefs';
 
@@ -79,6 +81,13 @@ function useTheme(
   useEffect(() => {
     if (on) setValue('theme', appearance);
   }, [on, appearance, setValue]);
+  // A panel without the theme is a prototype with one look: the page opens in the system theme, so hold it
+  // in light (or what ?theme= asks) while the prototype is open, as a Board holds its export look. Before paint, so a dark machine never flashes dark.
+  useLayoutEffect(() => {
+    if (on) return;
+    pinAppearance(urlAppearance() ?? 'light');
+    return () => pinAppearance(null);
+  }, [on]);
 }
 
 function useMotion(on: boolean, reduce: boolean | undefined, speed: string | undefined) {

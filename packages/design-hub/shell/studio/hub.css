@@ -42,8 +42,8 @@ body { background: var(--bg-primary); }
 .hub-empty h2 { font-size: 14px; line-height: 20px; font-weight: 600; }
 .hub-empty p { color: var(--text-tertiary); max-width: 52ch; text-wrap: pretty; }
 .hub-empty .btn { position: relative; margin-top: 12px; }
-/* The 38px button reaches 44px to the touch; nothing sits within 3px of it. */
-.hub-empty .btn::before { content: ''; position: absolute; inset: -3px 0; }
+/* The 32px button reaches 44px to the touch; nothing sits within 6px of it. */
+.hub-empty .btn::before { content: ''; position: absolute; inset: -6px 0; }
 
 .hub-foot { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--border-secondary); color: var(--text-tertiary); }
 
@@ -69,14 +69,14 @@ body { background: var(--bg-primary); }
 .studio-project { display: flex; flex-direction: column; min-width: 0; }
 .studio-none { color: var(--text-tertiary); white-space: nowrap; }
 .studio-client > .studio-none { padding-inline: 12px; white-space: normal; }
-/* Open hub and People are 38px buttons; each reaches 44px to the touch, as the empty state's does. */
+/* Open hub and People are 32px buttons; each reaches 44px to the touch, as the empty state's does. */
 .studio-client-head .btn { position: relative; }
-.studio-client-head .btn::before { content: ''; position: absolute; inset: -3px 0; }
+.studio-client-head .btn::before { content: ''; position: absolute; inset: -6px 0; }
 /* The project row is a button: its name is "Open <project>", and the base focus ring sits inside its corners. */
 .studio-open .hub-row:focus-visible { box-shadow: var(--focus-ring); }
 /* While the list loads: one client's head and two rows at their filled sizes. */
 .studio-skeleton-name { width: 160px; height: 42px; border-radius: var(--radius-sm); background: var(--bg-tertiary); }
-.studio-skeleton-open { width: 90px; height: 38px; border-radius: var(--radius-sm); background: var(--bg-tertiary); }
+.studio-skeleton-open { width: 90px; height: 32px; border-radius: var(--radius-sm); background: var(--bg-tertiary); }
 .studio-skeleton-row { height: 62px; }
 
 /* A section's people: the review panel's People controls (review/People.tsx)
@@ -89,7 +89,7 @@ body { background: var(--bg-primary); }
 .studio-people .rv-disclosure { font-size: 13px; line-height: 18px; max-width: 60ch; }
 .studio-people .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .studio-people .field-label { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--text-secondary); }
-.studio-people .btn { position: relative; height: 40px; padding: 0 14px; }
+.studio-people .btn { position: relative; height: 32px; padding: 0 12px; }
 /* Add person, a quiet row at the end of the list. Its fill runs the row's width and 10px past the text on both
    sides, so the icon stays on the names' left edge. */
 .studio-people .btn.rv-add-person { justify-content: flex-start; width: calc(100% + 20px); margin-inline: -10px; }
@@ -163,7 +163,7 @@ body { background: var(--bg-primary); }
 .studio-people .btn.rv-row-menu { grid-column: 3; grid-row: 1; width: 32px; height: 32px; margin: -6px -6px -6px 0; padding: 0; color: var(--text-tertiary); }
 .studio-people .rv-people .btn.rv-row-menu::before { inset: -6px; }
 /* A row with one action shows it by name, its text ending on the edge the menus end on. */
-.studio-people .btn.rv-row-act { grid-column: 3; grid-row: 1; margin: -8px -10px -8px 0; }
+.studio-people .btn.rv-row-act { grid-column: 3; grid-row: 1; margin: -6px -10px -6px 0; }
 @media (max-width: 600px) {
   .studio-people .rv-people li { grid-template-columns: minmax(0, 1fr) auto; }
   .studio-people .rv-email { white-space: normal; overflow-wrap: anywhere; }
@@ -197,13 +197,13 @@ body { background: var(--bg-primary); }
 .studio-people .btn:focus-visible { box-shadow: var(--focus-ring), var(--shadow-xs); }
 /* 16px on a touch screen or a phone, as kit/base.css sets every input, so iOS does not zoom into a field. */
 @media (pointer: coarse), (max-width: 767px) { .studio-people .input { font-size: 16px; } }
-.studio-people .btn.rv-act { height: 36px; padding: 0 10px; color: var(--text-tertiary); font-weight: 500; }
+.studio-people .btn.rv-act { height: 32px; padding: 0 10px; color: var(--text-tertiary); font-weight: 500; }
 .studio-people .btn.rv-act-danger { color: var(--text-error-primary); }
 @media (hover: hover) and (pointer: fine) {
   .studio-people .btn.rv-act:hover { color: var(--text-primary); }
   .studio-people .btn.rv-act-danger:hover { color: var(--text-error-primary_hover); }
 }
-.studio-people .btn::before { content: ''; position: absolute; inset: -4px 0; }
-.studio-people .btn:not(.rv-act)::before { inset: -2px 0; }
+/* Every 32px button reaches 44px to the touch. */
+.studio-people .btn::before { content: ''; position: absolute; inset: -6px 0; }
 .studio-people-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 12px; border-radius: var(--radius-md); background: var(--bg-error-primary); color: var(--text-error-primary); }
 .studio-people > .hub-empty { padding-inline: 0; }

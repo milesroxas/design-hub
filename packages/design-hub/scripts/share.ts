@@ -9,7 +9,7 @@
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { isLive } from '../core/catalog.ts';
+import { isOpen } from '../core/catalog.ts';
 import { DOCS, ROOT } from '../server/paths.ts';
 import { buildHub } from '../vite/plugin.ts';
 import { KEEP_BUILDS, pruneBuilds, publishBuild } from './lib/builds.ts';
@@ -52,10 +52,10 @@ export type ShareDeps = ProjectDeps & {
   opens(): Open[];
 };
 
-/** Each live sprint and its walkthrough, by its path below the project. */
+/** Each open sprint (not archived, not a presented take) and its walkthrough, by its path below the project. */
 function opens(): Open[] {
   return prototypes()
-    .filter((p) => isLive(p) && p.kind === 'sprint')
+    .filter((p) => isOpen(p) && p.kind === 'sprint')
     .map((p) => ({
       title: p.title,
       path: `${p.slug}/`,

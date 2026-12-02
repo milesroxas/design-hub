@@ -239,5 +239,17 @@
   --focus-ring-error: 0 0 0 2px oklch(0.145 0 0), 0 0 0 4px oklch(0.704 0.191 22.216);
 }
 
+/* Buttons on hub pages are compact, the review panel's size: 32px, and 36px
+   for the one primary act on a page. kit/ui's 38 and 42px suit a product
+   screen, but here they shouted over the content they act on. Labels drop
+   to 500 so a row of them stays quiet. Where a button stands alone, its hub
+   stylesheet grows its hit area to 44px for touch. */
+.sys .btn { font-weight: 500; }
+.sys .btn-md { height: 36px; padding: 0 14px; }
+.sys .btn-sm { height: 32px; padding: 0 12px; }
+.sys .btn.btn-icon { width: 32px; height: 32px; padding: 0; }
+.sys .btn.btn-icon.btn-md { width: 36px; height: 36px; }
+.sys .btn-sm:has(> .icon:first-child, > .btn-content > .icon:first-child):not(.btn-icon) { padding-left: 10px; }
+
 /* Code in hub pages takes the mono face. */
 .sys :is(code, kbd, pre, samp) { font-family: var(--sys-font-mono); }

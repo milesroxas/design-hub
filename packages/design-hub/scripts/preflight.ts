@@ -56,7 +56,8 @@ const outcome = (step: StepName, run: { ok: boolean; output?: string; error?: st
   run.ok ? { step, ok: true } : { step, ok: false, detail: run.output ?? run.error, fix };
 
 /** Prototypes a reviewer is sent to: live sprints and their alternates. */
-const reviewed = (all: OnDisk[]) => all.filter((p) => isLive(p) && p.kind !== 'exploration');
+const reviewed = (all: OnDisk[]) =>
+  all.filter((p) => isLive(p) && (p.kind === 'sprint' || p.kind === 'alternate'));
 
 function guides(all: OnDisk[]): Step {
   const features = [

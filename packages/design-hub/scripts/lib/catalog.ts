@@ -2,7 +2,7 @@
 // The prototypes on disk, read the way the browser index reads them (vite/registry.ts).
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { byIndexOrder, isLive, type Meta, readMeta } from '../../core/catalog.ts';
+import { byIndexOrder, isOpen, type Meta, readMeta } from '../../core/catalog.ts';
 import { PROTOTYPES } from '../../server/paths.ts';
 
 export type OnDisk = Meta & { dir: string };
@@ -21,6 +21,6 @@ export function prototypes(root = PROTOTYPES): OnDisk[] {
     .sort(byIndexOrder);
 }
 
-/** The feature's live primary prototype, if it has one. */
+/** The feature's open primary prototype, if it has one: an archived or presented sprint leaves the place free. */
 export const primaryOf = (feature: string, all = prototypes()) =>
-  all.find((p) => p.kind === 'sprint' && isLive(p) && p.feature === feature);
+  all.find((p) => p.kind === 'sprint' && isOpen(p) && p.feature === feature);

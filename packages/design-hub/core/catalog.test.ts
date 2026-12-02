@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { byIndexOrder, isLive, placeLabel, readMeta } from './catalog.ts';
+import { byIndexOrder, isLive, isOpen, placeLabel, readMeta } from './catalog.ts';
 import { frontmatter } from './frontmatter.ts';
 
 const readme = (fm: string, body = '') => `---\n${fm}\n---\n\n# X\n${body}`;
@@ -41,6 +41,26 @@ test('open questions sort above answered ones, newest first, then by title', () 
     ['a', 'c', 'b'],
   );
   assert.equal(isLive({ status: 'archived' }), false);
+});
+
+test('a tool is a kind of its own, and a tool being built sorts with open questions', () => {
+  assert.equal(readMeta('x', readme('kind: tool')).kind, 'tool');
+  const m = (slug: string, status: string) =>
+    readMeta(slug, readme(`title: ${slug}\nstatus: ${status}\ncreated: 2026-01-01`));
+  assert.deepEqual(
+    [m('b', 'decided'), m('a', 'in-progress')].sort(byIndexOrder).map((x) => x.slug),
+    ['a', 'b'],
+  );
+});
+
+test('a presented take keeps the day the client saw it, and is no longer open work', () => {
+  const m = readMeta('x', readme('status: presented\npresented: 2026-11-24'));
+  assert.equal(m.presented, '2026-11-24');
+  assert.equal(readMeta('x', readme('status: exploring')).presented, '');
+  assert.equal(isLive(m), true);
+  assert.equal(isOpen(m), false);
+  assert.equal(isOpen({ status: 'archived' }), false);
+  assert.equal(isOpen({ status: 'decided' }), true);
 });
 
 test('the track is read when known, and names the shell a prototype stands in', () => {

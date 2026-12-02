@@ -13,6 +13,7 @@ One feature is one slug used in two places: `docs/sprints/<slug>/` and the `feat
 2. **Which kind?** Walk this; the first match wins.
    - The feature's main prototype, the one its walkthrough opens → `--sprint`. One per feature; `pnpm new` refuses a second.
    - Another full take on the same flow, to compare against the primary → `--alternate`. Refused until the primary exists.
+   - A small app that makes assets for several features (chart skeletons, an icon set) → `--tool`. No feature; it starts In progress and lists under Tools.
    - A side question about one part (a menu's motion, a loading state) → exploration, the default.
 3. **Which track?** Read `.design-hub/project.json` (or `pnpm tracks`). A project with one track uses it. A project with several needs `--track product|website|brand`: product is app screens, website is CMS pages, brand is collateral (social posts, slides, print). `pnpm new` refuses a track the project does not have, because the track decides the shell, the sample to read, and how `miles-port` hands it off.
 4. **Where does it stand?** `--app` when the question is about the feature in context: the track's shell, `AppShell` for product and `SiteShell` for website, as `DESIGN.md`, Shell, describes. Nothing when it is one thing alone in the Space. Brand is always a `Board` of artboards, whatever the flags; `miles-brand` takes over from step 6.
@@ -38,4 +39,4 @@ One feature is one slug used in two places: `docs/sprints/<slug>/` and the `feat
 
 ## When done means decided
 
-When the user picks: the Decision section gets what was chosen, its values, what was rejected and why; then the folder is deleted, or `status: archived` when the user wants it kept. A rule the decision made lands in `DESIGN.md` as a named rule the same day.
+When the user picks: the Decision section gets what was chosen, its values, what was rejected and why; then the folder is deleted, or `status: archived` when the user wants it kept. A take the client saw and did not pick gets `status: presented` and `presented: <date>`: it stays in its feature's group, so the studio can show what they weighed. A rule the decision made lands in `DESIGN.md` as a named rule the same day.

@@ -1,31 +1,96 @@
-/* The index: one group per feature (its primary prototype, its alternates on
-   a rail, its explorations folded into cards), then prototypes with
-   no feature, then the archive. Rows draw no dividers; their hover surface
-   bleeds 12px into the gutter. The list ends in a foot (the Ledger Foot Rule).
-   The rules are in README.md, The index. */
+/* The index: a sidebar docked left (Search, the Prototypes and Tools views,
+   each feature as a jump), and beside it one group per feature (its primary
+   prototype, its alternates on a rail, the takes presented to the client on a
+   second rail, its explorations folded into cards), then prototypes with no
+   feature, then the archive. Rows draw no dividers; their hover surface
+   bleeds 12px into the gutter. The rules are in README.md, The index. */
 
 /* One grid for the whole page, handed down by subgrid, so the context,
    status and date columns line up across every group without fixed widths.
+   The track is not a column: the place (App shell, Site shell, Artboards)
+   already says it, and the track filter above the list names it.
    The page is 720px of text plus the 12px bleed each side; everything that
    is not a row carries that 12px itself. */
 .index { width: min(744px, 100% - 8px); margin: 0 auto; padding: 96px 0 128px; display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; column-gap: 20px; align-content: start; }
 .index > * { grid-column: 1 / -1; }
-.index-head, .index-tracks, .index-filter, .index-section, .index-subsection, .index-empty, .index-none, .index-foot { padding-inline: 12px; }
+.index-head, .index-tracks, .index-section, .index-subsection, .index-empty, .index-none { padding-inline: 12px; }
 
 .index-head { display: flex; flex-direction: column; gap: 8px; margin-bottom: 40px; }
+/* The frame docks a sidebar to the left edge: its surface and hairline,
+   Search, the two views, then each feature as a jump to its group. Docked and
+   framed, it reads as navigation rather than a stray widget. The list stays
+   centered in the space beside it. Under 1024px the sidebar becomes a bar
+   across the top and the feature jumps leave, since the list is short enough
+   to scroll. */
+.index-frame { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100dvh; }
+.index-frame > .index { width: min(744px, 100% - 48px); }
+.index-rail { position: sticky; top: 0; height: 100dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding: calc(20px + env(safe-area-inset-top, 0px)) 12px 24px calc(12px + env(safe-area-inset-left, 0px)); background: var(--bg-secondary_subtle); border-right: 1px solid var(--border-secondary); transition: opacity var(--dur-dialog-out) var(--ease-in); }
+.index-rail-nav { display: flex; flex-direction: column; gap: 2px; }
+/* Search is the same 32px as a view link, so the rail reads as one column of
+   controls. A hairline ring, not a border, so focus can replace it cleanly. */
+.index-search { position: relative; display: flex; align-items: center; }
+.index-search > svg { position: absolute; left: 8px; color: var(--fg-quaternary); pointer-events: none; }
+.index-search input { width: 100%; height: 32px; padding: 0 32px; border: 0; border-radius: var(--radius-sm); background: var(--bg-primary); box-shadow: inset 0 0 0 1px var(--border-primary); font: inherit; font-size: 14px; line-height: 20px; color: var(--text-primary); transition: box-shadow var(--dur-hover) var(--ease-hover); }
+.index-search input::placeholder { color: var(--text-placeholder); }
+.index-search input::-webkit-search-cancel-button { appearance: none; }
+/* A focused field says so with its edge alone, as the studio's People fields do; asked for more contrast, the ring comes back. */
+.index-search input:focus-visible { outline: 2px solid transparent; box-shadow: inset 0 0 0 1px var(--border-brand); }
+@media (prefers-contrast: more) { .index-search input:focus-visible { box-shadow: inset 0 0 0 1px var(--border-brand), var(--focus-ring); } }
+.index-search input:disabled { cursor: default; }
+.index-search-key { position: absolute; right: 6px; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px var(--border-secondary); font: 12px/18px var(--sys-font-mono); color: var(--text-quaternary); pointer-events: none; transition: opacity var(--dur-hover) var(--ease-hover); }
+.index-search:focus-within .index-search-key, .index-search:has(input:disabled) .index-search-key { opacity: 0; }
+.index-search-clear { position: absolute; right: 4px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-xs); background: none; color: var(--fg-quaternary); cursor: pointer; transition: color var(--dur-hover) var(--ease-hover), background-color var(--dur-hover) var(--ease-hover); }
+.index-search-clear::before { content: ''; position: absolute; inset: -4px; }
+/* A finger gets 44px: the clear button's area grows, and every sidebar link stands 44px tall. */
+@media (pointer: coarse) {
+  .index-search-clear::before { inset: -10px; }
+  .index-rail-link, .index-rail-sub .index-rail-link { min-height: 44px; }
+}
+@media (hover: hover) and (pointer: fine) { .index-search-clear:hover { background: var(--bg-primary_hover); color: var(--fg-secondary); } }
+/* A coarse pointer has no keyboard to press /, and iOS zooms into any field under 16px. */
+@media (pointer: coarse) { .index-search-key { display: none; } .index-search input { font-size: 16px; } }
+.index-rail-link { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 6px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; font: inherit; font-weight: 500; text-align: left; color: var(--text-secondary); text-decoration: none; cursor: pointer; transition: background-color var(--dur-hover) var(--ease-hover), color var(--dur-hover) var(--ease-hover); }
+/* Under a base, the way back to the client's hub sits above Search, a step quieter than the views. */
+.index-rail-back { color: var(--text-tertiary); font-weight: 400; }
+/* The features sit under Prototypes, the view that holds them: their names
+   line up with its name, and a hairline on the icon column ties them to it,
+   as the alternates rail does in the list. They step down to 28px, regular
+   weight and tertiary text, so the views lead. */
+.index-rail-sub { position: relative; list-style: none; margin: 2px 0 6px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.index-rail-sub::before { content: ""; position: absolute; left: 15px; top: 2px; bottom: 2px; width: 1px; background: var(--border-secondary); pointer-events: none; }
+.index-rail-sub .index-rail-link { min-height: 28px; padding: 4px 8px 4px 32px; font-weight: 400; color: var(--text-tertiary); }
+/* While searching, a view or feature with no matches dims rather than hiding, so the sidebar never shifts. */
+.index-rail-link[data-empty], .index-rail-link:disabled { color: var(--text-disabled); }
+.index-rail-link[data-empty] svg { color: var(--fg-disabled); }
+.index-rail-link:disabled { cursor: default; }
+.index-rail-link svg { flex: none; color: var(--fg-quaternary); }
+.index-rail-link[aria-current="page"] { background: var(--bg-active); color: var(--text-primary); }
+.index-rail-link[aria-current="page"] svg { color: var(--fg-secondary); }
+@media (hover: hover) and (pointer: fine) { .index-rail-link:not([aria-current="page"], :disabled):hover { background: var(--bg-primary_hover); color: var(--text-primary); } }
+.index-rail-link:not([aria-current="page"], :disabled):active { background: var(--bg-active); }
+/* A jump lands the group's heading at the top with room above it; the heading takes focus but draws no ring. */
+.index-group { scroll-margin-top: 32px; }
+.index-section h2:focus { outline: none; box-shadow: none; }
+@media (max-width: 1023px) {
+  .index-frame { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .index-frame > .index { width: min(744px, 100% - 8px); padding-top: 40px; }
+  .index-rail { position: static; height: auto; overflow: visible; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 12px 8px; padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px calc(16px + env(safe-area-inset-left, 0px)); border-right: 0; border-bottom: 1px solid var(--border-secondary); }
+  .index-rail-back { width: auto; margin-right: auto; }
+  .index-rail-nav { flex-direction: row; }
+  .index-rail-nav .index-rail-link { width: auto; }
+  .index-rail-sub { display: none; }
+  .index-search { flex: 1 1 100%; order: 1; }
+}
+
 .index-head-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 32px; }
 .index-head h1 { font-size: 18px; line-height: 28px; font-weight: 600; text-wrap: balance; }
 .index-voice { font: 400 18px/28px var(--font-voice); letter-spacing: -0.01em; color: var(--text-secondary); max-width: 44ch; text-wrap: pretty; }
 .index code { font: 13px/20px var(--sys-font-mono); color: var(--text-secondary); }
 
-.index-filter { margin-bottom: 24px; }
 .index-tracks { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 16px; border: 0; min-width: 0; }
 .index-tracks button { height: 32px; padding: 0 12px; border: 1px solid var(--border-secondary); border-radius: var(--radius-md); background: var(--bg-primary); color: var(--text-secondary); font: inherit; font-weight: 500; cursor: pointer; transition: background-color var(--dur-hover) var(--ease-hover), color var(--dur-hover) var(--ease-hover); }
 .index-tracks button[aria-pressed="true"] { background: var(--bg-active); border-color: var(--border-primary); color: var(--text-primary); }
 @media (hover: hover) { .index-tracks button:hover { color: var(--text-primary); } }
-.index-filter input { width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--border-primary); border-radius: var(--radius-md); background: var(--bg-primary); box-shadow: var(--shadow-xs); font-size: 16px; transition: border-color var(--dur-hover) var(--ease-hover); }
-.index-filter input::placeholder { color: var(--text-placeholder); }
-.index-filter input:focus-visible { border-color: var(--border-brand); }
 
 .index-group { display: grid; grid-template-columns: subgrid; row-gap: 4px; }
 .index-group + .index-group { margin-top: 40px; }
@@ -107,17 +172,26 @@
 .index-status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--fg-quinary); }
 .index-status[data-status="exploring"]::before { background: var(--fg-brand-primary); }
 .index-status[data-status="decided"]::before { background: var(--fg-success-primary); }
+/* Handed to engineering: warning, so it stands apart from a question answered and still waiting. */
+.index-status[data-status="ready"] { text-transform: none; }
+.index-status[data-status="ready"]::before { background: var(--fg-warning-primary); }
+/* A tool still being built: ink, like any open work; the word tells it from exploring. */
+.index-status[data-status="in-progress"] { text-transform: none; }
+.index-status[data-status="in-progress"]::before { background: var(--fg-brand-primary); }
+/* Shown to the client and not picked: answered, so not ink; kept, so a step above the archive's quinary. */
+.index-status[data-status="presented"]::before { background: var(--fg-quaternary); }
 
-.index-none { min-height: 56px; display: flex; align-items: center; color: var(--text-tertiary); }
+.index-none { min-height: 56px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--text-tertiary); }
+/* A search that matches in the other view links there, in the walkthrough link's tier. */
+.index-elsewhere { display: inline-flex; align-items: center; gap: 2px; font-weight: 600; color: var(--text-secondary); text-decoration: none; border-radius: var(--radius-xs); transition: color var(--dur-hover) var(--ease-hover); }
+@media (hover: hover) and (pointer: fine) { .index-elsewhere:hover { color: var(--text-primary); } }
 .index-empty { display: flex; flex-direction: column; gap: 4px; min-height: 56px; }
 .index-empty h2 { font-size: 14px; font-weight: 600; }
 .index-empty p { color: var(--text-tertiary); max-width: 52ch; text-wrap: pretty; }
 .index-signed-out { align-items: flex-start; }
 .index-signed-out .btn { position: relative; margin-top: 12px; }
-/* The 38px button reaches 44px to the touch, as on the client's hub; nothing sits within 3px of it. */
-.index-signed-out .btn::before { content: ''; position: absolute; inset: -3px 0; }
-
-.index-foot { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--border-secondary); color: var(--text-primary); }
+/* The 32px button reaches 44px to the touch, as on the client's hub; nothing sits within 6px of it. */
+.index-signed-out .btn::before { content: ''; position: absolute; inset: -6px 0; }
 
 /* Studio, outside Client view: each prototype's audience in a fifth column,
    beside its row and never inside the link. Internal wears the internal
@@ -141,7 +215,10 @@
 
 /* Studio's Client view, entered from the head and left from this note: the
    comment layer's note (shell/review, .rv-viewing), in its words and look. */
-.index-client-view { flex: none; }
+/* A ghost button: its label ends on the column's right edge, where Walkthrough and the switches end, and a
+   finger gets 44px. */
+.index-client-view { position: relative; flex: none; margin-inline-end: -12px; }
+.index-client-view::before { content: ''; position: absolute; inset: -6px 0; }
 .index-viewing {
   --button-tertiary-fg: var(--harness-fg-muted);
   --button-tertiary-fg_hover: oklch(1 0 0);
@@ -178,7 +255,7 @@ body:has(.rv-viewing) .index-viewing[data-at="top"] { display: none; }
 .index-card:active { transform: scale(0.97); transition-duration: var(--dur-hover), var(--dur-hover), var(--dur-press-in); }
 
 /* Arrival, one shot: the head fades, then each heading and row rises 4px
-   in order, 30ms apart, then the foot. Seen many times a day, so it stays
+   in order, 30ms apart. Seen many times a day, so it stays
    under 300ms per element and ends inside half a second. Keyframes fill
    backwards only, so once a row has arrived its opacity is free to transition. */
 .index-head { animation: index-fade 200ms var(--ease-out) backwards; }
@@ -191,10 +268,13 @@ body:has(.rv-viewing) .index-viewing[data-at="top"] { display: none; }
    prototype, and the chosen row holds, so the eye keeps what it picked.
    The browser paints this page until the next one is ready, so the fade
    fills a wait that was blank. */
-.index-head, .index-tracks, .index-filter, .index-section, .index-subsection, .index-alternates-label, .index-foot, .index-audience { transition: opacity var(--dur-dialog-out) var(--ease-in); }
+.index-head, .index-tracks, .index-section, .index-subsection, .index-alternates-label, .index-audience { transition: opacity var(--dur-dialog-out) var(--ease-in); }
 .index.is-leaving .index-alternates::before { opacity: 0; transition: opacity var(--dur-dialog-out) var(--ease-in); }
-.index.is-leaving :is(.index-head, .index-tracks, .index-filter, .index-section, .index-subsection, .index-alternates-label, .index-foot, .index-row:not([data-chosen]), .index-card:not([data-chosen]), .index-audience) { opacity: 0; }
+.index.is-leaving :is(.index-head, .index-tracks, .index-section, .index-subsection, .index-alternates-label, .index-row:not([data-chosen]), .index-card:not([data-chosen]), .index-audience) { opacity: 0; }
 .index.is-leaving :is(.index-row, .index-card) { pointer-events: none; }
+.index-frame.is-leaving .index-rail { opacity: 0; }
+/* A view switch or a search is met many times a day: the new list lands at once. */
+.index-frame.is-switched :is(.index-head, .index-rise) { animation: none; }
 
 :root[data-motion="reduce"] .index-rise { animation-name: index-fade; animation-duration: 120ms; animation-timing-function: linear; }
 :root[data-motion="reduce"] :is(.index-row, .index-card):active { transform: none; }
@@ -203,13 +283,14 @@ body:has(.rv-viewing) .index-viewing[data-at="top"] { display: none; }
 :root[data-motion="reduce"] .index-card:hover .index-card-head svg { transform: none; }
 :root[data-motion="reduce"] .index-switch-thumb { transition: none; }
 :root[data-motion="reduce"] .index-viewing { transition-property: opacity; }
+:root[data-motion="reduce"] :is(.index-rail-link, .index-search input, .index-search-clear) { transition: none; }
 @starting-style { :root[data-motion="reduce"] .index-viewing { translate: -50% 0; } }
 
 @media (max-width: 560px) {
   .index, .index-group, .index-alternates, .index-list, .index-list > li, .index-row { display: flex; flex-direction: column; }
   .index-row { gap: 2px; }
-  .index-meta { display: flex; gap: 12px; margin-top: 4px; }
-  .index-list > li > .index-audience { justify-content: flex-start; padding: 0 12px 8px; }
+  .index-meta { display: flex; gap: 12px; margin-top: 4px; align-self: flex-start; }
+  .index-list > li > .index-audience { align-self: flex-start; justify-content: flex-start; padding: 0 12px 8px; }
 }
 
 .shell-notice { width: min(720px, 100% - 32px); margin: 0 auto; padding: 96px 0; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }

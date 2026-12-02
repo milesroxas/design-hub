@@ -1,6 +1,6 @@
 import { allSlugs, entryOf, guideDocs } from 'virtual:design-hub/registry';
 import type { ComponentType } from 'react';
-import { byIndexOrder, type Meta, readMeta } from '../core/catalog';
+import { byIndexOrder, isOpen, type Meta, readMeta } from '../core/catalog';
 import { isPrototypeSlug } from '../core/prototype';
 import type { Doc } from './doc';
 
@@ -36,7 +36,8 @@ export const everySlug = (): Promise<string[]> => allSlugs();
 
 export const guides = new Map<string, () => Promise<Doc>>(Object.entries(guideDocs));
 
-// The prototype a feature's walkthrough opens: the sprint itself, else the first one listed.
+// The prototype a feature's walkthrough opens: its open sprint, else the first open one listed, else any.
 export const featureEntry = (entries: readonly Entry[], feature: string) =>
-  entries.find((e) => e.feature === feature && e.kind === 'sprint') ??
+  entries.find((e) => e.feature === feature && e.kind === 'sprint' && isOpen(e)) ??
+  entries.find((e) => e.feature === feature && isOpen(e)) ??
   entries.find((e) => e.feature === feature);

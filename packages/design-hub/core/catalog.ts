@@ -6,7 +6,9 @@ import { frontmatter } from './frontmatter.ts';
 import { TRACKS, type Track } from './project.ts';
 import { parseStates, type State } from './states.ts';
 
-export type Kind = 'sprint' | 'alternate' | 'exploration';
+/** A tool makes assets for several features, so it answers no one feature's question and lists apart. */
+export type Kind = 'sprint' | 'alternate' | 'exploration' | 'tool';
+const KINDS: readonly string[] = ['sprint', 'alternate', 'exploration', 'tool'];
 
 export type Meta = {
   slug: string;
@@ -19,6 +21,8 @@ export type Meta = {
   kind: Kind;
   feature: string;
   created: string;
+  /** The day the client saw it, for `status: presented` (a take shown and not picked); empty otherwise. */
+  presented: string;
   /** null when the README has no States section. */
   states: State[] | null;
 };
@@ -32,17 +36,21 @@ export function readMeta(slug: string, readme: string): Meta {
     context: data.context || 'space',
     track: TRACKS.includes(data.track as Track) ? (data.track as Track) : '',
     status: data.status || 'exploring',
-    kind: data.kind === 'sprint' || data.kind === 'alternate' ? data.kind : 'exploration',
+    kind: KINDS.includes(data.kind ?? '') ? (data.kind as Kind) : 'exploration',
     feature: data.feature || '',
     created: data.created || '',
+    presented: data.presented || '',
     states: parseStates(readme),
   };
 }
 
 export const isLive = (m: Pick<Meta, 'status'>) => m.status !== 'archived';
 
-// Open questions sit above answered ones; within a status, newest first.
-const rank = (status: string) => (status === 'exploring' ? 0 : 1);
+/** Still the feature's own work: neither archived nor a take the client saw and did not pick. */
+export const isOpen = (m: Pick<Meta, 'status'>) => isLive(m) && m.status !== 'presented';
+
+// Open work (a question being explored, a tool being built) sits above answered work; within a status, newest first.
+const rank = (status: string) => (status === 'exploring' || status === 'in-progress' ? 0 : 1);
 export const byIndexOrder = (a: Meta, b: Meta) =>
   rank(a.status) - rank(b.status) || b.created.localeCompare(a.created) || a.title.localeCompare(b.title);
 

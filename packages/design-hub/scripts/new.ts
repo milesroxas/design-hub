@@ -7,6 +7,7 @@
 // until it exists, so the index always has a primary to show first.
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
+import type { Kind } from '../core/catalog.ts';
 import { featureTitle, guideHref, SLUG } from '../core/feature.ts';
 import { TRACKS, type Track, trackFor } from '../core/project.ts';
 import { isPrototypeSlug, RESERVED } from '../core/prototype.ts';
@@ -38,6 +39,11 @@ export const spec = {
     alternate: {
       type: 'boolean',
       description: 'Another take on the primary. Needs --feature and a primary.',
+    },
+    tool: {
+      type: 'boolean',
+      description:
+        'A small app that makes assets for several features: listed under Tools, not in a feature group, and starts In progress.',
     },
     feature: { type: 'string', description: 'The feature slug: the folder under docs/sprints/.' },
     title: { type: 'string', description: 'Display title. Default: the slug in sentence case.' },
@@ -77,8 +83,6 @@ function guide(feature: string) {
   };
 }
 
-type Kind = 'sprint' | 'alternate' | 'exploration';
-
 /**
  * The template folder: brand collateral is always a board of artboards;
  * otherwise the Space, or the shell of the prototype's track. A project
@@ -105,13 +109,20 @@ function resolveTrack(asked: string | undefined): Track | '' {
 
 /** The kind the flags ask for, refused when the feature's state does not allow it. */
 export function kindFor(
-  flags: Pick<Args<typeof spec>['flags'], 'sprint' | 'alternate'>,
+  flags: Pick<Args<typeof spec>['flags'], 'sprint' | 'alternate'> & { tool?: boolean },
   feature: string,
   primary = (f: string) => primaryOf(f)?.slug,
 ): Kind {
-  if (flags.sprint && flags.alternate) throw new CliError('Pick one of --sprint and --alternate.');
-  const kind: Kind = flags.sprint ? 'sprint' : flags.alternate ? 'alternate' : 'exploration';
-  if (kind === 'exploration') return kind;
+  if ([flags.sprint, flags.alternate, flags.tool].filter(Boolean).length > 1)
+    throw new CliError('Pick one of --sprint, --alternate and --tool.');
+  const kind: Kind = flags.sprint
+    ? 'sprint'
+    : flags.alternate
+      ? 'alternate'
+      : flags.tool
+        ? 'tool'
+        : 'exploration';
+  if (kind === 'exploration' || kind === 'tool') return kind;
   if (!feature)
     throw new CliError(`A ${kind} prototype names its feature.`, { fix: 'Add --feature <feature>.' });
   const existing = primary(feature);
@@ -143,6 +154,7 @@ function prototype(slug: string, { flags }: Args<typeof spec>) {
     slug,
     created: created(),
     kind,
+    status: kind === 'tool' ? 'in-progress' : 'exploring',
     feature,
     track,
   });

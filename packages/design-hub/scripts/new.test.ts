@@ -19,8 +19,13 @@ test('a sprint needs a feature without a primary; an alternate needs one with it
   assert.throws(() => kindFor({ sprint: false, alternate: true }, 'list', none), /no primary prototype yet/);
 });
 
-test('refuses both kinds at once, and a kind without its feature', () => {
+test('a tool needs no feature and no primary', () => {
+  assert.equal(kindFor({ sprint: false, alternate: false, tool: true }, '', none), 'tool');
+});
+
+test('refuses two kinds at once, and a kind without its feature', () => {
   assert.throws(() => kindFor({ sprint: true, alternate: true }, 'list', none), /Pick one/);
+  assert.throws(() => kindFor({ sprint: false, alternate: true, tool: true }, 'list', has), /Pick one/);
   assert.throws(() => kindFor({ sprint: true, alternate: false }, '', none), /names its feature/);
 });
 

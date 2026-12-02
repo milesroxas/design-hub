@@ -29,12 +29,12 @@ let forceReduce = false;
 let speed = 1;
 let lapse: LapseHandle | null = null;
 
+// Every page opens in the system theme, so a reviewer sees what their OS asks for. ?theme= overrides it,
+// and a choice in View or a product setting lasts until the page reloads.
 function readAppearance(): Appearance {
   const fromUrl = params.get('theme');
   if (fromUrl === 'light' || fromUrl === 'dark' || fromUrl === 'system') return fromUrl;
-  const saved = readStored('proto:appearance');
-  if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
-  return 'light';
+  return 'system';
 }
 
 // Storage throws in a private window or with site data blocked: the page then runs on its defaults.
@@ -99,7 +99,6 @@ export const urlAppearance = (): 'light' | 'dark' | null => {
 export function setAppearance(next: Appearance) {
   if (next === appearance) return;
   appearance = next;
-  store('proto:appearance', next);
   applyTheme();
   emit();
 }
