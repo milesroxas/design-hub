@@ -105,9 +105,9 @@ To turn it off, ask Claude: "Turn off email sign-in." Links work as before.
 Setting up the studio gives you your first link, for `studio.example.com`. It signs in one device, like everyone's. Your own row on the studio page has no buttons, so you cannot make yourself a link there. For another device, or if you lost it:
 
 - **Ask Claude:** "A new studio link for me." Claude makes one from your computer and gives it to you. It finds you in your studio's list of people (your id is also `owner` in the studio folder's `studio.json`).
-- **Ask someone else in your studio:** on the studio page they press **People** under **Studio people**, then **New link** on your row.
+- **Ask someone else in your studio:** on the studio page they open **Studio people** in the sidebar, then **New link** on your row.
 
-Your studio's people are added the same way, under **Studio people**. They sign in at `studio.example.com` and see every client, so add only people from your own studio there. Someone from a client is added under that client.
+Your studio's people are added the same way, on **Studio people** in the sidebar. They sign in at `studio.example.com` and see every client, so add only people from your own studio there. Someone from a client is added under that client.
 
 ## Updating the link
 
