@@ -1,6 +1,8 @@
 import { Icon } from '@kit/Icon';
 import { Button } from '@kit/ui';
-import { type HubLoaded, HubPage, useHubData } from './page';
+import { useState } from 'react';
+import { Sidebar } from '../Sidebar';
+import { type HubLoaded, HubPage, hit, NoMatch, useHubData } from './page';
 
 /** What the hub shows of a project: the server sends no more. */
 type Listed = { slug: string; name: string };
@@ -9,18 +11,27 @@ type Loaded = HubLoaded<{ projects: Listed[] }>;
 
 export function ClientHub() {
   const loaded = useHubData<{ projects: Listed[] }>('projects');
+  const [query, setQuery] = useState('');
+  const sidebar = (
+    <Sidebar
+      label="Search projects"
+      search={loaded.status === 'ready' ? { query, setQuery } : undefined}
+      views={[{ key: 'projects', label: 'Projects', href: '#/', icon: 'grid-01', current: true }]}
+    />
+  );
   return (
     <HubPage
+      sidebar={sidebar}
       title="Projects"
       voice="What the studio has shared here, each in its own hub."
       me={loaded.status === 'ready' ? loaded.me : null}
     >
-      <Body loaded={loaded} />
+      <Body loaded={loaded} query={query} />
     </HubPage>
   );
 }
 
-function Body({ loaded }: { loaded: Loaded }) {
+function Body({ loaded, query }: { loaded: Loaded; query: string }) {
   if (loaded.status === 'loading')
     return (
       <ul className="hub-list" aria-busy="true" aria-label="Loading projects">
@@ -36,9 +47,12 @@ function Body({ loaded }: { loaded: Loaded }) {
         <p>When the studio shares a project with you, it shows here.</p>
       </section>
     );
+  const q = query.trim().toLowerCase();
+  const shown = loaded.projects.filter((p) => hit(q, p.name, p.slug));
+  if (!shown.length) return <NoMatch query={query} />;
   return (
     <ul className="hub-list">
-      {loaded.projects.map((p) => (
+      {shown.map((p) => (
         <li key={p.slug}>
           <a className="hub-row" href={`/${p.slug}/`}>
             <span className="hub-name">{p.name}</span>

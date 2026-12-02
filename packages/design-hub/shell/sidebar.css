@@ -1,0 +1,65 @@
+/* The sidebar every hub page docks to its left edge (Sidebar.tsx): the
+   prototype index, the studio hub and a client's hub. Its surface and
+   hairline, Search, the page's views, then each view's jumps. Docked and
+   framed, it reads as navigation rather than a stray widget. The page's
+   main column stays centered in the space beside it. Under 1024px the
+   sidebar becomes a bar across the top and the jumps leave, since the list
+   is short enough to scroll. The classes keep the index's names: the index
+   was its first page. */
+.index-frame { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100dvh; }
+.index-frame > main { width: min(744px, 100% - 48px); }
+.index-rail { position: sticky; top: 0; height: 100dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding: calc(20px + env(safe-area-inset-top, 0px)) 12px 24px calc(12px + env(safe-area-inset-left, 0px)); background: var(--bg-secondary_subtle); border-right: 1px solid var(--border-secondary); transition: opacity var(--dur-dialog-out) var(--ease-in); }
+.index-rail-nav { display: flex; flex-direction: column; gap: 2px; }
+/* Search is the same 32px as a view link, so the rail reads as one column of
+   controls. A hairline ring, not a border, so focus can replace it cleanly. */
+.index-search { position: relative; display: flex; align-items: center; }
+.index-search > svg { position: absolute; left: 8px; color: var(--fg-quaternary); pointer-events: none; }
+.index-search input { width: 100%; height: 32px; padding: 0 32px; border: 0; border-radius: var(--radius-sm); background: var(--bg-primary); box-shadow: inset 0 0 0 1px var(--border-primary); font: inherit; font-size: 14px; line-height: 20px; color: var(--text-primary); transition: box-shadow var(--dur-hover) var(--ease-hover); }
+.index-search input::placeholder { color: var(--text-placeholder); }
+.index-search input::-webkit-search-cancel-button { appearance: none; }
+/* A focused field says so with its edge alone, as the studio's People fields do; asked for more contrast, the ring comes back. */
+.index-search input:focus-visible { outline: 2px solid transparent; box-shadow: inset 0 0 0 1px var(--border-brand); }
+@media (prefers-contrast: more) { .index-search input:focus-visible { box-shadow: inset 0 0 0 1px var(--border-brand), var(--focus-ring); } }
+.index-search input:disabled { cursor: default; }
+.index-search-key { position: absolute; right: 6px; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px var(--border-secondary); font: 12px/18px var(--sys-font-mono); color: var(--text-quaternary); pointer-events: none; transition: opacity var(--dur-hover) var(--ease-hover); }
+.index-search:focus-within .index-search-key, .index-search:has(input:disabled) .index-search-key { opacity: 0; }
+.index-search-clear { position: absolute; right: 4px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-xs); background: none; color: var(--fg-quaternary); cursor: pointer; transition: color var(--dur-hover) var(--ease-hover), background-color var(--dur-hover) var(--ease-hover); }
+.index-search-clear::before { content: ''; position: absolute; inset: -4px; }
+/* A finger gets 44px: the clear button's area grows, and every sidebar link stands 44px tall. */
+@media (pointer: coarse) {
+  .index-search-clear::before { inset: -10px; }
+  .index-rail-link, .index-rail-sub .index-rail-link { min-height: 44px; }
+}
+@media (hover: hover) and (pointer: fine) { .index-search-clear:hover { background: var(--bg-primary_hover); color: var(--fg-secondary); } }
+/* A coarse pointer has no keyboard to press /, and iOS zooms into any field under 16px. */
+@media (pointer: coarse) { .index-search-key { display: none; } .index-search input { font-size: 16px; } }
+.index-rail-link { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 6px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; font: inherit; font-weight: 500; text-align: left; color: var(--text-secondary); text-decoration: none; cursor: pointer; transition: background-color var(--dur-hover) var(--ease-hover), color var(--dur-hover) var(--ease-hover); }
+/* Under a base, the way back to the client's hub sits above Search, a step quieter than the views. */
+.index-rail-back { color: var(--text-tertiary); font-weight: 400; }
+/* The features sit under Prototypes, the view that holds them: their names
+   line up with its name, and a hairline on the icon column ties them to it,
+   as the alternates rail does in the list. They step down to 28px, regular
+   weight and tertiary text, so the views lead. */
+.index-rail-sub { position: relative; list-style: none; margin: 2px 0 6px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.index-rail-sub::before { content: ""; position: absolute; left: 15px; top: 2px; bottom: 2px; width: 1px; background: var(--border-secondary); pointer-events: none; }
+.index-rail-sub .index-rail-link { min-height: 28px; padding: 4px 8px 4px 32px; font-weight: 400; color: var(--text-tertiary); }
+/* While searching, a view or feature with no matches dims rather than hiding, so the sidebar never shifts. */
+.index-rail-link[data-empty], .index-rail-link:disabled { color: var(--text-disabled); }
+.index-rail-link[data-empty] svg { color: var(--fg-disabled); }
+.index-rail-link:disabled { cursor: default; }
+.index-rail-link svg { flex: none; color: var(--fg-quaternary); }
+.index-rail-link[aria-current="page"] { background: var(--bg-active); color: var(--text-primary); }
+.index-rail-link[aria-current="page"] svg { color: var(--fg-secondary); }
+@media (hover: hover) and (pointer: fine) { .index-rail-link:not([aria-current="page"], :disabled):hover { background: var(--bg-primary_hover); color: var(--text-primary); } }
+.index-rail-link:not([aria-current="page"], :disabled):active { background: var(--bg-active); }
+@media (max-width: 1023px) {
+  .index-frame { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .index-frame > main { width: min(744px, 100% - 8px); padding-top: 40px; }
+  .index-rail { position: static; height: auto; overflow: visible; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 12px 8px; padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px calc(16px + env(safe-area-inset-left, 0px)); border-right: 0; border-bottom: 1px solid var(--border-secondary); }
+  .index-rail-back { width: auto; margin-right: auto; }
+  .index-rail-nav { flex-direction: row; }
+  .index-rail-nav .index-rail-link { width: auto; }
+  .index-rail-sub { display: none; }
+  .index-search { flex: 1 1 100%; order: 1; }
+}
+:root[data-motion="reduce"] :is(.index-rail-link, .index-search input, .index-search-clear) { transition: none; }

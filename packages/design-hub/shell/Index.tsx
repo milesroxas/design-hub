@@ -8,7 +8,6 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
-  type RefObject,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -24,6 +23,7 @@ import { ClientViewNote } from './ClientViewNote';
 import { type Hub, loadHub, saveAudience } from './hub';
 import { type Entry, guides } from './registry';
 import { signedOut } from './review/client';
+import { Sidebar, useJump } from './Sidebar';
 import './shell.css';
 
 // The index is built from the server's answer (shell/hub.ts): Studio's view
@@ -333,120 +333,33 @@ type RailSearch = {
 };
 
 /**
- * The sidebar, docked to the left edge: under a base, the way back to the
- * client's hub; then Search; then the two views, each feature nested under
- * Prototypes as a jump to its group. Before the index loads it holds its
+ * The sidebar (Sidebar.tsx): under a base, the way back to the client's hub;
+ * then Search, across both views; then the two views, each feature nested
+ * under Prototypes as a jump to its group. Before the index loads it holds its
  * place with Search off and Prototypes alone.
  */
 function Rail({ tab, search }: { tab: View; search?: RailSearch }) {
-  const input = useRef<HTMLInputElement>(null);
   const tabs: View[] = search?.tools || tab === 'tools' ? ['prototypes', 'tools'] : ['prototypes'];
   return (
-    <aside className="index-rail" aria-label="Sidebar">
-      {import.meta.env.BASE_URL === '/' ? null : (
-        <a className="index-rail-link index-rail-back" href="/">
-          <Icon name="arrow-left" size={16} />
-          All projects
-        </a>
-      )}
-      <Search search={search} input={input} />
-      <nav className="index-rail-nav" aria-label="Views">
-        {tabs.map((v) => (
-          <div key={v} className="index-rail-item">
-            <a
-              className="index-rail-link"
-              href={VIEWS[v].href}
-              aria-current={v === tab ? 'page' : undefined}
-              data-empty={(search?.query && !search.hits(v)) || undefined}
-            >
-              <Icon name={VIEWS[v].icon} size={16} />
-              {VIEWS[v].title}
-            </a>
-            {v === 'prototypes' && search?.features.length ? (
-              <ul className="index-rail-sub" aria-label="Jump to a feature">
-                {search.features.map((f) => (
-                  <li key={f.slug}>
-                    <button
-                      type="button"
-                      className="index-rail-link"
-                      disabled={!f.hits}
-                      onClick={() => search.onJump(f.slug)}
-                    >
-                      {featureTitle(f.slug)}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
-        ))}
-      </nav>
-    </aside>
-  );
-}
-
-/** Search across both views: `/` reaches it from anywhere, Escape clears it and then leaves it. */
-function Search({ search, input }: { search?: RailSearch; input: RefObject<HTMLInputElement | null> }) {
-  const on = Boolean(search);
-  useEffect(() => {
-    if (!on) return;
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
-      const t = e.target as HTMLElement;
-      if (t.closest('input, textarea, select, [contenteditable="true"]')) return;
-      e.preventDefault();
-      input.current?.focus();
-    };
-    addEventListener('keydown', onKey);
-    return () => removeEventListener('keydown', onKey);
-  }, [on, input]);
-  const query = search?.query ?? '';
-  return (
-    <search className="index-search">
-      <Icon name="search-md" size={16} />
-      <label className="sr-only" htmlFor="index-search">
-        Search prototypes{search?.tools ? ' and tools' : ''}
-      </label>
-      <input
-        ref={input}
-        id="index-search"
-        type="search"
-        placeholder="Search"
-        autoComplete="off"
-        spellCheck={false}
-        aria-keyshortcuts="/"
-        disabled={!search}
-        value={query}
-        onChange={(e) => {
-          search?.setQuery(e.target.value);
-          search?.onType();
-        }}
-        onKeyDown={(e) => {
-          if (e.key !== 'Escape') return;
-          if (query) {
-            search?.setQuery('');
-            e.stopPropagation();
-          } else e.currentTarget.blur();
-        }}
-      />
-      {query ? (
-        <button
-          type="button"
-          className="index-search-clear"
-          aria-label="Clear search"
-          onClick={() => {
-            search?.setQuery('');
-            input.current?.focus();
-          }}
-        >
-          <Icon name="x-close" size={16} />
-        </button>
-      ) : (
-        <span className="index-search-key" aria-hidden="true">
-          /
-        </span>
-      )}
-    </search>
+    <Sidebar
+      back={import.meta.env.BASE_URL === '/' ? undefined : { href: '/', label: 'All projects' }}
+      label={`Search prototypes${search?.tools ? ' and tools' : ''}`}
+      search={search}
+      views={tabs.map((v) => ({
+        key: v,
+        label: VIEWS[v].title,
+        href: VIEWS[v].href,
+        icon: VIEWS[v].icon,
+        current: v === tab,
+        empty: Boolean(search?.query && !search.hits(v)),
+        jumps:
+          v === 'prototypes'
+            ? search?.features.map((f) => ({ key: f.slug, label: featureTitle(f.slug), hits: f.hits }))
+            : undefined,
+      }))}
+      jumpsLabel="Jump to a feature"
+      onJump={search?.onJump}
+    />
   );
 }
 
@@ -457,32 +370,6 @@ type AudienceControls = {
   /** Prototypes whose switch waits on a save. */
   saving: ReadonlySet<string>;
 } | null;
-
-const reveal = (id: string) => {
-  const heading = document.getElementById(id);
-  heading?.closest('section')?.scrollIntoView({ block: 'start' });
-  heading?.focus({ preventScroll: true });
-};
-
-/**
- * A feature in the sidebar jumps to its group, from either view. The jump is
- * instant and moves focus to the group's heading, so keyboard and screen
- * reader users land where sighted ones do.
- */
-function useJump(tab: View) {
-  const pending = useRef<string | null>(null);
-  useEffect(() => {
-    if (tab !== 'prototypes' || !pending.current) return;
-    reveal(pending.current);
-    pending.current = null;
-  }, [tab]);
-  return (feature: string) => {
-    const id = `group-feature-${feature}`;
-    if (tab === 'prototypes') return reveal(id);
-    pending.current = id;
-    location.hash = VIEWS.prototypes.href;
-  };
-}
 
 /** Switching views or typing is met many times a day: from then on the list lands at once, with no arrival. */
 function useSwitched(tab: View): [boolean, () => void] {
@@ -545,7 +432,8 @@ function IndexList({
   const [opened, setOpened] = useStoredState<Record<string, boolean>>('index-explorations-open', {});
   const [instant, setInstant] = useState(false);
   const [switched, onType] = useSwitched(tab);
-  const onJump = useJump(tab);
+  const jump = useJump(tab === 'prototypes', VIEWS.prototypes.href);
+  const onJump = (feature: string) => jump(`group-feature-${feature}`);
   const main = useRef<HTMLElement>(null);
   const pool = entries.filter((e) => inView(e, tab));
   const inTab = shown.filter((e) => inView(e, tab));

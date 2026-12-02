@@ -1,0 +1,191 @@
+// The sidebar every hub page docks to its left edge: the prototype index
+// (Index.tsx), the studio hub and a client's hub (studio/). Under it, the way
+// back; then Search; then the page's views, each with its jumps nested under
+// it. The page says what is searched, what each view holds and where a jump
+// lands; the sidebar only draws them. Its look is sidebar.css.
+import { Icon, type IconName } from '@kit/Icon';
+import { type RefObject, useEffect, useRef } from 'react';
+import './sidebar.css';
+
+/** A jump under a view: to a group on that view's page. Without hits while searching, it dims. */
+export type SidebarJump = { key: string; label: string; hits: boolean };
+
+export type SidebarView = {
+  key: string;
+  label: string;
+  href: string;
+  icon: IconName;
+  current: boolean;
+  /** Searching leaves nothing in this view: it dims rather than hides, so the sidebar never shifts. */
+  empty?: boolean;
+  jumps?: SidebarJump[];
+};
+
+/** What Search needs once the page has loaded; before that Search holds its place, off. */
+export type SidebarSearch = {
+  query: string;
+  setQuery: (q: string) => void;
+  /** Called on every keystroke, after `setQuery`. */
+  onType?: () => void;
+};
+
+export function Sidebar({
+  back,
+  label,
+  search,
+  views,
+  jumpsLabel,
+  onJump,
+}: {
+  back?: { href: string; label: string };
+  /** What Search searches, for a screen reader: "Search clients and projects". */
+  label: string;
+  search?: SidebarSearch;
+  views: SidebarView[];
+  jumpsLabel?: string;
+  onJump?: (key: string) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <aside className="index-rail" aria-label="Sidebar">
+      {back ? (
+        <a className="index-rail-link index-rail-back" href={back.href}>
+          <Icon name="arrow-left" size={16} />
+          {back.label}
+        </a>
+      ) : null}
+      <Search search={search} label={label} input={input} />
+      <nav className="index-rail-nav" aria-label="Views">
+        {views.map((v) => (
+          <div key={v.key} className="index-rail-item">
+            <a
+              className="index-rail-link"
+              href={v.href}
+              aria-current={v.current ? 'page' : undefined}
+              data-empty={v.empty || undefined}
+            >
+              <Icon name={v.icon} size={16} />
+              {v.label}
+            </a>
+            {v.jumps?.length ? (
+              <ul className="index-rail-sub" aria-label={jumpsLabel}>
+                {v.jumps.map((j) => (
+                  <li key={j.key}>
+                    <button
+                      type="button"
+                      className="index-rail-link"
+                      disabled={!j.hits}
+                      onClick={() => onJump?.(j.key)}
+                    >
+                      {j.label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ))}
+      </nav>
+    </aside>
+  );
+}
+
+/** Search: `/` reaches it from anywhere, Escape clears it and then leaves it. */
+function Search({
+  search,
+  label,
+  input,
+}: {
+  search?: SidebarSearch;
+  label: string;
+  input: RefObject<HTMLInputElement | null>;
+}) {
+  const on = Boolean(search);
+  useEffect(() => {
+    if (!on) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target as HTMLElement;
+      if (t.closest('input, textarea, select, [contenteditable="true"]')) return;
+      e.preventDefault();
+      input.current?.focus();
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, [on, input]);
+  const query = search?.query ?? '';
+  const set = (q: string) => {
+    search?.setQuery(q);
+    search?.onType?.();
+  };
+  return (
+    <search className="index-search">
+      <Icon name="search-md" size={16} />
+      <label className="sr-only" htmlFor="index-search">
+        {label}
+      </label>
+      <input
+        ref={input}
+        id="index-search"
+        type="search"
+        placeholder="Search"
+        autoComplete="off"
+        spellCheck={false}
+        aria-keyshortcuts="/"
+        disabled={!search}
+        value={query}
+        onChange={(e) => set(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape') return;
+          if (query) {
+            set('');
+            e.stopPropagation();
+          } else e.currentTarget.blur();
+        }}
+      />
+      {query ? (
+        <button
+          type="button"
+          className="index-search-clear"
+          aria-label="Clear search"
+          onClick={() => {
+            set('');
+            input.current?.focus();
+          }}
+        >
+          <Icon name="x-close" size={16} />
+        </button>
+      ) : (
+        <span className="index-search-key" aria-hidden="true">
+          /
+        </span>
+      )}
+    </search>
+  );
+}
+
+const reveal = (id: string) => {
+  const heading = document.getElementById(id);
+  heading?.closest('section')?.scrollIntoView({ block: 'start' });
+  heading?.focus({ preventScroll: true });
+};
+
+/**
+ * A jump lands on a group's heading, by its id, from any view: away from the
+ * view that holds the groups, it goes there first. The jump is instant and
+ * moves focus to the heading, so keyboard and screen reader users land where
+ * sighted ones do.
+ */
+export function useJump(home: boolean, homeHref: string) {
+  const pending = useRef<string | null>(null);
+  useEffect(() => {
+    if (!home || !pending.current) return;
+    reveal(pending.current);
+    pending.current = null;
+  }, [home]);
+  return (id: string) => {
+    if (home) return reveal(id);
+    pending.current = id;
+    location.hash = homeHref;
+  };
+}

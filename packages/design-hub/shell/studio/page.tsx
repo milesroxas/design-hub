@@ -1,6 +1,7 @@
 // What the client hub and the studio hub share: who is signed in with the
-// one list the page shows, loaded together, and the page around it (its
-// head, its body, and who is signed in at the foot).
+// one list the page shows, loaded together, and the page around it (the
+// sidebar docked to its left, its head, its body, and who is signed in at the
+// foot).
 import { type ReactNode, useEffect, useState } from 'react';
 import { call, type Me } from '../review/client';
 
@@ -28,30 +29,47 @@ export function useHubData<T extends object>(op: string): HubLoaded<T> {
   return loaded;
 }
 
-/** The page: its title and voice, its body, and who is signed in once that is known. */
+/** The page: the sidebar, its title and voice, its body, and who is signed in once that is known. */
 export function HubPage({
+  sidebar,
   title,
   voice,
   me,
   children,
 }: {
+  sidebar: ReactNode;
   title: string;
   voice: string;
   me: Me | null;
   children: ReactNode;
 }) {
   return (
-    <main className="hub">
-      <header className="hub-head">
-        <h1>{title}</h1>
-        <p className="hub-voice">{voice}</p>
-      </header>
-      {children}
-      {me ? (
-        <footer className="hub-foot">
-          Signed in as {me.name}, {me.team}
-        </footer>
-      ) : null}
-    </main>
+    <div className="index-frame">
+      {sidebar}
+      <main className="hub">
+        <header className="hub-head">
+          <h1>{title}</h1>
+          <p className="hub-voice">{voice}</p>
+        </header>
+        {children}
+        {me ? (
+          <footer className="hub-foot">
+            Signed in as {me.name}, {me.team}
+          </footer>
+        ) : null}
+      </main>
+    </div>
+  );
+}
+
+/** Whether any of the texts holds the query, already trimmed and lowercased. */
+export const hit = (q: string, ...texts: string[]) => texts.some((t) => t.toLowerCase().includes(q));
+
+/** A search that leaves nothing, in the index's words. */
+export function NoMatch({ query }: { query: string }) {
+  return (
+    <p className="hub-none" role="status">
+      Nothing here matches “{query.trim()}”.
+    </p>
   );
 }

@@ -1486,7 +1486,7 @@ test('under base /x/, the hub asks for and links to nothing outside /x/', async 
   assert.equal(out.length, 1, out.join('\n'));
   assert.match(out[0], /^assets\/index-[\w-]+\.js: href:`\/`$/);
   const [, index] = [...x].find(([n]) => out[0].startsWith(`${n}:`)) ?? [];
-  assert.match(String(index), /href:`\/`[^}]*\}[\s\S]{0,200}All projects/, 'the root link is the way back');
+  assert.match(String(index), /href:`\/`[^}]{0,40}All projects/, 'the root link is the way back');
   const all = [...x.values()].map((b) => b.toString()).join('\n');
   for (const want of ['/x/api/review', '/x/_p/all.js', '/x/_p/', '/x/assets/', '/x/favicon.svg', '/x/guide/'])
     assert.ok(all.includes(want), `${want} is in the build`);

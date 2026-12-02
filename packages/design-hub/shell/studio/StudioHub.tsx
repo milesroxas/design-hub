@@ -1,10 +1,12 @@
+import { useHashRoute } from '@kit/hooks';
 import { Icon } from '@kit/Icon';
 import { Badge, Button } from '@kit/ui';
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { HANDOFF_START } from '../../core/prototype';
 import { createReviewStore, type Me, useReviewState } from '../review/client';
 import { People } from '../review/People';
-import { type HubLoaded, HubPage, useHubData } from './page';
+import { Sidebar, useJump } from '../Sidebar';
+import { type HubLoaded, HubPage, hit, NoMatch, useHubData } from './page';
 
 /** What the studio hub shows of a project and a client: the server sends no more. */
 type ListedProject = { slug: string; name: string; built: boolean };
@@ -12,38 +14,121 @@ type ListedClient = { slug: string; name: string; host: string; waiting: boolean
 
 type Loaded = HubLoaded<{ clients: ListedClient[] }>;
 
+/** The studio hub's two views: its clients, and its own people on a page of their own. */
+const VIEWS = {
+  clients: {
+    href: '#/',
+    title: 'Clients',
+    icon: 'briefcase-01',
+    voice: 'Every client of the studio. Open one to work in its hub, signed in as you.',
+  },
+  people: {
+    href: '#/people',
+    title: 'Studio people',
+    icon: 'users-01',
+    voice: 'The studio’s own people. They sign in here and see every client.',
+  },
+} as const;
+type View = keyof typeof VIEWS;
+
+/** A client as the search leaves it: whole when its name, slug or address matches, else only its matching projects. */
+function shownOf(client: ListedClient, q: string): ListedClient | null {
+  if (!q || hit(q, client.name, client.slug, client.host)) return client;
+  const projects = client.projects.filter((p) => hit(q, p.name, p.slug));
+  return projects.length ? { ...client, projects } : null;
+}
+
+/** The view the hash names: `#/people` is Studio people, anything else Clients. The tab's title follows it. */
+function useView(): View {
+  const { path } = useHashRoute();
+  const view: View = path === VIEWS.people.href ? 'people' : 'clients';
+  useEffect(() => {
+    document.title = VIEWS[view].title;
+  }, [view]);
+  return view;
+}
+
 export function StudioHub() {
   const loaded = useHubData<{ clients: ListedClient[] }>('clients');
+  const view = useView();
+  const [query, setQuery] = useState('');
+  const q = query.trim().toLowerCase();
+  const jump = useJump(view === 'clients', VIEWS.clients.href);
+  const clients = loaded.status === 'ready' ? loaded.clients : [];
+  // Search finds clients and projects: typing on Studio people goes to Clients, where the matches are.
+  const onType = () => {
+    if (view !== 'clients') location.hash = VIEWS.clients.href;
+  };
+  const sidebar = (
+    <Sidebar
+      label="Search clients and projects"
+      search={loaded.status === 'ready' ? { query, setQuery, onType } : undefined}
+      views={(Object.keys(VIEWS) as View[]).map((v) => ({
+        key: v,
+        label: VIEWS[v].title,
+        href: VIEWS[v].href,
+        icon: VIEWS[v].icon,
+        current: v === view,
+        empty: Boolean(q) && (v === 'people' || !clients.some((c) => shownOf(c, q))),
+        jumps:
+          v === 'clients'
+            ? clients.map((c) => ({ key: c.slug, label: c.name, hits: Boolean(shownOf(c, q)) }))
+            : undefined,
+      }))}
+      jumpsLabel="Jump to a client"
+      onJump={(slug) => jump(`client-${slug}`)}
+    />
+  );
   return (
     <HubPage
-      title="Clients"
-      voice="Every client of the studio. Open one to work in its hub, signed in as you."
+      sidebar={sidebar}
+      title={VIEWS[view].title}
+      voice={VIEWS[view].voice}
       me={loaded.status === 'ready' ? loaded.me : null}
     >
-      <Body loaded={loaded} />
+      <Body loaded={loaded} view={view} query={query} q={q} />
     </HubPage>
   );
 }
 
-function Body({ loaded }: { loaded: Loaded }) {
+function Body({ loaded, view, query, q }: { loaded: Loaded; view: View; query: string; q: string }) {
   if (loaded.status === 'loading') return <Loading />;
   if (loaded.status === 'error') return <Failed signedOut={loaded.signedOut} />;
+  if (view === 'people') return <StudioPeople me={loaded.me} />;
+  if (!loaded.clients.length)
+    return (
+      <section className="hub-empty">
+        <h2>No clients yet</h2>
+        <p>
+          Add the first from the studio folder with <code>design-hub client add</code>. It shows here as soon
+          as it is added.
+        </p>
+      </section>
+    );
+  const shown = loaded.clients.map((c) => shownOf(c, q)).filter((c) => c !== null);
+  if (!shown.length) return <NoMatch query={query} />;
   return (
     <div className="studio-clients">
-      {loaded.clients.length ? (
-        loaded.clients.map((c) => <ClientSection key={c.slug} client={c} me={loaded.me} />)
-      ) : (
-        <section className="hub-empty">
-          <h2>No clients yet</h2>
-          <p>
-            Add the first from the studio folder with <code>design-hub client add</code>. It shows here as
-            soon as it is added.
-          </p>
-        </section>
-      )}
-      <StudioSection me={loaded.me} />
+      {shown.map((c) => (
+        <ClientSection key={c.slug} client={c} me={loaded.me} />
+      ))}
     </div>
   );
+}
+
+/** Loads a section's people, saying whether the last load failed and whether one is under way. */
+function usePeopleLoad(store: PeopleStore) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(async () => {
+    setBusy(true);
+    await store.loadPeople().then(
+      () => setFailed(false),
+      () => setFailed(true),
+    );
+    setBusy(false);
+  }, [store]);
+  return { busy, failed, load };
 }
 
 /**
@@ -56,19 +141,10 @@ function Body({ loaded }: { loaded: Loaded }) {
 function usePeopleSection(me: Me | null, client?: string): { toggle: ReactNode; panel: ReactNode } {
   const store = useMemo(() => createReviewStore('', client), [client]);
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const { busy, failed, load } = usePeopleLoad(store);
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const load = async () => {
-    setBusy(true);
-    await store.loadPeople().then(
-      () => setFailed(false),
-      () => setFailed(true),
-    );
-    setBusy(false);
-  };
   useEffect(() => {
     if (open) panel.current?.querySelector<HTMLElement>('input, button')?.focus();
   }, [open]);
@@ -156,20 +232,21 @@ function PeopleBody({
   );
 }
 
-/** The studio's own people, who sign in here and see every client. */
-function StudioSection({ me }: { me: Me | null }) {
-  const people = usePeopleSection(me);
+/**
+ * The studio's own people, who sign in here and see every client: a view of
+ * their own, so the People controls show at once, loaded on arrival, with no
+ * button to open them.
+ */
+function StudioPeople({ me }: { me: Me | null }) {
+  const store = useMemo(() => createReviewStore(''), []);
+  const { busy, failed, load } = usePeopleLoad(store);
+  useEffect(() => {
+    void load();
+  }, [load]);
   return (
-    <section className="studio-client studio-own" aria-labelledby="studio-people">
-      <div className="studio-client-head">
-        <div className="studio-client-name">
-          <h2 id="studio-people">Studio people</h2>
-          <p className="studio-note">Sign in here and see every client.</p>
-        </div>
-        <div className="studio-actions">{people.toggle}</div>
-      </div>
-      {people.panel}
-    </section>
+    <div className="studio-people is-page">
+      <PeopleBody store={store} me={me} failed={failed} busy={busy} onRetry={load} />
+    </div>
   );
 }
 
@@ -212,7 +289,9 @@ function ClientSection({ client, me }: { client: ListedClient; me: Me | null }) 
     <section className="studio-client" aria-labelledby={titleId}>
       <div className="studio-client-head">
         <div className="studio-client-name">
-          <h2 id={titleId}>{client.name}</h2>
+          <h2 id={titleId} tabIndex={-1}>
+            {client.name}
+          </h2>
           <p className="studio-host">{client.host}</p>
         </div>
         {/* A client still waiting for its address has no people op to run: its host is not proven yet. */}

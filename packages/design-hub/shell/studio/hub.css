@@ -1,4 +1,4 @@
-/* The client hub and the studio hub: one column of project rows in the
+/* The client hub and the studio hub: the sidebar docked left (../sidebar.css), then one column of project rows in the
    index's measure and rhythm (shell.css, The index), on the hub's neutral
    system look. The studio hub groups the rows under a head per client. A studio
    site has no tokens.css, so the few motion values the hub and kit/ui read
@@ -62,8 +62,6 @@ body { background: var(--bg-primary); }
 .studio-client-head .badge { flex-shrink: 0; }
 .studio-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .studio-note { font-size: 13px; line-height: 18px; color: var(--text-tertiary); }
-/* The studio's own people sit apart from the clients, under a rule. */
-.studio-own { padding-top: 24px; border-top: 1px solid var(--border-secondary); }
 .studio-open { margin: 0; flex-shrink: 0; }
 .studio-open .hub-row { width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
 .studio-project { display: flex; flex-direction: column; min-width: 0; }
@@ -207,3 +205,11 @@ body { background: var(--bg-primary); }
 .studio-people .btn::before { content: ''; position: absolute; inset: -6px 0; }
 .studio-people-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 12px; border-radius: var(--radius-md); background: var(--bg-error-primary); color: var(--text-error-primary); }
 .studio-people > .hub-empty { padding-inline: 0; }
+
+/* The sidebar (../sidebar.css) docks beside the page; a search that leaves nothing says so in the list's place. */
+.hub-none { min-height: 56px; display: flex; align-items: center; padding-inline: 12px; color: var(--text-tertiary); }
+/* A jump lands the client's heading at the top with room above it; the heading takes focus but draws no ring. */
+.studio-client { scroll-margin-top: 32px; }
+.studio-client-name h2:focus { outline: none; box-shadow: none; }
+/* On its own view the studio's people need no frame: the page's head names them. */
+.studio-people.is-page { margin-inline: 0; padding: 0 12px; border: 0; border-radius: 0; }
