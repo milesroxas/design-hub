@@ -253,3 +253,9 @@
 
 /* Code in hub pages takes the mono face. */
 .sys :is(code, kbd, pre, samp) { font-family: var(--sys-font-mono); }
+
+/* A prompt for Claude (shell/AgentPrompt.tsx): its button, or, where the
+   clipboard is out of reach, the prompt in a field across the column. */
+.agent-prompt { display: flex; flex-direction: column; align-items: flex-start; align-self: stretch; }
+.agent-prompt > .agent-prompt-field { max-width: 560px; min-height: 0; resize: none; }
+.agent-prompt > .agent-prompt-note { margin-bottom: 4px; }

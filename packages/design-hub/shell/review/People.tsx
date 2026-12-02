@@ -22,6 +22,7 @@ import {
   useState,
 } from 'react';
 import { type Access, LIMITS, LINK_DAYS, type PersonKind } from '../../core/review/model';
+import { AgentPrompt } from '../AgentPrompt';
 import { Action } from './Card';
 import { act, type Mailed, type MailState, type Me, type ReviewStore } from './client';
 import {
@@ -979,43 +980,19 @@ function PeopleGroup({
 const MAIL_PROMPT =
   'Turn on email sign-in for my Design Hub studio, so people with an email can sign in with a code. Use the miles-deploy skill. Ask me first for the sender’s name and address, a file holding a full-access Resend API key, and an address for the test mail.';
 
-/**
- * Email off, for Studio: that people sign in by link only, and a prompt to
- * copy for Claude that sets email up. Where the clipboard is out of reach,
- * the prompt shows in a field, selected, to copy by hand.
- */
+/** Email off, for Studio: that people sign in by link only, and a prompt to copy for Claude that sets email up. */
 function MailOff() {
-  const [copied, setCopied] = useState<'no' | 'yes' | 'by hand'>('no');
-  const field = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (copied === 'by hand') field.current?.select();
-  }, [copied]);
-  const copy = () =>
-    navigator.clipboard.writeText(MAIL_PROMPT).then(
-      () => setCopied('yes'),
-      () => setCopied('by hand'),
-    );
   return (
-    <div className="rv-mail" aria-live="polite">
+    <div className="rv-mail">
       <p className="rv-muted">Email sign-in is off, so people sign in by link only.</p>
-      {copied === 'by hand' ? (
-        <input
-          ref={field}
-          className="input rv-mail-prompt"
-          readOnly
-          value={MAIL_PROMPT}
-          aria-label="Prompt for Claude"
-          onFocus={(e) => e.currentTarget.select()}
-        />
-      ) : (
-        <Button
-          kind="tertiary"
-          size={null}
-          className="rv-act rv-mail-copy"
-          label={copied === 'yes' ? 'Copied. Paste it to Claude.' : 'Copy a prompt to turn it on'}
-          onClick={copy}
-        />
-      )}
+      <AgentPrompt
+        prompt={MAIL_PROMPT}
+        label="Copy a prompt to turn it on"
+        kind="tertiary"
+        size={null}
+        buttonClassName="rv-act rv-mail-copy"
+        fieldClassName="rv-mail-prompt"
+      />
     </div>
   );
 }

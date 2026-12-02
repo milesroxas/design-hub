@@ -116,6 +116,7 @@
 .ix-empty h2 { font-size: 14px; font-weight: 600; }
 .ix-empty p { color: var(--text-tertiary); max-width: 52ch; }
 .ix-empty code { font: 13px/20px var(--sys-font-mono); color: var(--text-secondary); }
+.ix-empty .agent-prompt, .ix-read .agent-prompt { margin-top: 8px; }
 
 /* The peek: one bar, a reading column and a quiet column of facts, and a foot that never scrolls away.
    The bar says where you are and holds every control but the one primary action, which sits alone in the foot. */

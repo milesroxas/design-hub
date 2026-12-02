@@ -3,6 +3,7 @@ import { Icon } from '@kit/Icon';
 import { Button } from '@kit/ui';
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { HANDOFF_START } from '../../core/prototype';
+import { AgentPrompt } from '../AgentPrompt';
 import { CenterPeek, HomeLink, useHome } from '../Peek';
 import { createReviewStore, type Me, useReviewState } from '../review/client';
 import { People } from '../review/People';
@@ -143,10 +144,8 @@ function Body({
     return (
       <section className="hub-empty">
         <h2>No clients yet</h2>
-        <p>
-          Add the first from the studio folder with <code>design-hub client add</code>. It shows here as soon
-          as it is added.
-        </p>
+        <p>Claude adds the first. It shows here as soon as it is added.</p>
+        <AgentPrompt prompt={ADD_CLIENT_PROMPT} />
       </section>
     );
   if (!shown.length) return <NoMatch query={query} />;
@@ -388,6 +387,14 @@ function ProjectRow({
   );
 }
 
+/** What Studio pastes to Claude to add a client (the miles-deploy skill runs `design-hub client add`). */
+const ADD_CLIENT_PROMPT =
+  'Add a client to my Design Hub studio. Use the miles-deploy skill. Ask me first for the client’s name, its first person, their company, and whether its address takes a codename.';
+
+/** What Studio pastes to Claude to finish a client whose address is not proven yet (DNS record, then `client add` again). */
+const finishClientPrompt = (client: Client) =>
+  `Finish adding the client ${client.slug} to my Design Hub studio: its address, ${client.host}, is not proven yet. Use the miles-deploy skill, and tell me if a DNS record is mine to add.`;
+
 /**
  * A client's home, over the list: its projects, its people and its address.
  * The list shows only the projects; the people are here. The one primary
@@ -402,9 +409,10 @@ function ClientHome({ client, me }: { client: Client; me: Me | null }) {
             {client.name}
           </h2>
           {client.waiting ? (
-            <p className="ix-read-summary">
-              Its address is not proven yet. Run <code>design-hub client add</code> again to finish it.
-            </p>
+            <>
+              <p className="ix-read-summary">Its address is not proven yet. Claude can finish adding it.</p>
+              <AgentPrompt prompt={finishClientPrompt(client)} />
+            </>
           ) : null}
           <section className="ix-home-group" aria-labelledby="studio-home-projects">
             <h3 id="studio-home-projects">Projects</h3>

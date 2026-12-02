@@ -7,6 +7,7 @@ import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useStat
 import { guideHref } from '../core/feature';
 import { TRACK_LABEL, TRACKS, type Track } from '../core/project';
 import type { Audience } from '../core/review/model';
+import { AgentPrompt } from './AgentPrompt';
 import { AUDIENCE_LABEL, audienceIn, emptyState, lensOf, withAudience } from './audience';
 import { ClientViewNote } from './ClientViewNote';
 import { type CommandItem, CommandMenu } from './Command';
@@ -1033,6 +1034,12 @@ function IndexNotes({
   );
 }
 
+/** What Studio pastes to Claude to start the first milestone or tool (the miles-new-feature skill runs `pnpm new`). */
+const NEW_MILESTONE_PROMPT =
+  'Start the first milestone in this Design Hub project. Use the miles-new-feature skill. Ask me first for the problem and the one question it answers.';
+const NEW_TOOL_PROMPT =
+  'Start the first tool in this Design Hub project. Use the miles-new-feature skill. Ask me first for the problem and the one question it answers.';
+
 /** The empty view: Studio's says how to start one; a Client's, or Client view's, that nothing is shared yet. */
 function EmptyIndex({ kind, tab }: { kind: 'studio' | 'client'; tab: View }) {
   const tools = tab === 'tools';
@@ -1041,10 +1048,8 @@ function EmptyIndex({ kind, tab }: { kind: 'studio' | 'client'; tab: View }) {
       {kind === 'studio' ? (
         <>
           <h2>No {tools ? 'tools' : 'milestones'} yet</h2>
-          <p>
-            Write the problem and the one question in a README, then start one with{' '}
-            <code>pnpm new &lt;slug&gt;{tools ? ' --tool' : ' --feature <milestone>'}</code>.
-          </p>
+          <p>Claude starts one from the problem and the one question it answers.</p>
+          <AgentPrompt prompt={tools ? NEW_TOOL_PROMPT : NEW_MILESTONE_PROMPT} />
         </>
       ) : (
         <>

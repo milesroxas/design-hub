@@ -579,9 +579,9 @@
 /* How people sign in, over the list: one line, and while email is off the quiet action that copies the prompt,
    its text on the line's left edge. While the last sign-in email failed, a second line in the tone that asks for attention. */
 .rv-mail { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-.rv-mail > .rv-mail-copy { margin-inline-start: -9px; }
+.rv-mail .rv-mail-copy { margin-inline-start: -9px; }
 @media (pointer: coarse) { .rv .btn.rv-mail-copy::before { inset: -8px -2px; } }
-.rv-mail > .rv-mail-prompt { align-self: stretch; margin-top: 4px; }
+.rv-mail .rv-mail-prompt { margin-top: 4px; }
 .rv-mail-failing { color: var(--utility-warning-700); }
 .rv-share { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 10px; background: var(--rv-fill); }
 .rv-share-row { display: flex; gap: 6px; }
