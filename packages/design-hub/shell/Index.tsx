@@ -11,7 +11,7 @@ import { AUDIENCE_LABEL, audienceIn, emptyState, lensOf, withAudience } from './
 import { ClientViewNote } from './ClientViewNote';
 import { type CommandItem, CommandMenu } from './Command';
 import { type Hub, loadHub, saveAudience } from './hub';
-import { CenterPeek, MilestoneHome } from './Milestone';
+import { MilestoneHome } from './Milestone';
 import {
   byOrder,
   fmtShort,
@@ -23,6 +23,7 @@ import {
   waits,
   withRecent,
 } from './milestones';
+import { CenterPeek, HomeLink, useHome } from './Peek';
 import { type Entry, guides } from './registry';
 import { signedOut } from './review/client';
 import { Sidebar } from './Sidebar';
@@ -45,6 +46,7 @@ const VIEWS = {
 type View = keyof typeof VIEWS;
 const HOME = '#/m/';
 const homeHash = (id: string) => `${HOME}${id}`;
+const rowId = (id: string) => `ms-${id}`;
 const hrefOf = (e: Entry) => `${import.meta.env.BASE_URL}${e.slug}/`;
 const guideFor = (f: string) =>
   guides.has(f)
@@ -313,44 +315,6 @@ function useListKeys(
   });
 }
 
-/** A milestone's home is the hash, so it has a link and Back closes it. It keeps its last milestone while it fades out. */
-function useHome(route: { home: string | null }, all: Milestone<Entry>[]) {
-  const [held, setHeld] = useState<string | null>(null);
-  const [instant, setInstant] = useState(true);
-  const [full, setFull] = useState(false);
-  const open = all.some((m) => m.id === route.home);
-  useEffect(() => {
-    if (route.home) setHeld(route.home);
-  }, [route.home]);
-  const id = open ? route.home : held;
-  // The row behind the home follows it, and takes focus back once the home has closed and the page is no longer inert.
-  const last = useRef<string | null>(null);
-  useEffect(() => {
-    if (open) {
-      last.current = route.home;
-      document.getElementById(`ms-${route.home}`)?.scrollIntoView({ block: 'nearest' });
-    } else if (last.current) {
-      document.getElementById(`ms-${last.current}`)?.focus();
-      last.current = null;
-    }
-  }, [open, route.home]);
-  return {
-    open,
-    instant,
-    full,
-    current: all.find((m) => m.id === id),
-    show: (to: string, byKeyboard: boolean) => {
-      setInstant(byKeyboard);
-      location.hash = homeHash(to);
-    },
-    toggleFull: () => setFull((f) => !f),
-    close: () => {
-      setFull(false);
-      location.hash = VIEWS.milestones.href;
-    },
-  };
-}
-
 /** What was opened last from this index, remembered per browser, as the entries still listed. */
 function useRecent(entries: Entry[]) {
   const [recent, setRecent] = useStoredState<string[]>('index-recent', []);
@@ -398,7 +362,7 @@ function IndexList({
   const milestones = all.filter(passes(filters)).sort(byOrder(order));
   const tools = entries.filter((e) => e.kind === 'tool');
   const folds = useFolds(all);
-  const home = useHome(route, all);
+  const home = useHome(route.home, all, HOME_AT);
   const { recent, onOpen } = useRecent(entries);
   const clear = () => setFilters(NO_FILTERS);
   const jump = useJump(tab, clear);
@@ -466,6 +430,8 @@ function IndexList({
 }
 
 type Route = { tab: View; home: string | null };
+const HOME_AT = { row: rowId, href: homeHash, closed: VIEWS.milestones.href };
+type Home = ReturnType<typeof useHome<Milestone<Entry>>>;
 type Shared = { hub: Hub; route: Route; onOpen: (e: Entry) => void };
 
 /** The sidebar: Search opens the command menu, each milestone is a jump, and what was opened last follows. */
@@ -527,7 +493,7 @@ function IndexBody({
   tools: Entry[];
   filtered: boolean;
   folds: ReturnType<typeof useFolds>;
-  home: ReturnType<typeof useHome>;
+  home: Home;
   audience: ListProps['audience'];
   onClear: () => void;
 }) {
@@ -578,13 +544,14 @@ function HomeLayer({
   order,
   audience,
 }: Shared & {
-  home: ReturnType<typeof useHome>;
+  home: Home;
   order: string[];
   audience: (e: Entry) => ReactNode;
 }) {
   const m = home.current;
   return (
     <CenterPeek
+      noun="Milestone"
       open={home.open}
       instant={home.instant}
       order={order}
@@ -877,17 +844,7 @@ function MilestoneGroup({
         >
           <Icon name="chevron-down" size={16} />
         </button>
-        <a
-          id={`ms-${m.id}`}
-          className="ix-row"
-          href={homeHash(m.id)}
-          aria-haspopup="dialog"
-          onClick={(e) => {
-            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-            e.preventDefault();
-            onPeek(e.detail === 0);
-          }}
-        >
+        <HomeLink id={`ms-${m.id}`} href={homeHash(m.id)} onPeek={onPeek}>
           <span className="ix-title">{m.title}</span>
           <span className="ix-status" data-status={m.status}>
             {statusLabel(m.status, studio)}
@@ -899,7 +856,7 @@ function MilestoneGroup({
             Open
             <Icon name="arrow-right" size={14} />
           </span>
-        </a>
+        </HomeLink>
       </li>
       {folded ? null : (
         <>

@@ -208,29 +208,3 @@ function Search({
     </search>
   );
 }
-
-const reveal = (id: string) => {
-  const heading = document.getElementById(id);
-  heading?.closest('section')?.scrollIntoView({ block: 'start' });
-  heading?.focus({ preventScroll: true });
-};
-
-/**
- * A jump lands on a group's heading, by its id, from any view: away from the
- * view that holds the groups, it goes there first. The jump is instant and
- * moves focus to the heading, so keyboard and screen reader users land where
- * sighted ones do.
- */
-export function useJump(home: boolean, homeHref: string) {
-  const pending = useRef<string | null>(null);
-  useEffect(() => {
-    if (!home || !pending.current) return;
-    reveal(pending.current);
-    pending.current = null;
-  }, [home]);
-  return (id: string) => {
-    if (home) return reveal(id);
-    pending.current = id;
-    location.hash = homeHref;
-  };
-}

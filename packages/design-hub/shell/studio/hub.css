@@ -49,32 +49,37 @@ body { background: var(--bg-primary); }
 :root[data-motion="reduce"] .hub-row:not(.is-static):active { transform: none; }
 :root[data-motion="reduce"] .hub-row:hover .hub-arrow { translate: none; }
 
-/* The studio hub: a section per client, its name and address beside its
-   Open, then its projects as the client hub's rows. A row whose project has
-   no build stays still: nothing to open. */
-.studio-clients { display: flex; flex-direction: column; gap: 40px; }
-.studio-client { display: flex; flex-direction: column; gap: 8px; }
-.studio-client-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; padding-inline: 12px; }
-.studio-client-name { display: flex; flex-direction: column; min-width: 0; }
-.studio-client-name h2 { font-size: 16px; line-height: 24px; font-weight: 600; overflow-wrap: anywhere; text-wrap: balance; }
-.studio-host, .studio-slug { font-family: var(--sys-font-mono); font-size: 12px; line-height: 18px; color: var(--text-tertiary); overflow-wrap: anywhere; }
-.studio-client-head .badge { flex-shrink: 0; }
-.studio-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.studio-note { font-size: 13px; line-height: 18px; color: var(--text-tertiary); }
-.studio-open { margin: 0; flex-shrink: 0; }
-.studio-open .hub-row { width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
-.studio-project { display: flex; flex-direction: column; min-width: 0; }
-.studio-none { color: var(--text-tertiary); white-space: nowrap; }
-.studio-client > .studio-none { padding-inline: 12px; white-space: normal; }
-/* Open hub and People are 32px buttons; each reaches 44px to the touch, as the empty state's does. */
-.studio-client-head .btn { position: relative; }
-.studio-client-head .btn::before { content: ''; position: absolute; inset: -6px 0; }
-/* The project row is a button: its name is "Open <project>", and the base focus ring sits inside its corners. */
-.studio-open .hub-row:focus-visible { box-shadow: var(--focus-ring); }
-/* While the list loads: one client's head and two rows at their filled sizes. */
-.studio-skeleton-name { width: 160px; height: 42px; border-radius: var(--radius-sm); background: var(--bg-tertiary); }
-.studio-skeleton-open { width: 90px; height: 32px; border-radius: var(--radius-sm); background: var(--bg-tertiary); }
-.studio-skeleton-row { height: 62px; }
+/* The studio hub: the index's rows (../index.css). A client is the row with a
+   home, which it opens (../Peek.tsx); its projects hang under it as quick
+   links, and each opens that project. A project with no build stays still:
+   nothing to open. The middle column holds a client's address. */
+.studio-clients { display: flex; flex-direction: column; }
+.ix-rows.studio-rows { grid-template-columns: minmax(0, 1fr) 220px 64px; }
+.studio-rows .ix-note, .studio-rows .ix-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio-host, .studio-slug { font-family: var(--sys-font-mono); font-size: 12px; line-height: 18px; color: var(--text-tertiary); }
+.ix-facts .studio-host { overflow-wrap: anywhere; }
+.studio-none { color: var(--text-tertiary); }
+/* An Open is a form around a button. In a list it keeps the row's columns; in a home it fills the row. */
+.studio-open { margin: 0; }
+.ix-item > .studio-open { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; }
+.ix-home-row > .studio-open { flex: 1; min-width: 0; }
+.studio-open .ix-home-link { width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+.ix-home-link .ix-note { flex: none; }
+.ix-row.is-static, .ix-home-link.is-static { cursor: default; }
+.ix-row.is-static .ix-title, .ix-home-link.is-static .ix-home-title { color: var(--text-tertiary); }
+@media (hover: hover) and (pointer: fine) {
+  .ix-item:has(> .studio-open):hover { background: var(--bg-primary_hover); }
+  .ix-item:not(.ix-ms):has(> .ix-row.is-static):hover, .ix-home-row:has(> .is-static):hover { background: none; }
+}
+.ix-modal-foot .studio-open { margin-left: auto; }
+/* While the list loads: two clients at their filled size. */
+.studio-skeleton-row { height: 72px; }
+@media (max-width: 640px) { .ix-rows.studio-rows { grid-template-columns: minmax(0, 1fr) minmax(0, 168px); } }
+/* At the narrowest the name keeps its room and the address gives way: the home shows it whole. */
+@media (max-width: 360px) { .ix-rows.studio-rows { grid-template-columns: minmax(0, 1fr) minmax(0, 104px); } }
+/* A client's home is as tall when its people are loading as when they have arrived, so the foot never moves. */
+.ix-modal:has(.studio-people.is-home) { height: min(640px, 100%); }
+.ix-overlay[data-full] .ix-modal:has(.studio-people.is-home) { height: 100%; }
 
 /* A section's people: the review panel's People controls (review/People.tsx)
    on the hub's system look, in a bordered panel below the section's rows.
@@ -207,8 +212,7 @@ body { background: var(--bg-primary); }
 
 /* The sidebar (../sidebar.css) docks beside the page; a search that leaves nothing says so in the list's place. */
 .hub-none { min-height: 56px; display: flex; align-items: center; padding-inline: 12px; color: var(--text-tertiary); }
-/* A jump lands the client's heading at the top with room above it; the heading takes focus but draws no ring. */
-.studio-client { scroll-margin-top: 32px; }
-.studio-client-name h2:focus { outline: none; box-shadow: none; }
 /* On its own view the studio's people need no frame: the page's head names them. */
 .studio-people.is-page { margin-inline: 0; padding: 0 12px; border: 0; border-radius: 0; }
+/* In a client's home its heading names them, and the reading column is their frame. */
+.studio-people.is-home { margin: 8px 0 0; padding: 0; border: 0; border-radius: 0; }

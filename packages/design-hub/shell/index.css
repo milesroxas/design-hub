@@ -4,7 +4,8 @@
    the command menu (Command.tsx). Every value comes from the tokens. */
 
 /* The index fills the space beside the sidebar; the sidebar's own centered column is for the studio's pages. */
-.ix-frame { --ix-line: 40px; font-size: 14px; line-height: 20px; }
+/* `.ix-scope` gives another page's list the same rows (the studio hub's clients). */
+.ix-frame, .ix-scope { --ix-line: 40px; font-size: 14px; line-height: 20px; }
 .ix-behind { display: contents; }
 .index-frame.ix-frame main.ix-main { width: auto; min-width: 0; }
 .ix-toolbar { position: sticky; z-index: 2; top: 0; display: flex; flex-direction: column; gap: 8px; padding: calc(12px + env(safe-area-inset-top, 0px)) 12px 12px 24px; background: var(--bg-primary); border-bottom: 1px solid var(--border-secondary); }
@@ -52,6 +53,8 @@
 .ix-fold svg { transition: transform var(--dur-hover) var(--ease-out); }
 .ix-fold[aria-expanded="false"] svg { transform: rotate(-90deg); }
 @media (hover: hover) and (pointer: fine) { .ix-fold:hover { background: var(--bg-active); color: var(--fg-secondary); } }
+/* 24px to the eye, 30 by 32 to the pointer: the area grows into the gutter, never over the row. */
+@media (pointer: fine) { .ix-fold::before { content: ''; position: absolute; inset: -4px 0 -4px -6px; } }
 .ix-date { grid-column: 3; justify-self: end; font-size: 13px; color: var(--text-quaternary); white-space: nowrap; }
 /* What a click on a milestone does, said where the date sits: same cell, so nothing shifts. */
 .ix-ms .ix-date, .ix-cue { grid-row: 1; transition: opacity var(--dur-hover) var(--ease-hover); }
@@ -93,7 +96,7 @@
   .ix-link:hover .ix-title { color: var(--text-primary); }
 }
 @media (pointer: coarse) {
-  .ix-frame { --ix-line: 48px; }
+  .ix-frame, .ix-scope { --ix-line: 48px; }
   .ix-link { height: 44px; }
   .ix-fold { left: 0; width: 44px; height: 44px; }
   .ix-ms > .ix-row { margin-left: 44px; padding-left: 0; }

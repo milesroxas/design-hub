@@ -1,16 +1,20 @@
-import { useHashRoute } from '@kit/hooks';
+import { useHashRoute, useStoredState } from '@kit/hooks';
 import { Icon } from '@kit/Icon';
-import { Badge, Button } from '@kit/ui';
-import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Button } from '@kit/ui';
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { HANDOFF_START } from '../../core/prototype';
+import { CenterPeek, HomeLink, useHome } from '../Peek';
 import { createReviewStore, type Me, useReviewState } from '../review/client';
 import { People } from '../review/People';
-import { Sidebar, useJump } from '../Sidebar';
+import { Sidebar } from '../Sidebar';
+import '../index.css';
 import { type HubLoaded, HubPage, hit, NoMatch, useHubData } from './page';
 
 /** What the studio hub shows of a project and a client: the server sends no more. */
 type ListedProject = { slug: string; name: string; built: boolean };
 type ListedClient = { slug: string; name: string; host: string; waiting: boolean; projects: ListedProject[] };
+/** A client as the list holds it: its slug is its id, which is what its home's address names. */
+type Client = ListedClient & { id: string };
 
 type Loaded = HubLoaded<{ clients: ListedClient[] }>;
 
@@ -20,7 +24,7 @@ const VIEWS = {
     href: '#/',
     title: 'Clients',
     icon: 'briefcase-01',
-    voice: 'Every client of the studio. Open one to work in its hub, signed in as you.',
+    voice: 'Every client of the studio. Open one to see its projects and people, or to work in its hub.',
   },
   people: {
     href: '#/people',
@@ -30,31 +34,41 @@ const VIEWS = {
   },
 } as const;
 type View = keyof typeof VIEWS;
+/** A client's home, over Clients: `#/c/<client>`. */
+const HOME = '#/c/';
+const homeHash = (slug: string) => `${HOME}${slug}`;
+const rowId = (slug: string) => `client-${slug}`;
+const HOME_AT = { row: rowId, href: homeHash, closed: VIEWS.clients.href };
 
 /** A client as the search leaves it: whole when its name, slug or address matches, else only its matching projects. */
-function shownOf(client: ListedClient, q: string): ListedClient | null {
+function shownOf(client: Client, q: string): Client | null {
   if (!q || hit(q, client.name, client.slug, client.host)) return client;
   const projects = client.projects.filter((p) => hit(q, p.name, p.slug));
   return projects.length ? { ...client, projects } : null;
 }
 
-/** The view the hash names: `#/people` is Studio people, anything else Clients. The tab's title follows it. */
-function useView(): View {
+/** What the hash names: `#/people` is Studio people, `#/c/<client>` that client's home over Clients, anything else Clients. The tab's title follows it. */
+function useRoute(): { view: View; home: string | null } {
   const { path } = useHashRoute();
   const view: View = path === VIEWS.people.href ? 'people' : 'clients';
   useEffect(() => {
     document.title = VIEWS[view].title;
   }, [view]);
-  return view;
+  return { view, home: path.startsWith(HOME) ? path.slice(HOME.length) : null };
 }
 
 export function StudioHub() {
   const loaded = useHubData<{ clients: ListedClient[] }>('clients');
-  const view = useView();
+  const route = useRoute();
+  const { view } = route;
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase();
-  const jump = useJump(view === 'clients', VIEWS.clients.href);
-  const clients = loaded.status === 'ready' ? loaded.clients : [];
+  const clients = useMemo(
+    () => (loaded.status === 'ready' ? loaded.clients : []).map((c) => ({ ...c, id: c.slug })),
+    [loaded],
+  );
+  const shown = clients.map((c) => shownOf(c, q)).filter((c) => c !== null);
+  const home = useHome(route.home, clients, HOME_AT);
   // Search finds clients and projects: typing on Studio people goes to Clients, where the matches are.
   const onType = () => {
     if (view !== 'clients') location.hash = VIEWS.clients.href;
@@ -70,24 +84,58 @@ export function StudioHub() {
         href: VIEWS[v].href,
         icon: VIEWS[v].icon,
         current: v === view,
-        empty: Boolean(q) && (v === 'people' || !clients.some((c) => shownOf(c, q))),
+        empty: Boolean(q) && (v === 'people' || !shown.length),
         jumps:
           v === 'clients'
             ? clients.map((c) => ({ key: c.slug, label: c.name, hits: Boolean(shownOf(c, q)) }))
             : undefined,
       }))}
-      jumpsLabel="Jump to a client"
-      onJump={(slug) => jump(`client-${slug}`)}
+      jumpsLabel="Open a client"
+      onJump={(slug) => home.show(slug, true)}
     />
   );
+  const me = loaded.status === 'ready' ? loaded.me : null;
   return (
-    <HubPage sidebar={sidebar} title={VIEWS[view].title} voice={VIEWS[view].voice}>
-      <Body loaded={loaded} view={view} query={query} q={q} />
-    </HubPage>
+    <>
+      <div inert={home.open || undefined}>
+        <HubPage sidebar={sidebar} title={VIEWS[view].title} voice={VIEWS[view].voice}>
+          <Body loaded={loaded} view={view} query={query} shown={shown} home={home} />
+        </HubPage>
+      </div>
+      <CenterPeek
+        noun="Client"
+        open={home.open}
+        instant={home.instant}
+        order={shown.map((c) => c.id)}
+        id={home.current?.id}
+        full={home.full}
+        onFull={home.toggleFull}
+        onStep={(id) => home.show(id, true)}
+        onPrimary={() => document.querySelector<HTMLFormElement>('.ix-modal-foot form')?.requestSubmit()}
+        onClose={home.close}
+      >
+        {home.current ? <ClientHome key={home.current.id} client={home.current} me={me} /> : null}
+      </CenterPeek>
+    </>
   );
 }
 
-function Body({ loaded, view, query, q }: { loaded: Loaded; view: View; query: string; q: string }) {
+type Home = ReturnType<typeof useHome<Client>>;
+
+function Body({
+  loaded,
+  view,
+  query,
+  shown,
+  home,
+}: {
+  loaded: Loaded;
+  view: View;
+  query: string;
+  shown: Client[];
+  home: Home;
+}) {
+  const [folds, setFolds] = useStoredState<Record<string, boolean>>('studio-folds', {});
   if (loaded.status === 'loading') return <Loading />;
   if (loaded.status === 'error') return <Failed signedOut={loaded.signedOut} />;
   if (view === 'people') return <StudioPeople me={loaded.me} />;
@@ -101,12 +149,20 @@ function Body({ loaded, view, query, q }: { loaded: Loaded; view: View; query: s
         </p>
       </section>
     );
-  const shown = loaded.clients.map((c) => shownOf(c, q)).filter((c) => c !== null);
   if (!shown.length) return <NoMatch query={query} />;
   return (
-    <div className="studio-clients">
+    <div className="ix-scope studio-clients">
       {shown.map((c) => (
-        <ClientSection key={c.slug} client={c} me={loaded.me} />
+        <ClientGroup
+          key={c.slug}
+          client={c}
+          // A search shows why a client matched: its projects stay in view.
+          folded={!query.trim() && Boolean(folds[c.slug])}
+          current={home.open && home.current?.id === c.slug}
+          // During a search nothing folds, so the fold is not offered.
+          onFold={query.trim() ? undefined : () => setFolds({ ...folds, [c.slug]: !folds[c.slug] })}
+          onPeek={(byKeyboard) => home.show(c.slug, byKeyboard)}
+        />
       ))}
     </div>
   );
@@ -127,59 +183,10 @@ function usePeopleLoad(store: PeopleStore) {
   return { busy, failed, load };
 }
 
-/**
- * A section's People: its button, and the panel it opens below the section's
- * rows with the review panel's People controls, for one client's people or
- * the studio's own. The people load first, the button busy, so the panel
- * opens once, filled; focus moves into it, and back to the button when it
- * closes, so Tab never has to pass the section's projects to reach it.
- */
-function usePeopleSection(me: Me | null, client?: string): { toggle: ReactNode; panel: ReactNode } {
-  const store = useMemo(() => createReviewStore('', client), [client]);
-  const [open, setOpen] = useState(false);
-  const { busy, failed, load } = usePeopleLoad(store);
-  const id = useId();
-  const button = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (open) panel.current?.querySelector<HTMLElement>('input, button')?.focus();
-  }, [open]);
-  const onToggle = () => {
-    if (!open) return void load().then(() => setOpen(true));
-    setOpen(false);
-    button.current?.focus();
-  };
-  const toggle = (
-    <Button
-      ref={button}
-      kind="tertiary"
-      size="sm"
-      icon="users-01"
-      iconSize={16}
-      label="People"
-      busy={busy && !open}
-      aria-expanded={open}
-      aria-controls={open ? id : undefined}
-      onClick={onToggle}
-    />
-  );
-  const body = (
-    <PeopleBody store={store} me={me} client={client} failed={failed} busy={busy} onRetry={load} />
-  );
-  return {
-    toggle,
-    panel: open ? (
-      <div id={id} ref={panel} className="studio-people">
-        {body}
-      </div>
-    ) : null,
-  };
-}
-
 type PeopleStore = ReturnType<typeof createReviewStore>;
 
 /**
- * What a section's panel holds: the People controls; a load that failed, in
+ * What a People panel holds: the People controls; a load that failed, in
  * place, with Try again; or, once the session ended, the hub's signed-out card.
  */
 function PeopleBody({
@@ -246,21 +253,27 @@ function StudioPeople({ me }: { me: Me | null }) {
   );
 }
 
-/** One client section's shape while the list loads, its head and two rows, so nothing moves when it arrives. */
+/** A client's people, in its home: the People controls, loaded when the home opens. */
+function ClientPeople({ client, me }: { client: string; me: Me | null }) {
+  const store = useMemo(() => createReviewStore('', client), [client]);
+  const { busy, failed, load } = usePeopleLoad(store);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  return (
+    <div className="studio-people is-home">
+      <PeopleBody store={store} me={me} client={client} failed={failed} busy={busy} onRetry={load} />
+    </div>
+  );
+}
+
+/** Two clients' shape while the list loads, a row and its project each, so nothing moves when it arrives. */
 function Loading() {
   return (
-    <section className="studio-clients" aria-busy="true" aria-label="Loading clients">
-      <div className="studio-client">
-        <div className="studio-client-head">
-          <span className="studio-skeleton-name" />
-          <span className="studio-skeleton-open" />
-        </div>
-        <ul className="hub-list">
-          <li className="hub-skeleton studio-skeleton-row" />
-          <li className="hub-skeleton studio-skeleton-row" />
-        </ul>
-      </div>
-    </section>
+    <ul className="hub-list" aria-busy="true" aria-label="Loading clients">
+      <li className="hub-skeleton studio-skeleton-row" />
+      <li className="hub-skeleton studio-skeleton-row" />
+    </ul>
   );
 }
 
@@ -278,77 +291,178 @@ function Opener({ client, project, children }: { client: string; project?: strin
   );
 }
 
-function ClientSection({ client, me }: { client: ListedClient; me: Me | null }) {
-  const titleId = `client-${client.slug}`;
-  const people = usePeopleSection(me, client.slug);
+/** A client is the one row with a home: it opens it. The rows under it are its projects, and each opens that project. */
+function ClientGroup({
+  client,
+  folded,
+  current,
+  onFold,
+  onPeek,
+}: {
+  client: Client;
+  folded: boolean;
+  current: boolean;
+  onFold?: () => void;
+  onPeek: (byKeyboard: boolean) => void;
+}) {
   return (
-    <section className="studio-client" aria-labelledby={titleId}>
-      <div className="studio-client-head">
-        <div className="studio-client-name">
-          <h2 id={titleId} tabIndex={-1}>
-            {client.name}
-          </h2>
-          <p className="studio-host">{client.host}</p>
-        </div>
-        {/* A client still waiting for its address has no people op to run: its host is not proven yet. */}
-        {client.waiting ? (
-          <Badge tone="warning" dot>
-            Waiting for its address
-          </Badge>
-        ) : (
-          <div className="studio-actions">
-            {people.toggle}
-            <Opener client={client.slug}>
-              <Button kind="secondary" size="sm" type="submit" label="Open hub" />
-            </Opener>
-          </div>
-        )}
-      </div>
-      <Projects client={client} />
-      {client.waiting ? null : people.panel}
-    </section>
-  );
-}
-
-function Projects({ client }: { client: ListedClient }) {
-  if (!client.projects.length)
-    return (
-      <p className="studio-none">
-        {client.waiting ? 'Run client add again to finish it.' : 'No projects yet.'}
-      </p>
-    );
-  return (
-    <ul className="hub-list">
-      {client.projects.map((p) => (
-        <li key={p.slug}>
-          <ProjectRow client={client} project={p} />
-        </li>
-      ))}
+    <ul className="ix-rows studio-rows" aria-label={client.name}>
+      <li className="ix-item ix-ms" data-current={current || undefined}>
+        {client.projects.length && onFold ? (
+          <button
+            type="button"
+            className="ix-fold"
+            aria-expanded={!folded}
+            aria-label={`${client.name} projects`}
+            title={folded ? 'Show projects' : 'Hide projects'}
+            onClick={onFold}
+          >
+            <Icon name="chevron-down" size={16} />
+          </button>
+        ) : null}
+        <HomeLink id={rowId(client.slug)} href={homeHash(client.slug)} onPeek={onPeek}>
+          <span className="ix-title">{client.name}</span>
+          <ClientState client={client} />
+          <span className="ix-cue" aria-hidden="true">
+            Open
+            <Icon name="arrow-right" size={14} />
+          </span>
+        </HomeLink>
+      </li>
+      {folded
+        ? null
+        : client.projects.map((p) => (
+            <li key={p.slug} className="ix-item" data-child>
+              <ProjectRow client={client} project={p} className="ix-row ix-link">
+                <span className="ix-lead">
+                  <span className="ix-title">{p.name}</span>
+                </span>
+              </ProjectRow>
+            </li>
+          ))}
     </ul>
   );
 }
 
-function ProjectRow({ client, project }: { client: ListedClient; project: ListedProject }) {
-  const label = (
-    <span className="studio-project">
-      <span className="hub-name">{project.name}</span>
-      <span className="studio-slug">/{project.slug}/</span>
+/** Where a client stands, in the list: its address, or that it still waits for one. */
+function ClientState({ client }: { client: Client }) {
+  return client.waiting ? (
+    <span className="ix-status" data-status="ready">
+      Waiting for its address
     </span>
+  ) : (
+    <span className="ix-note studio-host">{client.host}</span>
   );
+}
+
+/**
+ * One project, as a row that opens it: on the list and in the client's home.
+ * A project not shared yet, or a client still waiting for its address, has
+ * nowhere to open, so its row says so and is no control.
+ */
+function ProjectRow({
+  client,
+  project,
+  className,
+  children,
+}: {
+  client: Client;
+  project: ListedProject;
+  className: string;
+  children: ReactNode;
+}) {
   if (!project.built || client.waiting)
     return (
-      <div className="hub-row is-static">
-        {label}
-        <span className="studio-none">Not shared yet</span>
+      <div className={`${className} is-static`}>
+        {children}
+        <span className="ix-note">Not shared yet</span>
       </div>
     );
   return (
     <Opener client={client.slug} project={project.slug}>
-      <button type="submit" className="hub-row" aria-label={`Open ${project.name}`}>
-        {label}
-        <Icon name="arrow-right" size={16} className="hub-arrow" />
+      <button type="submit" className={className} aria-label={`Open ${project.name}`}>
+        {children}
+        <span className="ix-note studio-slug">/{project.slug}/</span>
       </button>
     </Opener>
+  );
+}
+
+/**
+ * A client's home, over the list: its projects, its people and its address.
+ * The list shows only the projects; the people are here. The one primary
+ * opens the client's hub.
+ */
+function ClientHome({ client, me }: { client: Client; me: Me | null }) {
+  return (
+    <>
+      <div className="ix-modal-body">
+        <article className="ix-read" aria-labelledby="ix-peek-title">
+          <h2 id="ix-peek-title" className="ix-read-title">
+            {client.name}
+          </h2>
+          {client.waiting ? (
+            <p className="ix-read-summary">
+              Its address is not proven yet. Run <code>design-hub client add</code> again to finish it.
+            </p>
+          ) : null}
+          <section className="ix-home-group" aria-labelledby="studio-home-projects">
+            <h3 id="studio-home-projects">Projects</h3>
+            <HomeProjects client={client} />
+          </section>
+          {/* A client still waiting for its address has no people op to run: its host is not proven yet. */}
+          {client.waiting ? null : (
+            <section className="ix-home-group" aria-labelledby="studio-home-people">
+              <h3 id="studio-home-people">People</h3>
+              <ClientPeople client={client.slug} me={me} />
+            </section>
+          )}
+        </article>
+        <dl className="ix-facts" aria-label="Details">
+          <div>
+            <dt>Address</dt>
+            <dd className="studio-host">{client.host}</dd>
+          </div>
+          <div>
+            <dt>Status</dt>
+            <dd>
+              <span className="ix-status" data-status={client.waiting ? 'ready' : 'decided'}>
+                {client.waiting ? 'Waiting for its address' : 'Open'}
+              </span>
+            </dd>
+          </div>
+        </dl>
+      </div>
+      <footer className="ix-modal-foot">
+        {client.waiting ? (
+          <p className="ix-foot-note">No hub until its address is proven</p>
+        ) : (
+          <Opener client={client.slug}>
+            <button type="submit" className="btn btn-primary btn-sm ix-open">
+              Open hub
+              <span className="ix-kbd-on" aria-hidden="true">
+                ↵
+              </span>
+            </button>
+          </Opener>
+        )}
+      </footer>
+    </>
+  );
+}
+
+function HomeProjects({ client }: { client: Client }) {
+  if (!client.projects.length) return <p className="studio-none">No projects yet.</p>;
+  return (
+    <ul>
+      {client.projects.map((p) => (
+        <li key={p.slug} className="ix-home-row">
+          <ProjectRow client={client} project={p} className="ix-home-link">
+            <span className="ix-home-title">{p.name}</span>
+          </ProjectRow>
+        </li>
+      ))}
+    </ul>
   );
 }
 
