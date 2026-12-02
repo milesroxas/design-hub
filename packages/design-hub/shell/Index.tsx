@@ -1,152 +1,57 @@
-import { fmtDate, plural } from '@kit/format';
+import { plural } from '@kit/format';
 import { useHashRoute, useStoredState } from '@kit/hooks';
 import { Icon } from '@kit/Icon';
 import { isClientView, setClientView } from '@kit/prefs';
-import { Button, Toaster, toast } from '@kit/ui';
-import {
-  type CSSProperties,
-  type KeyboardEvent,
-  type MouseEvent,
-  type ReactNode,
-  useCallback,
-  useDeferredValue,
-  useEffect,
-  useRef,
-  useState,
-} from 'react';
-import { placeLabel } from '../core/catalog';
-import { featureTitle, guideHref } from '../core/feature';
+import { Button, Toaster, toast, useMenu } from '@kit/ui';
+import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { guideHref } from '../core/feature';
 import { TRACK_LABEL, TRACKS, type Track } from '../core/project';
 import type { Audience } from '../core/review/model';
 import { AUDIENCE_LABEL, audienceIn, emptyState, lensOf, withAudience } from './audience';
 import { ClientViewNote } from './ClientViewNote';
+import { type CommandItem, CommandMenu } from './Command';
 import { type Hub, loadHub, saveAudience } from './hub';
+import { CenterPeek, MilestoneHome } from './Milestone';
+import {
+  byOrder,
+  fmtShort,
+  type Milestone,
+  milestonesOf,
+  type Order,
+  startsFolded,
+  statusLabel,
+  waits,
+  withRecent,
+} from './milestones';
 import { type Entry, guides } from './registry';
 import { signedOut } from './review/client';
-import { Sidebar, useJump } from './Sidebar';
+import { Sidebar } from './Sidebar';
 import './shell.css';
+import './index.css';
 
 // The index is built from the server's answer (shell/hub.ts): Studio's view
-// lists every prototype, a Client's only the client-facing ones. Studio,
-// outside Client view, sees each prototype's audience and a switch for it.
+// lists every prototype, a Client's only the client-facing ones.
 //
-// A sidebar docks to the left: Search, then two views. Prototypes, grouped by
-// feature with each feature nested under it as a jump, and Tools, which make
-// assets for several features and so answer no one feature's question.
-//
-// One group per feature: its one primary prototype, its alternates on a rail
-// under it, the takes shown to the client and not picked on a second rail,
-// then its explorations folded away. A second sprint becomes an alternate,
-// since a feature has one primary. Prototypes with no feature fold into their
-// own group. Archived ones leave their group.
+// It lists milestones (shell/milestones.ts), not prototypes. A milestone row
+// opens the milestone's home over the list (Milestone.tsx); the rows under it
+// are quick links to what is live, and each opens what it names: its Main,
+// its Guide, and its explorations still in motion. Everything else is one
+// level down, in the home. Search is the command menu (Command.tsx). Tools
+// make assets for several milestones, so they list in a view of their own.
 const VIEWS = {
-  prototypes: {
-    href: '#/',
-    title: 'Prototypes',
-    icon: 'grid-01',
-    lede: 'High-fidelity sketches in code, made as we sprint on features and improve the product.',
-  },
-  tools: {
-    href: '#/tools',
-    title: 'Tools',
-    icon: 'sliders-04',
-    lede: 'Small apps that make the assets the prototypes and the product use.',
-  },
+  milestones: { href: '#/', title: 'Milestones', icon: 'target-04' },
+  tools: { href: '#/tools', title: 'Tools', icon: 'sliders-04' },
 } as const;
 type View = keyof typeof VIEWS;
-const inView = (e: Entry, view: View) => (e.kind === 'tool') === (view === 'tools');
-
-type Group = {
-  id: string;
-  title?: string;
-  guide?: string;
-  items: Entry[];
-  alternates: Entry[];
-  presented: Entry[];
-  explorations: Entry[];
-};
+const HOME = '#/m/';
+const homeHash = (id: string) => `${HOME}${id}`;
+const hrefOf = (e: Entry) => `${import.meta.env.BASE_URL}${e.slug}/`;
 const guideFor = (f: string) =>
   guides.has(f)
     ? import.meta.env.BASE_URL === '/'
       ? guideHref(f)
       : `${import.meta.env.BASE_URL}guide/${f}/`
     : undefined;
-const groupsOf = (list: Entry[]): Group[] => {
-  const live = list.filter((e) => e.status !== 'archived');
-  const features = [...new Set(live.map((e) => e.feature).filter(Boolean))];
-  return [
-    ...features.map((f) => {
-      const all = live.filter((e) => e.feature === f);
-      const own = all.filter((e) => e.status !== 'presented');
-      const primary = own.find((e) => e.kind === 'sprint');
-      const alternates = own.filter((e) => e.kind !== 'exploration' && e !== primary);
-      return {
-        id: `feature-${f}`,
-        title: featureTitle(f),
-        guide: guideFor(f),
-        items: primary ? [primary] : alternates,
-        alternates: primary ? alternates : [],
-        presented: all.filter((e) => e.status === 'presented'),
-        explorations: own.filter((e) => e.kind === 'exploration'),
-      };
-    }),
-    {
-      id: 'unassigned',
-      title: 'Without a feature',
-      items: [],
-      alternates: [],
-      presented: [],
-      explorations: live.filter((e) => !e.feature),
-    },
-    {
-      id: 'archived',
-      title: 'Archived',
-      items: list.filter((e) => e.status === 'archived'),
-      alternates: [],
-      presented: [],
-      explorations: [],
-    },
-  ].filter((g) => g.items.length || g.alternates.length || g.presented.length || g.explorations.length);
-};
-
-// Tools are one plain list under the page title; archived ones follow under their own heading.
-const toolGroupsOf = (list: Entry[]): Group[] =>
-  [
-    { id: 'tools', items: list.filter((e) => e.status !== 'archived') },
-    { id: 'archived', title: 'Archived', items: list.filter((e) => e.status === 'archived') },
-  ]
-    .map((g) => ({ ...g, alternates: [], presented: [], explorations: [] }))
-    .filter((g) => g.items.length);
-
-// `ready` is a sprint handed to engineering, `in-progress` a tool being built,
-// `presented` a take the client saw and did not pick, kept to refer back to.
-const STATUS: Record<string, string> = { ready: 'Ready for dev', 'in-progress': 'In progress' };
-const statusLabel = (status: string) => STATUS[status] ?? status;
-// A presented row is dated by the day the client saw it.
-const dateOf = (e: Entry) => (e.status === 'presented' && e.presented) || e.created;
-
-/** The track the index shows, remembered per browser. Only the tracks the prototypes use are offered; a stale choice shows all. */
-function useTrackFilter(entries: Entry[]) {
-  const [track, setTrack] = useStoredState<Track | 'all'>('index-track', 'all');
-  const tracks = TRACKS.filter((t) => entries.some((e) => e.track === t));
-  const inTrack = (e: Entry) => track === 'all' || !tracks.includes(track) || e.track === track;
-  return { filter: { tracks, value: track, onChange: setTrack }, inTrack };
-}
-
-const byQuery = (q: string) => (e: Entry) =>
-  !q || `${e.title} ${e.summary} ${e.slug}`.toLowerCase().includes(q);
-
-/** The search text and the track, and the entries they leave: the chosen track's, matching the text. */
-function useIndexFilter(entries: Entry[]) {
-  const [query, setQuery] = useState('');
-  const q = useDeferredValue(query.trim().toLowerCase());
-  const { filter, inTrack } = useTrackFilter(entries);
-  const tracked = entries.filter(inTrack);
-  return { query, setQuery, q, tracked, shown: tracked.filter(byQuery(q)), trackFilter: filter };
-}
-
-const RISE_CAP = 8;
-const rise = (i: number) => ({ '--i': Math.min(i, RISE_CAP) }) as CSSProperties;
 
 type Loaded =
   | { status: 'loading' }
@@ -222,144 +127,104 @@ export function Index() {
   const [clientView, setView] = useClientView();
   const { loaded, onSwitch, saving } = useHub(clientView);
   const lens = loaded.status === 'ready' ? lensOf(loaded.hub.me, loaded.hub.view) : null;
-  // Leave stays in reach when the index did not load, so Client view is never a dead end.
-  const note = lens ? lens.clientView : loaded.status === 'error' && clientView;
   return (
     <>
       <IndexPage
         loaded={loaded}
         controls={lens?.controls ? { onSwitch, saving } : null}
-        head={lens?.controls ? <ClientViewButton onEnter={() => setView(true)} /> : null}
+        onClientView={toggleOf(lens, setView)}
       />
-      {note ? <ClientViewNote onLeave={() => setView(false)} /> : null}
+      {notes(loaded, lens, clientView) ? <ClientViewNote onLeave={() => setView(false)} /> : null}
       <Toaster />
     </>
   );
 }
 
-/** Studio's way into Client view: the index, and every comment, as a client gets them. */
-function ClientViewButton({ onEnter }: { onEnter: () => void }) {
-  return (
-    <Button
-      kind="tertiary"
-      size="sm"
-      icon="briefcase-01"
-      iconSize={16}
-      className="index-client-view"
-      label="Client view"
-      title="See the prototypes as a client does"
-      onClick={onEnter}
-    />
-  );
+type Lens = ReturnType<typeof lensOf> | null;
+/** Studio's way into Client view, the way back out of it, or neither. */
+function toggleOf(lens: Lens, setView: (on: boolean) => void): (() => void) | null {
+  if (lens?.controls) return () => setView(true);
+  return lens?.clientView ? () => setView(false) : null;
 }
+/** Leave stays in reach when the index did not load, so Client view is never a dead end. */
+const notes = (loaded: Loaded, lens: Lens, clientView: boolean) =>
+  lens ? lens.clientView : loaded.status === 'error' && clientView;
 
 type Controls = Omit<NonNullable<AudienceControls>, 'clientFacing'> | null;
 
-function IndexPage({ loaded, controls, head }: { loaded: Loaded; controls: Controls; head: ReactNode }) {
-  const tab = useTab();
+function IndexPage({
+  loaded,
+  controls,
+  onClientView,
+}: {
+  loaded: Loaded;
+  controls: Controls;
+  onClientView: (() => void) | null;
+}) {
+  const route = useRoute();
   if (loaded.status === 'ready')
     return (
       <IndexList
-        tab={tab}
-        entries={loaded.hub.entries}
-        failed={loaded.hub.failed}
-        view={loaded.hub.view}
+        route={route}
+        hub={loaded.hub}
         audience={controls ? { ...controls, clientFacing: loaded.hub.clientFacing } : null}
-        head={head}
+        onClientView={onClientView}
       />
     );
   return (
-    <div className="index-frame">
-      <Rail tab={tab} />
-      <main className="index" aria-busy={loaded.status === 'loading'}>
-        <IndexHead tab={tab}>{head}</IndexHead>
+    <div className="index-frame ix-frame">
+      <Sidebar
+        back={BACK}
+        label="Search"
+        views={[
+          {
+            key: 'milestones',
+            label: 'Milestones',
+            ...VIEWS.milestones,
+            current: route.tab === 'milestones',
+          },
+        ]}
+      />
+      <main className="ix-main" aria-busy={loaded.status === 'loading'}>
+        <header className="ix-toolbar">
+          <div className="ix-toolbar-row">
+            <h1>{VIEWS[route.tab].title}</h1>
+          </div>
+        </header>
         {loaded.status === 'error' ? <LoadFailed loaded={loaded} /> : null}
       </main>
     </div>
   );
 }
 
-/** The view the hash names: `#/tools` is Tools, anything else Prototypes. The tab's title follows it. */
-function useTab(): View {
+/** Under a base, the way back to the client's hub. */
+const BACK = import.meta.env.BASE_URL === '/' ? undefined : { href: '/', label: 'All projects' };
+
+/** What the hash names: `#/tools` is Tools, `#/m/<milestone>` that milestone's home over Milestones, anything else Milestones. The tab's title follows it. */
+function useRoute(): { tab: View; home: string | null } {
   const { path } = useHashRoute();
-  const tab: View = path === VIEWS.tools.href ? 'tools' : 'prototypes';
+  const tab: View = path === VIEWS.tools.href ? 'tools' : 'milestones';
+  const home = path.startsWith(HOME) ? path.slice(HOME.length) : null;
   useEffect(() => {
     document.title = VIEWS[tab].title;
   }, [tab]);
-  return tab;
+  return { tab, home };
 }
 
 /** The index did not load: signed out says how to sign in again, as the client's hub does; anything else says why. */
 function LoadFailed({ loaded }: { loaded: Extract<Loaded, { status: 'error' }> }) {
   if (!loaded.signedOut)
     return (
-      <p className="index-none" role="alert">
+      <p className="ix-empty" role="alert">
         The prototypes did not load: {loaded.message}
       </p>
     );
   return (
-    <section className="index-empty index-signed-out" role="alert">
+    <section className="ix-empty" role="alert">
       <h2>You are signed out</h2>
       <p>Reload the page to see how to sign in again.</p>
       <Button kind="secondary" size="sm" label="Reload" onClick={() => location.reload()} />
     </section>
-  );
-}
-
-function IndexHead({ tab, children }: { tab: View; children?: ReactNode }) {
-  return (
-    <header className="index-head">
-      <div className="index-head-row">
-        <h1>{VIEWS[tab].title}</h1>
-        {children}
-      </div>
-      <p className="index-voice">{VIEWS[tab].lede}</p>
-    </header>
-  );
-}
-
-/** What the sidebar's search and jumps need once the index has loaded. */
-type RailSearch = {
-  query: string;
-  setQuery: (q: string) => void;
-  /** Whether the search leaves anything in this view: one without dims, so a hit elsewhere shows. */
-  hits: (tab: View) => boolean;
-  /** The project's features, in the order their groups list, and whether the search leaves any of each. */
-  features: { slug: string; hits: boolean }[];
-  /** Whether the Tools view is offered: the project has a tool, or the page is on it. */
-  tools: boolean;
-  onJump: (feature: string) => void;
-  onType: () => void;
-};
-
-/**
- * The sidebar (Sidebar.tsx): under a base, the way back to the client's hub;
- * then Search, across both views; then the two views, each feature nested
- * under Prototypes as a jump to its group. Before the index loads it holds its
- * place with Search off and Prototypes alone.
- */
-function Rail({ tab, search }: { tab: View; search?: RailSearch }) {
-  const tabs: View[] = search?.tools || tab === 'tools' ? ['prototypes', 'tools'] : ['prototypes'];
-  return (
-    <Sidebar
-      back={import.meta.env.BASE_URL === '/' ? undefined : { href: '/', label: 'All projects' }}
-      label={`Search prototypes${search?.tools ? ' and tools' : ''}`}
-      search={search}
-      views={tabs.map((v) => ({
-        key: v,
-        label: VIEWS[v].title,
-        href: VIEWS[v].href,
-        icon: VIEWS[v].icon,
-        current: v === tab,
-        empty: Boolean(search?.query && !search.hits(v)),
-        jumps:
-          v === 'prototypes'
-            ? search?.features.map((f) => ({ key: f.slug, label: featureTitle(f.slug), hits: f.hits }))
-            : undefined,
-      }))}
-      jumpsLabel="Jump to a feature"
-      onJump={search?.onJump}
-    />
   );
 }
 
@@ -371,347 +236,813 @@ type AudienceControls = {
   saving: ReadonlySet<string>;
 } | null;
 
-/** Switching views or typing is met many times a day: from then on the list lands at once, with no arrival. */
-function useSwitched(tab: View): [boolean, () => void] {
-  const [switched, setSwitched] = useState(false);
-  const first = useRef(tab);
-  useEffect(() => {
-    if (tab === first.current) return;
-    first.current = tab;
-    setSwitched(true);
-  }, [tab]);
-  return [switched, useCallback(() => setSwitched(true), [])];
+type Filters = { track: string[]; status: string[] };
+const NO_FILTERS: Filters = { track: [], status: [] };
+const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+const passes = (filters: Filters) => (m: Milestone) =>
+  (!filters.track.length || filters.track.includes(m.track)) &&
+  (!filters.status.length || filters.status.includes(m.status));
+
+/** Each milestone's fold, remembered per browser; a milestone nobody has folded follows `startsFolded`. */
+function useFolds(all: Milestone[]) {
+  const [folds, setFolds] = useStoredState<Record<string, boolean>>('index-folds', {});
+  const isFolded = (m: Milestone) => folds[m.id] ?? startsFolded(m);
+  return {
+    isFolded,
+    allFolded: all.length > 0 && all.every(isFolded),
+    fold: (id: string, to: boolean) => setFolds({ ...folds, [id]: to }),
+    foldAll: (to: boolean) => setFolds(Object.fromEntries(all.map((m) => [m.id, to]))),
+  };
 }
 
-/** The project's features, in the order their groups list, and whether the search leaves any of each. */
-const railFeatures = (tracked: Entry[], matches: (e: Entry) => boolean) => {
-  const own = tracked.filter((e) => e.kind !== 'tool' && e.status !== 'archived' && e.feature);
-  return [...new Set(own.map((e) => e.feature))].map((slug) => ({
-    slug,
-    hits: own.some((e) => e.feature === slug && matches(e)),
-  }));
-};
-
-/** Up and Down move focus through the rows and the open folds' cards. */
-function walkRows(main: HTMLElement | null, e: KeyboardEvent) {
-  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-  const rows = Array.from(
-    main?.querySelectorAll<HTMLAnchorElement>('.index-row, .index-fold:not([inert]) .index-card') ?? [],
-  );
-  if (!rows.length) return;
-  const at = rows.indexOf(document.activeElement as HTMLAnchorElement);
-  const next = e.key === 'ArrowDown' ? Math.min(at + 1, rows.length - 1) : Math.max(at - 1, 0);
-  rows[next]?.focus();
-  e.preventDefault();
-}
-
-/** A pointer click with no modifier: the page fades while the prototype loads. A keyboard open (detail 0) and a modified click, which opens elsewhere, do not. */
-const plainClick = (e: MouseEvent) => e.detail !== 0 && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey);
-
-/** A titled group is named by its heading; the Tools list, which has none, by the view. */
-const groupLabel = (g: Group, tab: View) =>
-  g.title ? { 'aria-labelledby': `group-${g.id}` } : { 'aria-label': VIEWS[tab].title };
-
-function IndexList({
-  tab,
-  entries,
-  failed,
-  view,
-  audience,
-  head,
-}: {
-  tab: View;
-  entries: Entry[];
-  failed: number;
-  view: Hub['view'];
-  audience: AudienceControls;
-  head: ReactNode;
-}) {
-  const { query, setQuery, q, tracked, shown, trackFilter } = useIndexFilter(entries);
-  const [leaving, setLeaving] = useState<string | null>(null);
-  const [opened, setOpened] = useStoredState<Record<string, boolean>>('index-explorations-open', {});
-  const [instant, setInstant] = useState(false);
-  const [switched, onType] = useSwitched(tab);
-  const jump = useJump(tab === 'prototypes', VIEWS.prototypes.href);
-  const onJump = (feature: string) => jump(`group-feature-${feature}`);
-  const main = useRef<HTMLElement>(null);
-  const pool = entries.filter((e) => inView(e, tab));
-  const inTab = shown.filter((e) => inView(e, tab));
-  const groups = tab === 'tools' ? toolGroupsOf(inTab) : groupsOf(inTab);
-  const search: RailSearch = {
-    query,
-    setQuery,
-    hits: (v) => shown.some((e) => inView(e, v)),
-    features: railFeatures(tracked, byQuery(q)),
-    tools: entries.some((e) => e.kind === 'tool'),
-    onJump,
-    onType,
-  };
-  // A back-forward cache restore brings the faded page back; undo the exit.
-  useEffect(() => {
-    const restore = (e: PageTransitionEvent) => {
-      if (e.persisted) setLeaving(null);
-    };
-    addEventListener('pageshow', restore);
-    return () => removeEventListener('pageshow', restore);
-  }, []);
-
-  // Arrows walk the rows; keyboard moves never animate.
-  const onKeyDown = (e: KeyboardEvent) => walkRows(main.current, e);
-
-  const onOpen = (e: MouseEvent<HTMLAnchorElement>, slug: string) => {
-    if (!plainClick(e)) return;
-    setLeaving(slug);
-  };
-
-  // A keyboard toggle (detail 0) opens and closes without motion.
-  const onToggle = (e: MouseEvent<HTMLButtonElement>, id: string) => {
-    setInstant(e.detail === 0);
-    setOpened((o) => ({ ...o, [id]: !o[id] }));
-  };
-
-  const rows = (items: Entry[], from: number) =>
-    items.map((e, i) => (
-      <li key={e.slug} className="index-rise" style={rise(from + i)}>
-        <a
-          className="index-row"
-          href={`${import.meta.env.BASE_URL}${e.slug}/`}
-          data-kind={e.kind}
-          data-chosen={leaving === e.slug || undefined}
-          onClick={(ev) => onOpen(ev, e.slug)}
-        >
-          <span className="index-title">{e.title}</span>
-          <span className="index-summary">{e.summary}</span>
-          <EntryMeta entry={e} className="index-meta" />
-        </a>
-        <AudienceSwitch entry={e} controls={audience} />
-      </li>
-    ));
-
-  const rail = (label: string, id: string, items: Entry[], at: number) => (
-    <div className="index-alternates">
-      <h3 id={id} className="index-alternates-label index-rise" style={rise(at)}>
-        {label}
-      </h3>
-      <ul className="index-list" aria-labelledby={id}>
-        {rows(items, at + 1)}
-      </ul>
-    </div>
-  );
-
-  const slots = slotsOf(groups, (g) => Boolean(q || opened[g.id]));
-  return (
-    <div className={frameClass(leaving, switched)}>
-      <Rail tab={tab} search={search} />
-      <main className={indexClass(leaving, audience)} ref={main} onKeyDown={onKeyDown}>
-        <IndexHead tab={tab}>{head}</IndexHead>
-        <TrackFilter
-          {...trackFilter}
-          onChange={(t) => {
-            trackFilter.onChange(t);
-            onType();
-          }}
-        />
-        <IndexNotes view={view} tab={tab} total={pool.length} failed={failed} />
-        {groups.map((g, i) => {
-          const { from, alt, pres, sub } = slots[i];
-          return (
-            <section key={g.id} {...groupLabel(g, tab)} className="index-group">
-              <GroupHead group={g} at={from} />
-              {g.items.length ? <ul className="index-list">{rows(g.items, from + 1)}</ul> : null}
-              {g.alternates.length ? rail('Alternates', `group-${g.id}-alternates`, g.alternates, alt) : null}
-              {g.presented.length ? rail('Presented', `group-${g.id}-presented`, g.presented, pres) : null}
-              {g.explorations.length ? (
-                <Explorations
-                  group={g}
-                  at={sub}
-                  open={Boolean(q || opened[g.id])}
-                  instant={instant}
-                  leaving={leaving}
-                  audience={audience}
-                  onToggle={(ev) => onToggle(ev, g.id)}
-                  onOpen={onOpen}
-                />
-              ) : null}
-            </section>
-          );
-        })}
-        {pool.length > 0 && inTab.length === 0 ? (
-          <NoMatch query={query} q={q} shown={shown} tab={tab} />
-        ) : null}
-      </main>
-    </div>
-  );
-}
+const isSearchKey = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k';
+const modified = (e: KeyboardEvent) => e.metaKey || e.ctrlKey || e.altKey || e.shiftKey;
+const STEP: Record<string, number> = { j: 1, ArrowDown: 1, k: -1, ArrowUp: -1 };
+const OWNS_KEYS =
+  'input, textarea, select, [contenteditable="true"], [role="menu"], [role="listbox"], [role="dialog"]';
+const typing = (e: KeyboardEvent) =>
+  Boolean((e.target as HTMLElement).closest?.(OWNS_KEYS)) || Boolean(document.querySelector('.menu'));
 
 /**
- * Where each group's parts fall in the arrival order: its heading, its
- * primary, then each caption and its rows, then the explorations' toggle and,
- * while open, their cards. The stagger runs on across groups.
+ * The list's keys, from anywhere on the page: Command or Control with K, or
+ * `/`, opens search; J and K, or the arrows, walk every row; Left and Right
+ * fold and unfold the milestone in focus. Enter and Space are a row's own.
  */
-function slotsOf(groups: Group[], open: (g: Group) => boolean) {
-  let slot = 0;
-  return groups.map((g) => {
-    const from = slot;
-    const alt = from + 1 + g.items.length;
-    const pres = g.alternates.length ? alt + 1 + g.alternates.length : alt;
-    const sub = g.presented.length ? pres + 1 + g.presented.length : pres;
-    slot = g.explorations.length ? sub + 1 + (open(g) ? g.explorations.length : 0) : sub;
-    return { from, alt, pres, sub };
+function useListKeys(
+  list: RefObject<HTMLElement | null>,
+  off: boolean,
+  onSearch: () => void,
+  onFold: (id: string, to: boolean) => void,
+) {
+  useEffect(() => {
+    const walk = (by: number) => {
+      const rows = [...(list.current?.querySelectorAll<HTMLElement>('.ix-row') ?? [])];
+      const at = rows.indexOf(document.activeElement as HTMLElement);
+      rows[Math.max(0, Math.min(rows.length - 1, at + by))]?.focus();
+    };
+    const foldFocused = (to: boolean) => {
+      const id = (document.activeElement as HTMLElement | null)?.id ?? '';
+      if (id.startsWith('ms-')) onFold(id.slice(3), to);
+      return id.startsWith('ms-');
+    };
+    const plain = (e: KeyboardEvent) => {
+      if (e.key === '/') onSearch();
+      else if (STEP[e.key]) walk(STEP[e.key]);
+      else if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return false;
+      else return foldFocused(e.key === 'ArrowLeft');
+      return true;
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (off) return;
+      if (isSearchKey(e)) onSearch();
+      else if (modified(e) || typing(e) || !plain(e)) return;
+      e.preventDefault();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
   });
 }
 
-/** A group's heading, which a feature jump focuses, and its walkthrough at the end of the line. The Tools list has none. */
-function GroupHead({ group, at }: { group: Group; at: number }) {
-  if (!group.title) return null;
-  return (
-    <div className="index-section index-rise" style={rise(at)}>
-      <h2 id={`group-${group.id}`} tabIndex={-1}>
-        {group.title}
-      </h2>
-      {group.guide ? (
-        <a className="index-guide" href={group.guide}>
-          Walkthrough
-          <span className="sr-only"> for {group.title}</span>
-          <Icon name="arrow-right" size={16} />
-        </a>
-      ) : null}
-    </div>
-  );
+/** A milestone's home is the hash, so it has a link and Back closes it. It keeps its last milestone while it fades out. */
+function useHome(route: { home: string | null }, all: Milestone<Entry>[]) {
+  const [held, setHeld] = useState<string | null>(null);
+  const [instant, setInstant] = useState(true);
+  const [full, setFull] = useState(false);
+  const open = all.some((m) => m.id === route.home);
+  useEffect(() => {
+    if (route.home) setHeld(route.home);
+  }, [route.home]);
+  const id = open ? route.home : held;
+  // The row behind the home follows it, and takes focus back once the home has closed and the page is no longer inert.
+  const last = useRef<string | null>(null);
+  useEffect(() => {
+    if (open) {
+      last.current = route.home;
+      document.getElementById(`ms-${route.home}`)?.scrollIntoView({ block: 'nearest' });
+    } else if (last.current) {
+      document.getElementById(`ms-${last.current}`)?.focus();
+      last.current = null;
+    }
+  }, [open, route.home]);
+  return {
+    open,
+    instant,
+    full,
+    current: all.find((m) => m.id === id),
+    show: (to: string, byKeyboard: boolean) => {
+      setInstant(byKeyboard);
+      location.hash = homeHash(to);
+    },
+    toggleFull: () => setFull((f) => !f),
+    close: () => {
+      setFull(false);
+      location.hash = VIEWS.milestones.href;
+    },
+  };
 }
 
-/**
- * Nothing in this view for the search or the track. A search that matches in
- * the other view says so and links there, so a hit is never only a sidebar
- * link that did not dim.
- */
-function NoMatch({ query, q, shown, tab }: { query: string; q: string; shown: Entry[]; tab: View }) {
-  const elsewhere = q ? shown.filter((e) => !inView(e, tab)).length : 0;
-  const other: View = tab === 'tools' ? 'prototypes' : 'tools';
-  return (
-    <p className="index-none" role="status">
-      {q ? `Nothing here matches “${query}”.` : 'Nothing in this track.'}
-      {elsewhere ? (
-        <a className="index-elsewhere" href={VIEWS[other].href}>
-          {elsewhere === 1 ? '1 match' : `${elsewhere} matches`} in {VIEWS[other].title}
-          <Icon name="arrow-right" size={16} />
-        </a>
-      ) : null}
-    </p>
-  );
+/** What was opened last from this index, remembered per browser, as the entries still listed. */
+function useRecent(entries: Entry[]) {
+  const [recent, setRecent] = useStoredState<string[]>('index-recent', []);
+  return {
+    recent: recent.map((s) => entries.find((e) => e.slug === s)).filter((e): e is Entry => Boolean(e)),
+    onOpen: (e: Entry) => setRecent(withRecent(recent, e.slug)),
+  };
 }
 
-/** A group's explorations, folded away under a toggle until asked for or a search matches them. */
-function Explorations({
-  group,
-  at,
-  open,
-  instant,
-  leaving,
+/** A sidebar jump lands on a milestone's row, from either view and through any filter. */
+function useJump(tab: View, clear: () => void) {
+  const pending = useRef<string | null>(null);
+  useEffect(() => {
+    if (!pending.current || tab !== 'milestones') return;
+    const row = document.getElementById(pending.current);
+    pending.current = null;
+    row?.scrollIntoView({ block: 'start' });
+    row?.focus({ preventScroll: true });
+  });
+  return (id: string) => {
+    pending.current = `ms-${id}`;
+    clear();
+    if (location.hash !== VIEWS.milestones.href) location.hash = VIEWS.milestones.href;
+  };
+}
+
+function IndexList({
+  route,
+  hub,
   audience,
-  onToggle,
-  onOpen,
+  onClientView,
 }: {
-  group: Group;
-  at: number;
-  open: boolean;
-  instant: boolean;
-  leaving: string | null;
+  route: Route;
+  hub: Hub;
   audience: AudienceControls;
-  onToggle: (e: MouseEvent<HTMLButtonElement>) => void;
-  onOpen: (e: MouseEvent<HTMLAnchorElement>, slug: string) => void;
+  onClientView: (() => void) | null;
 }) {
-  const foldId = `group-${group.id}-explorations`;
+  const { entries } = hub;
+  const { tab } = route;
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [order, setOrder] = useStoredState<Order>('index-order', 'updated');
+  const [cmd, setCmd] = useState(false);
+  const list = useRef<HTMLDivElement>(null);
+  const { milestones: all, loose } = milestonesOf(entries);
+  const milestones = all.filter(passes(filters)).sort(byOrder(order));
+  const tools = entries.filter((e) => e.kind === 'tool');
+  const folds = useFolds(all);
+  const home = useHome(route, all);
+  const { recent, onOpen } = useRecent(entries);
+  const clear = () => setFilters(NO_FILTERS);
+  const jump = useJump(tab, clear);
+  useListKeys(list, cmd || home.open, () => setCmd(true), folds.fold);
+
+  const switchFor = (e: Entry) => <AudienceSwitch entry={e} controls={audience} />;
+  const items = commandItems({
+    all,
+    entries,
+    recent,
+    clientView: onClientView ? { on: !audience, toggle: onClientView } : null,
+    onOpen,
+    onMilestone: (id) => {
+      clear();
+      home.show(id, true);
+    },
+  });
+  const shared = { hub, route, onOpen };
+
   return (
     <>
-      <h3 id={`${foldId}-title`} className="index-subsection index-rise" style={rise(at)}>
-        <button
-          type="button"
-          className="index-fold-toggle"
-          aria-expanded={open}
-          aria-controls={foldId}
-          onClick={onToggle}
-        >
-          Explorations
-          <span className="index-fold-count tabular">{group.explorations.length}</span>
-          <Icon name="chevron-down" size={16} />
-        </button>
-      </h3>
-      <div
-        id={foldId}
-        className="index-fold"
-        data-open={open || undefined}
-        data-instant={instant || undefined}
-        inert={!open}
-      >
-        <ul className="index-cards" aria-labelledby={`${foldId}-title`}>
-          {group.explorations.map((e, i) => (
-            <li key={e.slug} className="index-rise" style={rise(at + 1 + i)}>
-              <a
-                className="index-card"
-                href={`${import.meta.env.BASE_URL}${e.slug}/`}
-                data-chosen={leaving === e.slug || undefined}
-                onClick={(ev) => onOpen(ev, e.slug)}
-              >
-                <span className="index-card-head">
-                  <span className="index-title">{e.title}</span>
-                  <Icon name="arrow-right" size={16} />
-                </span>
-                <span className="index-summary">{e.summary}</span>
-                <EntryMeta entry={e} className="index-card-meta" />
-              </a>
-              <AudienceSwitch entry={e} controls={audience} />
-            </li>
-          ))}
-        </ul>
+      <div className="index-frame ix-frame">
+        <div className="ix-behind" inert={home.open || cmd || undefined}>
+          <IndexRail
+            {...shared}
+            all={all}
+            tools={tools}
+            recent={recent}
+            onSearch={() => setCmd(true)}
+            onJump={jump}
+          />
+          <main className="ix-main">
+            <Toolbar
+              tab={tab}
+              milestones={all}
+              filters={filters}
+              order={order}
+              allFolded={folds.allFolded}
+              studio={hub.view === 'studio'}
+              onFilters={setFilters}
+              onOrder={setOrder}
+              onFoldAll={folds.foldAll}
+              onClientView={audience ? onClientView : null}
+            />
+            <div className="ix-list" ref={list}>
+              <IndexBody
+                {...shared}
+                milestones={milestones}
+                loose={loose}
+                tools={tools}
+                filtered={filters.track.length + filters.status.length > 0}
+                folds={folds}
+                home={home}
+                audience={audience ? switchFor : null}
+                onClear={clear}
+              />
+            </div>
+          </main>
+        </div>
       </div>
+      <HomeLayer {...shared} home={home} order={milestones.map((m) => m.id)} audience={switchFor} />
+      {cmd ? <CommandMenu items={items} onClose={() => setCmd(false)} /> : null}
     </>
   );
 }
 
-/** One button per track the project's prototypes use, plus All; shown only when there are two or more. */
-function TrackFilter({
-  tracks,
-  value,
-  onChange,
-}: {
-  tracks: Track[];
-  value: Track | 'all';
-  onChange: (t: Track | 'all') => void;
+type Route = { tab: View; home: string | null };
+type Shared = { hub: Hub; route: Route; onOpen: (e: Entry) => void };
+
+/** The sidebar: Search opens the command menu, each milestone is a jump, and what was opened last follows. */
+function IndexRail({
+  hub,
+  route,
+  onOpen,
+  all,
+  tools,
+  recent,
+  onSearch,
+  onJump,
+}: Shared & {
+  all: Milestone[];
+  tools: Entry[];
+  recent: Entry[];
+  onSearch: () => void;
+  onJump: (id: string) => void;
 }) {
-  if (tracks.length < 2) return null;
-  const options: (Track | 'all')[] = ['all', ...tracks];
+  const views: View[] = tools.length || route.tab === 'tools' ? ['milestones', 'tools'] : ['milestones'];
+  const jumps = all.map((m) => ({ key: m.id, label: m.title, hits: true }));
   return (
-    <fieldset className="index-tracks">
-      <legend className="sr-only">Track</legend>
-      {options.map((t) => (
-        <button key={t} type="button" aria-pressed={value === t} onClick={() => onChange(t)}>
-          {t === 'all' ? 'All' : TRACK_LABEL[t]}
-        </button>
+    <Sidebar
+      back={BACK}
+      label="Search"
+      onSearch={onSearch}
+      views={views.map((v) => ({
+        key: v,
+        label: VIEWS[v].title,
+        href: VIEWS[v].href,
+        icon: VIEWS[v].icon,
+        current: v === route.tab,
+        jumps: v === 'milestones' ? jumps : undefined,
+      }))}
+      jumpsLabel="Jump to a milestone"
+      onJump={onJump}
+      recent={recent.map((e) => ({ key: e.slug, label: e.title, href: hrefOf(e), onOpen: () => onOpen(e) }))}
+      who={hub.me}
+    />
+  );
+}
+
+/** Under the toolbar: Tools, or the milestones and then the prototypes that belong to none. */
+function IndexBody({
+  hub,
+  route,
+  onOpen,
+  milestones,
+  loose,
+  tools,
+  filtered,
+  folds,
+  home,
+  audience,
+  onClear,
+}: Shared & {
+  milestones: Milestone<Entry>[];
+  loose: Entry[];
+  tools: Entry[];
+  filtered: boolean;
+  folds: ReturnType<typeof useFolds>;
+  home: ReturnType<typeof useHome>;
+  audience: ListProps['audience'];
+  onClear: () => void;
+}) {
+  const studio = hub.view === 'studio';
+  const onTools = route.tab === 'tools';
+  const lists = { studio, onOpen, audience };
+  const notes = (
+    <IndexNotes
+      view={hub.view}
+      tab={route.tab}
+      total={(onTools ? tools : hub.entries).length}
+      failed={hub.failed}
+    />
+  );
+  if (onTools)
+    return (
+      <>
+        {notes}
+        <Tools list={tools} {...lists} />
+      </>
+    );
+  if (filtered && !milestones.length) return <NoMatch onClear={onClear} />;
+  return (
+    <>
+      {notes}
+      {milestones.map((m) => (
+        <MilestoneGroup
+          key={m.id}
+          m={m}
+          studio={studio}
+          folded={folds.isFolded(m)}
+          current={home.open && route.home === m.id}
+          onFold={() => folds.fold(m.id, !folds.isFolded(m))}
+          onPeek={(byKeyboard) => home.show(m.id, byKeyboard)}
+          onOpen={onOpen}
+        />
       ))}
-    </fieldset>
+      {loose.length && !filtered ? <Loose list={loose} {...lists} /> : null}
+    </>
   );
 }
 
-function EntryMeta({ entry, className }: { entry: Entry; className: string }) {
+/** The open milestone's home, over the index. */
+function HomeLayer({
+  hub,
+  onOpen,
+  home,
+  order,
+  audience,
+}: Shared & {
+  home: ReturnType<typeof useHome>;
+  order: string[];
+  audience: (e: Entry) => ReactNode;
+}) {
+  const m = home.current;
   return (
-    <span className={className}>
-      <span>{placeLabel(entry)}</span>
-      <span className="index-status" data-status={entry.status}>
-        {statusLabel(entry.status)}
-      </span>
-      <time dateTime={dateOf(entry)} className="tabular">
-        {fmtDate(dateOf(entry))}
-      </time>
-    </span>
+    <CenterPeek
+      open={home.open}
+      instant={home.instant}
+      order={order}
+      id={m?.id}
+      full={home.full}
+      onFull={home.toggleFull}
+      onStep={(id) => home.show(id, true)}
+      onPrimary={() => m?.main && openEntry(m.main, onOpen)}
+      onClose={home.close}
+    >
+      {m ? (
+        <MilestoneHome
+          m={m}
+          studio={hub.view === 'studio'}
+          guide={guideFor(m.id)}
+          hrefOf={hrefOf}
+          onOpen={onOpen}
+          audience={audience}
+        />
+      ) : null}
+    </CenterPeek>
   );
 }
 
-const frameClass = (leaving: string | null, switched: boolean) =>
-  ['index-frame', leaving && 'is-leaving', switched && 'is-switched'].filter(Boolean).join(' ');
+/** Opening by key, where no link was clicked: the prototype is remembered as recent, then the page goes there. */
+function openEntry(e: Entry, onOpen: (e: Entry) => void) {
+  onOpen(e);
+  location.assign(hrefOf(e));
+}
 
-const indexClass = (leaving: string | null, audience: AudienceControls) =>
-  ['index', leaving && 'is-leaving', audience && 'has-audience'].filter(Boolean).join(' ');
+/** Everything the command menu finds: what was opened last, every milestone, prototype and tool, and Client view. */
+function commandItems({
+  all,
+  entries,
+  recent,
+  clientView,
+  onOpen,
+  onMilestone,
+}: {
+  all: Milestone<Entry>[];
+  entries: Entry[];
+  recent: Entry[];
+  clientView: { on: boolean; toggle: () => void } | null;
+  onOpen: (e: Entry) => void;
+  onMilestone: (id: string) => void;
+}): CommandItem[] {
+  const title = (id: string) => all.find((m) => m.id === id)?.title;
+  const entry = (group: CommandItem['group']) => (e: Entry) => ({
+    id: `${group}-${e.slug}`,
+    group,
+    label: e.title,
+    text: `${e.summary} ${e.slug}`,
+    hint: title(e.feature),
+    icon: e.kind === 'tool' ? ('sliders-04' as const) : ('grid-01' as const),
+    run: () => openEntry(e, onOpen),
+  });
+  return [
+    ...recent.map(entry('Recent')),
+    ...all.map((m) => ({
+      id: `milestone-${m.id}`,
+      group: 'Milestones' as const,
+      label: m.title,
+      text: m.summary,
+      icon: 'target-04' as const,
+      run: () => onMilestone(m.id),
+    })),
+    ...entries.filter((e) => e.kind !== 'tool').map(entry('Prototypes')),
+    ...entries.filter((e) => e.kind === 'tool').map(entry('Tools')),
+    ...(clientView
+      ? [
+          {
+            id: 'client-view',
+            group: 'Actions' as const,
+            label: clientView.on ? 'Leave client view' : 'Client view',
+            icon: 'briefcase-01' as const,
+            run: clientView.toggle,
+          },
+        ]
+      : []),
+  ];
+}
+
+type Facet = { key: keyof Filters; label: string; values: [string, string][] };
+
+/** What the list can be narrowed by: the tracks and statuses its milestones have, each offered only when there are two or more. */
+function facetsOf(milestones: Milestone[], studio: boolean): Facet[] {
+  const tracks = TRACKS.filter((t) => milestones.some((m) => m.track === t));
+  const statuses = [...new Set(milestones.map((m) => m.status))];
+  const facets: Facet[] = [
+    { key: 'track', label: 'Track', values: tracks.map((t) => [t, TRACK_LABEL[t as Track]]) },
+    { key: 'status', label: 'Status', values: statuses.map((s) => [s, statusLabel(s, studio)]) },
+  ];
+  return facets.filter((f) => f.values.length > 1);
+}
+
+function useFilterMenu(facets: Facet[], filters: Filters, onFilters: (f: Filters) => void) {
+  return useMenu({
+    label: 'Filter',
+    align: 'end',
+    width: 220,
+    items: facets.flatMap((f) => [
+      { heading: f.label },
+      ...f.values.map(([value, label]) => ({
+        label,
+        checked: filters[f.key].includes(value),
+        onClick: () => onFilters({ ...filters, [f.key]: toggle(filters[f.key], value) }),
+      })),
+    ]),
+  });
+}
+
+function useDisplayMenu(
+  order: Order,
+  onOrder: (o: Order) => void,
+  allFolded: boolean,
+  onFoldAll: (to: boolean) => void,
+) {
+  return useMenu({
+    label: 'Display',
+    align: 'end',
+    width: 220,
+    items: [
+      { heading: 'Order' },
+      { label: 'Last updated', checked: order === 'updated', onClick: () => onOrder('updated') },
+      { label: 'Name', checked: order === 'name', onClick: () => onOrder('name') },
+      '-',
+      { label: allFolded ? 'Unfold all' : 'Fold all', onClick: () => onFoldAll(!allFolded) },
+    ],
+  });
+}
+
+function Toolbar({
+  tab,
+  milestones,
+  filters,
+  order,
+  allFolded,
+  studio,
+  onFilters,
+  onOrder,
+  onFoldAll,
+  onClientView,
+}: {
+  tab: View;
+  milestones: Milestone[];
+  filters: Filters;
+  order: Order;
+  allFolded: boolean;
+  studio: boolean;
+  onFilters: (f: Filters) => void;
+  onOrder: (o: Order) => void;
+  onFoldAll: (to: boolean) => void;
+  /** Studio's way into Client view: the index, and every comment, as a client gets them. */
+  onClientView: (() => void) | null;
+}) {
+  const facets = facetsOf(milestones, studio);
+  const filter = useFilterMenu(facets, filters, onFilters);
+  const display = useDisplayMenu(order, onOrder, allFolded, onFoldAll);
+  const listing = tab === 'milestones' && milestones.length > 0;
+  return (
+    <header className="ix-toolbar">
+      <div className="ix-toolbar-row">
+        <h1>{VIEWS[tab].title}</h1>
+        <div className="ix-toolbar-actions">
+          {listing ? <ListActions filter={facets.length ? filter : null} display={display} /> : null}
+          <ClientViewAction sep={listing} onClientView={onClientView} />
+        </div>
+      </div>
+      {listing ? <Chips facets={facets} filters={filters} onFilters={onFilters} /> : null}
+      {filter.menu}
+      {display.menu}
+    </header>
+  );
+}
+
+/** Studio's way into Client view, set off from the list's own actions. */
+function ClientViewAction({ sep, onClientView }: { sep: boolean; onClientView: (() => void) | null }) {
+  if (!onClientView) return null;
+  return (
+    <>
+      {sep ? <span className="ix-toolbar-sep" aria-hidden="true" /> : null}
+      <Button
+        kind="tertiary"
+        size="sm"
+        icon="briefcase-01"
+        iconSize={16}
+        label="Client view"
+        aria-label="Client view"
+        title="See the prototypes as a client does"
+        onClick={onClientView}
+      />
+    </>
+  );
+}
+
+type MenuHandle = ReturnType<typeof useMenu>;
+/** Filter, when there is something to narrow by, and Display. */
+function ListActions({ filter, display }: { filter: MenuHandle | null; display: MenuHandle }) {
+  return (
+    <>
+      {filter ? (
+        <Button
+          kind="tertiary"
+          size="sm"
+          icon="filter-lines"
+          iconSize={16}
+          label="Filter"
+          aria-label="Filter"
+          {...filter.triggerProps}
+        />
+      ) : null}
+      <Button
+        kind="tertiary"
+        size="sm"
+        icon="sliders-02"
+        iconSize={16}
+        label="Display"
+        aria-label="Display"
+        {...display.triggerProps}
+      />
+    </>
+  );
+}
+
+/** Each filter in use, as a chip that removes it. */
+function Chips({
+  facets,
+  filters,
+  onFilters,
+}: {
+  facets: Facet[];
+  filters: Filters;
+  onFilters: (f: Filters) => void;
+}) {
+  const active = facets.filter((f) => filters[f.key].length);
+  if (!active.length) return null;
+  const labelOf = (f: Facet, v: string) => f.values.find(([value]) => value === v)?.[1] ?? v;
+  return (
+    <div className="ix-chips">
+      {active.map((f) => (
+        <span key={f.key} className="ix-chip">
+          <span className="ix-chip-facet">{f.label}</span>
+          {filters[f.key].map((v) => labelOf(f, v)).join(', ')}
+          <button
+            type="button"
+            className="ix-chip-x"
+            aria-label={`Remove the ${f.label.toLowerCase()} filter`}
+            onClick={() => onFilters({ ...filters, [f.key]: [] })}
+          >
+            <Icon name="x-close" size={14} />
+          </button>
+        </span>
+      ))}
+      <button type="button" className="ix-chips-clear" onClick={() => onFilters(NO_FILTERS)}>
+        Clear
+      </button>
+    </div>
+  );
+}
+
+/** A milestone is the one row with a home: it opens it. The rows under it are quick links, and each opens what it names. */
+function MilestoneGroup({
+  m,
+  studio,
+  folded,
+  current,
+  onFold,
+  onPeek,
+  onOpen,
+}: {
+  m: Milestone<Entry>;
+  studio: boolean;
+  folded: boolean;
+  current: boolean;
+  onFold: () => void;
+  onPeek: (byKeyboard: boolean) => void;
+  onOpen: (e: Entry) => void;
+}) {
+  const guide = guideFor(m.id);
+  return (
+    <ul className="ix-rows" aria-label={m.title}>
+      <li className="ix-item ix-ms" data-current={current || undefined}>
+        <button
+          type="button"
+          className="ix-fold"
+          aria-expanded={!folded}
+          aria-label={`${m.title} quick links`}
+          title={folded ? 'Show quick links' : 'Hide quick links'}
+          onClick={onFold}
+        >
+          <Icon name="chevron-down" size={16} />
+        </button>
+        <a
+          id={`ms-${m.id}`}
+          className="ix-row"
+          href={homeHash(m.id)}
+          aria-haspopup="dialog"
+          onClick={(e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+            e.preventDefault();
+            onPeek(e.detail === 0);
+          }}
+        >
+          <span className="ix-title">{m.title}</span>
+          <span className="ix-status" data-status={m.status}>
+            {statusLabel(m.status, studio)}
+          </span>
+          <time className="ix-date tabular" dateTime={m.updated}>
+            {fmtShort(m.updated)}
+          </time>
+          <span className="ix-cue" aria-hidden="true">
+            Open
+            <Icon name="arrow-right" size={14} />
+          </span>
+        </a>
+      </li>
+      {folded ? null : (
+        <>
+          {m.main ? (
+            <LinkRow
+              title={m.main.title}
+              note="Main"
+              href={hrefOf(m.main)}
+              onOpen={() => m.main && onOpen(m.main)}
+            />
+          ) : null}
+          {guide ? <LinkRow title="Guide" href={guide} /> : null}
+          {m.live.length ? (
+            <li className="ix-item ix-kind" data-child>
+              Explorations
+            </li>
+          ) : null}
+          {m.live.map((e) => (
+            <LinkRow
+              key={e.slug}
+              nested
+              title={e.title}
+              status={waits(e.status) ? e.status : undefined}
+              studio={studio}
+              href={hrefOf(e)}
+              onOpen={() => onOpen(e)}
+            />
+          ))}
+        </>
+      )}
+    </ul>
+  );
+}
+
+/** A quick link: its title, and at the end either a status that waits on someone or a quiet note. */
+function LinkRow({
+  nested,
+  title,
+  note,
+  status,
+  studio = true,
+  date,
+  href,
+  onOpen,
+  audience,
+}: {
+  nested?: boolean;
+  title: string;
+  note?: string;
+  status?: string;
+  studio?: boolean;
+  date?: string;
+  href: string;
+  onOpen?: () => void;
+  /** Studio's switch, for a row with no milestone home to hold it. */
+  audience?: ReactNode;
+}) {
+  return (
+    <li className="ix-item" data-child data-nested={nested || undefined}>
+      <a className="ix-row ix-link" href={href} onClick={onOpen}>
+        <span className="ix-lead">
+          <span className="ix-title">{title}</span>
+        </span>
+        {status ? (
+          <span className="ix-status" data-status={status}>
+            {statusLabel(status, studio)}
+          </span>
+        ) : note ? (
+          <span className="ix-note">{note}</span>
+        ) : null}
+        {date ? (
+          <time className="ix-date tabular" dateTime={date}>
+            {fmtShort(date)}
+          </time>
+        ) : null}
+      </a>
+      {audience}
+    </li>
+  );
+}
+
+type ListProps = {
+  list: Entry[];
+  studio: boolean;
+  onOpen: (e: Entry) => void;
+  /** Studio's switch for one prototype; null outside Studio's view. */
+  audience: ((e: Entry) => ReactNode) | null;
+};
+
+/** Prototypes that belong to no milestone, as links under their own heading. */
+function Loose({ list, studio, onOpen, audience }: ListProps) {
+  return (
+    <ul className="ix-rows" aria-labelledby="ix-loose" data-audience={audience ? true : undefined}>
+      <li className="ix-item ix-ms">
+        <h2 id="ix-loose" className="ix-loose-head">
+          No milestone
+        </h2>
+      </li>
+      {list.map((e) => (
+        <LinkRow
+          key={e.slug}
+          title={e.title}
+          status={waits(e.status) ? e.status : undefined}
+          studio={studio}
+          href={hrefOf(e)}
+          onOpen={() => onOpen(e)}
+          audience={audience?.(e)}
+        />
+      ))}
+    </ul>
+  );
+}
+
+/** Tools are one plain list of links, each with where it stands and when it was made; archived ones follow under their own heading. */
+function Tools({ list, studio, onOpen, audience }: ListProps) {
+  const rows = (tools: Entry[]) =>
+    tools.map((e) => (
+      <LinkRow
+        key={e.slug}
+        title={e.title}
+        note={statusLabel(e.status, studio)}
+        date={e.created}
+        href={hrefOf(e)}
+        onOpen={() => onOpen(e)}
+        audience={audience?.(e)}
+      />
+    ));
+  const archived = list.filter((e) => e.status === 'archived');
+  const live = list.filter((e) => e.status !== 'archived');
+  return (
+    <>
+      {live.length ? (
+        <ul className="ix-rows ix-tools" aria-label="Tools" data-audience={audience ? true : undefined}>
+          {rows(live)}
+        </ul>
+      ) : null}
+      {archived.length ? (
+        <ul
+          className="ix-rows ix-tools"
+          aria-labelledby="ix-tools-archived"
+          data-audience={audience ? true : undefined}
+        >
+          <li className="ix-item ix-ms">
+            <h2 id="ix-tools-archived" className="ix-loose-head">
+              Archived
+            </h2>
+          </li>
+          {rows(archived)}
+        </ul>
+      ) : null}
+    </>
+  );
+}
 
 /** The empty view, or how many prototypes did not load. One that failed to load is never an empty index. */
 function IndexNotes({
@@ -729,7 +1060,7 @@ function IndexNotes({
   if (empty) return <EmptyIndex kind={empty} tab={tab} />;
   if (!failed) return null;
   return (
-    <p className="index-none" role="alert">
+    <p className="ix-empty" role="alert">
       {plural(failed, 'prototype')} did not load. Reload the page to try again.
     </p>
   );
@@ -737,33 +1068,43 @@ function IndexNotes({
 
 /** The empty view: Studio's says how to start one; a Client's, or Client view's, that nothing is shared yet. */
 function EmptyIndex({ kind, tab }: { kind: 'studio' | 'client'; tab: View }) {
+  const tools = tab === 'tools';
   return (
-    <section className="index-empty index-rise" style={rise(0)}>
+    <section className="ix-empty">
       {kind === 'studio' ? (
         <>
-          <h2>No {tab === 'tools' ? 'tools' : 'prototypes'} yet</h2>
+          <h2>No {tools ? 'tools' : 'milestones'} yet</h2>
           <p>
             Write the problem and the one question in a README, then start one with{' '}
-            <code>pnpm new &lt;slug&gt;{tab === 'tools' ? ' --tool' : ''}</code>.
+            <code>pnpm new &lt;slug&gt;{tools ? ' --tool' : ' --feature <milestone>'}</code>.
           </p>
         </>
       ) : (
         <>
           <h2>Nothing shared yet</h2>
-          <p>{VIEWS[tab].title} appear here once the studio shares them with you.</p>
+          <p>{tools ? 'Tools' : 'Prototypes'} appear here once the studio shares them with you.</p>
         </>
       )}
     </section>
   );
 }
 
+function NoMatch({ onClear }: { onClear: () => void }) {
+  return (
+    <section className="ix-empty" role="status">
+      <h2>Nothing matches these filters</h2>
+      <Button kind="secondary" size="sm" label="Clear filters" onClick={onClear} />
+    </section>
+  );
+}
+
 /**
- * Studio's switch for one prototype, beside its row and never inside the
- * link: the audience in words (Internal in the internal comments' amber),
- * and a switch that marks it client-facing. It waits while its save is out.
- * Nothing outside Studio's view.
+ * Studio's switch for one prototype, at the end of its row in the milestone's
+ * home and never inside the link: the audience in words (Internal in the
+ * internal comments' amber), and a switch that marks it client-facing. It
+ * waits while its save is out. Nothing outside Studio's view.
  */
-function AudienceSwitch({ entry, controls }: { entry: Entry; controls: AudienceControls }) {
+function AudienceSwitch({ entry, controls }: { entry: Entry; controls: AudienceControls }): ReactNode {
   if (!controls) return null;
   const audience = audienceIn(controls.clientFacing, entry.slug);
   const on = audience === 'client';

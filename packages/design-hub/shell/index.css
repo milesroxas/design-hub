@@ -1,0 +1,224 @@
+/* The index (Index.tsx): beside the sidebar, a toolbar that stays and a list
+   of milestones under it. A milestone row opens its home over the list
+   (Milestone.tsx); the rows on the rail under it are quick links. Search is
+   the command menu (Command.tsx). Every value comes from the tokens. */
+
+/* The index fills the space beside the sidebar; the sidebar's own centered column is for the studio's pages. */
+.ix-frame { --ix-line: 40px; font-size: 14px; line-height: 20px; }
+.ix-behind { display: contents; }
+.index-frame.ix-frame main.ix-main { width: auto; min-width: 0; }
+.ix-toolbar { position: sticky; z-index: 2; top: 0; display: flex; flex-direction: column; gap: 8px; padding: calc(12px + env(safe-area-inset-top, 0px)) 12px 12px 24px; background: var(--bg-primary); border-bottom: 1px solid var(--border-secondary); }
+@media (max-width: 1023px) { .ix-toolbar { position: static; padding-top: 12px; } }
+.ix-list { padding: 12px 12px 128px; }
+:is(.ix-cmd, .ix-toolbar) :is(kbd, .ix-kbd) { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px var(--border-secondary); font: 11px/16px var(--sys-font-mono); color: var(--text-quaternary); }
+/* Studio's switch ends a row of the home, inside the row's hover surface. */
+.ix-home-row > .index-audience { flex: none; padding-right: 10px; }
+/* A prototype with no milestone, and a tool, has no home: its switch ends its row on the index, in a column of its own. */
+.ix-rows[data-audience] { grid-template-columns: minmax(0, 1fr) 144px 64px auto; }
+.ix-rows[data-audience] .ix-row { grid-column: 1 / 4; }
+.ix-rows[data-audience] > .ix-item > .index-audience { grid-column: 4; padding-right: 12px; }
+
+.ix-toolbar-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 32px; }
+.ix-toolbar h1 { font-size: 15px; line-height: 24px; font-weight: 600; color: var(--text-primary); }
+.ix-toolbar-actions { display: flex; align-items: center; gap: 4px; }
+.ix-toolbar-sep { width: 1px; height: 16px; margin: 0 4px; background: var(--border-secondary); }
+
+.ix-chips { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; align-items: center; gap: 6px; }
+.ix-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 2px 0 10px; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px var(--border-secondary); font-size: 13px; color: var(--text-primary); }
+.ix-chip-facet { color: var(--text-tertiary); }
+.ix-chip-x { position: relative; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-xs); background: none; color: var(--fg-quaternary); cursor: pointer; }
+.ix-chip-x::before { content: ""; position: absolute; inset: -4px; }
+.ix-chips-clear { height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: none; font: inherit; font-size: 13px; color: var(--text-tertiary); cursor: pointer; }
+@media (hover: hover) and (pointer: fine) {
+  .ix-chip-x:hover { background: var(--bg-primary_hover); color: var(--fg-secondary); }
+  .ix-chips-clear:hover { color: var(--text-primary); }
+}
+
+
+/* A milestone and its quick links: one grid, so the status and the date run down a column each.
+   The milestone row is the one with a home; the rows under it hang on a rail and are plain links. */
+.ix-rows { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) 144px 64px; column-gap: 16px; }
+.ix-rows + .ix-rows { margin-top: 16px; }
+.ix-item { position: relative; grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; border-radius: var(--radius-md); transition: background-color var(--dur-hover) var(--ease-hover); }
+.ix-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; height: var(--ix-line); padding: 0 12px; border: 0; border-radius: var(--radius-md); background: none; font: inherit; text-align: left; color: inherit; text-decoration: none; cursor: pointer; scroll-margin: 8px 0; }
+.ix-row:focus-visible { outline: 2px solid var(--fg-brand-primary); outline-offset: -2px; box-shadow: none; }
+.ix-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); }
+.ix-ms .ix-title { font-weight: 600; }
+/* Two targets, two surfaces: the fold sits in the gutter on the rail its quick links hang from, and the row's
+   fill starts to its right, so the row never reads as a heading that folds. */
+.ix-ms > .ix-row { margin-left: 30px; padding-left: 6px; transition: background-color var(--dur-hover) var(--ease-hover); }
+.ix-loose-head { padding-left: 36px; }
+.ix-fold { position: absolute; z-index: 1; left: 6px; top: 50%; translate: 0 -50%; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--fg-quaternary); cursor: pointer; transition: background-color var(--dur-hover) var(--ease-hover), color var(--dur-hover) var(--ease-hover); }
+.ix-fold svg { transition: transform var(--dur-hover) var(--ease-out); }
+.ix-fold[aria-expanded="false"] svg { transform: rotate(-90deg); }
+@media (hover: hover) and (pointer: fine) { .ix-fold:hover { background: var(--bg-active); color: var(--fg-secondary); } }
+.ix-date { grid-column: 3; justify-self: end; font-size: 13px; color: var(--text-quaternary); white-space: nowrap; }
+/* What a click on a milestone does, said where the date sits: same cell, so nothing shifts. */
+.ix-ms .ix-date, .ix-cue { grid-row: 1; transition: opacity var(--dur-hover) var(--ease-hover); }
+.ix-cue { grid-column: 3; justify-self: end; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--text-secondary); white-space: nowrap; opacity: 0; pointer-events: none; }
+.ix-ms > .ix-row:focus-visible .ix-date { opacity: 0; }
+.ix-ms > .ix-row:focus-visible .ix-cue { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .ix-ms > .ix-row:hover .ix-date { opacity: 0; }
+  .ix-ms > .ix-row:hover .ix-cue { opacity: 1; }
+}
+.ix-loose-head { grid-column: 1 / -1; display: flex; align-items: center; height: var(--ix-line); padding: 0 12px 0 36px; font-size: 14px; font-weight: 600; color: var(--text-tertiary); }
+
+.ix-link { height: 32px; }
+/* Quick links carry no icon: the rail, the indent and the "Explorations" label say what they are. Their text
+   starts on the milestone title's edge. */
+.ix-lead { display: flex; align-items: center; min-width: 0; padding-left: 24px; }
+/* Names the rows under it. Not a control: no hover, no pointer. It starts on the titles' left edge. */
+.ix-kind { display: flex; align-items: flex-end; height: 28px; padding: 0 12px 4px 36px; font-size: 12px; font-weight: 500; color: var(--text-quaternary); }
+.ix-link .ix-title { color: var(--text-secondary); }
+.ix-note { font-size: 13px; color: var(--text-quaternary); }
+.ix-item[data-child]::before { content: ""; position: absolute; left: 18px; top: 0; bottom: 0; width: 1px; background: var(--border-secondary); pointer-events: none; }
+/* Explorations hang one level in, on a rail of their own under the "Explorations" label: the same 18px from rail
+   to text as the level above. */
+.ix-item[data-nested]::after { content: ""; position: absolute; left: 38px; top: 0; bottom: 0; width: 1px; background: var(--border-secondary); pointer-events: none; }
+.ix-item[data-nested] .ix-lead { padding-left: 44px; }
+
+.ix-status { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-tertiary); white-space: nowrap; }
+.ix-status::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--fg-quinary); }
+/* Shape before colour: open work is a ring, settled work a solid dot, and only what waits on someone
+   (the client, or engineering) takes the accent. */
+.ix-status[data-status="exploring"]::before { background: none; box-shadow: inset 0 0 0 1.5px var(--fg-tertiary); }
+.ix-status[data-status="decided"]::before { background: var(--fg-tertiary); }
+.ix-status:is([data-status="ready"], [data-state="ready"], [data-state="for-dev"])::before { background: var(--fg-brand-primary); }
+
+.ix-item[data-current]:not(.ix-ms), .ix-ms[data-current] > .ix-row { background: var(--bg-active); }
+@media (hover: hover) and (pointer: fine) {
+  .ix-item:not(.ix-ms):has(> .ix-row):hover, .ix-ms > .ix-row:hover { background: var(--bg-primary_hover); }
+  .ix-item[data-current]:not(.ix-ms):hover, .ix-ms[data-current] > .ix-row:hover { background: var(--bg-active); }
+  .ix-link:hover .ix-title { color: var(--text-primary); }
+}
+@media (pointer: coarse) {
+  .ix-frame { --ix-line: 48px; }
+  .ix-link { height: 44px; }
+  .ix-fold { left: 0; width: 44px; height: 44px; }
+  .ix-ms > .ix-row { margin-left: 44px; padding-left: 0; }
+  .ix-loose-head { padding-left: 44px; }
+  .ix-lead { padding-left: 32px; }
+  .ix-kind { padding-left: 44px; }
+  .ix-item[data-child]::before { left: 22px; }
+  .ix-item[data-nested]::after { left: 46px; }
+  .ix-item[data-nested] .ix-lead { padding-left: 52px; }
+  .ix-chips-clear { min-height: 44px; }
+  .ix-cmd-item { height: 44px; }
+  .ix-toolbar .btn-sm { min-height: 44px; min-width: 44px; }
+  .ix-chip-x::before { inset: -10px; }
+}
+
+.ix-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 48px 12px; }
+.ix-empty h2 { font-size: 14px; font-weight: 600; }
+.ix-empty p { color: var(--text-tertiary); max-width: 52ch; }
+.ix-empty code { font: 13px/20px var(--sys-font-mono); color: var(--text-secondary); }
+
+/* The peek: one bar, a reading column and a quiet column of facts, and a foot that never scrolls away.
+   The bar says where you are and holds every control but the one primary action, which sits alone in the foot. */
+.ix-overlay { position: fixed; z-index: 5; inset: 0; display: grid; place-items: start center; padding: 64px 24px 24px; background: oklch(0.2 0.02 265 / 0.32); opacity: 0; visibility: hidden; transition: opacity var(--dur-dialog-out) var(--ease-in), visibility 0s linear var(--dur-dialog-out); }
+.ix-overlay[data-open] { opacity: 1; visibility: visible; transition: opacity var(--dur-dialog) var(--ease-out), visibility 0s; }
+.ix-modal { container-type: inline-size; display: flex; flex-direction: column; width: min(760px, 100%); max-height: min(640px, 100%); overflow: hidden; border-radius: var(--radius-xl); background: var(--bg-primary); box-shadow: 0 0 0 1px oklch(0 0 0 / 0.08), var(--shadow-xl); transform: scale(0.97); transition: transform var(--dur-dialog-out) var(--ease-in); }
+.ix-overlay[data-open] .ix-modal { transform: none; transition: transform var(--dur-dialog) var(--ease-out); }
+.ix-overlay[data-instant], .ix-overlay[data-instant] .ix-modal { transition: none; }
+.ix-modal:focus-visible { outline: none; }
+.dark-mode .ix-modal { box-shadow: 0 0 0 1px oklch(1 0 0 / 0.1); }
+
+.ix-modal-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 52px; padding: 0 10px 0 32px; border-bottom: 1px solid var(--border-secondary); }
+.ix-crumb { font-size: 13px; line-height: 20px; color: var(--text-quaternary); }
+.ix-modal-tools { flex: none; display: flex; align-items: center; gap: 2px; }
+.ix-modal-tools .btn-icon { color: var(--fg-quaternary); }
+.ix-step-up svg { transform: rotate(180deg); }
+.ix-modal-close { margin-left: 8px; }
+.ix-modal-tools .btn[aria-disabled="true"] { opacity: 0.4; cursor: default; pointer-events: none; }
+
+.ix-modal-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 220px; overflow-y: auto; overscroll-behavior: contain; }
+.ix-read { padding: 28px 32px 32px; }
+.ix-read-title { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em; color: var(--text-primary); text-wrap: balance; overflow-wrap: anywhere; }
+.ix-read-summary { margin-top: 8px; max-width: 60ch; font-size: 14px; line-height: 22px; color: var(--text-secondary); text-wrap: pretty; }
+.ix-read-question { margin-top: 28px; }
+.ix-read-question h3 { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-quaternary); }
+.ix-read-question p { margin-top: 6px; max-width: 46ch; font: 400 18px/27px var(--font-voice); letter-spacing: -0.01em; color: var(--text-primary); text-wrap: pretty; }
+
+.ix-home-group { margin-top: 28px; }
+.ix-home-group h3 { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-quaternary); }
+.ix-home-group ul { list-style: none; margin: 6px -10px 0; padding: 0; }
+.ix-home-row { display: flex; align-items: center; gap: 4px; border-radius: var(--radius-md); transition: background-color var(--dur-hover) var(--ease-hover); }
+.ix-home-link { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; border-radius: var(--radius-md); color: var(--text-primary); text-decoration: none; }
+.ix-home-link > svg { flex: none; color: var(--fg-quaternary); }
+.ix-home-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (hover: hover) and (pointer: fine) { .ix-home-row:hover { background: var(--bg-primary_hover); } }
+
+.ix-facts { display: flex; flex-direction: column; gap: 20px; margin: 0; padding: 28px 20px 28px 24px; background: var(--bg-secondary_subtle); font-size: 13px; line-height: 20px; }
+.ix-facts dt { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-quaternary); }
+.ix-facts dd { margin: 6px 0 0; color: var(--text-primary); }
+.ix-facts .ix-status { color: var(--text-primary); }
+
+.ix-modal-foot { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--border-secondary); }
+.ix-modal-foot .btn-tertiary { margin-right: auto; }
+.ix-open { padding-right: 8px; }
+.ix-foot-note { font-size: 13px; color: var(--text-quaternary); }
+.ix-kbd-on { display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-left: 4px; padding: 0 4px; border-radius: var(--radius-xs); background: oklch(1 0 0 / 0.16); font: 12px/16px var(--sys-font-mono); color: inherit; }
+.dark-mode .ix-kbd-on { background: oklch(0 0 0 / 0.12); }
+
+/* Full page: the same home with the whole screen, for a milestone with a long list. */
+.ix-overlay[data-full] { padding: 0; }
+.ix-overlay[data-full] .ix-modal { width: 100%; height: 100%; max-height: none; border-radius: 0; box-shadow: none; }
+.ix-overlay[data-full] .ix-read { width: min(720px, 100%); justify-self: center; }
+@media (max-width: 640px) { .ix-overlay { padding: 12px 8px 8px; } }
+/* Narrow, the facts move under what the prototype asks, as one row. */
+@container (max-width: 600px) {
+  .ix-modal-bar { padding-left: 16px; }
+  .ix-modal-body { grid-template-columns: minmax(0, 1fr); }
+  .ix-read { padding: 20px 16px 24px; }
+  .ix-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 16px; }
+  .ix-kbd-on, .ix-crumb, .ix-modal-tools [aria-label="Full page"] { display: none; }
+  .ix-modal-bar { justify-content: flex-end; }
+  .ix-open { padding-right: 12px; }
+  .ix-modal-foot { padding: 12px 16px calc(12px + env(safe-area-inset-bottom)) 4px; }
+}
+
+/* The command menu: no motion, since it opens a hundred times a day. */
+.ix-cmd-overlay { position: fixed; z-index: 6; inset: 0; display: grid; place-items: start center; padding: 12vh 16px 16px; background: oklch(0.2 0.02 265 / 0.24); }
+.ix-cmd { display: flex; flex-direction: column; width: min(600px, 100%); max-height: min(480px, 100%); overflow: hidden; border-radius: var(--radius-xl); background: var(--bg-primary); box-shadow: 0 0 0 1px oklch(0 0 0 / 0.08), var(--shadow-xl); }
+.dark-mode .ix-cmd { box-shadow: 0 0 0 1px oklch(1 0 0 / 0.1); }
+.ix-cmd-field { flex: none; display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--border-secondary); transition: border-color var(--dur-hover) var(--ease-hover); }
+.ix-cmd-field:focus-within { border-bottom-color: var(--border-brand); }
+.ix-cmd-field > svg { flex: none; color: var(--fg-quaternary); }
+.ix-cmd-field input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; font: inherit; font-size: 16px; color: var(--text-primary); }
+.ix-cmd-field input:focus-visible { outline: none; box-shadow: none; }
+.ix-cmd-field input::placeholder { color: var(--text-placeholder); }
+.ix-cmd-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px; }
+.ix-cmd-group { padding: 8px 10px 4px; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--text-quaternary); }
+.ix-cmd-item { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border-radius: var(--radius-sm); color: var(--text-primary); cursor: pointer; }
+.ix-cmd-item[aria-selected="true"] { background: var(--bg-active); }
+.ix-cmd-item svg { flex: none; color: var(--fg-quaternary); }
+.ix-cmd-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ix-cmd-hint { flex: none; font-size: 12px; color: var(--text-quaternary); }
+.ix-cmd-none { padding: 16px 10px; color: var(--text-tertiary); }
+.ix-cmd-foot { flex: none; display: flex; gap: 16px; padding: 8px 16px; border-top: 1px solid var(--border-secondary); font-size: 12px; color: var(--text-tertiary); }
+.ix-cmd-foot span { display: inline-flex; align-items: center; gap: 4px; }
+
+:root[data-motion="reduce"] .ix-modal { transform: none; }
+:root[data-motion="reduce"] .ix-fold svg { transition: none; }
+:root[data-motion="reduce"] .ix-ms .ix-date, :root[data-motion="reduce"] .ix-cue { transition: none; }
+
+/* On a phone each row keeps its title and status. */
+@media (max-width: 640px) {
+  .ix-rows { grid-template-columns: minmax(0, 1fr) 128px; }
+  .ix-rows[data-audience] { grid-template-columns: minmax(0, 1fr) 128px auto; }
+  .ix-rows[data-audience] .ix-row { grid-column: 1 / 3; }
+  .ix-rows[data-audience] > .ix-item > .index-audience { grid-column: 3; }
+  .ix-date, .ix-cue { display: none; }
+  .ix-toolbar-actions .btn-label { display: none; }
+  .ix-toolbar { padding-left: 16px; }
+}
+
+/* On touch the peek's controls grow to 44px; the bar's buttons lose their gap so their areas never overlap. */
+@media (pointer: coarse) {
+  .ix-modal-tools { gap: 0; }
+  .ix-modal-tools .btn-icon { width: 44px; height: 44px; }
+  .ix-modal-foot .btn { min-height: 44px; }
+  .ix-home-link { min-height: 44px; }
+  .ix-modal-bar { height: 60px; padding-right: 4px; }
+}

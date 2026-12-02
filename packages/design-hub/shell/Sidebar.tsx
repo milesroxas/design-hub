@@ -37,6 +37,8 @@ export function Sidebar({
   jumpsLabel,
   onJump,
   who,
+  onSearch,
+  recent,
 }: {
   back?: { href: string; label: string };
   /** What Search searches, for a screen reader: "Search clients and projects". */
@@ -47,6 +49,10 @@ export function Sidebar({
   onJump?: (key: string) => void;
   /** Who is signed in, at the sidebar's foot, once known. */
   who?: { name: string; team: string } | null;
+  /** Search as a button that opens the page's own search (the index's command menu), in place of the field. */
+  onSearch?: () => void;
+  /** What was opened last, under the views: each a link. */
+  recent?: { key: string; label: string; href: string; onOpen?: () => void }[];
 }) {
   const input = useRef<HTMLInputElement>(null);
   return (
@@ -57,7 +63,17 @@ export function Sidebar({
           {back.label}
         </a>
       ) : null}
-      <Search search={search} label={label} input={input} />
+      {onSearch ? (
+        <button type="button" className="index-search-open" aria-keyshortcuts="Meta+K /" onClick={onSearch}>
+          <Icon name="search-md" size={16} />
+          <span>Search</span>
+          <span className="index-search-key" aria-hidden="true">
+            {MOD}K
+          </span>
+        </button>
+      ) : (
+        <Search search={search} label={label} input={input} />
+      )}
       <nav className="index-rail-nav" aria-label="Views">
         {views.map((v) => (
           <div key={v.key} className="index-rail-item">
@@ -80,7 +96,7 @@ export function Sidebar({
                       disabled={!j.hits}
                       onClick={() => onJump?.(j.key)}
                     >
-                      {j.label}
+                      <span className="index-rail-label">{j.label}</span>
                     </button>
                   </li>
                 ))}
@@ -89,6 +105,22 @@ export function Sidebar({
           </div>
         ))}
       </nav>
+      {recent?.length ? (
+        <section className="index-rail-recent" aria-labelledby="index-rail-recent">
+          <h2 id="index-rail-recent" className="index-rail-heading">
+            Recent
+          </h2>
+          <ul>
+            {recent.map((r) => (
+              <li key={r.key}>
+                <a className="index-rail-link" href={r.href} onClick={r.onOpen}>
+                  <span className="index-rail-label">{r.label}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       {who ? (
         <p className="index-rail-who">
           <span className="sr-only">Signed in as </span>
@@ -99,6 +131,9 @@ export function Sidebar({
     </aside>
   );
 }
+
+/** The modifier a shortcut names: Command on Apple's keyboards, Control elsewhere. */
+const MOD = /mac|iphone|ipad/i.test(navigator.userAgent) ? '⌘' : 'Ctrl ';
 
 /** Search: `/` reaches it from anywhere, Escape clears it and then leaves it. */
 function Search({

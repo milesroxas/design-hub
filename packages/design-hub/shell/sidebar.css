@@ -28,11 +28,24 @@
 /* A finger gets 44px: the clear button's area grows, and every sidebar link stands 44px tall. */
 @media (pointer: coarse) {
   .index-search-clear::before { inset: -10px; }
-  .index-rail-link, .index-rail-sub .index-rail-link { min-height: 44px; }
+  .index-rail-link, .index-rail-sub .index-rail-link, .index-rail-recent .index-rail-link { min-height: 44px; }
 }
 @media (hover: hover) and (pointer: fine) { .index-search-clear:hover { background: var(--bg-primary_hover); color: var(--fg-secondary); } }
 /* A coarse pointer has no keyboard to press /, and iOS zooms into any field under 16px. */
 @media (pointer: coarse) { .index-search-key { display: none; } .index-search input { font-size: 16px; } }
+/* Search as a button (the index's command menu): the field's size and edge, so the rail reads the same. */
+.index-search-open { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 6px 0 8px; border: 0; border-radius: var(--radius-sm); background: var(--bg-primary); box-shadow: inset 0 0 0 1px var(--border-primary); font: inherit; font-size: 14px; line-height: 20px; color: var(--text-tertiary); cursor: pointer; transition: box-shadow var(--dur-hover) var(--ease-hover); }
+.index-search-open > svg { flex: none; color: var(--fg-quaternary); }
+.index-search-open > span:not(.index-search-key) { flex: 1; text-align: left; }
+.index-search-open .index-search-key { position: static; }
+@media (hover: hover) and (pointer: fine) { .index-search-open:hover { box-shadow: inset 0 0 0 1px var(--border-brand); } }
+@media (pointer: coarse) { .index-search-open { height: 44px; } }
+/* A long name ends in an ellipsis; the link never wraps to a second line. */
+.index-rail-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What was opened last: plain links under their own quiet heading. */
+.index-rail-recent ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.index-rail-recent .index-rail-link { min-height: 28px; padding: 4px 8px; font-weight: 400; color: var(--text-tertiary); }
+.index-rail-heading { padding: 0 8px 4px; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--text-quaternary); }
 .index-rail-link { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 6px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; font: inherit; font-weight: 500; text-align: left; color: var(--text-secondary); text-decoration: none; cursor: pointer; transition: background-color var(--dur-hover) var(--ease-hover), color var(--dur-hover) var(--ease-hover); }
 /* Under a base, the way back to the client's hub sits above Search, a step quieter than the views. */
 .index-rail-back { color: var(--text-tertiary); font-weight: 400; }
@@ -63,10 +76,11 @@
   .index-rail-back { width: auto; margin-right: auto; }
   .index-rail-nav { flex-direction: row; }
   .index-rail-nav .index-rail-link { width: auto; }
-  .index-rail-sub { display: none; }
+  .index-rail-sub, .index-rail-recent { display: none; }
+  .index-search-open { flex: 1 1 100%; order: 1; }
   .index-search { flex: 1 1 100%; order: 1; }
   /* In the top bar, one quiet line after the views: "Miles Roxas · Local". */
   .index-rail-who { order: 0; margin: 0 0 0 auto; flex-direction: row; gap: 6px; padding: 0 8px; border: 0; }
   .index-rail-who-team::before { content: "·" / ""; margin-right: 6px; color: var(--text-quaternary); }
 }
-:root[data-motion="reduce"] :is(.index-rail-link, .index-search input, .index-search-clear) { transition: none; }
+:root[data-motion="reduce"] :is(.index-rail-link, .index-search input, .index-search-clear, .index-search-open) { transition: none; }

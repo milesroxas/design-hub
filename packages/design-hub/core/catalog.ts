@@ -23,9 +23,17 @@ export type Meta = {
   created: string;
   /** The day the client saw it, for `status: presented` (a take shown and not picked); empty otherwise. */
   presented: string;
+  /** The one question it answers: the first paragraph under `## Question`; empty without one. */
+  question: string;
   /** null when the README has no States section. */
   states: State[] | null;
 };
+
+/** The first paragraph under `## Question`, on one line. */
+const questionOf = (readme: string) =>
+  (readme.match(/^## Question[ \t]*\n+([^\n#|][^\n]*(?:\n[^\n#|][^\n]*)*)/m)?.[1] ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
 
 export function readMeta(slug: string, readme: string): Meta {
   const { data } = frontmatter(readme);
@@ -40,6 +48,7 @@ export function readMeta(slug: string, readme: string): Meta {
     feature: data.feature || '',
     created: data.created || '',
     presented: data.presented || '',
+    question: questionOf(readme),
     states: parseStates(readme),
   };
 }

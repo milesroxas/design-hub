@@ -28,6 +28,13 @@ test('readMeta fills defaults and keeps only the known kinds', () => {
   );
 });
 
+test('readMeta reads the question: the first paragraph under its heading, on one line', () => {
+  const q = (body: string) => readMeta('x', readme('kind: sprint', body)).question;
+  assert.equal(q('\n## Question\n\nDoes the row hold\nup?\n\nMore.\n\n## Flows\n'), 'Does the row hold up?');
+  assert.equal(q('\n## Problem\n\nA list.\n'), '');
+  assert.equal(q('\n## Question\n\n## Flows\n\nNone.\n'), '');
+});
+
 test('open questions sort above answered ones, newest first, then by title', () => {
   const m = (slug: string, status: string, created: string) =>
     readMeta(slug, readme(`title: ${slug}\nstatus: ${status}\ncreated: ${created}`));

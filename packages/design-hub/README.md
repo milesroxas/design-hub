@@ -16,16 +16,24 @@ How a project becomes an app: `design-hub dev` runs Vite with the package's `she
 
 ## The index
 
-`/` lists every prototype from its README frontmatter (`shell/Index.tsx`, `shell/shell.css`). The page answers one question for a reviewer: which prototype is the feature, and what else was tried around it.
+`/` lists the project's milestones (`shell/Index.tsx`, `shell/milestones.ts`, `shell/index.css`). It answers one question for a reviewer: what is each milestone's current answer, and what around it is live right now.
+
+The README's fields keep their names; the hub shows them under the names people use:
+
+| In the README | In the hub |
+| --- | --- |
+| `feature` | A **Milestone**: the unit of work, one question |
+| `kind: sprint` | Its **Main**: the current answer, one per milestone |
+| `docs/sprints/<feature>/guide.md` | Its **Guide** |
+| `kind: alternate`, `kind: exploration` | An **Exploration** |
 
 ### Sidebar
 
-A sidebar docks to the left edge (248px, `--bg-secondary_subtle`, a hairline right border), so the index reads as navigation rather than one long page. Top to bottom: under a base, **All projects** back to the client's hub; **Search**; then two views. **Prototypes** (`#/`) nests each feature as a jump to its group: the jump is instant and moves focus to the group's heading, from either view. **Tools** (`#/tools`) lists `kind: tool` prototypes, which make assets for several features and so sit apart from every feature group; it shows only once the project has a tool.
+A sidebar docks to the left edge (248px, `--bg-secondary_subtle`, a hairline right border). Top to bottom: under a base, **All projects** back to the client's hub; **Search**, a button that opens the command menu; then two views. **Milestones** (`#/`) nests each milestone as a jump to its row, clearing any filter. **Tools** (`#/tools`) lists `kind: tool` prototypes; it shows only once the project has a tool. **Recent** lists the last five prototypes opened from this index, per browser. Who is signed in sits at the foot. Under 1024px the sidebar becomes a bar across the top, with no jumps and no Recent.
 
-- **Search** filters both views at once, by title, summary and slug. `/` focuses it from anywhere, Escape clears it and then leaves it, and the clear button replaces the `/` hint while there is text. While searching, a view or feature with no match dims instead of hiding, so the sidebar never shifts; a view with no match that the other view has says `Nothing here matches` and links to the other view's hits. Typing opens every explorations fold.
-- Search and the view links share one 32px column; features step down to 28px, regular weight and tertiary text, tied to Prototypes by a 1px rail on its icon column.
-- The search field shows focus with its edge alone; under `prefers-contrast: more` the ring comes back.
-- Under 1024px the sidebar becomes a bar across the top: the views in a row, Search under them, and no feature jumps.
+### Search
+
+The command menu (`shell/Command.tsx`): Command or Control with K, or `/`, from anywhere. It finds milestones, prototypes and tools by title, summary and slug, and holds Client view as an action. Enter opens a prototype and shows a milestone's home. With no query it lists Recent and the actions. It opens and closes with no motion.
 
 ### Which kind
 
@@ -33,51 +41,35 @@ Walk this for every new prototype; the first match wins.
 
 1. The feature's main prototype, the one its walkthrough opens → `sprint`. Exactly one per feature, so a reviewer never has to guess which build is current. `design-hub new --sprint` refuses a second while the first is open (not archived, not presented).
 2. Another full take on that same flow, built to compare against the primary → `alternate` (`--alternate`). Refused until the primary exists, because an alternate is only legible next to what it replaces.
-3. A small app that makes assets for several features (chart skeletons, an icon set) → `tool` (`--tool`). It needs no feature, starts `in-progress`, and lists under Tools, never in a feature group.
+3. A small app that makes assets for several features (chart skeletons, an icon set) → `tool` (`--tool`). It needs no feature, starts `in-progress`, and lists under Tools, never under a milestone.
 4. Anything else: a side question about one part (a menu's motion, a loading state) → `exploration`, the default.
 
-Statuses: `exploring` (open), `decided`, `ready` (a sprint handed to engineering; shown as Ready for dev), `in-progress` (a tool being built), `presented` (a take the client saw and did not pick; add `presented: <date>`, which the index shows in place of `created`), `archived`.
+Statuses: `exploring` (open), `decided`, `ready` (a sprint handed to engineering; shown as Ready for dev), `in-progress` (a tool being built), `presented` (a take the client saw and did not pick; add `presented: <date>`, which dates it in place of `created`), `archived`.
 
 ### Layout
 
-Prototypes, in order: one group per feature, then `Without a feature` (explorations with an empty `feature:`), then `Archived` (`status: archived`, any kind, plain rows). Tools: one plain list under the page title, then `Archived`.
+Milestones, by last update or by name (Display), then **No milestone** (prototypes with an empty `feature:`). A milestone whose every prototype is archived leaves the index; search still finds its prototypes.
 
-A feature group, top to bottom:
+- **A milestone row** carries its title, its Main's status and the date of its newest prototype. Click, Enter or Space opens the milestone's home; on hover or focus the date gives way to `Open →`, in the same cell.
+- **Quick links** hang under it on a 1px rail, and each opens what it names: its Main (marked `Main`), its Guide, then under an `Explorations` label, indented on a second rail, the explorations still in motion. A link spells out a status only when it waits on someone: `review` and `ready`.
+- **Folding.** The chevron in the gutter folds a milestone's quick links; it has its own hover surface, so the row never reads as a heading that folds. Until someone folds it, a `decided` milestone starts folded and an open one does not. Folds persist per browser (`index-folds`); Display has Fold all.
+- **Filter** narrows by track and status, each offered only when the milestones have two or more; a filter in use shows as a chip that removes it.
+- **Keys.** J and K, or the arrows, walk the rows; Left and Right fold and unfold the milestone in focus.
+- No counts anywhere, and quick links carry no icons.
 
-1. **Heading.** The feature's name. `Walkthrough →` ends the line when `docs/sprints/<feature>/guide.md` exists.
-2. **Primary.** The one `sprint` row, its title 16px against 14px for every other row. Size alone marks it; no badge, no new shape.
-3. **Alternates.** Under an `Alternates` caption (12px, 500, quaternary text), indented 20px and joined to the primary by a 1px rail in `--border-secondary` on the primary's text edge. The rail makes them children of that one row; a heading of their own would make them peers of the feature. A stray second `sprint` renders here too.
-4. **Presented.** Under a `Presented` caption, on a rail like the alternates': the takes the client saw and did not pick, kept so the studio can show what they weighed. A presented sprint leaves the primary's place free.
-5. **Explorations.** A toggle (`Explorations`, the count, a chevron), collapsed by default because explorations are working material, not the feature. The open state persists per group in `localStorage` (`index-explorations-open`). Typing in the search opens every fold, so a match is never hidden. Open, the explorations are cards on a grid (`minmax(208px, 1fr)`, 8px gap). Every exploration lives here, never in the row list.
+Status is a 6px mark before the word: a ring for exploring, a solid dot for decided, the brand colour only for what waits on someone. `review` reads `Ready to present` to Studio and `In review` to a Client.
 
-Within any list: open work (exploring, in progress) above the rest, then newest first.
+### A milestone's home
 
-Rhythm: inside a group, each block's text sits 20px under the text above it (primary under heading, each caption under the last summary), and a caption sits 8px over what it labels, so it reads as the start of what follows. Groups sit 40px apart, double the inner step, so a group reads as one unit.
-
-Surfaces:
-
-- **Rows** draw no dividers. The hover surface is the only drawn shape and bleeds 12px into the gutter, so every text edge on the page lines up. One page grid reaches every row through subgrid, so the context, status and date columns align across groups without fixed widths; the alternates' indent reaches the first column only.
-- **Cards** take `--radius-lg` and 12px padding, so card text keeps the page's text edge. The title line ends in an arrow (quaternary), because the whole card opens the prototype. The summary drops to caption size (12px/18px, tertiary) so three cards scan as three titles. Context, status and date sit pinned to the bottom so the meta lines up across a row of cards. The edge is an inset ring (`oklch(0 0 0 / 0.08)`) plus two soft layers in light, and a white 9% ring alone in dark, where the tokens drop every shadow. The ring is inset because the fold clips its content while it animates and would cut an outer one. Focus stacks the focus ring on the edge, since both are box-shadows and the edge alone would erase it.
-- **Status** is a 6px dot before the word: ink for exploring and in progress, success for decided, warning for ready, quaternary for presented, quinary for archived. The word stays, so colour is never the only signal.
-- **Meta columns.** Place, status, date, on one page grid through subgrid. The track is not a column: the place says it, and the track filter names it.
-- **Lede.** 18px/28px Geist at 400, secondary text. `--font-voice` resolves to Geist inside the hub's `.sys` scope (`shell/system.css`), so the index never borrows the project's faces.
+Over the index, at `#/m/<feature>` (`shell/Milestone.tsx`), so it has a link and Back closes it. One bar: previous and next milestone (K and J), Full page, Close. A reading column: the title, the Main's summary, the question (the first paragraph under the Main README's `## Question`), then Main, Explorations, Presented and, for Studio, Archived. Beside it, Status, Track and Updated; under 600px they move under the text. The foot holds Guide and the one primary, `Open Main`; Enter opens it. Escape or a press on the backdrop closes, and focus returns to the milestone's row.
 
 ### Audience
 
-Every prototype is Internal until Studio marks it Client-facing; a Client's index lists only the client-facing ones, and the gate refuses an internal prototype's page and files to a Client. Studio, outside Client view, sees each prototype's audience in a fifth column beside its row (under a card), never inside the link: `Internal` on the internal comments' amber (`--sys-internal`), `Client-facing` in quaternary text, then a switch (`role="switch"`, a 28px track, its hit area grown to 40px). A switch shows at once and is undone, with a toast, when the save fails. **Client view** in the head shows the index as a client gets it, with the comment layer's note at the bottom and **Leave**; in it no switch and no audience word shows. A Client with nothing shared sees `Nothing shared yet`.
+Every prototype is Internal until Studio marks it Client-facing; a Client's index lists only the client-facing ones, and the gate refuses an internal prototype's page and files to a Client. Studio, outside Client view, sees each prototype's audience at the end of its row in the milestone's home, never inside the link: `Internal` on the internal comments' amber (`--sys-internal`), then a switch (`role="switch"`, a 28px track, its hit area grown to 40px). A prototype with no milestone, and a tool, has no home: its switch ends its row on the index. A switch shows at once, waits while its save is out, and is undone with a toast if the save fails. **Client view** in the toolbar shows the index, and every comment, as a client gets them.
 
 ### Motion
 
-Nothing animates on a keyboard action.
-
-- **Arrival**, one shot: the head fades over 200ms, then each heading, caption, row and open card rises 4px and fades over 220ms, 30ms apart (stagger capped at eight). After a view switch or a search, the list lands at once with no arrival: both are met many times a day. Keyframes fill backwards only, so a settled row's opacity stays free to transition.
-- **Departure**, pointer only: a clicked row or card holds while the rest of the page, sidebar included, fades over 150ms on the Layer Exit curve, filling the wait while the browser fetches the prototype. A modified click or Enter opens instantly; a back-forward restore clears the fade.
-- **Fold:** opens over 220ms (grid row `0fr` to `1fr`, plus the fade) and closes over 150ms, both `--ease-out`; the chevron turns 180°. A keyboard toggle is instant.
-- **Hover:** a row takes the Hover Rule fill. A card stays white and lifts instead (ring and shadow deepen; in dark, the ring brightens and the surface steps up to `--bg-primary_hover`), and its arrow moves 2px right and darkens to secondary. Both lift the summary to secondary. **Press:** `scale(0.97)`.
-- **Reduced motion** keeps the fades and drops the rise, the press, the fold's growth, the chevron's turn and the arrow's nudge.
-- Up and Down arrows walk the rows and the cards of open folds.
-
-A speculation rule in `shell/index.html` prefetches a prototype's page when its row is hovered, so the document is in cache by the click (Chromium; other browsers ignore the rule). Prerendering was rejected: it would play a prototype's entrance motion before anyone saw it.
+Nothing animates on a keyboard action. The home fades and scales from 0.97 when opened by pointer, and lands at once by keyboard; the command menu never animates. Hover fills use the Hover Rule. Reduced motion drops the scale and the chevron's turn.
 
 ## The walkthrough
 
