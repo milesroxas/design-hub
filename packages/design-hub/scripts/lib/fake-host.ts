@@ -12,7 +12,7 @@ import { STUDIO_SITE } from '../../core/review/model.ts';
 import { createReview, type Review } from '../../core/review/service.ts';
 import { memoryKV } from '../../core/review/store.ts';
 import { hostCache } from '../../server/hosts.ts';
-import { type Dns, manualDns, wildcardDns } from './dns.ts';
+import { type Dns, type DnsRecord, manualDns, type Recorded, wildcardDns } from './dns.ts';
 import type { Deployment, DomainState, Host } from './host.ts';
 import type { Names } from './names.ts';
 import type { StudioDeps } from './studio-deps.ts';
@@ -75,6 +75,10 @@ export function fakeHost(older = ['dpl_old1', 'dpl_old2']): FakeHost {
       if (fake.env.has(name)) return 'kept';
       fake.env.set(name, value);
       return 'set';
+    },
+    async removeSecret(name) {
+      log(`removeSecret ${name}`);
+      return fake.env.delete(name) ? 'removed' : 'absent';
     },
     async hasEnv(name) {
       log(`hasEnv ${name}`);
@@ -196,6 +200,9 @@ export function fakeDeps(home: string, cwd = home) {
   };
   const ensured: string[] = [];
   const released: string[] = [];
+  /** Each set of mail records the per-host DNS was asked for, and what it answers. */
+  const recorded: DnsRecord[][] = [];
+  const records = { answer: 'added' as Recorded | Error };
   const perHost: Dns = {
     mode: 'per-host',
     ensure: async (host) => {
@@ -205,6 +212,12 @@ export function fakeDeps(home: string, cwd = home) {
     release: async (host) => {
       released.push(host);
       return { removed: [`CNAME ${host} abc123.vercel-dns-016.com`], left: [] };
+    },
+    records: async (wanted) => {
+      fake.calls.push(`dns records ${wanted.length}`);
+      recorded.push(wanted);
+      if (records.answer instanceof Error) throw records.answer;
+      return records.answer;
     },
   };
   /**
@@ -271,6 +284,25 @@ export function fakeDeps(home: string, cwd = home) {
     },
     // No mail key in a fake studio's .env: a test that mails sets one.
     mailer: () => null,
+    // No network: a test that reaches Resend hands its own.
+    fetcher: async () => {
+      throw new Error('No network in the command tests.');
+    },
+    wait: async () => {},
   };
-  return { deps, fake, kv, review, files, ensured, released, hosts, clock, pnpmFails, dns };
+  return {
+    deps,
+    fake,
+    kv,
+    review,
+    files,
+    ensured,
+    released,
+    recorded,
+    records,
+    hosts,
+    clock,
+    pnpmFails,
+    dns,
+  };
 }

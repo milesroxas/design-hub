@@ -1,6 +1,6 @@
 ---
 name: miles-deploy
-description: "Share the prototypes through a studio and hand out sign-in links: the studio (one site for every client), its clients, linking a project to a client, the pre-flight (pnpm preflight), pnpm share, the handover message, adding people, a second device, signing someone out, how long access lasts, and what needs the studio owner's word first. Load when the user asks to deploy, share, send a link, set up a studio, add a client, add or remove someone, give someone access on another device, change how long access lasts, or check the work before any of those. Triggers on: deploy, share, share link, send to the client, send it to the team, put it online, publish, go live, update the link, push the latest, studio, studio site, new client, add a client, archive a client, client host, subdomain, domain, DNS, project link, Vercel, sign in to Vercel, vercel login, gate, sign-in link, one-time link, new link, another device, link stopped working, sign out everywhere, access length, 3 months, 6 months, open-ended, pre-flight, preflight, ready to send, add someone, invite someone, remove someone."
+description: "Share the prototypes through a studio and hand out sign-in links: the studio (one site for every client), its clients, linking a project to a client, the pre-flight (pnpm preflight), pnpm share, the handover message, adding people, a second device, signing someone out, how long access lasts, email sign-in (turning it on or off), and what needs the studio owner's word first. Load when the user asks to deploy, share, send a link, set up a studio, add a client, add or remove someone, give someone access on another device, change how long access lasts, turn email sign-in on or off, or check the work before any of those. Triggers on: deploy, share, share link, send to the client, send it to the team, put it online, publish, go live, update the link, push the latest, studio, studio site, new client, add a client, archive a client, client host, subdomain, domain, DNS, project link, Vercel, sign in to Vercel, vercel login, gate, sign-in link, one-time link, new link, another device, link stopped working, sign out everywhere, access length, 3 months, 6 months, open-ended, pre-flight, preflight, ready to send, add someone, invite someone, remove someone, email sign-in, sign in by email, sign-in code, Resend, sender address, sign-in emails are failing."
 ---
 
 # Share
@@ -15,7 +15,8 @@ A studio runs on its owner's hosting account. Ask the owner, in one plain questi
 
 - **Spending money.** Nothing here should cost anything. If a command stops on a plan, a payment or a limit, stop and tell the owner what it said.
 - **Creating or deleting anything on the account:** `studio create`, `studio deploy` (it replaces the site and deletes every older deployment), `client add` (it puts a new address on the site), `client archive` (it deletes the client's people, projects, comments and files for good).
-- **DNS:** a record `client add` adds or prints, or one `client archive` removes.
+- **DNS:** a record `client add` adds or prints, or one `client archive` removes, and the mail domain's records `studio email` adds or prints.
+- **Turning email sign-in on or off** (`studio email`): it sets or removes two secrets on the site and deploys it.
 - **Skipping a pre-flight step** with `--skip`.
 
 `project link`, `share`, `people` and `comments` act only inside the studio's own store, for the linked project and its client, and `people --studio` for the studio's own people. Run them when the user asks.
@@ -151,6 +152,26 @@ A signed-in device stays signed in until the person's access ends: 3 months, 6 m
 - One person: `pnpm people access <id> --access 3m|6m|open`, counted from today, or `--access` on `pnpm people add`.
 - When someone's access ends, their links stop working at once and every device signs out within five minutes. A changed length reaches their signed-in devices within five minutes too. Change their access to let them back in, then send a new link.
 
+## Email sign-in
+
+Off until the owner turns it on; links work either way. With it on, a person with an email (`pnpm people add --email`, or `pnpm people email <id> --email <address>`) signs in alone with a code mailed to them, and `people add` mails a new person their link. The People tab's prompt to copy sends the owner here.
+
+First, the studio folder must be on 0.14.0 or newer: `studio email` refuses an older one and changes nothing. Move it up as in New studio (`pnpm add @milesroxas/design-hub@<version>` in the folder, or `pnpm studio deploy --studio <studio> --package <tgz>`), with the owner's word, then turn email on.
+
+Ask the owner for: who mail is from, a name and an address at the apex or below it (default `signin@mail.<apex>`); a file holding a full-access API key of their Resend account (the free plan is enough; it may be one another of their sites sends from); and an address for the test mail. The key comes from resend.com, **API Keys**, **Create API key**, **Full access**, pasted into a plain text file. Never take the key itself in chat. The first run copies it into the folder's `.env` as `RESEND_FULL_KEY`, so the owner may delete the file after it. Then, with their word, in the studio folder or with `--studio`:
+
+```bash
+pnpm studio email --studio <studio> --from "<Name> <signin@mail.<apex>>" \
+  --resend-key-file <file> --test <address>
+```
+
+In order, each step safe to run again: the full key into the folder's `.env` (`RESEND_FULL_KEY`; later runs may drop `--resend-key-file`); the sender's domain at Resend, used as it is when it or a parent is verified, with no DNS change; else the domain made, its records added (Cloudflare) or printed (`records`: Vercel DNS and manual, for the owner to add), and verified; a new send-only key; a test mail; and only then `RESEND_API_KEY` and `MAIL_FROM` on the site and in the folder's `.env`, a deploy, and the earlier send-only key removed. `ok: false` says what to do: add the records it lists, or wait for Resend to verify, then run it again. On Vercel DNS and manual, the first run lists the records and stops at once; the run after they are added waits for Resend, up to two minutes. Nothing is on the site until the test mail is sent. The sender's domain is never a host the studio serves.
+
+- **Off:** with the owner's word, `pnpm studio email --studio <studio> --off`. It takes the two secrets off and deploys; the full key stays in `.env`, so turning it on again needs only `--from` and `--test`.
+- **"Sign-in emails are failing"** on the People tab: the last mail was refused, often the Resend free plan's 100 a day or 3,000 a month, shared by the whole account. Links still work; send them meanwhile. It clears on the next mail sent.
+- A code form needs Safari 14 or newer. The gate pages run no script, so a press shows no busy state.
+- An optional Vercel Firewall rate-limit rule on `/_gate/` paths stops a flood before the store spends a write on it. The gate's own cap works on every plan; the rule is free on Hobby and billed by usage on Pro, so add it only when the owner asks.
+
 ## Internal and client-facing
 
 Every prototype is **Internal** until a Studio person marks it **Client-facing** with the switch beside it on the project's **Prototypes** page. Only then can a Client open it or see it listed. To check, open the project signed in as Studio and turn on **Client view**. A switch flipped under `pnpm dev` changes the dev store only; the studio has its own.
@@ -185,4 +206,4 @@ Only for a project made before studios. It has `proxy.ts`, `api/review.ts` and `
 - The studio site sends `noindex`, `X-Frame-Options: DENY`, `nosniff`, HSTS and a same-origin referrer on every path. The gate pages add a hash CSP, run no script and send no referrer.
 - A link is 32 random bytes, and the store keeps only its hash. Of two requests with the same link, only one signs in.
 - The session cookie carries when the store last said yes. After five minutes the gate asks the store again on the next request, so a revoke, a sign out everywhere or a changed access length reaches every device within five minutes. A store that does not answer gives 503 and signs nobody out.
-- The studio folder's `.env` holds the studio's secrets: the gate's signing secret, the database and the file store. Never send it, never commit it, never copy it into a project.
+- The studio folder's `.env` holds the studio's secrets: the gate's signing secret, the database, the file store and, with email on, the Resend keys. The site holds only a key that can send, from the sender's domain. Never send it, never commit it, never copy it into a project.

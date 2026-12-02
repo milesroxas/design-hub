@@ -3,7 +3,8 @@
 // folder: its host (the adapter studio.json names, in its own team), its DNS
 // adapter, its review store (Upstash or Postgres, as studio.json says) and
 // its file store, each from the folder's own `.env`, how a host is seen to
-// be served by its DNS, and pnpm in the folder. Tests hand the commands
+// be served by its DNS, pnpm in the folder, and the network for Resend's
+// API. Tests hand the commands
 // fakes of the same shape instead. A command reaches the review store only
 // through openReview, and writes or removes files only through openFiles,
 // each of which first checks that the store is this studio's
@@ -47,6 +48,10 @@ export type StudioDeps = {
   pnpm(dir: string, args: string[]): Run | null;
   /** The studio's mailer, by the site's own rule (chooseMailer) on the studio's `.env`: null without its mail key and sender. */
   mailer(studio: Studio): Mailer | null;
+  /** How `studio email` reaches Resend's API; tests hand a Resend from memory. */
+  fetcher: typeof fetch;
+  /** A pause between two looks at something that takes time (a domain's verification); tests skip it. */
+  wait(ms: number): Promise<unknown>;
 };
 
 const pull = (dir: string) => ({
@@ -104,6 +109,8 @@ export function realDeps(): StudioDeps {
       return { status: out.status ?? 1, stdout: out.stdout ?? '', stderr: out.stderr ?? '' };
     },
     mailer: ({ dir }) => chooseMailer(readEnv(dir)),
+    fetcher: (input, init) => fetch(input, init),
+    wait: (ms) => new Promise((r) => setTimeout(r, ms)),
   };
 }
 

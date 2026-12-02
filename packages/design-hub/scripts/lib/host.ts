@@ -19,6 +19,8 @@ export interface Host {
   link(create: boolean): Promise<'created' | 'linked' | 'kept'>;
   /** Sets a production secret that is not there yet, its value on stdin. */
   setSecret(name: string, value: string): Promise<'set' | 'kept'>;
+  /** Takes a production env var off, so a new value can be set in its place (setSecret keeps one there). */
+  removeSecret(name: string): Promise<'removed' | 'absent'>;
   /** Whether Production has an env var of this name; its value is never read. */
   hasEnv(name: string): Promise<boolean>;
   /** Production values of these names, read into memory, never into a file left behind. */

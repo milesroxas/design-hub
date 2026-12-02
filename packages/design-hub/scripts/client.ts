@@ -47,7 +47,7 @@ export const spec = {
       description:
         'add <slug>: the client, its host and its first person’s link (Studio opens it from studio.<apex>). list: every client, with its host, state and project count. archive <slug>: remove it, its people, projects, comments and files, then its DNS record (only one this studio made) and its host on the site; run it again to finish one that stopped part way. An archived slug or host can be added again two minutes later. access [slug]: read or set (--access) the client’s default access length; without a slug, the studio’s.',
     },
-    { name: 'slug', description: 'The client, kebab-case; never studio, www, api or site.' },
+    { name: 'slug', description: 'The client, kebab-case; never studio, www, api, mail or site.' },
   ],
   flags: {
     studio: { type: 'string', description: 'The studio’s slug. Absent, the studio folder this runs in.' },

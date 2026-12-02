@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { SLUG } from '../../core/feature.ts';
-import { hostName } from '../../core/prototype.ts';
+import { hostName, RESERVED_CLIENTS } from '../../core/prototype.ts';
 import type { StoreKind } from '../../server/stores/index.ts';
 import { CliError } from './cli.ts';
 
@@ -213,16 +213,16 @@ export function findStudio(home: string, named: string | undefined, cwd: string)
 /** The studio's own host, where Studio signs in and sees every client: `studio.<apex>`. */
 export const studioHost = (apex: string): string => `studio.${apex}`;
 
-/** The first labels the studio keeps for itself, never a client's host. */
-const KEPT_LABELS = ['studio', 'www', 'api'];
+/** The first labels the studio keeps for itself, never a client's host: the names no client may have, `mail` (the default sender's domain) among them. */
+const KEPT_LABELS: readonly string[] = RESERVED_CLIENTS;
 /** One DNS label: lower-case letters, digits and inner hyphens. */
 const LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /**
  * The host a client is served on: `<slug>.<apex>`, or a codename
  * (`--host atlas` is `atlas.<apex>`). A client's host is exactly one label
- * under the apex, and that label is never studio, www or api, which the
- * studio keeps. So the apex itself, a host not under it, and one two labels
+ * under the apex, and that label is never studio, www, api or mail, which
+ * the studio keeps. So the apex itself, a host not under it, and one two labels
  * down (`a.studio.<apex>`) are refused.
  */
 export function clientHost(slug: string, apex: string, given: string | undefined): string {

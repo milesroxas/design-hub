@@ -79,6 +79,8 @@ export type ApiContext = {
   scope: Scope;
   mailer?: Mailer | null;
   host?: string | null;
+  /** pnpm dev with no DESIGN_HUB_DEV_MAIL: no studio is here to say how mail stands, so access answers mail: null and the People tab says nothing of it. */
+  mailUnknown?: boolean;
 };
 
 /** The scope of an op about prototypes and comments, which needs a project: without one, there is none to find. */
@@ -120,7 +122,7 @@ async function query(op: string, params: URLSearchParams, ctx: ApiContext): Prom
     case 'access': {
       // The default first: it refuses anyone but Studio, so a Client never learns how mail stands.
       const access = await review.defaultAccess(scope, actor);
-      return { access, mail: await mailState(review, ctx.mailer ?? null) };
+      return { access, mail: ctx.mailUnknown ? null : await mailState(review, ctx.mailer ?? null) };
     }
     default:
       return undefined;

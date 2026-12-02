@@ -13,6 +13,10 @@
 //                   own host if it is not yet
 //   studio link     lists a studio folder that already exists on this machine
 //                   and links it to the studio's project on its team
+//   studio email    turns email sign-in on (email.md, "Turning it on"): the
+//                   sender's domain at Resend, its DNS records, a send-only
+//                   key, a test mail, and only then the site's two secrets and
+//                   a deploy; `--off` takes the two secrets off and deploys
 //
 // Every step checks before it acts, so a command stopped part way is safe to
 // run again. Secrets go only to the folder's gitignored .env and the site's
@@ -29,16 +33,21 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import { escapeHtml } from '../core/html.ts';
+import { emailOf } from '../core/review/model.ts';
 import type { Review } from '../core/review/service.ts';
 import { readEnv, removeEnv, writeEnv } from '../server/env.ts';
 import { localStudio } from '../server/local.ts';
+import type { Mail } from '../server/mailer.ts';
+import { resendMailer } from '../server/mailers/resend.ts';
 import { claimDatabase, claimFiles, MarkError } from '../server/mark.ts';
 import { PACKAGE, TEMPLATES } from '../server/paths.ts';
 import type { StoreKind } from '../server/stores/index.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
 import { keepingGitignore } from './lib/deploy.ts';
-import { pointHost, waitServed } from './lib/dns.ts';
+import { type DnsRecord, pointHost, type Recorded, waitServed } from './lib/dns.ts';
 import { deployAlone, type Host } from './lib/host.ts';
+import { type ResendAccount, type ResendDomain, type ResendRecord, resendAccount } from './lib/resend.ts';
 import { openReview, realDeps, type StudioDeps } from './lib/studio-deps.ts';
 import {
   addToList,
@@ -69,7 +78,7 @@ export const spec = {
       name: 'action',
       required: true,
       description:
-        'create: scaffold --dir, install and build it here, set it up on --team, deploy, set up studio.<apex> (its DNS record and domain) and list it. deploy: install and build the studio folder here, so the site installs the package its package.json names, deploy it again, remove every older deployment, and set up studio.<apex> if it is not yet. link: list an existing studio folder (--dir) on this machine and link it to the studio’s project.',
+        'create: scaffold --dir, install and build it here, set it up on --team, deploy, set up studio.<apex> (its DNS record and domain) and list it. deploy: install and build the studio folder here, so the site installs the package its package.json names, deploy it again, remove every older deployment, and set up studio.<apex> if it is not yet. link: list an existing studio folder (--dir) on this machine and link it to the studio’s project. email: turn email sign-in on, in this order, each step safe to run again: the full Resend key into .env; the sender’s domain at Resend (one already verified, or a verified parent, is used as it is, with no DNS change); else the domain made and its records added (Cloudflare by its API; Vercel DNS and manual print them and stop) and verified; a new send-only key for that domain; a test mail to --test; only then RESEND_API_KEY and MAIL_FROM on the site, a deploy, and the earlier send-only key removed. With --off: take the two off the site and deploy; links work as before.',
     },
   ],
   flags: {
@@ -133,11 +142,27 @@ export const spec = {
     },
     studio: {
       type: 'string',
-      description: 'For deploy: the studio’s slug. Absent, the studio folder this runs in.',
+      description: 'For deploy and email: the studio’s slug. Absent, the studio folder this runs in.',
+    },
+    from: {
+      type: 'string',
+      description:
+        'For email: who sign-in mail is from, "<Name> <address>", the address at the apex or below it, such as "North Studio <signin@mail.example.com>". The name is the studio’s in every mail.',
+    },
+    'resend-key-file': {
+      type: 'string',
+      description:
+        'For email: a file holding a full-access Resend API key, copied into the studio’s .env as RESEND_FULL_KEY; never pass a key itself. Absent, the one already in .env.',
+    },
+    test: { type: 'string', description: 'For email: the address the test mail goes to.' },
+    off: {
+      type: 'boolean',
+      description:
+        'For email: turn email sign-in off. Takes RESEND_API_KEY and MAIL_FROM off the site and deploys it.',
     },
   },
   output:
-    'create: { ok, studio, dir, folder, list, package, vercel, env: { GATE_SECRET: set | kept, database: created | connected | kept, files: created | kept, pulled }, mark: claimed | kept (the database marked as this studio’s), filesMark: claimed | kept (the file store, the same), dns, owner, deployment, removed, studioHost: { host, state: ready | waiting, error?, fix?, record? }, link? (the owner’s, on the studio’s host, the run it first answers), next }. deploy: { ok, studio, package, deployment, removed, studioHost, link? }. The deploy is done whatever studioHost says; while it is waiting, its fix says what to do (a record to add, a certificate still coming) and the next deploy finishes it. package is what the folder’s package.json names for @milesroxas/design-hub. link: { ok, studio, dir, list, env, warnings }',
+    'create: { ok, studio, dir, folder, list, package, vercel, env: { GATE_SECRET: set | kept, database: created | connected | kept, files: created | kept, pulled }, mark: claimed | kept (the database marked as this studio’s), filesMark: claimed | kept (the file store, the same), dns, owner, deployment, removed, studioHost: { host, state: ready | waiting, error?, fix?, record? }, link? (the owner’s, on the studio’s host, the run it first answers), next }. deploy: { ok, studio, package, deployment, removed, studioHost, link? }. The deploy is done whatever studioHost says; while it is waiting, its fix says what to do (a record to add, a certificate still coming) and the next deploy finishes it. package is what the folder’s package.json names for @milesroxas/design-hub. link: { ok, studio, dir, list, env, warnings }. email: { ok, studio, from, domain, dns: none (already verified) | added | exists | printed, key (the send-only key’s name at Resend), test: sent, secrets, package, deployment, removed, keysRemoved, next }; while a step waits on a person it stops with ok: false, what to do (records to add, a domain not verified yet) and “run this again”. email --off: { ok, studio, secrets, package, deployment, removed, next }',
 } as const satisfies CommandSpec;
 
 type Flags = Args<typeof spec>['flags'];
@@ -194,6 +219,54 @@ const LOCKFILE = 'pnpm-lock.yaml';
 type Manifest = { dependencies: Record<string, string> };
 const manifestOf = (dir: string): Manifest =>
   JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as Manifest;
+
+/** The first Design Hub whose gate has the email form and the code routes (email.md, slice 3). */
+const EMAIL_SINCE = [0, 14, 0];
+const versionOf = (v: unknown) =>
+  typeof v === 'string'
+    ? (v
+        .match(/^\D*(\d+)\.(\d+)\.(\d+)/)
+        ?.slice(1)
+        .map(Number) ?? null)
+    : null;
+const olderThan = (v: number[], than: number[]) => {
+  const i = v.findIndex((n, k) => n !== than[k]);
+  return i >= 0 && v[i] < than[i];
+};
+
+/**
+ * Refuses a studio folder whose Design Hub has no email sign-in, before
+ * anything is written: a site on it would hold the mail secrets with no code
+ * form, and invites would promise one. It judges the version installed in the
+ * folder and the one its package.json names; a `file:` pack, by the installed
+ * one alone.
+ */
+function emailReady(dir: string, slug: string): void {
+  const spec = manifestOf(dir).dependencies[HUB] ?? '';
+  let installed: unknown;
+  try {
+    installed = (
+      JSON.parse(readFileSync(join(dir, 'node_modules', HUB, 'package.json'), 'utf8')) as {
+        version?: unknown;
+      }
+    ).version;
+  } catch {}
+  const seen = [installed, spec.startsWith('file:') ? undefined : spec]
+    .map(versionOf)
+    .filter((v) => v !== null);
+  const old = seen.find((v) => olderThan(v, EMAIL_SINCE));
+  if (!old && seen.length > 0) return;
+  const since = EMAIL_SINCE.join('.');
+  throw new CliError(
+    old
+      ? `The studio folder has ${HUB} ${old.join('.')}, which has no email sign-in; nothing was changed.`
+      : `The studio folder's ${HUB} version could not be read; nothing was changed.`,
+    {
+      named: spec,
+      fix: `Move the studio folder to ${since} or newer first: pnpm add ${HUB}@<version> in ${dir}, or pnpm studio deploy --studio ${slug} --package <tgz>. Then run this again.`,
+    },
+  );
+}
 
 /** The --package file, checked before anything is written. */
 function packFile(tgz: string | undefined): string | undefined {
@@ -293,10 +366,12 @@ function tokenFrom(file: string | undefined): string | null {
   try {
     token = readFileSync(resolve(file), 'utf8').trim();
   } catch {
-    throw new CliError('--cloudflare-token-file could not be read.', { got: file });
+    throw new CliError('--cloudflare-token-file could not be read.', {
+      fix: 'Pass the path of a file that holds the token, never the token itself.',
+    });
   }
   if (!/^[\w-]{20,200}$/.test(token))
-    throw new CliError('--cloudflare-token-file does not hold one API token on one line.', { got: file });
+    throw new CliError('--cloudflare-token-file does not hold one API token on one line.');
   return token;
 }
 
@@ -565,15 +640,299 @@ async function link(flags: Flags, deps: StudioDeps) {
   return { studio: config.slug, dir, list, env: { pulled }, warnings };
 }
 
+/** The names the site reads its mail by (chooseMailer), and the full key's, which stays in the folder. */
+const MAIL_NAMES = ['RESEND_API_KEY', 'MAIL_FROM'] as const;
+const FULL_KEY = 'RESEND_FULL_KEY';
+/** A Resend API key as a file holds it: `re_`, then letters, digits, `_` and `-`. */
+const RESEND_KEY = /^re_[\w-]{8,200}$/;
+/** Resend verified a new domain in about a minute (email-findings.md, b): looked at for up to two. */
+const VERIFY_TRIES = 12;
+const VERIFY_GAP_MS = 10_000;
+
+type Sender = { name: string; address: string; domain: string; from: string };
+
+/** The sender `--from` names, its address at the apex or below it. */
+function senderFrom(given: string | undefined, apex: string): Sender {
+  const raw = need(given, 'from', 'email');
+  const parts = raw.match(/^\s*"?([^"<>\\\r\n]*?)"?\s*<([^<>]+)>\s*$/);
+  const name = parts?.[1].trim() ?? '';
+  const address = emailOf(parts?.[2]);
+  if (!name || !address)
+    throw new CliError(
+      '--from takes a name and an address, such as "North Studio <signin@mail.example.com>".',
+      {
+        got: raw,
+      },
+    );
+  const domain = address.slice(address.indexOf('@') + 1);
+  if (domain !== apex && !domain.endsWith(`.${apex}`))
+    throw new CliError(`The sender’s address must be at ${apex} or below it.`, {
+      got: address,
+      fix: `Use an address such as signin@mail.${apex}.`,
+    });
+  // A name with a comma, a period or another special goes in quotes, or Resend reads it as more than one sender.
+  const shown = /[()<>[\]:;@,."]/.test(name) ? `"${name}"` : name;
+  return { name, address, domain, from: `${shown} <${address}>` };
+}
+
+/**
+ * Step 1: the full key, from the file into the folder's .env, or the one
+ * already there. Read from a file, so it never shows in a process list or a
+ * shell's history; no error repeats it.
+ */
+function fullKey(dir: string, file: string | undefined): string {
+  if (!file) {
+    const kept = readEnv(dir)[FULL_KEY];
+    if (kept) return kept;
+    throw new CliError(`No ${FULL_KEY} in the studio's .env.`, {
+      fix: 'Run this again with --resend-key-file <a file holding a full-access Resend API key>.',
+    });
+  }
+  let key: string;
+  try {
+    key = readFileSync(resolve(file), 'utf8').trim();
+  } catch {
+    throw new CliError('--resend-key-file could not be read.', {
+      fix: 'Pass the path of a file that holds the key, never the key itself.',
+    });
+  }
+  if (!RESEND_KEY.test(key))
+    throw new CliError('--resend-key-file does not hold one Resend API key on one line.');
+  writeEnv(dir, { [FULL_KEY]: key });
+  return key;
+}
+
+/**
+ * The sender's domain, and each of its parents under the apex, is no host
+ * the studio serves: not `studio.<apex>`, and no client's, even one named
+ * `mail` before that name was kept.
+ */
+async function notServed(deps: StudioDeps, studio: Studio, domain: string): Promise<void> {
+  const review = await openReview(deps, studio);
+  const { apex } = studio.config;
+  for (let name = domain; name.endsWith(`.${apex}`); name = name.slice(name.indexOf('.') + 1))
+    if (await review.siteOfHost(name))
+      throw new CliError(`${name} is a host this studio serves, so mail cannot be sent from it.`, {
+        fix: `Send from another domain under the apex, such as signin@mail.${apex}, if no client is there.`,
+      });
+}
+
+/** The account's domain for the sender: a verified one that is the sender's domain or a parent of it, the nearest; else the sender's own, as it stands. */
+function domainFor(domains: ResendDomain[], domain: string): ResendDomain | null {
+  const covers = (d: ResendDomain) => domain === d.name || domain.endsWith(`.${d.name}`);
+  const verified = domains
+    .filter((d) => d.status === 'verified' && covers(d))
+    .sort((a, b) => b.name.length - a.name.length);
+  return verified[0] ?? domains.find((d) => d.name === domain) ?? null;
+}
+
+/** Resend's records as the DNS port takes them, each name in full: Resend names them relative to the apex (email-findings.md, a). */
+function wantedOf(records: ResendRecord[], apex: string): DnsRecord[] {
+  return records.map((r) => {
+    const type = r.type.toUpperCase();
+    if (type !== 'TXT' && type !== 'MX' && type !== 'CNAME')
+      throw new CliError(`Resend asks for a ${r.type} record, which this command cannot add.`, {
+        fix: 'Add the domain’s records at the DNS provider from its page at resend.com/domains, then run this again.',
+      });
+    const relative = r.name.toLowerCase().replace(/\.$/, '');
+    const name = relative === apex || relative.endsWith(`.${apex}`) ? relative : `${relative}.${apex}`;
+    return { type, name, value: r.value, ...(type === 'MX' ? { priority: Number(r.priority ?? 10) } : {}) };
+  });
+}
+
+/** Step 4: Resend asked to verify, then looked at until it says verified, for up to two minutes. */
+async function verifiedDomain(deps: StudioDeps, account: ResendAccount, id: string): Promise<ResendDomain> {
+  await account.verify(id);
+  let domain = await account.domain(id);
+  for (let i = 1; i < VERIFY_TRIES && domain.status !== 'verified'; i++) {
+    await deps.wait(VERIFY_GAP_MS);
+    domain = await account.domain(id);
+  }
+  return domain;
+}
+
+/**
+ * Steps 2 to 4: the domain the sender sends from. One the account has
+ * verified, or a verified parent, is used as it is: no DNS record is read or
+ * written. Else the sender's domain is made at Resend (once: a second make is
+ * refused, so the list is read first), its records go through the DNS port,
+ * and Resend verifies it, or the command stops to be run again.
+ */
+async function mailDomain(
+  deps: StudioDeps,
+  studio: Studio,
+  account: ResendAccount,
+  wanted: string,
+): Promise<{ domain: ResendDomain; dns: Recorded | 'none' }> {
+  const found = domainFor(await account.domains(), wanted);
+  if (found?.status === 'verified') return { domain: found, dns: 'none' };
+  const made = found ?? (await account.createDomain(wanted));
+  const records = made.records ?? (await account.domain(made.id)).records ?? [];
+  const dns = deps.dns(studio, deps.host(studio.dir, studio.config));
+  const recorded = await dns.records(wantedOf(records, studio.config.apex));
+  // Records only printed, for a domain this run made, cannot be there yet: show them now, wait for nothing.
+  if (typeof recorded === 'object' && !found)
+    throw new CliError(
+      'Add the records listed at the DNS provider, then run this again; nothing was set on the site.',
+      { records: recorded.records, fix: 'Add each record at the DNS provider, then run this again.' },
+    );
+  const domain = await verifiedDomain(deps, account, made.id);
+  if (domain.status !== 'verified')
+    throw new CliError(`Resend has not verified ${made.name} yet; nothing was set on the site.`, {
+      status: domain.status,
+      ...(typeof recorded === 'object'
+        ? { records: recorded.records, fix: 'Add each record at the DNS provider, then run this again.' }
+        : { fix: 'New records can take some minutes to be served: run this again.' }),
+    });
+  return { domain, dns: recorded };
+}
+
+/** The send-only key's name at Resend: the studio's slug and id, so an earlier run's is found by it and no other studio's is. */
+const keyName = (config: StudioConfig) => `design-hub-${config.slug}-${String(config.id).slice(0, 8)}`;
+
+/** Step 6's mail: it names the studio and the sender, so the inbox shows what sign-in mail will look like. */
+function testMail(sender: Sender, to: string, key: string): Mail {
+  const subject = `Email sign-in is ready for ${sender.name}`;
+  const line = `Sign-in codes and invites for ${sender.name} will come from ${sender.address}.`;
+  const text = `${subject}.\n\n${line}\n\nNothing to do: this mail only proves that mail is sent.\n`;
+  const html = `<!doctype html><html lang="en"><body><p>${escapeHtml(line)}</p><p>Nothing to do: this mail only proves that mail is sent.</p></body></html>`;
+  return { to, subject, text, html, key: `test-${key}` };
+}
+
+/** A fetch that keeps the status and message of what it last heard back, and nothing else (no header, no key). */
+function heard(fetcher: typeof fetch, said: { status?: number; message?: string }): typeof fetch {
+  return async (input, init) => {
+    const res = await fetcher(input, init);
+    const body = (await res
+      .clone()
+      .json()
+      .catch(() => null)) as { message?: unknown } | null;
+    said.status = res.status;
+    said.message = typeof body?.message === 'string' ? body.message.slice(0, 300) : undefined;
+    return res;
+  };
+}
+
+/** Puts a secret on the site in place of the one there, which setSecret alone keeps. */
+async function replaceSecret(host: Host, name: string, value: string): Promise<void> {
+  await host.removeSecret(name);
+  await host.setSecret(name, value);
+}
+
+async function emailOn(flags: Flags, deps: StudioDeps, keys: string[]) {
+  const studio = findStudio(deps.home, flags.studio, deps.cwd);
+  const { dir, config } = studio;
+  emailReady(dir, config.slug);
+  const sender = senderFrom(flags.from, config.apex);
+  const to = emailOf(need(flags.test, 'test', 'email'));
+  if (!to) throw new CliError('--test takes an email address.', { got: flags.test });
+  // 1. The full key, into .env.
+  const full = fullKey(dir, flags['resend-key-file']);
+  keys.push(full);
+  await notServed(deps, studio, sender.domain);
+  const account = resendAccount({ key: full, fetcher: deps.fetcher });
+  // 2 to 4. The domain, verified.
+  const { domain, dns } = await mailDomain(deps, studio, account, sender.domain);
+  // 5. A new send-only key for it. An earlier run's goes only once the site holds this one.
+  const name = keyName(config);
+  const key = await account.createKey(name, domain.id);
+  keys.push(key.token);
+  // 6. The test mail, by the site's own adapter, with the key the site will hold.
+  const said: { status?: number; message?: string } = {};
+  const test = await resendMailer({
+    key: key.token,
+    from: sender.from,
+    fetcher: heard(deps.fetcher, said),
+  }).send(testMail(sender, to, key.id));
+  if (test !== 'sent')
+    throw new CliError(
+      test === 'down'
+        ? 'Resend did not answer the test mail; nothing was set on the site.'
+        : `Resend refused the test mail; nothing was set on the site. Resend said (${said.status ?? 'no status'}): ${said.message ?? 'no message'}`,
+      {
+        to,
+        ...(said.status === undefined ? {} : { status: said.status }),
+        fix: 'Check the --test address and that Resend sends from the sender’s domain, then run this again.',
+      },
+    );
+  // 7. Only now: the folder's .env, the site's two secrets, a deploy, and then the earlier keys removed.
+  writeEnv(dir, { RESEND_API_KEY: key.token, MAIL_FROM: sender.from });
+  const pkg = installAndBuild(dir, deps);
+  const host = deps.host(dir, config);
+  await replaceSecret(host, 'RESEND_API_KEY', key.token);
+  await replaceSecret(host, 'MAIL_FROM', sender.from);
+  const deployed = await deployAlone(host);
+  const older = (await account.keys()).filter((k) => k.name === name && k.id !== key.id);
+  for (const k of older) await account.deleteKey(k.id);
+  return {
+    studio: config.slug,
+    from: sender.from,
+    domain: domain.name,
+    dns: typeof dns === 'object' ? 'printed' : dns,
+    key: name,
+    test,
+    secrets: [...MAIL_NAMES],
+    package: pkg,
+    ...deployed,
+    keysRemoved: older.length,
+    next: `Email sign-in is on: a person with an email signs in alone with a code. A test mail went to ${to}.`,
+  };
+}
+
+async function emailOff(flags: Flags, deps: StudioDeps) {
+  if (flags.from || flags.test || flags['resend-key-file'])
+    throw new CliError('--off takes no --from, --test or --resend-key-file.');
+  const { dir, config } = findStudio(deps.home, flags.studio, deps.cwd);
+  const pkg = installAndBuild(dir, deps);
+  const host = deps.host(dir, config);
+  const secrets: Record<string, string> = {};
+  for (const name of MAIL_NAMES) secrets[name] = await host.removeSecret(name);
+  const deployed = await deployAlone(host);
+  // The folder too, so `people add` mails no more; the full key stays, for turning it on again.
+  removeEnv(dir, MAIL_NAMES);
+  return {
+    studio: config.slug,
+    secrets,
+    package: pkg,
+    ...deployed,
+    next: `Email sign-in is off; links work as before. ${FULL_KEY} stays in the studio's .env, so turning it on again needs only --from and --test.`,
+  };
+}
+
+/** An error with every key this run knows put out of it, whatever made it. */
+function withoutKeys(error: unknown, keys: string[]): CliError {
+  const scrub = (text: string) => keys.reduce((t, k) => t.split(k).join('<key>'), text);
+  const problems = (error as { problems?: unknown })?.problems;
+  const detail =
+    error instanceof CliError || error instanceof MarkError
+      ? error.detail
+      : Array.isArray(problems)
+        ? { problems }
+        : {};
+  const message = error instanceof Error ? error.message : String(error);
+  return new CliError(scrub(message), JSON.parse(scrub(JSON.stringify(detail))));
+}
+
+/** Email on or off. No key is ever in what it prints, an error's words and detail included. */
+async function email(flags: Flags, deps: StudioDeps) {
+  const keys: string[] = [];
+  try {
+    return await (flags.off ? emailOff(flags, deps) : emailOn(flags, deps, keys));
+  } catch (error) {
+    throw withoutKeys(error, keys.filter(Boolean));
+  }
+}
+
 const ACTIONS: Record<string, (flags: Flags, deps: StudioDeps) => Promise<Record<string, unknown>>> = {
   create,
   deploy,
   link,
+  email,
 };
 
 export async function run({ positionals: [action], flags }: Args<typeof spec>, deps: StudioDeps) {
   const act = Object.hasOwn(ACTIONS, action) ? ACTIONS[action] : undefined;
-  if (!act) throw new CliError(`Unknown action ${action}.`, { fix: 'create, deploy or link' });
+  if (!act) throw new CliError(`Unknown action ${action}.`, { fix: 'create, deploy, link or email' });
   return act(flags, deps);
 }
 

@@ -102,6 +102,8 @@ test('a client’s host is exactly one label under the apex, never studio, www o
     'studio.example.com',
     'www.example.com',
     'api.example.com',
+    'mail',
+    'mail.example.com',
     'a.studio.example.com',
     'a.www.example.com',
     'a.api.example.com',

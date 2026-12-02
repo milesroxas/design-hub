@@ -263,7 +263,7 @@ export function createReviewStore(prototype: string, client?: string) {
       attempt(async () => {
         const [{ people }, { access, mail }] = await Promise.all([
           call<{ people: Me[] }>('people', undefined, at),
-          call<{ access: Access; mail: MailState }>('access', undefined, at),
+          call<{ access: Access; mail: MailState | null }>('access', undefined, at),
         ]);
         set({ people, access, mail });
       }),

@@ -975,6 +975,71 @@ function PeopleGroup({
   );
 }
 
+/** What Studio pastes to Claude to turn email sign-in on (the miles-deploy skill runs `design-hub studio email`). */
+const MAIL_PROMPT =
+  'Turn on email sign-in for my Design Hub studio, so people with an email can sign in with a code. Use the miles-deploy skill. Ask me first for the sender’s name and address, a file holding a full-access Resend API key, and an address for the test mail.';
+
+/**
+ * Email off, for Studio: that people sign in by link only, and a prompt to
+ * copy for Claude that sets email up. Where the clipboard is out of reach,
+ * the prompt shows in a field, selected, to copy by hand.
+ */
+function MailOff() {
+  const [copied, setCopied] = useState<'no' | 'yes' | 'by hand'>('no');
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (copied === 'by hand') field.current?.select();
+  }, [copied]);
+  const copy = () =>
+    navigator.clipboard.writeText(MAIL_PROMPT).then(
+      () => setCopied('yes'),
+      () => setCopied('by hand'),
+    );
+  return (
+    <div className="rv-mail" aria-live="polite">
+      <p className="rv-muted">Email sign-in is off, so people sign in by link only.</p>
+      {copied === 'by hand' ? (
+        <input
+          ref={field}
+          className="input rv-mail-prompt"
+          readOnly
+          value={MAIL_PROMPT}
+          aria-label="Prompt for Claude"
+          onFocus={(e) => e.currentTarget.select()}
+        />
+      ) : (
+        <Button
+          kind="tertiary"
+          size={null}
+          className="rv-act rv-mail-copy"
+          label={copied === 'yes' ? 'Copied. Paste it to Claude.' : 'Copy a prompt to turn it on'}
+          onClick={copy}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * How people sign in, for Studio only (E14): with email off, by link, and
+ * the prompt that turns it on; with email on, that a person with an address
+ * signs in alone; and, while the last sign-in email failed, that too.
+ */
+function MailLines({ mail }: { mail: MailState | null }) {
+  if (mail === null) return null;
+  if (mail === 'off') return <MailOff />;
+  return (
+    <div className="rv-mail">
+      <p className="rv-muted">People with an email can sign in with a code.</p>
+      {mail === 'failing' ? (
+        <p className="rv-mail-failing" role="status">
+          Sign-in emails are failing. Links still work.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * `only` fixes the kind the form adds, for a list that holds one kind (the
  * studio hub's sections); `menuClassName` is the class of every select's
@@ -1003,11 +1068,7 @@ export function People({
   return (
     <MenuClass.Provider value={menuClassName}>
       <div className="rv-body">
-        {mail === 'failing' ? (
-          <p className="rv-mail-failing" role="status">
-            Sign-in emails are failing. Links still work.
-          </p>
-        ) : null}
+        <MailLines mail={mail} />
         {people === null ? (
           <p className="rv-muted">Loading people…</p>
         ) : people.length === 0 ? (

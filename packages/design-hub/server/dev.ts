@@ -6,7 +6,7 @@
 // needs no account.
 import type { ServerResponse } from 'node:http';
 import type { Connect, Plugin } from 'vite';
-import { createReview } from '../core/review/service.ts';
+import { createReview, type Review } from '../core/review/service.ts';
 import { keyOf } from '../core/review/store.ts';
 import { jevTriager } from '../core/review/triage.ts';
 import { API_PATH, handleReview } from './api.ts';
@@ -14,6 +14,8 @@ import { checks } from './checks.ts';
 import { readEnv } from './env.ts';
 import { fileKV } from './file-kv.ts';
 import { LOCAL_SCOPE, LOCAL_STORE, localStudio } from './local.ts';
+import type { Mailer } from './mailer.ts';
+import { fakeMailer } from './mailers/fake.ts';
 import { ROOT } from './paths.ts';
 
 // Connect strips the mount path from req.url; originalUrl keeps the query the handler reads.
@@ -38,6 +40,25 @@ async function send(res: ServerResponse, response: Response): Promise<void> {
   res.end(Buffer.from(await response.arrayBuffer()));
 }
 
+/**
+ * A mailer that keeps mail in memory, for seeing the People tab's mail lines
+ * in dev: `DESIGN_HUB_DEV_MAIL=on` sends, `failing` refuses, each recorded
+ * once at start so the tab opens in that state, and `off` has none. Unset,
+ * there is none and the tab shows no sign-in line: dev cannot know how the
+ * project's studio sends mail. Nothing leaves the machine.
+ */
+function devMailer(review: Review): Mailer | null {
+  const mode = process.env.DESIGN_HUB_DEV_MAIL;
+  if (mode !== 'on' && mode !== 'failing') return null;
+  const mailer = fakeMailer('Dev Studio');
+  mailer.answer = mode === 'on' ? 'sent' : 'refused';
+  void review.recordMail(mailer.answer);
+  return mailer;
+}
+
+/** Unset, dev says nothing of sign-in mail; `off`, `on` and `failing` show each state. */
+const mailUnknown = () => !['off', 'on', 'failing'].includes(process.env.DESIGN_HUB_DEV_MAIL ?? '');
+
 export function devReview(): Plugin {
   return {
     name: 'dev-review',
@@ -49,11 +70,14 @@ export function devReview(): Plugin {
         triage: jevTriager(readEnv(ROOT).TYPESAFE_API_KEY ?? '', checks),
       });
       const actor = localStudio();
+      const mailer = devMailer(review);
       // The local Studio person is in the people list like anyone else, so the people panel shows them.
       void kv.hset(keyOf('studio', 'people'), actor.id, JSON.stringify(actor));
       server.middlewares.use(API_PATH, (req, res, nextMiddleware) => {
         toRequest(req)
-          .then((request) => handleReview(request, { review, actor, scope: LOCAL_SCOPE }))
+          .then((request) =>
+            handleReview(request, { review, actor, scope: LOCAL_SCOPE, mailer, mailUnknown: mailUnknown() }),
+          )
           .then((response) => send(res, response))
           .catch(nextMiddleware);
       });

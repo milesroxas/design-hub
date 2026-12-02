@@ -782,6 +782,14 @@ test('a Studio person added on a client’s host gets no invite: their email sig
   assert.equal(mailer.sent.length, 0);
 });
 
+test('where how mail stands is not known (pnpm dev with no mail set), access answers mail: null, so no sign-in line shows', async () => {
+  const res = await handleReview(get('access'), { review, actor: studio, scope: S, mailUnknown: true });
+  assert.deepEqual(await res.json(), { access: '3m', mail: null });
+  const mailer = fakeMailer();
+  const known = await handleReview(get('access'), { review, actor: studio, scope: S, mailer });
+  assert.equal(((await known.json()) as { mail: unknown }).mail, 'on');
+});
+
 test('a refused or unreached invite still answers the link, is recorded as a failed code is, and access says failing until a mail goes', async () => {
   const mailer = fakeMailer();
   const add = onAcme(mailer);

@@ -678,3 +678,21 @@ test('the host proof is waited for behind the port, never slept in a test, and o
     assert.equal(await never.reaches('acme.example.com', proof), false, `${status} ${body}`);
   }
 });
+
+test('removeSecret takes a Production env var off through the studio’s link, and calls nothing for one not there', async () => {
+  const { seen, run } = cli(account('RESEND_API_KEY  Encrypted\n'));
+  const host = vercelHost({ dir: linkedFolder(), team: 't', project: 'studio', run });
+  assert.equal(await host.removeSecret('RESEND_API_KEY'), 'removed');
+  assert.equal(await host.removeSecret('MAIL_FROM'), 'absent');
+  const removes = seen
+    .filter(({ args }) => args[0] === 'env' && args[1] === 'rm')
+    .map(({ args }) => args.join(' '));
+  assert.deepEqual(removes, ['env rm RESEND_API_KEY production --yes --scope t']);
+  const unlinked = cli(account('RESEND_API_KEY  Encrypted\n'));
+  const elsewhere = vercelHost({ dir: folder(), team: 't', project: 'studio', run: unlinked.run });
+  await assert.rejects(elsewhere.removeSecret('RESEND_API_KEY'), /not linked to project studio/);
+  assert.equal(
+    unlinked.seen.some(({ args }) => args[0] === 'env'),
+    false,
+  );
+});

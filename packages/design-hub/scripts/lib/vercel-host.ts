@@ -310,6 +310,11 @@ export function vercelHost({
       await linkedMust(['env', 'add', name, 'production', '--sensitive', '--yes'], value);
       return 'set';
     },
+    async removeSecret(name) {
+      if (!(await names()).has(name)) return 'absent';
+      await linkedMust(['env', 'rm', name, 'production', '--yes']);
+      return 'removed';
+    },
     async pullEnv(wanted) {
       const tmp = mkdtempSync(join(tmpdir(), 'studio-env-'));
       try {
