@@ -19,7 +19,7 @@
 body { background: var(--bg-primary); }
 
 .hub { width: min(744px, 100% - 8px); margin: 0 auto; padding: 96px 0 128px; display: flex; flex-direction: column; }
-.hub-head, .hub-empty, .hub-foot { padding-inline: 12px; }
+.hub-head, .hub-empty { padding-inline: 12px; }
 
 .hub-head { display: flex; flex-direction: column; gap: 8px; margin-bottom: 40px; }
 .hub-head h1 { font-size: 18px; line-height: 28px; font-weight: 600; text-wrap: balance; }
@@ -45,7 +45,6 @@ body { background: var(--bg-primary); }
 /* The 32px button reaches 44px to the touch; nothing sits within 6px of it. */
 .hub-empty .btn::before { content: ''; position: absolute; inset: -6px 0; }
 
-.hub-foot { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--border-secondary); color: var(--text-tertiary); }
 
 :root[data-motion="reduce"] .hub-row:not(.is-static):active { transform: none; }
 :root[data-motion="reduce"] .hub-row:hover .hub-arrow { translate: none; }

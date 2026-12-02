@@ -16,16 +16,12 @@ export function ClientHub() {
     <Sidebar
       label="Search projects"
       search={loaded.status === 'ready' ? { query, setQuery } : undefined}
+      who={loaded.status === 'ready' ? loaded.me : null}
       views={[{ key: 'projects', label: 'Projects', href: '#/', icon: 'grid-01', current: true }]}
     />
   );
   return (
-    <HubPage
-      sidebar={sidebar}
-      title="Projects"
-      voice="What the studio has shared here, each in its own hub."
-      me={loaded.status === 'ready' ? loaded.me : null}
-    >
+    <HubPage sidebar={sidebar} title="Projects" voice="What the studio has shared here, each in its own hub.">
       <Body loaded={loaded} query={query} />
     </HubPage>
   );

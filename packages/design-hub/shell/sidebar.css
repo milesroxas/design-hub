@@ -52,6 +52,10 @@
 .index-rail-link[aria-current="page"] svg { color: var(--fg-secondary); }
 @media (hover: hover) and (pointer: fine) { .index-rail-link:not([aria-current="page"], :disabled):hover { background: var(--bg-primary_hover); color: var(--text-primary); } }
 .index-rail-link:not([aria-current="page"], :disabled):active { background: var(--bg-active); }
+/* Who is signed in, at the foot of the sidebar under a hairline: the name, then the team a step quieter. */
+.index-rail-who { margin-top: auto; display: flex; flex-direction: column; gap: 2px; padding: 16px 8px 0; border-top: 1px solid var(--border-secondary); font-size: 13px; line-height: 18px; }
+.index-rail-who-name { font-weight: 500; color: var(--text-secondary); overflow-wrap: anywhere; }
+.index-rail-who-team { color: var(--text-tertiary); overflow-wrap: anywhere; }
 @media (max-width: 1023px) {
   .index-frame { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .index-frame > main { width: min(744px, 100% - 8px); padding-top: 40px; }
@@ -61,5 +65,8 @@
   .index-rail-nav .index-rail-link { width: auto; }
   .index-rail-sub { display: none; }
   .index-search { flex: 1 1 100%; order: 1; }
+  /* In the top bar, one quiet line after the views: "Miles Roxas · Local". */
+  .index-rail-who { order: 0; margin: 0 0 0 auto; flex-direction: row; gap: 6px; padding: 0 8px; border: 0; }
+  .index-rail-who-team::before { content: "·" / ""; margin-right: 6px; color: var(--text-quaternary); }
 }
 :root[data-motion="reduce"] :is(.index-rail-link, .index-search input, .index-search-clear) { transition: none; }

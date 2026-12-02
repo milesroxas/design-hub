@@ -63,6 +63,7 @@ export function StudioHub() {
     <Sidebar
       label="Search clients and projects"
       search={loaded.status === 'ready' ? { query, setQuery, onType } : undefined}
+      who={loaded.status === 'ready' ? loaded.me : null}
       views={(Object.keys(VIEWS) as View[]).map((v) => ({
         key: v,
         label: VIEWS[v].title,
@@ -80,12 +81,7 @@ export function StudioHub() {
     />
   );
   return (
-    <HubPage
-      sidebar={sidebar}
-      title={VIEWS[view].title}
-      voice={VIEWS[view].voice}
-      me={loaded.status === 'ready' ? loaded.me : null}
-    >
+    <HubPage sidebar={sidebar} title={VIEWS[view].title} voice={VIEWS[view].voice}>
       <Body loaded={loaded} view={view} query={query} q={q} />
     </HubPage>
   );

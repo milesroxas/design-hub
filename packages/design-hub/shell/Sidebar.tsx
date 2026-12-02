@@ -1,7 +1,7 @@
 // The sidebar every hub page docks to its left edge: the prototype index
 // (Index.tsx), the studio hub and a client's hub (studio/). Under it, the way
 // back; then Search; then the page's views, each with its jumps nested under
-// it. The page says what is searched, what each view holds and where a jump
+// it; at its foot, who is signed in. The page says what is searched, what each view holds and where a jump
 // lands; the sidebar only draws them. Its look is sidebar.css.
 import { Icon, type IconName } from '@kit/Icon';
 import { type RefObject, useEffect, useRef } from 'react';
@@ -36,6 +36,7 @@ export function Sidebar({
   views,
   jumpsLabel,
   onJump,
+  who,
 }: {
   back?: { href: string; label: string };
   /** What Search searches, for a screen reader: "Search clients and projects". */
@@ -44,6 +45,8 @@ export function Sidebar({
   views: SidebarView[];
   jumpsLabel?: string;
   onJump?: (key: string) => void;
+  /** Who is signed in, at the sidebar's foot, once known. */
+  who?: { name: string; team: string } | null;
 }) {
   const input = useRef<HTMLInputElement>(null);
   return (
@@ -86,6 +89,13 @@ export function Sidebar({
           </div>
         ))}
       </nav>
+      {who ? (
+        <p className="index-rail-who">
+          <span className="sr-only">Signed in as </span>
+          <span className="index-rail-who-name">{who.name}</span>
+          <span className="index-rail-who-team">{who.team}</span>
+        </p>
+      ) : null}
     </aside>
   );
 }

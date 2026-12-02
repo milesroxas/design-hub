@@ -1,7 +1,7 @@
 // What the client hub and the studio hub share: who is signed in with the
 // one list the page shows, loaded together, and the page around it (the
-// sidebar docked to its left, its head, its body, and who is signed in at the
-// foot).
+// sidebar docked to its left, who is signed in at its foot, the page's head
+// and its body).
 import { type ReactNode, useEffect, useState } from 'react';
 import { call, type Me } from '../review/client';
 
@@ -29,18 +29,16 @@ export function useHubData<T extends object>(op: string): HubLoaded<T> {
   return loaded;
 }
 
-/** The page: the sidebar, its title and voice, its body, and who is signed in once that is known. */
+/** The page: the sidebar (who is signed in sits at its foot), the page's title and voice, and its body. */
 export function HubPage({
   sidebar,
   title,
   voice,
-  me,
   children,
 }: {
   sidebar: ReactNode;
   title: string;
   voice: string;
-  me: Me | null;
   children: ReactNode;
 }) {
   return (
@@ -52,11 +50,6 @@ export function HubPage({
           <p className="hub-voice">{voice}</p>
         </header>
         {children}
-        {me ? (
-          <footer className="hub-foot">
-            Signed in as {me.name}, {me.team}
-          </footer>
-        ) : null}
       </main>
     </div>
   );
