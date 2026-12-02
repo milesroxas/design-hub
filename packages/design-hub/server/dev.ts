@@ -19,7 +19,7 @@ import { fakeMailer } from './mailers/fake.ts';
 import { ROOT } from './paths.ts';
 
 // Connect strips the mount path from req.url; originalUrl keeps the query the handler reads.
-async function toRequest(req: Connect.IncomingMessage): Promise<Request> {
+export async function toRequest(req: Connect.IncomingMessage): Promise<Request> {
   const chunks: Buffer[] = [];
   for await (const chunk of req) chunks.push(chunk as Buffer);
   const headers = new Headers();
@@ -32,7 +32,7 @@ async function toRequest(req: Connect.IncomingMessage): Promise<Request> {
   });
 }
 
-async function send(res: ServerResponse, response: Response): Promise<void> {
+export async function send(res: ServerResponse, response: Response): Promise<void> {
   res.statusCode = response.status;
   response.headers.forEach((value, key) => {
     res.setHeader(key, value);
@@ -47,7 +47,7 @@ async function send(res: ServerResponse, response: Response): Promise<void> {
  * there is none and the tab shows no sign-in line: dev cannot know how the
  * project's studio sends mail. Nothing leaves the machine.
  */
-function devMailer(review: Review): Mailer | null {
+export function devMailer(review: Review): Mailer | null {
   const mode = process.env.DESIGN_HUB_DEV_MAIL;
   if (mode !== 'on' && mode !== 'failing') return null;
   const mailer = fakeMailer('Dev Studio');
@@ -57,7 +57,7 @@ function devMailer(review: Review): Mailer | null {
 }
 
 /** Unset, dev says nothing of sign-in mail; `off`, `on` and `failing` show each state. */
-const mailUnknown = () => !['off', 'on', 'failing'].includes(process.env.DESIGN_HUB_DEV_MAIL ?? '');
+export const mailUnknown = () => !['off', 'on', 'failing'].includes(process.env.DESIGN_HUB_DEV_MAIL ?? '');
 
 export function devReview(): Plugin {
   return {

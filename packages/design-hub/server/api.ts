@@ -417,6 +417,16 @@ const studioOps = (review: Review, actor: Person, host: string, mailer: Mailer |
   };
 };
 
+/**
+ * The studio's own host's review API for one Studio person already known:
+ * `design-hub dev` serves the studio hub's page on it, over a local store,
+ * with no gate in front.
+ */
+export const handleStudioReview = (
+  request: Request,
+  { review, actor, host, mailer }: { review: Review; actor: Person; host: string; mailer: Mailer | null },
+): Promise<Response> => answer(request, studioOps(review, actor, host, mailer));
+
 /** The person a request's signed cookie names, while they may still sign in, where `at` is: a client's scope, or the studio's host. */
 export async function actorFrom(
   request: Request,

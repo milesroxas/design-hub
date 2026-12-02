@@ -54,7 +54,8 @@ function Body({ loaded, query }: { loaded: Loaded; query: string }) {
     <ul className="hub-list">
       {shown.map((p) => (
         <li key={p.slug}>
-          <a className="hub-row" href={`/${p.slug}/`}>
+          {/* Relative: the hub is at the host's root, so this is /<project>/ there, and under dev's /_clients/<client>/ too. */}
+          <a className="hub-row" href={`${p.slug}/`}>
             <span className="hub-name">{p.name}</span>
             <Icon name="arrow-right" size={16} className="hub-arrow" />
           </a>

@@ -12,6 +12,7 @@ import react from '@vitejs/plugin-react';
 import { build, type InlineConfig, type Plugin, type PluginOption, searchForWorkspaceRoot } from 'vite';
 import { isProjectSlug, STUDIO_DIR, STUDIO_PAGE } from '../core/prototype.ts';
 import { devReview } from '../server/dev.ts';
+import { devStudio } from '../server/dev-studio.ts';
 import { devPort, readEnv } from '../server/env.ts';
 import { GATE_FONT, gatePreview } from '../server/gate.ts';
 import { PACKAGE, PACKAGE_KIT, SHELL } from '../server/paths.ts';
@@ -81,6 +82,8 @@ export function designHub({ root }: HubOptions): PluginOption[] {
     kitResolver(join(root, 'kit'), PACKAGE_KIT),
     lapse(root),
     markdownDocs(),
+    // Before devReview: a request from a studio page is the dev studio's, every other the project's.
+    devStudio(),
     devReview(),
     gateFont(),
   ];
