@@ -1,6 +1,6 @@
 # Email sign-in: a way back in without asking the studio
 
-Status: slices 1, 2, 3a and 3b done, of four slices with the third in three parts. Replaces slice 7 of `collaboration.md` and changes its D7 to D9.
+Status: slices 1, 2, 3a, 3b and 3c done, of four slices with the third in three parts. Replaces slice 7 of `collaboration.md` and changes its D7 to D9.
 
 Read before building: `AGENTS.md` (root and `packages/design-hub/`). The orchestrator also reads `studios.md` sections 6 and 7. A builder or reviewer reads `studios.md` sections 2 and 4, and in `collaboration.md` section 10, which records how a link and a session work today. This plan adds to those; it does not repeat them.
 
@@ -219,6 +219,13 @@ For slice 3c:
 For slice 4:
 - `people add` mails only when the studio folder's `.env` holds `RESEND_API_KEY` (the send-only key) and `MAIL_FROM`, the names the site reads; `RESEND_FULL_KEY` alone does not. `studio email` writes both there too.
 - The People tab's lines (E14) go beside the failing line, which `People.tsx` already shows in the panel and the studio hub.
+
+Shipped: slice 3c, in one part, committed and not published. The design is Miles's own (`a23a401`), read by one reviewer with no findings: every status, header, cookie, redirect and form is as before it, each page holds one style block whose hash is in the CSP and no script, and the line over the title comes only from `MAIL_FROM` or the site's name on every host. One note went to the one fix pass, with a test that failed first: the link's page said "Next time, sign in with your email." to anyone when the studio had a mailer, so it now says so only to a person whose address gets a code on that host (a Client with an email on their client's host, a Studio person with one on the studio's), and everyone else reads "For another device, ask the studio for a new link." The preview gained `?page=link-no-email`. No UI reviewer ran, since the look is Miles's. The real run was `pnpm dev` and the gate preview, driven in a browser by the orchestrator at 390 wide; nothing was deployed and no mail was sent. Not seen in a browser: the real gate's link page for a person with no email, forced colors, a real touch device, the pages at 320 wide. The rest are the backlog item "Sign-in pages review notes left unfixed".
+
+For slice 4:
+- The link's page still names the person's team, which for a Client is the client's name, to the holder of a live link only.
+- The files function's own signed-out page shows the site's name over the title, not the studio's, since it is given no mailer.
+- "For another device, ask the studio for a new link." wraps to two lines at 320 wide.
 
 Sizes, to be checked at step 0 of each part: 2 about 1,200 changed lines, 3a about 1,600, 3b about 800, 3c about 600, 4 about 2,000. A part over 3,000 is cut again first.
 
