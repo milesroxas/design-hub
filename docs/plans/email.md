@@ -1,6 +1,6 @@
 # Email sign-in: a way back in without asking the studio
 
-Status: all four slices built and on main, with email on for the Suits & Sandals studio. 0.14.0 is packed and waits for its npm publish. Replaces slice 7 of `collaboration.md` and changes its D7 to D9.
+Status: shipped, all four slices, as 0.14.0. Email is on for the Suits & Sandals studio. Replaces slice 7 of `collaboration.md` and changes its D7 to D9.
 
 Read before building: `AGENTS.md` (root and `packages/design-hub/`). The orchestrator also reads `studios.md` sections 6 and 7. A builder or reviewer reads `studios.md` sections 2 and 4, and in `collaboration.md` section 10, which records how a link and a session work today. This plan adds to those; it does not repeat them.
 
@@ -227,16 +227,15 @@ For slice 4:
 - The files function's own signed-out page shows the site's name over the title, not the studio's, since it is given no mailer.
 - "For another device, ask the studio for a new link." wraps to two lines at 320 wide.
 
-Shipped: slice 4, in one part, committed, not yet published: npm's sign-in link ran out unapproved, so 0.14.0 waits for the two `npm publish` lines. One review with one finding (`studio email` said "on" for a studio folder still on 0.13.0, whose site has no code form), fixed with a test that failed first: the command refuses a folder older than 0.14.0 before anything is written. A UI review passed all 17 lines. The rest are the backlog item "Email setup review notes left unfixed".
+Shipped: slice 4, as 0.14.0, in one part, both packages published. One review with one finding (`studio email` said "on" for a studio folder still on 0.13.0, whose site has no code form), fixed with a test that failed first: the command refuses a folder older than 0.14.0 before anything is written. A UI review passed all 17 lines. The rest are the backlog item "Email setup review notes left unfixed".
 Decided in the build: the send-only key is named `design-hub-<slug>-<first 8 of the studio id>`; the full key is read from a file once and from `RESEND_FULL_KEY` after; both secrets are removed and then set, since a set alone keeps the old value; `--off` clears both from the site and the folder's `.env` and keeps the full key; a sender domain, or a parent of it under the apex, that the studio serves as a host is refused, which covers an old client called `mail`; a sender's name that needs quotes gets them; a key typed in place of its file is never echoed.
 On Cloudflare the command waits up to two minutes for Resend to verify; on Vercel DNS and manual the first run prints the records and stops at once, and the run after waits. A refused test mail carries Resend's status and message.
 The People tab reads "Email sign-in is off, so people sign in by link only." with "Copy a prompt to turn it on", or "People with an email can sign in with a code."; `pnpm dev` shows neither unless `DESIGN_HUB_DEV_MAIL` is `off`, `on` or `failing`.
-On accounts: email is on for Suits & Sandals as `Suits & Sandals <team@suits-sandals.com>`, with no DNS record written and one send-only key at Resend; the site runs a packed build of this checkout, and a second run swapped the key with the site up throughout. The walkthrough ran on a test client, `dh-walk`, since archived with its DNS record: the invite and the test mail reached Miles's inbox, he read the code from it, and the signed-out browser was signed in and sent to the page it asked for.
+On accounts: email is on for Suits & Sandals as `Suits & Sandals <team@suits-sandals.com>`, with no DNS record written and one send-only key at Resend; the real run was a packed build of this checkout, a second run swapped the key with the site up throughout, and after the publish the folder was moved to 0.14.0 from npm and deployed. The walkthrough ran on a test client, `dh-walk`, since archived with its DNS record: the invite and the test mail reached Miles's inbox, he read the code from it, and the signed-out browser was signed in and sent to the page it asked for.
 `release-check --term "carbon signal"` names only `docs/plans/email.md` and `docs/plans/studios.md`, which are not in either package; both packed packages hold no client's name.
 Not seen in a browser: the copy-by-hand field, 320 wide, forced colors, a real touch device, the People tab on the real studio hub. Not built, since they are for speed only: a backoff while Resend verifies, skipping the install when the folder is current.
 
 After this plan:
-- Publish 0.14.0, both packages, then move the Suits & Sandals folder to it (`pnpm add @milesroxas/design-hub@0.14.0`, `studio deploy`).
 - Where a code lands in Gmail and Outlook is still untested; `suits-sandals.com` has no DMARC record.
 - A prototype a Client may not see answers "Not found" after sign-in, as before email.
 
