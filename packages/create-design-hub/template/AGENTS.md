@@ -77,7 +77,7 @@ Each track's sample is the reference for its conventions: `prototypes/sample-lis
 
 ## A prototype
 
-README frontmatter, all fields required (`feature` may be empty for a one-off): `title`, `summary`, `context` (space | app | board), `track` (product | website | brand), `status` (exploring | decided | archived), `kind` (sprint | alternate | exploration), `feature`, `created`. `pnpm new` writes it.
+README frontmatter, all fields required (`feature` may be empty for a one-off or a tool): `title`, `summary`, `context` (space | app | board), `track` (product | website | brand), `status` (exploring | decided | ready | in-progress | presented | archived), `kind` (sprint | alternate | exploration | tool), `feature`, `created`. `pnpm new` writes it. `ready` is a sprint handed to engineering; `in-progress` a tool being built. A take the client saw and did not pick gets `status: presented` and `presented: <date>`: it stays in its feature's group under Presented, so the studio can show what they weighed, and frees the primary's place. A `tool` (`pnpm new <slug> --tool`) makes assets for several features: it lists under Tools in the hub's sidebar, never in a feature group.
 
 The README's `## States` table lists every state the prototype holds and how to reach it. The fidelity guard asks whether a write adds a state that is not there, and `miles-port` refuses a folder without the table.
 
@@ -115,7 +115,7 @@ One slug in two places: `docs/sprints/<feature>/` and the `feature:` line of eve
 | `@kit/Variants` | `<Variants options={{ Quiet, Editorial }}>`: the picker. Keys 1-N, arrows, R; `?v=N`. A client gets only the variants Studio marks with the picker's eye, the first when none is marked, and no picker when there is one. |
 | `@kit/dials` | `useDials(name, config, { hints })` for values JS reads; `<DialVars name config target?>` writes CSS variables without re-rendering. Every dial carries a hint. `client(dial)` around a dial, or a folder of them, marks it client-facing. |
 | `@kit/Icon`, `@kit/icons` | `<Icon name size label?>`. Add a glyph in `kit/icons.ts`. |
-| `@kit/prefs`, `@kit/hooks`, `@kit/format`, `@kit/motion` | Theme and motion preferences; `useHashRoute`, `useStoredState`; `fmtDate`, `plural`; `ease.*` and `spring.*`. |
+| `@kit/prefs`, `@kit/hooks`, `@kit/format`, `@kit/motion` | Theme and motion preferences; `useHashRoute`, `useStoredState`; `fmtDate`, `plural`; `ease.*` and `spring.*`. Every page opens in the system theme; `?theme=` overrides it, and a choice in View or a product setting lasts until reload. A View panel without the theme (`<Space tools={['motion']}>`) holds the prototype in light. Never set the theme in a prototype's own code. |
 | `@kit/tokens.css` | The design's tokens, light and `.dark-mode`. Loaded globally. |
 
 URL switches on any prototype: `?v=2`, `?theme=dark|light|system`, `?motion=reduce`, `?a11y=0`, and `?lapse` when the project has installed `@aiforui/lapse` (`pnpm add -D @aiforui/lapse`; it is not part of the hub).
