@@ -197,8 +197,18 @@ function IndexPage({
   );
 }
 
-/** Under a base, the way back to the client's hub. */
-const BACK = import.meta.env.BASE_URL === '/' ? undefined : { href: '/', label: 'All projects' };
+/**
+ * Under a base, the way back to the client's hub: the host's root for a build, where the base is one project
+ * slug, and one level up in dev, where the base is below /_clients/<client>/. In dev at the root there is no
+ * hub above, so the way to the dev studio.
+ */
+const HUB = import.meta.env.DEV ? import.meta.env.BASE_URL.replace(/[^/]+\/$/, '') : '/';
+const BACK =
+  import.meta.env.BASE_URL !== '/'
+    ? { href: HUB, label: 'All projects' }
+    : import.meta.env.DEV
+      ? { href: '/_studio/', label: 'Studio hub' }
+      : undefined;
 
 /** What the hash names: `#/tools` is Tools, `#/m/<milestone>` that milestone's home over Milestones, anything else Milestones. The tab's title follows it. */
 function useRoute(): { tab: View; home: string | null } {

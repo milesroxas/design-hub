@@ -14,6 +14,8 @@ export function ClientHub() {
   const [query, setQuery] = useState('');
   const sidebar = (
     <Sidebar
+      // Dev has no studio host to come from, so the client's dev hub links back to the dev studio.
+      back={import.meta.env.DEV ? { href: '/_studio/', label: 'Studio hub' } : undefined}
       label="Search projects"
       search={loaded.status === 'ready' ? { query, setQuery } : undefined}
       who={loaded.status === 'ready' ? loaded.me : null}

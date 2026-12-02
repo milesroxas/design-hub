@@ -9,7 +9,9 @@
 // Their review API is the dev server's own path: the page that asks
 // (the request's Referer) says which site it is, the studio's host or a
 // client's. Open on the studio hub goes to the client's dev hub, and every
-// project opens this project's index, the one project dev has.
+// project there is this project, the one project dev has, served below
+// /_clients/<client>/<project>/ as a studio serves a build below a client's
+// host (`devBase`). The project's own pages stay at / too.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Plugin } from 'vite';
@@ -21,7 +23,7 @@ import { API_PATH, handleReview, handleStudioReview } from './api.ts';
 import { devMailer, mailUnknown, send, toRequest } from './dev.ts';
 import { fileKV } from './file-kv.ts';
 import { localStudio } from './local.ts';
-import { SHELL, STATE_DIR } from './paths.ts';
+import { PACKAGE, SHELL, STATE_DIR } from './paths.ts';
 
 const DEV_STUDIO_STORE = join(STATE_DIR, 'studio.json');
 const DEV_STUDIO = '/_studio/';
@@ -104,15 +106,73 @@ export function devSiteOf(page: string | undefined): { studio: true } | { client
     return null;
   }
   if (path.startsWith(DEV_STUDIO)) return { studio: true };
-  const client = path.startsWith(DEV_CLIENTS) ? path.slice(DEV_CLIENTS.length).split('/')[0] : '';
-  return client ? { client } : null;
+  // A client's hub is the folder itself; anything below it is a project's page, which asks the project's own API.
+  const below = path.startsWith(DEV_CLIENTS) ? path.slice(DEV_CLIENTS.length).split('/') : [];
+  return below.length === 2 && below[0] ? { client: below[0] } : null;
 }
 
-/** Where Open on the studio hub lands in dev: the client's dev hub, or, for a project, this project's index. */
+const SLUG = /^[a-z0-9-]+$/;
+const DEV_PROJECT = /^\/_clients\/[a-z0-9-]+\/[a-z0-9-]+(\/.*)?$/;
+
+/**
+ * A request below a project's dev base, as the path the project's pages are
+ * served at: /_clients/acme/portal/sample-list/ is /sample-list/. Without the
+ * base's closing slash it is a redirect to it; any other request is null.
+ */
+export function devProjectPath(url: string): { path: string } | { redirect: string } | null {
+  const [pathname, search = ''] = url.split('?');
+  const rest = pathname.match(DEV_PROJECT)?.[1];
+  if (rest === undefined) return pathname.match(DEV_PROJECT) ? { redirect: `${pathname}/` } : null;
+  return { path: search ? `${rest}?${search}` : rest };
+}
+
+/** Run in the page before any module: the base this page is under, the project's dev base or `/`. */
+const BASE_SCRIPT =
+  'globalThis.__HUB_BASE__=(location.pathname.match(/^\\/_clients\\/[a-z0-9-]+\\/[a-z0-9-]+\\//)||["/"])[0]';
+
+/**
+ * In dev the project is served at `/` and below every
+ * /_clients/<client>/<project>/, so its base is the page's, read when the
+ * page loads, where a build's is settled by Vite. First among the plugins:
+ * the paths below a base reach every other one as the project's own.
+ */
+export function devBase(root: string): Plugin {
+  return {
+    name: 'dev-base',
+    apply: 'serve',
+    enforce: 'pre',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const to = devProjectPath(req.url ?? '/');
+        if (to && 'redirect' in to) {
+          res.statusCode = 302;
+          res.setHeader('location', to.redirect);
+          res.end();
+          return;
+        }
+        if (to) req.url = to.path;
+        next();
+      });
+    },
+    transform(code, id) {
+      const ours = (id.startsWith(PACKAGE) || id.startsWith(root)) && !id.includes('/.vite/');
+      if (!ours || !code.includes('import.meta.env.BASE_URL')) return null;
+      // A worker has no page, so no base of its own: it is at the root.
+      return {
+        code: code.replaceAll('import.meta.env.BASE_URL', '(globalThis.__HUB_BASE__ ?? "/")'),
+        map: null,
+      };
+    },
+    transformIndexHtml: () => [{ tag: 'script', children: BASE_SCRIPT, injectTo: 'head-prepend' }],
+  };
+}
+
+/** Where Open on the studio hub lands in dev: the client's dev hub, or, for a project, its index below the client's. */
 export function devHandoffTarget(form: URLSearchParams): string {
-  if (form.get('project')) return '/';
   const client = form.get('client') ?? '';
-  return /^[a-z0-9-]+$/.test(client) ? `${DEV_CLIENTS}${client}/` : DEV_STUDIO;
+  const project = form.get('project') ?? '';
+  if (!SLUG.test(client)) return DEV_STUDIO;
+  return SLUG.test(project) ? `${DEV_CLIENTS}${client}/${project}/` : `${DEV_CLIENTS}${client}/`;
 }
 
 /** A page of the studio site's, its script served from the shell like the index's. */
@@ -177,7 +237,7 @@ export function devStudio(): Plugin {
             : /^\/_clients\/[a-z0-9-]+\/$/.test(path)
               ? page('index.html', 'main.tsx')
               : null;
-        // A project's row on a client's dev hub opens this project's index: dev has no other.
+        // Anything else below /_clients/ names no client's hub and no project: back to the project's index.
         if (html === null && path.startsWith(DEV_CLIENTS)) {
           res.statusCode = 302;
           res.setHeader('location', '/');

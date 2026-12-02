@@ -12,7 +12,7 @@ import react from '@vitejs/plugin-react';
 import { build, type InlineConfig, type Plugin, type PluginOption, searchForWorkspaceRoot } from 'vite';
 import { isProjectSlug, STUDIO_DIR, STUDIO_PAGE } from '../core/prototype.ts';
 import { devReview } from '../server/dev.ts';
-import { devStudio } from '../server/dev-studio.ts';
+import { devBase, devStudio } from '../server/dev-studio.ts';
 import { devPort, readEnv } from '../server/env.ts';
 import { GATE_FONT, gatePreview } from '../server/gate.ts';
 import { PACKAGE, PACKAGE_KIT, SHELL } from '../server/paths.ts';
@@ -76,6 +76,8 @@ function baseOf(base = '/'): string {
 /** Every plugin the hub needs, for a project that writes its own vite.config.ts. */
 export function designHub({ root }: HubOptions): PluginOption[] {
   return [
+    // First: a path below a project's dev base reaches every other plugin as the project's own.
+    devBase(root),
     react(),
     // The boundary resolves first, so it sees every import, `@kit/*` included.
     registry(root),

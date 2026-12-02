@@ -4,6 +4,7 @@ import { createReview } from '../core/review/service.ts';
 import { memoryKV } from '../core/review/store.ts';
 import {
   devHandoffTarget,
+  devProjectPath,
   devSiteOf,
   SAMPLE_CLIENTS,
   SAMPLE_STUDIO_PEOPLE,
@@ -18,13 +19,28 @@ test('the page that asks names the dev site: the studio hub, a client hub, or th
   assert.equal(devSiteOf('http://localhost:3106/'), null);
   assert.equal(devSiteOf('http://localhost:3106/sample-list/'), null);
   assert.equal(devSiteOf('http://localhost:3106/_clients/'), null);
+  assert.equal(devSiteOf('http://localhost:3106/_clients/acme/portal/'), null);
+  assert.equal(devSiteOf('http://localhost:3106/_clients/acme/portal/sample-list/'), null);
   assert.equal(devSiteOf(undefined), null);
   assert.equal(devSiteOf('not a url'), null);
 });
 
-test('Open lands on the client’s dev hub, and a project on this project’s index', () => {
+test('a request below a project’s dev base is the project’s own path', () => {
+  assert.deepEqual(devProjectPath('/_clients/acme/portal/'), { path: '/' });
+  assert.deepEqual(devProjectPath('/_clients/acme/portal/sample-list/?v=2'), { path: '/sample-list/?v=2' });
+  assert.deepEqual(devProjectPath('/_clients/acme/portal/api/review?op=me'), { path: '/api/review?op=me' });
+  assert.deepEqual(devProjectPath('/_clients/acme/portal'), { redirect: '/_clients/acme/portal/' });
+  assert.equal(devProjectPath('/_clients/acme/'), null);
+  assert.equal(devProjectPath('/_studio/'), null);
+  assert.equal(devProjectPath('/sample-list/'), null);
+});
+
+test('Open lands on the client’s dev hub, and a project on its index below the client’s', () => {
   assert.equal(devHandoffTarget(new URLSearchParams('client=acme')), '/_clients/acme/');
-  assert.equal(devHandoffTarget(new URLSearchParams('client=acme&project=driver-app')), '/');
+  assert.equal(
+    devHandoffTarget(new URLSearchParams('client=acme&project=driver-app')),
+    '/_clients/acme/driver-app/',
+  );
   assert.equal(devHandoffTarget(new URLSearchParams('client=../x')), '/_studio/');
 });
 
