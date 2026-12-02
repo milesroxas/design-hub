@@ -1,4 +1,4 @@
-import { setGuide } from '@kit/dials';
+import * as dials from '@kit/dials';
 import '@kit/tokens.css';
 import '@kit/base.css';
 import './system.css';
@@ -93,8 +93,11 @@ if (slug === 'guide') {
     pageEntry(slug),
     exporting ? exportControls() : loadControls(slug),
   ]);
+  // A tool is listed under Tools, not on the index: the way back out of it goes there.
+  // A project may shadow kit/dials with an older copy that has no setHome: the row then stays All prototypes.
+  if (entry?.kind === 'tool') dials.setHome?.(`${import.meta.env.BASE_URL}#/tools`, 'All tools');
   if (entry?.feature && guides.has(entry.feature))
-    setGuide(
+    dials.setGuide(
       import.meta.env.BASE_URL === '/'
         ? guideHref(entry.feature)
         : `${import.meta.env.BASE_URL}guide/${entry.feature}/`,

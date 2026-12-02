@@ -33,6 +33,7 @@ export const DIALS_TITLE = 'Controls';
 let mounted = false;
 let parked = false;
 let guide: string | null = null;
+let home: { href: string; label: string } | null = null;
 
 // The app shell parks its dials closed in the sidebar's empty corner, so the product stays in view.
 export function parkDials() {
@@ -43,6 +44,12 @@ export function parkDials() {
 // run before the root mounts; the panel then opens with the link as its last row.
 export const setGuide = (href: string) => {
   guide = href;
+};
+
+// The shell names the view that lists the open prototype when it is not the
+// index: a tool is listed under Tools. Before the root mounts, as the guide.
+export const setHome = (href: string, label: string) => {
+  home = { href, label };
 };
 
 // One DialRoot per page, in its own React root, however many panels register.
@@ -136,11 +143,16 @@ function clientViewRow(): PanelLink {
 }
 
 // The panel's last rows, under every group: Client view for Studio, the hub's
-// list of every prototype, then the feature's walkthrough when it has one,
-// which stays the very last.
+// view that lists this prototype (the index, or Tools for a tool), then the
+// feature's walkthrough when it has one, which stays the very last.
 function panelLinks(): PanelLink[] {
   const rows: PanelLink[] = isStudioPerson() ? [clientViewRow()] : [];
-  rows.push({ key: 'home', href: import.meta.env.BASE_URL, label: 'All prototypes', icon: 'grid-01' });
+  rows.push({
+    key: 'home',
+    href: home?.href ?? import.meta.env.BASE_URL,
+    label: home?.label ?? 'All prototypes',
+    icon: 'grid-01',
+  });
   if (guide)
     rows.push({
       key: 'guide',
