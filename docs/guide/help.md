@@ -11,6 +11,10 @@
 | "This link has been used, has expired or was removed" | Each link signs in one device, then stops working. Ask someone on the Studio side for a new link, or tell Claude: "A new link for Dana." |
 | The site says to open the link you were sent | This device is not signed in, or its access ended. Open your link, or ask the studio for a new one. |
 | Comments say "You are signed out" | Your access ended or was removed while the page was open. Ask the studio for a new link. |
+| The People tab says "Sign-in emails are failing. Links still work." | The last sign-in email was not sent, often because the Resend plan's daily or monthly allowance is spent. Send links meanwhile. The line goes once an email is sent again. If it stays, tell Claude: "Sign-in emails are failing." |
+| A sign-in code does not arrive | Look in the spam folder first. Codes stop for a while after 5 in an hour. Otherwise use a link: ask the studio for a new one. |
+| The sign-in page has no email field | Email sign-in is off for this studio. Sign in with your link. |
+| Claude says Resend has not verified the domain yet | New DNS records can take some minutes. Wait, then tell Claude: "Run the email setup again." If Claude listed records for you to add, add them first. |
 | Claude sends a Vercel sign-in link | Open it and choose **Allow**. If the link has expired, tell Claude: "Send a new sign-in link." |
 | You want the newest Design Hub | Nothing to do: each time you start Claude in your project, it upgrades itself and says so. Your prototypes and docs stay as they are. If Claude says the upgrade failed, tell it: "Try the Design Hub upgrade again." |
 | Claude asks you to accept the Upstash terms | Open the link Claude gives and accept for your team. If Vercel lists several Upstash products, choose **Install** on **Upstash for Redis**. Don't create a database there; close that step and tell Claude it's done. |

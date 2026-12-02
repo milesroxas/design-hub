@@ -38,3 +38,7 @@ On the **Your project is ready** page, click **Work with Claude**. It opens Clau
 ## Coming back later
 
 Your project folder has its own **Design Hub.command**. Double-click it: a Terminal window opens, and your browser opens the project's **Prototypes** page. Keep the Terminal window open while you work; closing it stops the hub.
+
+## Email sign-in, when you want it
+
+People sign in with the one-time link you send them. Your studio can also let them sign in with a code sent to their email: tell Claude "Turn on email sign-in for my studio." You need a Resend account (the free plan is enough) and a few minutes. [Share a link](sharing.md#sign-in-by-email) has what Claude asks for, what a client sees, and how to turn it off.

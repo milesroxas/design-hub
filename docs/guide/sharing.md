@@ -73,6 +73,32 @@ They open it and press **Continue**. That signs in the device they are on, and i
 - **A link that stopped working**, or that they lost: the same, a new link.
 - **A lost or shared device:** press **Sign out everywhere** on their row. Every device they had signs out within five minutes, and you get one new link to send.
 - **Their access ended:** change their access on their row, then send a new link.
+- **With email sign-in on**, a person with an email on their row signs in on any device alone, with a code. See [Sign in by email](#sign-in-by-email).
+
+## Sign in by email
+
+Email sign-in is a second way in, beside links. It is off until you turn it on, and links keep working either way. With it on, a person who has an email on their row signs in alone: they type their address on the sign-in page, get an 8-digit code by email, and type it in. A code lasts 10 minutes. Someone with no email on their row still signs in by link only. Adding a person with an email also mails them their link and the address to sign in at.
+
+The People tab says which it is. With email off it has **Copy a prompt to turn it on**: press it and paste the prompt to Claude. Or ask Claude:
+
+> Turn on email sign-in for my studio.
+
+Your studio needs Design Hub 0.14.0 or newer first. If it is older, Claude says so and changes nothing: ask Claude to move the studio to the newest Design Hub, then turn email on.
+
+Claude needs from you:
+
+1. **A Resend account**, at [resend.com](https://resend.com). The free plan is enough. It may be one another of your sites already sends from.
+2. **A full-access API key** from that account, in a file. In Resend, open **API Keys**, press **Create API key**, choose **Full access**, and copy the key into a plain text file on your computer. Claude asks for the file's location, never the key itself. The first run copies the key into your studio folder, so you can delete the file after it. The site gets a key of its own that can only send.
+3. **Who the mail is from**: a name and an address at your domain or below it, such as `North Studio <signin@mail.example.com>`. A domain Resend has already verified is used as it is. A new one needs DNS records: Claude adds them on Cloudflare and asks first; on any other DNS host it lists them for you to add, then runs the setup again.
+4. **An address for a test mail.** Nothing changes on the site until that mail is sent.
+
+To turn it off, ask Claude: "Turn off email sign-in." Links work as before.
+
+**Limits.** Resend's free plan sends 3,000 mails a month and 100 a day, for the whole account, so a site that already sends from it shares them. One person gets 5 codes an hour at most. When the allowance runs out, codes stop arriving and invites are not mailed; links still work. If sign-in emails fail, the People tab says "Sign-in emails are failing. Links still work." until the next one is sent.
+
+**What a client needs.** The code form works in Safari 14 or newer and any current browser. The sign-in pages run no script, so a press shows no busy state: the next page simply loads.
+
+**An optional extra.** The site already limits sign-in tries itself, on every plan. To stop a flood before it reaches the site, you can add a Vercel Firewall rate-limit rule on the paths under `/_gate/`. It is free on Hobby and billed by usage on Pro. Claude can set it up if you ask.
 
 ## Your own link
 
