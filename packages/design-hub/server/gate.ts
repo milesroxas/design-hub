@@ -267,15 +267,17 @@ const slowPage = (face: Face) =>
   shell(face, 'slow', { title: 'Too many tries', lead: 'Wait a minute, then try again.' });
 
 // A GET shows who the link is for and a POST signs them in, so a mail
-// scanner that opens every link never uses it up.
-const linkPage = (face: Face, person: { name: string; team: string }) =>
+// scanner that opens every link never uses it up. `byEmail`: their address
+// gets a code on this host (E4, E5), so "next time" is true for them.
+const linkPage = (face: Face, person: { name: string; team: string }, byEmail: boolean) =>
   shell(face, 'link', {
     title: `Sign in as ${escapeHtml(person.name)}`,
     lead: `You were invited for ${escapeHtml(person.team)}. This link works once, on this device.`,
     body: '<form method="post"><button class="go" type="submit" autofocus>Continue</button></form>',
-    help: face.mailer
-      ? 'Next time, sign in with your email.'
-      : 'For another device, ask the studio for a new link.',
+    help:
+      face.mailer && byEmail
+        ? 'Next time, sign in with your email.'
+        : 'For another device, ask the studio for a new link.',
   });
 
 // Someone who opens their link again on a device it already signed in gets
@@ -312,8 +314,12 @@ const sampleCode = (face: Face, problem: CodeProblem, email = SAMPLE.email) =>
 const PREVIEWS: Record<string, (face: Face) => string> = {
   'sign-in': (face) => signInPage(face),
   email: (face) => signInPage(face, '/'),
-  // As with email on, the link's page says how to sign in next time.
-  link: (face) => linkPage({ ...face, mailer: { name: face.siteName } }, { name: 'Rae Chen', team: 'Acme' }),
+  // As with email on, the link's page says how to sign in next time; link-no-email
+  // is someone whose address gets no code there (none, or Studio on a client's host).
+  link: (face) =>
+    linkPage({ ...face, mailer: { name: face.siteName } }, { name: 'Rae Chen', team: 'Acme' }, true),
+  'link-no-email': (face) =>
+    linkPage({ ...face, mailer: { name: face.siteName } }, { name: 'Rae Chen', team: 'Acme' }, false),
   used: (face) => usedPage(face),
   stopped: (face) => stoppedPage(face, NOT_OPENED),
   code: (face) => sampleCode(face, null),
@@ -325,7 +331,7 @@ const PREVIEWS: Record<string, (face: Face) => string> = {
 };
 
 // `design-hub dev` has no gate; the Vite plugin serves this at /_gate/ so the pages can be reviewed:
-// ?page=link, used, stopped, email (sign-in with the email form), code, code-wrong, code-expired,
+// ?page=link, link-no-email, used, stopped, email (sign-in with the email form), code, code-wrong, code-expired,
 // code-tries, code-long (a long address) and slow (the cap's 429).
 export async function gatePreview(
   page: string | null,
@@ -507,8 +513,10 @@ async function showLink(ctx: Ctx, review: Review, at: HostScope, token: string):
   const { request } = ctx;
   const person = await ask(() => review.peekLink(at, token));
   if (person === undefined) return storeDown(request);
+  // A code reaches a Client on their client's host and Studio on the studio's own only (E4).
+  const byEmail = (p: Person) => p.email !== null && (p.kind === 'studio') === (at === STUDIO_SITE);
   return person
-    ? page(request, 200, linkPage(ctx, person), OPEN_IN_BROWSER, {
+    ? page(request, 200, linkPage(ctx, person, byEmail(person)), OPEN_IN_BROWSER, {
         referrer: 'same-origin',
         cookie: tryCookie(),
       })

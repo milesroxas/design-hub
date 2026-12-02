@@ -531,7 +531,14 @@ onAcme('only the gate font and favicon load before sign-in', async () => {
 
 test('the dev preview renders each gate page with the same policy', async () => {
   assert.match((await gatePreview(null)).html, /data-gate="sign-in"/);
-  assert.match((await gatePreview('link')).html, /data-gate="link"/);
+  assert.match(
+    (await gatePreview('link')).html,
+    /data-gate="link"[\s\S]*Next time, sign in with your email\./,
+  );
+  assert.match(
+    (await gatePreview('link-no-email')).html,
+    /data-gate="link"[\s\S]*ask the studio for a new link\./,
+  );
   assert.match((await gatePreview('used', 'A & B')).html, /<p class="brand">A &amp; B<\/p>/);
   assert.match((await gatePreview('nope')).csp, /script-src 'none'/);
   // Names on Object.prototype fall back to the sign-in page instead of throwing.
@@ -2253,6 +2260,61 @@ test('studio host: a Studio address gets its code there, a Client address gets n
   const elsewhere = await site.gate(pageAt(ACME, '/', { cookie: cookieOf(used) }));
   assert.equal(elsewhere.status, 401);
   assert.match(await elsewhere.text(), /data-gate="sign-in"/);
+});
+
+test('a link’s page says to sign in with email next time only to someone whose address gets a code on that host', async () => {
+  const { site } = await studioHostSite({ mailer: fakeMailer() });
+  const r = review();
+  const EMAIL = /<p class="help">Next time, sign in with your email\.<\/p>/;
+  const ASK = /<p class="help">For another device, ask the studio for a new link\.<\/p>/;
+  const helpOf = async (host: string, token: string) => {
+    const shown = await site.gate(pageAt(host, `/invite/${token}`));
+    assert.equal(shown.status, 200);
+    return shown.text();
+  };
+  const cases: [string, string, string, RegExp, RegExp][] = [
+    [
+      'a Client with no address',
+      ACME,
+      (await r.addPerson(S, root, { name: 'Rae', team: 'Acme' })).token,
+      ASK,
+      EMAIL,
+    ],
+    [
+      'a Client with an address, on their client’s host',
+      ACME,
+      (await r.addPerson(S, root, { name: 'Ann', team: 'Acme', email: 'ann@acme.example' })).token,
+      EMAIL,
+      ASK,
+    ],
+    [
+      'a Studio person with an address, on a client’s host',
+      ACME,
+      (
+        await r.addPerson(S, root, {
+          name: 'Edie',
+          team: 'Studio',
+          kind: 'studio',
+          email: 'edie@studio.example',
+        })
+      ).token,
+      ASK,
+      EMAIL,
+    ],
+  ];
+  const sam = await r.addStudioPerson(root, { name: 'Sam', team: 'Studio', email: 'sam@studio.example' });
+  cases.push([
+    'a Studio person with an address, on the studio’s host',
+    STUDIO,
+    (await r.newStudioLink(root, sam.id)).token,
+    EMAIL,
+    ASK,
+  ]);
+  for (const [who, host, token, shown, hidden] of cases) {
+    const html = await helpOf(host, token);
+    assert.match(html, shown, who);
+    assert.doesNotMatch(html, hidden, who);
+  }
 });
 
 test('a Studio person signed out on Open signs in with a code and lands on /, never on a gate route; a page path is kept', async () => {
