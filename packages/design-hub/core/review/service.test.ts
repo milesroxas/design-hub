@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
-import { type Anchor, accessEnd, CODE, type Comment, type Person, type Scope, threadLabel } from './model.ts';
+import {
+  type Anchor,
+  accessEnd,
+  CODE,
+  type Comment,
+  LIMITS,
+  type Person,
+  type Scope,
+  threadLabel,
+} from './model.ts';
 import { createReview, REUSE_SECONDS, type Review, ReviewError } from './service.ts';
 import { type KV, keyOf, type Snapshot } from './store.ts';
 import { suiteKV } from './suite-kv.ts';
@@ -633,6 +642,29 @@ test('an anchor URL that a browser would read as another site is refused', async
   }
   const ok = await review.add(A, client, { body: 'x', anchor: { ...anchor, url: '/p/?a=//b#/c' } });
   assert.equal(ok.anchor?.url, '/p/?a=//b#/c');
+});
+
+test('a comment keeps the state its prototype kept for itself, and old comments read without it', async () => {
+  const kept = await review.add(A, client, {
+    body: 'x',
+    anchor: { ...anchor, state: { step: 2, card: 'billing' } },
+  });
+  assert.deepEqual(kept.anchor?.state, { step: 2, card: 'billing' });
+  const { state: _, ...old } = anchor;
+  const plain = await review.add(A, client, { body: 'x', anchor: old });
+  assert.deepEqual(plain.anchor?.state, {});
+  const huge = { blob: 'x'.repeat(LIMITS.stateChars) };
+  await assert.rejects(
+    review.add(A, client, { body: 'x', anchor: { ...anchor, state: huge } }),
+    (e: unknown) => {
+      assert.ok(e instanceof ReviewError);
+      assert.deepEqual(
+        e.problems.map((p) => p.split(':')[0]),
+        ['anchor.state'],
+      );
+      return true;
+    },
+  );
 });
 
 test('triage runs on add, and a failing triager never loses the comment', async () => {

@@ -63,6 +63,11 @@ test('groups by README state in table order, then by kind, with replies under th
   assert.match(md, /\n {2}- Ed \(Acme\): Fixed\.\n/);
 });
 
+test('a thread line carries the state the prototype kept for itself', () => {
+  const kept = { ...root('5', 'Wrong step', null), anchor: { ...anchor, state: { step: 2 } } };
+  assert.match(renderComments('sample', [kept], []), /element `main`, state `\{"step":2\}`\. id `5`/);
+});
+
 test('each thread line carries its label and audience: I7 internal, 8 client-facing, none before numbers', () => {
   const md = renderComments(
     'sample',

@@ -18,7 +18,7 @@ Each thread line starts with its label and its audience: `- #I3 (internal) Ed (S
    Does its state match no row of the README's States table?
    └── Yes → the table is missing a state. Add the row (miles-prototype) before acting on the comment.
    kind?
-   ├── bug   → reproduce it in that state: the line's URL, or Show state in the panel, which restores the dials.
+   ├── bug   → reproduce it in that state: the line's URL and `state`, or Show state in the panel, which restores the dials and the kept state.
    │           Fix it under miles-prototype. Resolve after the fix is shared.
    ├── copy  → change fixtures.json or the copy. Resolve after it is shared.
    └── taste → change nothing. List it for the user with what each option costs.

@@ -38,6 +38,10 @@ Adding a package needs the user's OK first, with the reason and the gzipped cost
 
 Data is `fixtures.json` in the feature folder, bundled at build (`miles-get-hostile`). Never `fetch`, never a server module, never IndexedDB, never `localStorage` as a store (`useStoredState` is for a prototype preference, such as which fold is open). Latency, when it is part of the question, is a timer on a dial. Why: a prototype with a backend has a second thing that can be wrong, and a reviewer cannot tell which.
 
+### State a comment reopens
+
+A step in a flow, an open card or a scenario picked on the page is `useKeptState(name, initial)` from `@kit/kept-state`, not `useState`; a module store calls `keepState(name, get, set)`. Hash routes and dials need nothing: a comment already carries them. Why: a comment saves the URL, the dials and every kept value, and opening it sets all three back, so the reader sees what the commenter saw. Plain `useState` is lost, and the reader guesses.
+
 ### No abstraction for later
 
 No custom hook, context, generic component or utility module used in one place. Inline it. Why: an abstraction is a bet on a second use, and the second use is the one that moves it into `kit/`, not the first.

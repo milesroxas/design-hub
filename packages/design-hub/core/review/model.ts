@@ -74,6 +74,7 @@ export const LIMITS = {
   url: 2000,
   target: 500,
   dialsChars: 8000,
+  stateChars: 8000,
   states: 50,
   stateName: 120,
 } as const;
@@ -186,6 +187,11 @@ export type Anchor = {
   url: string;
   /** Every dial panel's values by panel name, so the state includes what the dials were set to. */
   dials: Record<string, Record<string, unknown>>;
+  /**
+   * State the prototype keeps for itself (a step, an open card), by the name it
+   * registered with @kit/kept-state. Absent on comments written before it existed.
+   */
+  state?: Record<string, unknown>;
   /** A CSS selector for the element the pin sits on, or null for the page as a whole. */
   target: string | null;
   /** Where on the target, as fractions of its box. */
@@ -510,6 +516,11 @@ const ANCHOR_RULES: [keyof Anchor, (v: unknown) => boolean, string][] = [
     `an object of panels, ${LIMITS.dialsChars} characters at most`,
   ],
   [
+    'state',
+    (v) => isObject(v) && JSON.stringify(v).length <= LIMITS.stateChars,
+    `an object of named values, ${LIMITS.stateChars} characters at most`,
+  ],
+  [
     'target',
     (v) => v === null || (typeof v === 'string' && v.length <= LIMITS.target),
     `a selector, ${LIMITS.target} characters at most, or null`,
@@ -525,14 +536,14 @@ const ANCHOR_RULES: [keyof Anchor, (v: unknown) => boolean, string][] = [
 export function checkAnchor(input: unknown): Checked<Anchor> {
   const given = isObject(input) ? input : {};
   // Absent optional fields take their empty form before the rules run.
-  const a: Record<string, unknown> = { dials: {}, target: null, offset: null, ...given };
+  const a: Record<string, unknown> = { dials: {}, state: {}, target: null, offset: null, ...given };
   const problems = ANCHOR_RULES.filter(([key, passes]) => !passes(a[key])).map(
     ([key, , must]) => `anchor.${key}: ${must}`,
   );
   if (problems.length) return { ok: false, problems };
   // Every rule passed, so each field holds its Anchor type.
-  const { prototype, feature, url, dials, target, offset, viewport } = a as unknown as Anchor;
-  return { ok: true, value: { prototype, feature, url, dials, target, offset, viewport } };
+  const { prototype, feature, url, dials, state, target, offset, viewport } = a as unknown as Anchor;
+  return { ok: true, value: { prototype, feature, url, dials, state, target, offset, viewport } };
 }
 
 /** The README states a client offers for triage: trimmed, capped, de-duplicated. */

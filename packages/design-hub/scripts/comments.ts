@@ -8,7 +8,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { featureTitle } from '../core/feature.ts';
-import { type Comment, KINDS, type Scope, threadLabel } from '../core/review/model.ts';
+import { type Anchor, type Comment, KINDS, type Scope, threadLabel } from '../core/review/model.ts';
 import type { Review } from '../core/review/service.ts';
 import { jevTriager } from '../core/review/triage.ts';
 import { checks } from '../server/checks.ts';
@@ -52,10 +52,13 @@ const sentence = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
 const line = (c: Comment) =>
   `${c.author.name} (${c.author.team}): ${sentence(c.body.replace(/\s*\n\s*/g, ' '))}`;
 
+const element = (a: Anchor) => (a.target ? `, element \`${a.target}\`` : '');
+// What the prototype kept for itself (a step, an open card), so an agent can set the page the same way.
+const kept = (a: Anchor) =>
+  a.state && Object.keys(a.state).length ? `, state \`${JSON.stringify(a.state)}\`` : '';
+
 function threadLines(root: Comment, comments: Comment[]): string[] {
-  const where = root.anchor
-    ? ` On \`${root.anchor.url}\`${root.anchor.target ? `, element \`${root.anchor.target}\`` : ''}.`
-    : '';
+  const where = root.anchor ? ` On \`${root.anchor.url}\`${element(root.anchor)}${kept(root.anchor)}.` : '';
   const resolved = root.status === 'resolved' ? ' Resolved.' : '';
   const replies = comments.filter((c) => c.thread === root.id && !isRoot(c));
   // The label the panel shows (I2 internal, 2 client-facing, none before numbers), then who it is for.

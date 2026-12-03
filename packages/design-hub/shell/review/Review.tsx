@@ -7,7 +7,7 @@
 // for a Client's list, and the audience filter only narrows Studio's own.
 import { useStoredState } from '@kit/hooks';
 import { areCommentsHidden, isClientView, setClientView, setCommentsHidden } from '@kit/prefs';
-import { Button } from '@kit/ui';
+import { Button, toast } from '@kit/ui';
 import { type Dispatch, useEffect, useMemo, useReducer, useState } from 'react';
 import { type Anchor, type Audience, type Comment, isRoot } from '../../core/review/model';
 import { can, viewOf } from '../../core/review/policy';
@@ -92,6 +92,16 @@ function useSpot(): [Spot, (s: Spot) => void] {
   return [isSpot(stored) ? stored : DEFAULT_SPOT, setStored];
 }
 
+const AND = new Intl.ListFormat('en', { type: 'conjunction' });
+
+/** Names what opening a comment could not set back, so nobody takes the page for what the commenter saw. */
+function sayMissing(missing: string[]) {
+  if (!missing.length) return;
+  toast(
+    `Could not set back ${AND.format(missing)}: this page no longer has ${missing.length > 1 ? 'them' : 'it'}.`,
+  );
+}
+
 /**
  * The view, its remembered parts kept in kit/prefs, and the list loaded for
  * it: Client view asks the server for a Client's list, which for a Client
@@ -100,7 +110,10 @@ function useSpot(): [Spot, (s: Spot) => void] {
 function useView(store: ReviewStore): [View, Dispatch<ViewAction>] {
   const [v, dispatch] = useReducer(view, undefined, () => initialView(areCommentsHidden(), isClientView()));
   useEffect(() => {
-    resumeAnchor((id) => dispatch({ type: 'open', id }));
+    resumeAnchor((id, missing) => {
+      dispatch({ type: 'open', id });
+      sayMissing(missing);
+    });
   }, []);
   useEffect(() => {
     void store.load(v.clientView ? 'client' : undefined);
@@ -410,7 +423,15 @@ function OpenThread({
       onStep={onStep}
       onClose={onClose}
       // A changed hash reaches useCurrentUrl through hashchange; the card only reopens.
-      onShow={anchor ? () => openAnchor(anchor, root.id, () => open(root.id)) : undefined}
+      onShow={
+        anchor
+          ? () =>
+              openAnchor(anchor, root.id, (missing) => {
+                open(root.id);
+                sayMissing(missing);
+              })
+          : undefined
+      }
     />
   );
 }
