@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { createReview } from '../core/review/service.ts';
 import { memoryKV } from '../core/review/store.ts';
@@ -6,6 +9,7 @@ import {
   devHandoffTarget,
   devProjectPath,
   devSiteOf,
+  devStudioStore,
   SAMPLE_CLIENTS,
   SAMPLE_STUDIO_PEOPLE,
   seedDevStudio,
@@ -78,4 +82,26 @@ test('the dev studio fills an empty store once, with every sample', async () => 
       studio.some((s) => s.name === p.name),
       p.name,
     );
+});
+
+test('the dev studio keeps its own store, never the project’s studio link', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dev-studio-'));
+  try {
+    const link = `${JSON.stringify({ studio: 'acme-studio', id: 'x', client: 'acme', project: 'portal' })}\n`;
+    writeFileSync(join(dir, 'studio.json'), link);
+    assert.equal(devStudioStore(dir), join(dir, 'dev-studio.json'));
+    assert.equal(readFileSync(join(dir, 'studio.json'), 'utf8'), link);
+
+    // A store an earlier version left in studio.json moves to its own file.
+    rmSync(join(dir, 'studio.json'));
+    writeFileSync(join(dir, 'studio.json'), JSON.stringify({ hashes: {}, sets: {} }));
+    devStudioStore(dir);
+    assert.equal(existsSync(join(dir, 'studio.json')), false);
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, 'dev-studio.json'), 'utf8')), {
+      hashes: {},
+      sets: {},
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

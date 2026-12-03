@@ -2,7 +2,7 @@
 // The studio site's own pages in `design-hub dev`, so they can be seen and
 // used before a studio exists: the studio hub at /_studio/ and each client's
 // hub at /_clients/<client>/. They run on a store of their own,
-// .design-hub/studio.json, filled on first use with sample clients, projects
+// .design-hub/dev-studio.json, filled on first use with sample clients, projects
 // and people, and never on the project's review store or a studio's. Whoever
 // runs the dev server is the local Studio person, as on the index.
 //
@@ -12,7 +12,7 @@
 // project there is this project, the one project dev has, served below
 // /_clients/<client>/<project>/ as a studio serves a build below a client's
 // host (`devBase`). The project's own pages stay at / too.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Plugin } from 'vite';
 import { HANDOFF_START } from '../core/prototype.ts';
@@ -25,7 +25,25 @@ import { fileKV } from './file-kv.ts';
 import { localStudio } from './local.ts';
 import { PACKAGE, SHELL, STATE_DIR } from './paths.ts';
 
-const DEV_STUDIO_STORE = join(STATE_DIR, 'studio.json');
+/**
+ * The dev studio's store in a project's state folder. 0.15.0 and 0.16.0 kept
+ * it in studio.json, the file `project link` writes and commits: a linked
+ * project's dev server then failed on the link, and an unlinked project
+ * committed the samples. A store found there moves here; a link stays.
+ */
+export function devStudioStore(stateDir: string): string {
+  const file = join(stateDir, 'dev-studio.json');
+  const old = join(stateDir, 'studio.json');
+  if (!existsSync(file) && existsSync(old)) {
+    try {
+      const data = JSON.parse(readFileSync(old, 'utf8')) as unknown;
+      if (data && typeof data === 'object' && 'hashes' in data && 'sets' in data) renameSync(old, file);
+    } catch {
+      // Not JSON: not a store this package wrote, so it is left as it is.
+    }
+  }
+  return file;
+}
 const DEV_STUDIO = '/_studio/';
 const DEV_CLIENTS = '/_clients/';
 /** The host the sample studio names in its links: no request ever reaches it. */
@@ -184,7 +202,7 @@ export function devStudio(): Plugin {
     name: 'dev-studio',
     apply: 'serve',
     configureServer(server) {
-      const kv = fileKV(DEV_STUDIO_STORE);
+      const kv = fileKV(devStudioStore(STATE_DIR));
       const review = createReview(kv);
       const actor = localStudio();
       const mailer = devMailer(review);
