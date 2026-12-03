@@ -49,6 +49,8 @@ const KINDS = ['README', 'CODE', 'CSS', 'FIXTURE', 'LAZY', 'BG', 'PHOTO', 'SHARE
 const sentinel = (kind: string, slug: string) => `${kind}-SENTINEL-${slug.toUpperCase()}`;
 
 /** One image copied into both prototypes and the project's kit/, byte for byte: Rolldown would write it once. */
+/** A glyph only the project's kit/icons.ts has. */
+const GLYPH = 'PROJECT-GLYPH-SENTINEL';
 const SHARED = Buffer.concat([Buffer.from('SHARED-SENTINEL'), randomBytes(6 * 1024)]);
 /** Image bytes over Vite's 4 KB inline limit, unique per prototype, carrying a sentinel. */
 const image = (kind: string, slug: string) =>
@@ -169,6 +171,13 @@ function project() {
   // The template project's kit shells, which the app and site templates stand in; the tokens are this fixture's.
   const { 'kit/tokens.css': _, ...shells } = fromProject('kit');
   write(root, shells);
+  // A glyph of the project's own, added the way the template's icons.ts says to.
+  writeFileSync(
+    join(root, 'kit', 'icons.ts'),
+    shells['kit/icons.ts']
+      .toString()
+      .replace(/\/\/ logo: .*/, `logo: { vb: '0 0 24 24', inner: '<path d="${GLYPH}"/>' },`),
+  );
   for (const slug of SLUGS) prototype(root, slug);
   for (const slug of TWINS) write(root, fromTemplate(slug));
   for (const [slug, track, app] of SCAFFOLDS) write(root, fromTemplate(slug, track, app));
@@ -315,6 +324,10 @@ test('no hub or kit stylesheet sits under _p/ or exists twice', () => {
       .filter((n) => n.startsWith('_p/') && /\/(ui|dials|Variants|Space|index|Notice|mount)-/.test(n)),
     [],
   );
+});
+
+test("@kit/Icon draws from the project's kit/icons.ts, so a glyph the project adds is built", () => {
+  assert.notDeepEqual(holding(GLYPH), []);
 });
 
 test('the build raises no file-name conflict', () => {

@@ -1,4 +1,5 @@
-import { type IconName, icons } from './icons';
+// The project's icons when it has kit/icons.ts (the package's set plus its own glyphs), else the package's.
+import { type IconName, icons } from '@kit/icons';
 
 export type { IconName };
 
