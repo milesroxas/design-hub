@@ -610,10 +610,6 @@
 /* What the badges say sits at the row's inner spacing, 2px under the address as the address sits under the name. */
 .rv-people .rv-tags { margin-top: -4px; }
 .rv-people .rv-until { line-height: 18px; }
-/* A revoked row has no menu: its badge takes the menu's slot on the name's line, ending on the menus' edge, so the
-   row stays one line. The name cuts before the badge, never wrapping under it. */
-.rv-people [data-revoked] .rv-tags { grid-column: 2; grid-row: 1; margin-top: -1px; }
-.rv-people [data-revoked] .rv-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rv .badge { height: 20px; padding: 0 6px; border-radius: 6px; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
 /* A running end date is words, not a chip: the badges' size and line, the quiet tone, set a step apart from a badge before it. */
 .rv-until { font-size: 12px; line-height: 20px; color: var(--harness-fg-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }

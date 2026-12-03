@@ -33,6 +33,7 @@ import {
   menuActions,
   openAfterAdd,
   type RowAction,
+  revokedOf,
   shownOf,
   stateBadge,
 } from './view';
@@ -848,9 +849,21 @@ function Badges({ person }: { person: Me }) {
 
 /**
  * One person: the name, the address under it, their badges, the one menu.
- * A revoked person has no menu.
+ * A revoked person has no menu and no badge: the Revoked fold they sit in
+ * already says it. `onRevoked` runs once a revoke lands, as the row leaves
+ * its group for the fold.
  */
-function PersonRow({ person, store, own }: { person: Me; store: PeopleStore; own: boolean }) {
+function PersonRow({
+  person,
+  store,
+  own,
+  onRevoked,
+}: {
+  person: Me;
+  store: PeopleStore;
+  own: boolean;
+  onRevoked?: () => void;
+}) {
   const [mode, setMode] = useState<Mode>('idle');
   const [link, setLink] = useState<Link | null>(null);
   const [busy, setBusy] = useState(false);
@@ -889,7 +902,7 @@ function PersonRow({ person, store, own }: { person: Me; store: PeopleStore; own
       <Confirm
         text={`Remove ${person.name}’s access everywhere?`}
         label="Revoke"
-        onYes={() => act(store.revoke(person.id).then(idle))}
+        onYes={() => act(store.revoke(person.id).then(onRevoked ?? idle))}
         onNo={idle}
       />
     ),
@@ -913,7 +926,7 @@ function PersonRow({ person, store, own }: { person: Me; store: PeopleStore; own
           </span>
         ) : null}
       </div>
-      <Badges person={person} />
+      {person.revokedAt ? null : <Badges person={person} />}
       {person.revokedAt || mode !== 'idle' ? null : (
         <RowMenu person={person} own={own} busy={busy} run={run} buttonRef={button} />
       )}
@@ -941,6 +954,7 @@ function PeopleGroup({
   onOpen,
   store,
   me,
+  onRevoked,
 }: {
   kind: PersonKind;
   people: Me[];
@@ -949,6 +963,7 @@ function PeopleGroup({
   onOpen: (open: boolean) => void;
   store: PeopleStore;
   me: Me | null;
+  onRevoked: () => void;
 }) {
   const { shown, more } = shownOf(people, open);
   const list = useId();
@@ -957,7 +972,7 @@ function PeopleGroup({
       {titled ? <h3 className="rv-group-title">{KIND_NAMES[kind]}</h3> : null}
       <ul id={list} className="rv-people">
         {shown.map((p) => (
-          <PersonRow key={p.id} person={p} store={store} own={p.id === me?.id} />
+          <PersonRow key={p.id} person={p} store={store} own={p.id === me?.id} onRevoked={onRevoked} />
         ))}
       </ul>
       {more ? (
@@ -974,6 +989,91 @@ function PeopleGroup({
       ) : null}
     </div>
   );
+}
+
+/**
+ * Revoked people, last, under Add person and closed: they can no longer get in, so
+ * they keep out of the way of who can. The fold's count says how many; open,
+ * their rows show as the groups' do, receded, with no menu. A record stays
+ * (who had access, until when), so nothing here deletes it.
+ */
+function RevokedFold({
+  people,
+  open,
+  onOpen,
+  store,
+  buttonRef,
+}: {
+  people: Me[];
+  open: boolean;
+  onOpen: (open: boolean) => void;
+  store: PeopleStore;
+  buttonRef: Ref<HTMLButtonElement>;
+}) {
+  const list = useId();
+  return (
+    <div className="rv-group rv-revoked">
+      <Button
+        ref={buttonRef}
+        kind="tertiary"
+        size={null}
+        className="rv-act rv-disclose rv-more"
+        label={`Revoked · ${people.length}`}
+        aria-expanded={open}
+        aria-controls={list}
+        trailing={<Chevron />}
+        onClick={() => onOpen(!open)}
+      />
+      {open ? (
+        <ul id={list} className="rv-people">
+          {people.map((p) => (
+            <PersonRow key={p.id} person={p} store={store} own={false} />
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The live groups, or what stands in for them: loading, nobody yet, or only
+ * revoked people left (they wait in the fold under Add person).
+ */
+function PeopleList({
+  people,
+  groups,
+  titled,
+  open,
+  setOpen,
+  store,
+  me,
+  onRevoked,
+}: {
+  people: Me[] | null;
+  groups: { kind: PersonKind; people: Me[] }[];
+  titled: boolean;
+  open: Record<PersonKind, boolean>;
+  setOpen: (open: Record<PersonKind, boolean>) => void;
+  store: PeopleStore;
+  me: Me | null;
+  onRevoked: () => void;
+}) {
+  if (people === null) return <p className="rv-muted">Loading people…</p>;
+  if (people.length === 0) return <p className="rv-muted">No one here yet.</p>;
+  if (groups.length === 0) return <p className="rv-muted">No one has access.</p>;
+  return groups.map((g) => (
+    <PeopleGroup
+      key={g.kind}
+      kind={g.kind}
+      people={g.people}
+      titled={titled}
+      open={open[g.kind]}
+      onOpen={(next) => setOpen({ ...open, [g.kind]: next })}
+      store={store}
+      me={me}
+      onRevoked={onRevoked}
+    />
+  ));
 }
 
 /** What Studio pastes to Claude to turn email sign-in on (the miles-deploy skill runs `design-hub studio email`). */
@@ -1042,28 +1142,31 @@ export function People({
 }) {
   // Each group folds on its own; one a person was just added to opens.
   const [open, setOpen] = useState<Record<PersonKind, boolean>>({ client: false, studio: false });
+  const [revokedOpen, setRevokedOpen] = useState(false);
+  // A revoked row leaves its group for the closed fold: focus goes to the fold, where they went.
+  const fold = useRef<HTMLButtonElement | null>(null);
+  const [toFold, setToFold] = useState(false);
+  useEffect(() => {
+    if (!toFold) return;
+    setToFold(false);
+    fold.current?.focus();
+  }, [toFold]);
+  const revoked = people ? revokedOf(people) : [];
+  const groups = people ? groupPeople(people) : [];
   return (
     <MenuClass.Provider value={menuClassName}>
       <div className="rv-body">
         <MailLines mail={mail} />
-        {people === null ? (
-          <p className="rv-muted">Loading people…</p>
-        ) : people.length === 0 ? (
-          <p className="rv-muted">No one here yet.</p>
-        ) : (
-          groupPeople(people).map((g) => (
-            <PeopleGroup
-              key={g.kind}
-              kind={g.kind}
-              people={g.people}
-              titled={!only}
-              open={open[g.kind]}
-              onOpen={(next) => setOpen({ ...open, [g.kind]: next })}
-              store={store}
-              me={me}
-            />
-          ))
-        )}
+        <PeopleList
+          people={people}
+          groups={groups}
+          titled={!only}
+          open={open}
+          setOpen={setOpen}
+          store={store}
+          me={me}
+          onRevoked={() => setToFold(true)}
+        />
         <AddPerson
           store={store}
           clientDefault={access}
@@ -1071,6 +1174,15 @@ export function People({
           only={only}
           onAdded={(kind) => setOpen((was) => openAfterAdd(was, kind))}
         />
+        {revoked.length ? (
+          <RevokedFold
+            people={revoked}
+            open={revokedOpen}
+            onOpen={setRevokedOpen}
+            store={store}
+            buttonRef={fold}
+          />
+        ) : null}
       </div>
     </MenuClass.Provider>
   );

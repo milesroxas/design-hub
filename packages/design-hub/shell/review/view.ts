@@ -222,13 +222,21 @@ type Kind = 'client' | 'studio';
 /**
  * The People list as groups, Client people first, then Studio, each in the
  * order the server gave and left out when it has nobody: the group says what
- * a role badge on every row used to.
+ * a role badge on every row used to. Revoked people are in no group: they
+ * wait under one closed Revoked fold at the end (`revokedOf`), so the groups
+ * hold only who can still get in.
  */
-export function groupPeople<T extends { kind: Kind }>(people: T[]): { kind: Kind; people: T[] }[] {
+export function groupPeople<T extends { kind: Kind; revokedAt: string | null }>(
+  people: T[],
+): { kind: Kind; people: T[] }[] {
   return (['client', 'studio'] as const)
-    .map((kind) => ({ kind, people: people.filter((p) => p.kind === kind) }))
+    .map((kind) => ({ kind, people: people.filter((p) => p.kind === kind && !p.revokedAt) }))
     .filter((g) => g.people.length > 0);
 }
+
+/** The revoked people, in the order given, for the Revoked fold under the groups. */
+export const revokedOf = <T extends { revokedAt: string | null }>(people: T[]): T[] =>
+  people.filter((p) => p.revokedAt);
 
 /** Which groups are open once a person of `kind` is added: theirs, so the new row is never folded away; the rest as they were. */
 export const openAfterAdd = (open: Record<Kind, boolean>, kind: Kind): Record<Kind, boolean> => ({

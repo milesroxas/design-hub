@@ -15,6 +15,7 @@ import {
   lensOf,
   menuActions,
   openAfterAdd,
+  revokedOf,
   roundOf,
   scopeOf,
   shownOf,
@@ -295,7 +296,7 @@ test('a form’s failure is shown beside it: the words the panel would show, and
 });
 
 test('the People list: Client people first, then Studio, an empty group left out, each in the order given', () => {
-  const p = (id: string, kind: 'client' | 'studio') => ({ id, kind });
+  const p = (id: string, kind: 'client' | 'studio') => ({ id, kind, revokedAt: null });
   assert.deepEqual(
     groupPeople([p('s1', 'studio'), p('c1', 'client'), p('s2', 'studio'), p('c2', 'client')]),
     [
@@ -306,6 +307,24 @@ test('the People list: Client people first, then Studio, an empty group left out
   assert.deepEqual(groupPeople([p('s1', 'studio')]), [{ kind: 'studio', people: [p('s1', 'studio')] }]);
   assert.deepEqual(groupPeople([p('c1', 'client')]), [{ kind: 'client', people: [p('c1', 'client')] }]);
   assert.deepEqual(groupPeople([]), []);
+});
+
+test('revoked people leave their group for the Revoked fold, in the order given', () => {
+  const live = (id: string, kind: 'client' | 'studio') => ({ id, kind, revokedAt: null });
+  const gone = (id: string, kind: 'client' | 'studio') => ({
+    id,
+    kind,
+    revokedAt: '2026-12-01T00:00:00.000Z',
+  });
+  const people = [live('s1', 'studio'), gone('s2', 'studio'), gone('c1', 'client'), live('c2', 'client')];
+  assert.deepEqual(groupPeople(people), [
+    { kind: 'client', people: [live('c2', 'client')] },
+    { kind: 'studio', people: [live('s1', 'studio')] },
+  ]);
+  assert.deepEqual(revokedOf(people), [gone('s2', 'studio'), gone('c1', 'client')]);
+  // Everyone revoked: no group, only the fold.
+  assert.deepEqual(groupPeople([gone('s2', 'studio')]), []);
+  assert.deepEqual(revokedOf([live('s1', 'studio')]), []);
 });
 
 test('a group of more than 3 shows its first 3 until it is opened; a group of 3 or fewer shows all and has nothing more', () => {
