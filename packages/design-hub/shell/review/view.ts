@@ -284,3 +284,24 @@ export function menuActions({ own, ended }: { own: boolean; ended: boolean }): R
   if (own) return ['email'];
   return ended ? ['access', 'email', 'revoke'] : ['link', 'email', 'access', 'signOut', 'revoke'];
 }
+
+/** A path, query and hash split at the first '#'; a bare '#' counts as no hash. */
+const splitHash = (url: string): [string, string] => {
+  const at = url.indexOf('#');
+  if (at < 0) return [url, ''];
+  const hash = url.slice(at);
+  return [url.slice(0, at), hash === '#' ? '' : hash];
+};
+
+/**
+ * Whether a comment left at `anchorUrl` is about the page at `url`. Path and
+ * query must match. The hashes must match too, unless one of them is empty: a
+ * page with no hash shows its prototype's default route, which the same page
+ * reached from a link carries as a hash (`/list/` and `/list/#/items`).
+ * The pin still hides when its element is not on the page.
+ */
+export function samePage(anchorUrl: string, url: string): boolean {
+  const [anchorPage, anchorHash] = splitHash(anchorUrl);
+  const [page, hash] = splitHash(url);
+  return anchorPage === page && (anchorHash === hash || !anchorHash || !hash);
+}

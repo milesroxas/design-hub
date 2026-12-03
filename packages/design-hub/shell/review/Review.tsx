@@ -32,6 +32,7 @@ import {
   lensOf,
   replyOf,
   roundOf,
+  samePage,
   scopeOf,
   stepTarget,
   threadOf,
@@ -248,7 +249,7 @@ function Commenting({ store, s: real, v, dispatch, url, where, states, roots }: 
     const next = stepTarget(round, currentId, by);
     if (!next) return;
     open(next.id);
-    const target = next.anchor?.url === url ? next.anchor.target : null;
+    const target = next.anchor && samePage(next.anchor.url, url) ? next.anchor.target : null;
     if (target) document.querySelector(target)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   };
 
@@ -256,7 +257,7 @@ function Commenting({ store, s: real, v, dispatch, url, where, states, roots }: 
     <>
       <PickLayer onPick={(d) => dispatch({ type: 'draft', draft: d })} onOpen={open} />
       <Pins
-        comments={round.filter((c) => c.anchor?.url === url)}
+        comments={round.filter((c) => !!c.anchor && samePage(c.anchor.url, url))}
         active={currentId}
         draft={draft}
         onOpen={open}
@@ -405,7 +406,7 @@ function OpenThread({
   onStep: (by: number) => void;
   onClose: () => void;
 }) {
-  const here = (c: Comment) => (c.anchor?.url === url ? c.anchor : null);
+  const here = (c: Comment) => (c.anchor && samePage(c.anchor.url, url) ? c.anchor : null);
   const anchor = root.anchor;
   return (
     <ThreadCard

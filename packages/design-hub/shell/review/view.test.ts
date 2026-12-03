@@ -17,6 +17,7 @@ import {
   openAfterAdd,
   revokedOf,
   roundOf,
+  samePage,
   scopeOf,
   shownOf,
   signedOutState,
@@ -376,4 +377,14 @@ test('the address check ignores a press that lands within the settle time, so a 
   assert.ok(CHECK_SETTLE_MS > 500, 'longer than a slow double click');
   assert.equal(checkSettled(opened, opened + CHECK_SETTLE_MS), true);
   assert.equal(checkSettled(opened, opened + 2_000), true);
+});
+
+test('a comment is on this page when path and query match and the hashes match or one is empty', () => {
+  assert.equal(samePage('/list/#/items', '/list/#/items'), true);
+  assert.equal(samePage('/list/#/items', '/list/'), true);
+  assert.equal(samePage('/list/', '/list/#/items'), true);
+  assert.equal(samePage('/list/#/items', '/list/#'), true);
+  assert.equal(samePage('/list/#/items', '/list/#/items/42'), false);
+  assert.equal(samePage('/list/?v=2#/items', '/list/#/items'), false);
+  assert.equal(samePage('/list/#/items', '/page/#/items'), false);
 });
