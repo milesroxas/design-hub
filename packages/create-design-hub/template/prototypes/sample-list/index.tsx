@@ -3,7 +3,8 @@ import { client, DialVars, useDials } from '@kit/dials';
 import { type FixtureSets, fixtureSets, SET_NAMES, type SetName } from '@kit/fixtures';
 import { fmtDate, plural } from '@kit/format';
 import { useHashRoute } from '@kit/hooks';
-import { Badge, Button, notInPrototype, toast } from '@kit/ui';
+import { useKeptState } from '@kit/kept-state';
+import { Badge, Button, notInPrototype, Segmented, toast } from '@kit/ui';
 import type { CSSProperties } from 'react';
 import data from './fixtures.json';
 import './styles.css';
@@ -22,6 +23,9 @@ const sets: FixtureSets<Item> = fixtureSets(data satisfies { real: Item[]; missi
   max: MAX_ROWS,
   text: ['name', 'owner'],
 });
+
+const STATUSES = ['all', 'active', 'paused', 'done'] as const;
+type Status = (typeof STATUSES)[number];
 
 const TONE: Record<string, 'success' | 'warning' | 'brand'> = {
   active: 'brand',
@@ -47,7 +51,10 @@ function ItemsPage() {
       },
     },
   );
-  const items = sets[review.fixtures as SetName];
+  // useKeptState, not useState: a review comment saves the filter and opening the comment sets it back.
+  const [status, setStatus] = useKeptState<Status>('status', 'all');
+  const all = sets[review.fixtures as SetName];
+  const items = status === 'all' ? all : all.filter((item) => item.status === status);
 
   return (
     <div className="page" data-density={review.density}>
@@ -55,6 +62,15 @@ function ItemsPage() {
         title="Items"
         actions={<Button kind="primary" label="New item" onClick={() => notInPrototype('Adding an item')} />}
       />
+      {all.length ? (
+        <Segmented
+          className="status-filter"
+          label="Status"
+          options={STATUSES}
+          value={status}
+          onChange={setStatus}
+        />
+      ) : null}
       {items.length === 0 ? (
         <div className="card empty">
           <h3>No items yet</h3>

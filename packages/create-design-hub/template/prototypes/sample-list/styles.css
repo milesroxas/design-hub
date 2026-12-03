@@ -23,3 +23,6 @@
   .item-row { grid-template-columns: minmax(0, 1fr) auto; }
   .item-date { display: none; }
 }
+
+/* The status filter sits between the head and the list, held by useKeptState so a comment reopens it. */
+.status-filter { margin-bottom: 16px; }

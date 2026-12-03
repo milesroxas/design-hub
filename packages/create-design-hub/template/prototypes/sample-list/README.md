@@ -11,7 +11,7 @@ created: 2026-10-30
 
 # Sample list
 
-The one prototype that ships with the template. It is the reference Claude reads for the conventions, because a working example teaches them more reliably than prose: a feature folder, the README frontmatter the index reads, hostile fixtures on a dial, motion on `DialVars`, scope toasts, and a walkthrough at `/guide/sample/`. Delete it when the project has a feature of its own.
+The one prototype that ships with the template. It is the reference Claude reads for the conventions, because a working example teaches them more reliably than prose: a feature folder, the README frontmatter the index reads, hostile fixtures on a dial, motion on `DialVars`, page state a review comment reopens (`useKeptState`), scope toasts, and a walkthrough at `/guide/sample/`. Delete it when the project has a feature of its own.
 
 ## Problem
 
@@ -26,6 +26,7 @@ Does the row hold up under every fixture set without the layout moving?
 | Flow | Starts from | Edge cases |
 | --- | --- | --- |
 | Read the list | `#/items` | longest name, no items, 40 items, no cover |
+| Filter by status | the status control above the list | a comment reopens the filter it was left on |
 | Open an item | a row | the row is the link; Open is a scope toast |
 | Add an item | New item | a scope toast; adding is not this prototype's question |
 
@@ -40,6 +41,7 @@ Every state the prototype holds, one row each. The fidelity guard and `miles-por
 | Empty | Controls → Review → Fixtures → **empty** |
 | Maximum count | Controls → Review → Fixtures → **max** |
 | Missing media | Controls → Review → Fixtures → **missing** |
+| Filtered by status | Status → **paused** (any status) |
 | Compact rows | Controls → Review → Density → **compact** |
 | Dark | Controls → View → Theme → **dark** |
 
