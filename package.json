@@ -15,6 +15,7 @@
     "fix": "pnpm --filter @milesroxas/design-hub fix",
     "dev": "pnpm --filter design-hub-project dev",
     "template": "node packages/create-design-hub/index.mjs",
-    "release-check": "node packages/design-hub/dist/scripts/cli.js release-check"
+    "release-check": "node packages/design-hub/dist/scripts/cli.js release-check",
+    "skill:link": "rm -rf ~/.claude/skills/miles-design-hub ~/.agents/skills/miles-design-hub && mkdir -p ~/.claude/skills && ln -s \"$PWD/packages/design-hub/skills/miles-design-hub\" ~/.claude/skills/miles-design-hub && echo \"miles-design-hub -> $PWD/packages/design-hub/skills/miles-design-hub\""
   }
 }
