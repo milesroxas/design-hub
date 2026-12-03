@@ -8,10 +8,22 @@
 import { useStoredState } from '@kit/hooks';
 import { areCommentsHidden, isClientView, setClientView, setCommentsHidden } from '@kit/prefs';
 import { Button, toast } from '@kit/ui';
-import { type Dispatch, useEffect, useMemo, useReducer, useState } from 'react';
+import { type Dispatch, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { type Anchor, type Audience, type Comment, isRoot } from '../../core/review/model';
 import { can, viewOf } from '../../core/review/policy';
-import { captureAnchor, currentUrl, openAnchor, pinPoint, resumeAnchor } from './anchor';
+import {
+  captureAnchor,
+  currentUrl,
+  isInPlace,
+  openAnchor,
+  type PageState,
+  pageState,
+  pinPoint,
+  resumeAnchor,
+  scrollToTarget,
+  setPageState,
+  stateOf,
+} from './anchor';
 import { Bar } from './Bar';
 import { Card } from './Card';
 import { createReviewStore, pageScope, type ReviewStore, useReviewState } from './client';
@@ -101,6 +113,41 @@ function sayMissing(missing: string[]) {
   toast(
     `Could not set back ${AND.format(missing)}: this page no longer has ${missing.length > 1 ? 'them' : 'it'}.`,
   );
+}
+
+/**
+ * Opening a thread left on this page sets the page to its state, and the next
+ * thread to the next one's; closing the card or leaving comment mode puts back
+ * the page as it was before the first. A thread from another path or query
+ * keeps the page as it was: Show state in its menu reloads to it.
+ */
+function useThreadState(current: Comment | undefined, closed: boolean) {
+  const home = useRef<PageState | null>(null);
+  const leaving = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const anchor = current?.anchor;
+  const goHome = () => {
+    if (home.current) setPageState(home.current);
+    home.current = null;
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a thread's state applies when it opens, not when its comments reload.
+  useEffect(() => {
+    if (anchor && isInPlace(anchor)) {
+      home.current ??= pageState();
+      // Once the page is in the thread's state, its element is the one to bring into view.
+      setPageState(stateOf(anchor), (missing) => {
+        sayMissing(missing);
+        scrollToTarget(anchor);
+      });
+    } else if (anchor || closed) goHome();
+  }, [current?.id, closed]);
+  // Leaving comment mode. Deferred a task, so React's dev remount (StrictMode) cancels it rather than going home.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on unmount only.
+  useEffect(() => {
+    clearTimeout(leaving.current);
+    return () => {
+      leaving.current = setTimeout(goHome);
+    };
+  }, []);
 }
 
 /**
@@ -240,17 +287,16 @@ function Commenting({ store, s: real, v, dispatch, url, where, states, roots }: 
   const s = lens.clientView ? asClient(real) : real;
   const currentId = threadOf(v.card);
   const current = roots.find((c) => c.id === currentId);
+  useThreadState(current, !v.card);
   const shown = filtered(roots, v);
   const round = roundOf(shown, v.resolved, currentId);
   const draft = draftOf(v.card);
   const open = (id: string) => dispatch({ type: 'open', id });
-  // Opening a thread from the arrows brings its element into view; its card follows the pin.
+  // The thread's element comes into view once its state is set (useThreadState); its card follows the pin.
   const step = (by: number) => {
     const next = stepTarget(round, currentId, by);
     if (!next) return;
     open(next.id);
-    const target = next.anchor && samePage(next.anchor.url, url) ? next.anchor.target : null;
-    if (target) document.querySelector(target)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   };
 
   return (
@@ -423,9 +469,9 @@ function OpenThread({
       at={here(root) ? pinPoint(root.anchor as Anchor) : null}
       onStep={onStep}
       onClose={onClose}
-      // A changed hash reaches useCurrentUrl through hashchange; the card only reopens.
+      // A thread on this page is already in its state; one from another path or query reloads to it.
       onShow={
-        anchor
+        anchor && !isInPlace(anchor)
           ? () =>
               openAnchor(anchor, root.id, (missing) => {
                 open(root.id);

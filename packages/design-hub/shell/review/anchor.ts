@@ -99,11 +99,21 @@ export function pinPoint(anchor: Anchor): { x: number; y: number } | null {
   return { x: r.left + r.width * o.x, y: r.top + r.height * o.y };
 }
 
+/** Brings the comment's element into view, when it is on the page. */
+export function scrollToTarget(anchor: Anchor): void {
+  resolveTarget(anchor.target)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
 type Saved = Pick<Anchor, 'dials' | 'state'>;
 
+// Each settle takes a new number; one still retrying when a newer one starts
+// stops, so closing one comment and opening the next never ends on the first's values.
+let generation = 0;
+
 /** Runs `attempt` each frame until it misses nothing or the deadline passes, then hands on what it still misses. */
-function retry(deadline: number, attempt: () => string[], then: (missing: string[]) => void) {
+function retry(gen: number, deadline: number, attempt: () => string[], then: (missing: string[]) => void) {
   const tick = () => {
+    if (gen !== generation) return;
     const missing = attempt();
     if (!missing.length || performance.now() > deadline) then(missing);
     else requestAnimationFrame(tick);
@@ -118,8 +128,10 @@ function retry(deadline: number, attempt: () => string[], then: (missing: string
  * Hands on a name for everything the page no longer has.
  */
 function settle({ dials, state = {} }: Saved, then: (missing: string[]) => void) {
+  const gen = ++generation;
   const deadline = performance.now() + RESTORE_WAIT_MS;
   retry(
+    gen,
     deadline,
     () => restoreDials(dials),
     (panels) => {
@@ -127,6 +139,7 @@ function settle({ dials, state = {} }: Saved, then: (missing: string[]) => void)
       const restoreState = () => {
         let left = state;
         retry(
+          gen,
           deadline,
           () => {
             const missing = restoreKeptState(left);
@@ -139,6 +152,47 @@ function settle({ dials, state = {} }: Saved, then: (missing: string[]) => void)
       requestAnimationFrame(() => requestAnimationFrame(restoreState));
     },
   );
+}
+
+/** What the page shows that a comment can carry: the route, the dials and the prototype's kept state. */
+export type PageState = Saved & { hash: string };
+
+/** The page as it is now, to put back when a comment closes. */
+export const pageState = (): PageState => ({
+  hash: location.hash,
+  dials: snapshotDials(),
+  state: snapshotKeptState(),
+});
+
+/** The state a comment was left in. */
+export const stateOf = (anchor: Anchor): PageState => ({
+  hash: new URL(anchor.url, location.origin).hash,
+  dials: anchor.dials,
+  state: anchor.state ?? {},
+});
+
+/** Whether a comment was left on this path and query, so its state applies without a reload. */
+export function isInPlace(anchor: Anchor): boolean {
+  if (!isSitePath(anchor.url)) return false;
+  const url = new URL(anchor.url, location.origin);
+  return url.pathname === location.pathname && url.search === location.search;
+}
+
+/** Changes the route in place, adding no history entry: opening comments is not navigation. */
+function setHash(hash: string) {
+  const now = location.hash === '#' ? '' : location.hash;
+  if (hash === now) return;
+  if (hash) location.replace(hash);
+  else {
+    history.replaceState(history.state, '', location.pathname + location.search);
+    dispatchEvent(new HashChangeEvent('hashchange'));
+  }
+}
+
+/** Sets the route, then the dials, then the kept state; `done` gets a name for each part the page no longer has. */
+export function setPageState(state: PageState, done: (missing: string[]) => void = () => {}): void {
+  setHash(state.hash);
+  settle(state, done);
 }
 
 /**
@@ -164,8 +218,7 @@ export function openAnchor(anchor: Anchor, commentId: string, done: (missing: st
     location.assign(anchor.url);
     return;
   }
-  if (url.hash !== location.hash) location.hash = url.hash;
-  settle(anchor, done);
+  setPageState(stateOf(anchor), done);
 }
 
 /** After a reload from openAnchor: the comment to focus, once its dials and state are set. */
