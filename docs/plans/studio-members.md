@@ -1,6 +1,6 @@
 # Studio members: join a studio and start contributing
 
-Status: design, agreed with Miles question by question. No code yet. Open questions are in section 7.
+Status: design agreed with Miles, every question answered (section 7). No code yet. Next: slice 1.
 
 Read before building: `AGENTS.md` (root and `packages/design-hub/`), and `studios.md` sections 2, 3 and 6, which record what a studio, a client and a project are and how the studio site serves them. This plan changes how a person's Mac talks to the studio; it does not repeat those.
 
@@ -21,11 +21,11 @@ The first member is Max, who has a GitHub account. People without one come later
 
 ## 2. Decisions
 
-M1 to M12 are Miles's, from the design session. The rest follow from them.
+M1 to M12 are Miles's, from the design session and his answers in section 7. The rest follow from them.
 
 | # | Decision | Reason |
 | --- | --- | --- |
-| M1 | A member can review, build prototypes, share, and start a project for an existing client. Adding a client and running the studio (deploy, email, DNS) stay with the owner. Owner, admin and contributor roles come later. | What Max needs in his first week. The studio commands need the keys by nature. |
+| M1 | A member can review, build prototypes, share, start a project for an existing client, and add or remove client people. Adding or removing studio people, adding a client and running the studio (deploy, email, DNS) stay with the owner. Owner, admin and contributor roles come later. | What Max needs in his first week. The studio commands need the keys by nature. |
 | M2 | One path. Every project command (share, comments, people, project link) acts as a signed-in person through the studio site, the owner's included. The keys stay in the studio folder, used only by `studio` commands and `client add`. | One path gets tested. The owner's work carries his name. A project never needs the keys. |
 | M3 | A Mac gets access by approval in the browser: `design-hub join` shows a code and opens a page on `studio.<apex>`; the signed-in person checks the code and presses **Allow**. Each Mac is its own grant, listed on the person's row, removable alone, and refused on its next request once removed. | Nothing secret is typed, pasted or shown. It is how `gh auth login` and `vercel login` work. A lost laptop costs one row. |
 | M4 | A project's source is a GitHub repo, recorded on the project in the studio. Claude runs every git step; a member never sees git. | Two people on one project need merging and history. |
@@ -111,12 +111,14 @@ Each slice leaves `pnpm check`, `pnpm test` and `pnpm quality` green, one commit
 | 6 | GitHub: repo on the project, home detection, **Work on this** (find, pull or clone, access check, invite accept), **New project** both ways, pending changes and the owner's run, **Remove from studio**. | Tests with a fake GitHub for each home in section 3. The walkthrough with Max on Miles's real studio. |
 | 7 | The studio page (Work on this, New project, Shared by, Macs, Remove from studio, GitHub pending), designed with Miles in his own session as `email.md` 3c was; the setup app's **Join my studio**; the guide; `miles-design-hub` and `miles-deploy`; the version; `release-check`; publish. | One reviewer on the UI with `emil-ui-review`; the walkthrough in section 1. |
 
-## 7. Open questions
+## 7. Answered questions
 
-1. Can a member add and remove client people (Dana at Acme), as any studio person can today, or only the owner? Recommended: members keep client people; only the owner adds or removes studio people, since that touches Macs and GitHub.
-2. Pending GitHub changes run at the owner's next Claude session after a one-line notice. Is that automatic enough, or should they only run from **Copy prompt**?
-3. Guided setup for a member with no GitHub account: question cards for choices, the private secret card for anything secret. Parked until after Max.
-4. Is `suits-sandals-lab` the Suits & Sandals studio's GitHub home?
+Miles answered all four after the design session.
+
+1. **Client people.** A member adds and removes client people (Dana at Acme), as any studio person can today. Only the owner adds or removes studio people, since that touches Macs and GitHub.
+2. **When GitHub changes run.** At the owner's next Claude session in any linked project, after a one-line notice, or at once from **Copy prompt**. As section 3 says.
+3. **A member with no GitHub account.** Parked until after Max has joined. When it comes: question cards for choices, the private secret card for anything secret.
+4. **The Suits & Sandals studio's GitHub home.** Miles's personal account for now. It moves to the `suits-sandals-lab` org once he has tested everything end to end. So slice 6 must make a change of home cheap: the home is one value in `studio.json`, new repos go to the new home, existing repos keep working where they are (access is per repo, M5), and moving a repo is never part of changing the home.
 
 ## 8. How it is built and working with Miles
 
