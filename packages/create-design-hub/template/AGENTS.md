@@ -26,7 +26,7 @@ Code here is for sketching, not shipping. Following Karri Saarinen's [Design is 
 | Motion | CSS transitions, `@starting-style`, keyframes, WAAPI first; `motion/react` only when it earns it | GSAP, react-spring |
 | Live values, controls | DialKit through `@kit/dials` | custom panels, testing aids inside the product chrome |
 | Data | `fixtures.json` in the prototype folder | fetching, a server, localStorage as a store |
-| State, routing | `useState`, a module store with `useSyncExternalStore`, `@kit/hooks` `useHashRoute` | state libraries, React Router |
+| State, routing | `useState`, a module store with `useSyncExternalStore`, `@kit/hooks` `useHashRoute`, `@kit/kept-state` for state a review comment must reopen | state libraries, React Router |
 | Tests | none in a prototype | Vitest, Jest, Playwright, Storybook |
 
 Adding a dependency needs the user's OK. Ask, with the reason and the bundle cost.
@@ -85,6 +85,7 @@ The README's `## States` table lists every state the prototype holds and how to 
 
 - Sub-pages are hash routes (`/sample-list/#/items/42`) via `useHashRoute`. The path belongs to the hub, and `/guide/`, `/api/` and `/assets/` are taken.
 - Persist with `useStoredState(key, initial)`, keys prefixed with the slug. A preference, never a store.
+- State a reviewer could leave a comment on and the URL and dials do not hold (a step in a flow, an open card, a scenario picked on the page) is `useKeptState(name, initial)` from `@kit/kept-state` in place of `useState`; a module store registers with `keepState(name, get, set)`. A comment saves it and opening the comment sets it back; whatever the page no longer has is named in a toast. Values must survive JSON. Names are unique on the page.
 - Only the open prototype's code and CSS load. Kit class names are shared: never reuse one for something else.
 
 ## Who sees a prototype
@@ -117,6 +118,7 @@ One slug in two places: `docs/sprints/<feature>/` and the `feature:` line of eve
 | `@kit/Variants` | `<Variants options={{ Quiet, Editorial }}>`: the picker. Keys 1-N, arrows, R; `?v=N`. A client gets only the variants Studio marks with the picker's eye, the first when none is marked, and no picker when there is one. |
 | `@kit/dials` | `useDials(name, config, { hints })` for values JS reads; `<DialVars name config target?>` writes CSS variables without re-rendering. Every dial carries a hint. `client(dial)` around a dial, or a folder of them, marks it client-facing. |
 | `@kit/Icon`, `@kit/icons` | `<Icon name size label?>`. Add a glyph in `kit/icons.ts`. |
+| `@kit/kept-state` | `useKeptState(name, initial)`: `useState` that a review comment saves and reopens. `keepState(name, get, set)` for a module store. |
 | `@kit/prefs`, `@kit/hooks`, `@kit/format`, `@kit/motion` | Theme and motion preferences; `useHashRoute`, `useStoredState`; `fmtDate`, `plural`; `ease.*` and `spring.*`. Every page opens in the system theme; `?theme=` overrides it, and a choice in View or a product setting lasts until reload. A View panel without the theme (`<Space tools={['motion']}>`) holds the prototype in light. Never set the theme in a prototype's own code. |
 | `@kit/tokens.css` | The design's tokens, light and `.dark-mode`. Loaded globally. |
 
