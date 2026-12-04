@@ -31,7 +31,7 @@ Does one template hold every post the team will write, in square, portrait and s
 
 ## States
 
-Every state the board holds, one row each. `miles-port` and the export read this table.
+Every state the board holds, one row each. The fidelity guard and `miles-port` read this table.
 
 | State | How to reach it |
 | --- | --- |

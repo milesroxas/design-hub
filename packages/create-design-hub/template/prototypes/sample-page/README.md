@@ -27,7 +27,7 @@ Does the journal grid hold up under every fixture set, in two and three columns,
 | --- | --- | --- |
 | Read the journal | `#/journal` | longest title, no posts, 40 posts, no image, no excerpt |
 | Open a post | a card | the card is the link; Open is a scope toast |
-| Filter by category | a category chip | a scope toast; filtering is not this prototype's question |
+| Subscribe | the empty journal | a scope toast; subscribing is not this prototype's question |
 
 ## States
 

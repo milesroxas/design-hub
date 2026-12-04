@@ -7,7 +7,7 @@ audience: Anyone learning the template
 
 # Sample list: a walkthrough
 
-The one prototype that ships with the template: a list page inside the product shell, with every fixture set on a dial. Nothing here is a real product. It exists so a reviewer can see what a prototype from this hub looks like, and so Claude has a working example of the conventions to read.
+The product track's reference: a list page inside the product shell, with every fixture set on a dial. Nothing here is a real product. It exists so a reviewer can see what a prototype from this hub looks like, and so Claude has a working example of the conventions to read.
 
 ## Before you start
 
@@ -28,7 +28,7 @@ The one prototype that ships with the template: a list page inside the product s
 
 Controls → Review → Fixtures → **longest**
 
-The first item carries, in every text field, the longest real value doubled. The name wraps; the status and the date stay where they were.
+The first item carries the longest real name and owner doubled. The name wraps; the status and the date stay where they were.
 
 Controls → Review → Fixtures → **empty**
 
@@ -42,7 +42,13 @@ Controls → Review → Fixtures → **missing**
 
 An item with no cover, one with no owner, one with no name. Each says what is missing where the value would be.
 
-## 3. Tune the entrance
+## 3. Filter it
+
+Status → **paused**
+
+The list keeps the paused items. Leave a comment while it is filtered: opening that comment puts the filter back on **paused**, so the next reader sees what you saw.
+
+## 4. Tune the entrance
 
 Controls → Motion → **Rise** and **Stagger**
 
@@ -57,6 +63,7 @@ The numbers the entrance uses, live. Watch at 0.25× (Controls → View → Spee
 | Empty | Controls → Review → Fixtures → **empty** |
 | Maximum count | Controls → Review → Fixtures → **max** |
 | Missing media | Controls → Review → Fixtures → **missing** |
+| Filtered by status | Status → **paused** (any status) |
 | Compact rows | Controls → Review → Density → **compact** |
 | Dark | Controls → View → Theme → **dark** |
 
@@ -66,4 +73,4 @@ Opening an item and adding one are scope toasts. The sidebar's other pages are t
 
 ## What we need from you
 
-Nothing. Delete `prototypes/sample-list/` and `docs/sprints/sample/` once the project has a feature of its own.
+Nothing. Delete `prototypes/sample-list/` and `docs/sprints/sample/` once the project has a product feature of its own.

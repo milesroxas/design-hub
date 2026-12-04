@@ -11,7 +11,7 @@ created: 2026-10-30
 
 # Sample list
 
-The one prototype that ships with the template. It is the reference Claude reads for the conventions, because a working example teaches them more reliably than prose: a feature folder, the README frontmatter the index reads, hostile fixtures on a dial, motion on `DialVars`, page state a review comment reopens (`useKeptState`), scope toasts, and a walkthrough at `/guide/sample/`. Delete it when the project has a feature of its own.
+The product track's sample. It is the reference Claude reads for the conventions, because a working example teaches them more reliably than prose: a feature folder, the README frontmatter the index reads, hostile fixtures on a dial, motion on `DialVars`, page state a review comment reopens (`useKeptState`), scope toasts, and a walkthrough at `/guide/sample/`. Delete it when the project has a product feature of its own.
 
 ## Problem
 

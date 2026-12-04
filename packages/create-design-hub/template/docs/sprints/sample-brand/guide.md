@@ -12,7 +12,7 @@ The brand track's reference: one announcement post in three formats, at real siz
 ## Before you start
 
 1. **Open the prototype** at `/sample-social/`.
-2. **Find Controls.** The dark round button at the top of the page opens a panel that belongs to the board, not the post. Review holds the fixture set, the post, the layout and the tone; Board holds the zoom and the safe-area guides; View holds theme and motion. The panel's last row, **Open the walkthrough**, brings this page back in a new tab.
+2. **Find Controls.** The dark round button at the top of the page opens a panel that belongs to the board, not the post. Review holds the fixture set, the post, the layout and the tone; Board holds the zoom and the safe-area guides. There is no View panel: the post has one look and does not move. The panel's last row, **Open the walkthrough**, brings this page back in a new tab.
 3. **Nothing persists.** Reload and the board is back on the first real post.
 
 ## 1. Read the board
