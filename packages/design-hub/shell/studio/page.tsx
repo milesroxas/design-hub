@@ -46,14 +46,14 @@ export function HubPage({
   children: ReactNode;
 }) {
   return (
-    <div className="index-frame hub-frame">
+    <div className="index-frame">
       {sidebar}
       <main className="hub">
-        <header className="hub-head">
+        <header className="hub-head shell-bar">
           <h1>{title}</h1>
           {action ? <div className="hub-head-action">{action}</div> : null}
         </header>
-        <div className="hub-body">{children}</div>
+        <div className="hub-body shell-scroll">{children}</div>
       </main>
     </div>
   );

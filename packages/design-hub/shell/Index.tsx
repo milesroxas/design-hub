@@ -9,6 +9,7 @@ import { TRACK_LABEL, TRACKS, type Track } from '../core/project';
 import type { Audience } from '../core/review/model';
 import { AgentPrompt } from './AgentPrompt';
 import { AUDIENCE_LABEL, audienceIn, emptyState, lensOf, withAudience } from './audience';
+import { BACK } from './back';
 import { ClientViewNote } from './ClientViewNote';
 import { type CommandItem, CommandMenu } from './Command';
 import { type Hub, loadHub, saveAudience } from './hub';
@@ -200,19 +201,6 @@ function IndexPage({
   );
 }
 
-/**
- * Under a base, the way back to the client's hub: the host's root for a build, where the base is one project
- * slug, and one level up in dev, where the base is below /_clients/<client>/. In dev at the root there is no
- * hub above, so the way to the dev studio.
- */
-const HUB = import.meta.env.DEV ? import.meta.env.BASE_URL.replace(/[^/]+\/$/, '') : '/';
-const BACK =
-  import.meta.env.BASE_URL !== '/'
-    ? { href: HUB, label: 'All projects' }
-    : import.meta.env.DEV
-      ? { href: '/_studio/', label: 'Studio hub' }
-      : undefined;
-
 /** What the hash names: `#/tools` is Tools, `#/m/<milestone>` that milestone's home over Milestones, anything else Milestones. The tab's title follows it. */
 function useRoute(): { tab: View; home: string | null } {
   const { path } = useHashRoute();
@@ -325,23 +313,6 @@ function useRecent(entries: Entry[]) {
   };
 }
 
-/** A sidebar jump lands on a milestone's row, from either view and through any filter. */
-function useJump(tab: View, clear: () => void) {
-  const pending = useRef<string | null>(null);
-  useEffect(() => {
-    if (!pending.current || tab !== 'milestones') return;
-    const row = document.getElementById(pending.current);
-    pending.current = null;
-    row?.scrollIntoView({ block: 'start' });
-    row?.focus({ preventScroll: true });
-  });
-  return (id: string) => {
-    pending.current = `ms-${id}`;
-    clear();
-    if (location.hash !== VIEWS.milestones.href) location.hash = VIEWS.milestones.href;
-  };
-}
-
 function IndexList({
   route,
   hub,
@@ -366,7 +337,11 @@ function IndexList({
   const home = useHome(route.home, all, HOME_AT);
   const { recent, onOpen } = useRecent(entries);
   const clear = () => setFilters(NO_FILTERS);
-  const jump = useJump(tab, clear);
+  // A milestone in the sidebar opens its home, as a row and the command menu do.
+  const jump = (id: string) => {
+    clear();
+    home.show(id, true);
+  };
   useListKeys(list, cmd || home.open, () => setCmd(true), folds.fold);
 
   const switchFor = (e: Entry) => <AudienceSwitch entry={e} controls={audience} />;
@@ -408,7 +383,7 @@ function IndexList({
               onFoldAll={folds.foldAll}
               onClientView={audience ? onClientView : null}
             />
-            <div className="ix-list" ref={list}>
+            <div className="ix-list shell-scroll" ref={list}>
               <IndexBody
                 {...shared}
                 milestones={milestones}

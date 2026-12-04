@@ -1,5 +1,5 @@
 // The sidebar every hub page docks to its left edge: the prototype index
-// (Index.tsx), the studio hub and a client's hub (studio/). Under it, the way
+// (Index.tsx), a walkthrough (Guide.tsx), the studio hub and a client's hub (studio/). Under it, the way
 // back; then Search; then the page's views, each with its jumps nested under
 // it; at its foot, who is signed in. The page says what is searched, what each view holds and where a jump
 // lands; the sidebar only draws them. Its look is sidebar.css.
@@ -38,6 +38,7 @@ export function Sidebar({
   onJump,
   who,
   onSearch,
+  noSearch,
   recent,
 }: {
   back?: { href: string; label: string };
@@ -51,6 +52,8 @@ export function Sidebar({
   who?: { name: string; team: string } | null;
   /** Search as a button that opens the page's own search (the index's command menu), in place of the field. */
   onSearch?: () => void;
+  /** A page with nothing to search (a walkthrough) leaves Search out. */
+  noSearch?: boolean;
   /** What was opened last, under the views: each a link. */
   recent?: { key: string; label: string; href: string; onOpen?: () => void }[];
 }) {
@@ -63,7 +66,7 @@ export function Sidebar({
           {back.label}
         </a>
       ) : null}
-      {onSearch ? (
+      {noSearch ? null : onSearch ? (
         <button type="button" className="index-search-open" aria-keyshortcuts="Meta+K /" onClick={onSearch}>
           <Icon name="search-md" size={16} />
           <span>Search</span>

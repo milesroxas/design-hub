@@ -1,14 +1,29 @@
 /* The sidebar every hub page docks to its left edge (Sidebar.tsx): the
    prototype index, the studio hub and a client's hub. Its surface and
    hairline, Search, the page's views, then each view's jumps. Docked and
-   framed, it reads as navigation rather than a stray widget. The page's
-   main column stays centered in the space beside it. Under 1024px the
+   framed, it reads as navigation rather than a stray widget. Beside it the
+   page is one panel (the shell, below). Under 1024px the
    sidebar becomes a bar across the top and the jumps leave, since the list
    is short enough to scroll. The classes keep the index's names: the index
    was its first page. */
-.index-frame { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100dvh; }
-.index-frame > main { width: min(744px, 100% - 48px); }
-.index-rail { position: sticky; top: 0; height: 100dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding: calc(20px + env(safe-area-inset-top, 0px)) 12px 24px calc(12px + env(safe-area-inset-left, 0px)); background: var(--bg-secondary_subtle); border-right: 1px solid var(--border-secondary); transition: opacity var(--dur-dialog-out) var(--ease-in); }
+.index-frame { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100dvh; background: var(--bg-secondary_subtle); }
+
+/* The shell, as an app's: the frame wears the sidebar's surface, and the page is one panel inset 8px beside it, a
+   hairline and rounded corners, as tall as the window. Its bar (.shell-bar, or the index's toolbar) holds the title
+   and the page's actions; the part under it (.shell-scroll) scrolls on its own and runs the panel's width. The
+   index's main sits in a wrapper that is display: contents, so both paths are named. */
+.index-frame > main, .index-frame > .ix-behind > main { position: sticky; top: 8px; display: flex; flex-direction: column; min-width: 0; height: calc(100dvh - 16px); margin: 8px 8px 8px 0; overflow: hidden; border: 1px solid var(--border-secondary); border-radius: var(--radius-lg); background: var(--bg-primary); box-shadow: var(--shadow-xs); }
+.shell-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+/* The bar: the title (or a trail) on the left, the page's one primary action on the right, one hairline under both. */
+.shell-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 52px; padding: 8px 24px; border-bottom: 1px solid var(--border-secondary); }
+.shell-bar h1 { min-width: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A bar's button is the bar's size: 32px, reaching 44px to the touch. */
+.shell-bar .btn { position: relative; height: 32px; padding: 0 12px; gap: 6px; font-size: 13px; }
+.shell-bar .btn::before { content: ''; position: absolute; inset: -6px 0; }
+.shell-bar .btn:has(> .icon:first-child) { padding-left: 10px; }
+.shell-bar .btn:has(> .icon:last-child):not(:has(> .icon:first-child)) { padding-right: 10px; }
+.shell-bar .btn .icon { width: 16px; height: 16px; }
+.index-rail { position: sticky; top: 0; height: 100dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding: calc(20px + env(safe-area-inset-top, 0px)) 12px 24px calc(12px + env(safe-area-inset-left, 0px)); transition: opacity var(--dur-dialog-out) var(--ease-in); }
 .index-rail-nav { display: flex; flex-direction: column; gap: 2px; }
 /* Search is the same 32px as a view link, so the rail reads as one column of
    controls. A hairline ring, not a border, so focus can replace it cleanly. */
@@ -70,8 +85,11 @@
 .index-rail-who-name { font-weight: 500; color: var(--text-secondary); overflow-wrap: anywhere; }
 .index-rail-who-team { color: var(--text-tertiary); overflow-wrap: anywhere; }
 @media (max-width: 1023px) {
-  .index-frame { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
-  .index-frame > main { width: min(744px, 100% - 8px); padding-top: 40px; }
+  .index-frame { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; background: var(--bg-primary); }
+  /* Under the top bar the panel fills the width with no frame, and the page scrolls as a whole. */
+  .index-frame > main, .index-frame > .ix-behind > main { position: static; height: auto; margin: 0; overflow: visible; border: 0; border-radius: 0; box-shadow: none; }
+  .shell-scroll { overflow: visible; }
+  .shell-bar { padding-inline: 16px; }
   .index-rail { position: static; height: auto; overflow: visible; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 12px 8px; padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px calc(16px + env(safe-area-inset-left, 0px)); border-right: 0; border-bottom: 1px solid var(--border-secondary); }
   .index-rail-back { width: auto; margin-right: auto; }
   .index-rail-nav { flex-direction: row; }

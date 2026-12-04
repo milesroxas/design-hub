@@ -3,13 +3,12 @@
    (Milestone.tsx); the rows on the rail under it are quick links. Search is
    the command menu (Command.tsx). Every value comes from the tokens. */
 
-/* The index fills the space beside the sidebar; the sidebar's own centered column is for the studio's pages. */
 /* `.ix-scope` gives another page's list the same rows (the studio hub's clients). */
 .ix-frame, .ix-scope { --ix-line: 40px; font-size: 14px; line-height: 20px; }
 .ix-behind { display: contents; }
-.index-frame.ix-frame main.ix-main { width: auto; min-width: 0; }
-.ix-toolbar { position: sticky; z-index: 2; top: 0; display: flex; flex-direction: column; gap: 8px; padding: calc(12px + env(safe-area-inset-top, 0px)) 12px 12px 24px; background: var(--bg-primary); border-bottom: 1px solid var(--border-secondary); }
-@media (max-width: 1023px) { .ix-toolbar { position: static; padding-top: 12px; } }
+/* The toolbar is the shell's bar (sidebar.css), 52px, with a second row for filters when any are on. */
+.ix-toolbar { flex: none; display: flex; flex-direction: column; justify-content: center; gap: 8px; min-height: 52px; padding: 9px 12px 9px 24px; background: var(--bg-primary); border-bottom: 1px solid var(--border-secondary); }
+@media (max-width: 1023px) { .ix-toolbar { padding-left: 16px; } }
 .ix-list { padding: 12px 12px 128px; }
 :is(.ix-cmd, .ix-toolbar) :is(kbd, .ix-kbd) { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px var(--border-secondary); font: 11px/16px var(--sys-font-mono); color: var(--text-quaternary); }
 /* Studio's switch ends a row of the home, inside the row's hover surface. */
@@ -20,7 +19,7 @@
 .ix-rows[data-audience] > .ix-item > .index-audience { grid-column: 4; padding-right: 12px; }
 
 .ix-toolbar-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 32px; }
-.ix-toolbar h1 { font-size: 15px; line-height: 24px; font-weight: 600; color: var(--text-primary); }
+.ix-toolbar h1 { font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text-primary); }
 .ix-toolbar-actions { display: flex; align-items: center; gap: 4px; }
 .ix-toolbar-sep { width: 1px; height: 16px; margin: 0 4px; background: var(--border-secondary); }
 
