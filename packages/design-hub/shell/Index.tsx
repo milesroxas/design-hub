@@ -405,6 +405,52 @@ function IndexList({
   );
 }
 
+/**
+ * The index's sidebar on a page that is not the index (a walkthrough, which belongs to Milestones): the same
+ * views, jumps, Recent and Search, so the sidebar never changes between them. A view or a jump goes to the index,
+ * a jump to that milestone's home; Search opens the command menu on this page, by its button, Command-K or `/`.
+ */
+export function AwayRail({ hub }: { hub: Hub }) {
+  const [cmd, setCmd] = useState(false);
+  const { milestones: all } = milestonesOf(hub.entries);
+  const { recent, onOpen } = useRecent(hub.entries);
+  const toHome = (id: string) => location.assign(`${import.meta.env.BASE_URL}${homeHash(id)}`);
+  useEffect(() => {
+    if (cmd) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!isSearchKey(e) && (e.key !== '/' || modified(e) || typing(e))) return;
+      e.preventDefault();
+      setCmd(true);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [cmd]);
+  const items = commandItems({
+    all,
+    entries: hub.entries,
+    recent,
+    clientView: null,
+    onOpen,
+    onMilestone: toHome,
+  });
+  return (
+    <>
+      <IndexRail
+        hub={hub}
+        route={{ tab: 'milestones', home: null }}
+        onOpen={onOpen}
+        all={all}
+        tools={hub.entries.filter((e) => e.kind === 'tool')}
+        recent={recent}
+        at={import.meta.env.BASE_URL}
+        onSearch={() => setCmd(true)}
+        onJump={toHome}
+      />
+      {cmd ? <CommandMenu items={items} onClose={() => setCmd(false)} /> : null}
+    </>
+  );
+}
+
 type Route = { tab: View; home: string | null };
 const HOME_AT = { row: rowId, href: homeHash, closed: VIEWS.milestones.href };
 type Home = ReturnType<typeof useHome<Milestone<Entry>>>;
@@ -420,12 +466,15 @@ function IndexRail({
   recent,
   onSearch,
   onJump,
+  at = '',
 }: Shared & {
   all: Milestone[];
   tools: Entry[];
   recent: Entry[];
   onSearch: () => void;
   onJump: (id: string) => void;
+  /** Where the index is, for a page that is not it: its views' links go there. */
+  at?: string;
 }) {
   const views: View[] = tools.length || route.tab === 'tools' ? ['milestones', 'tools'] : ['milestones'];
   const jumps = all.map((m) => ({ key: m.id, label: m.title, hits: true }));
@@ -437,7 +486,7 @@ function IndexRail({
       views={views.map((v) => ({
         key: v,
         label: VIEWS[v].title,
-        href: VIEWS[v].href,
+        href: `${at}${VIEWS[v].href}`,
         icon: VIEWS[v].icon,
         current: v === route.tab,
         jumps: v === 'milestones' ? jumps : undefined,

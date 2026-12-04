@@ -6,6 +6,7 @@ import { featureTitle, guideHref } from '../core/feature';
 import { BACK } from './back';
 import type { Doc } from './doc';
 import { type Hub, loadHub } from './hub';
+import { AwayRail } from './Index';
 import { Boundary, Notice } from './Notice';
 import { featureEntry, guides } from './registry';
 import { Sidebar } from './Sidebar';
@@ -134,13 +135,16 @@ function GuidePage({ feature }: { feature: string }) {
   const index = import.meta.env.BASE_URL;
   return (
     <div className="index-frame">
-      <Sidebar
-        back={BACK}
-        label="Search"
-        noSearch
-        views={[{ key: 'milestones', label: 'Milestones', href: index, icon: 'target-04', current: false }]}
-        who={hub?.me}
-      />
+      {hub ? (
+        <AwayRail hub={hub} />
+      ) : (
+        <Sidebar
+          back={BACK}
+          label="Search"
+          noSearch
+          views={[{ key: 'milestones', label: 'Milestones', href: index, icon: 'target-04', current: true }]}
+        />
+      )}
       <main className="doc">
         <header className="shell-bar">
           <nav className="doc-trail" aria-label="Breadcrumb">
@@ -169,7 +173,7 @@ function GuidePage({ feature }: { feature: string }) {
               <h1 className="doc-title">{title}</h1>
             </header>
             <nav className="doc-toc" aria-label="Contents">
-              <p className="doc-toc-label">Contents</p>
+              <p className="doc-toc-label">On this page</p>
               <ol>
                 {toc.map((h) => (
                   <li key={h.id} className={h.depth === 3 ? 'is-sub' : undefined}>

@@ -1,20 +1,20 @@
 /* The walkthrough: a long read in the shell's own voice, not the product's.
    Prose keeps a 680px measure (about 75 characters at 16px); screenshots
    and tables take the full 960px column, because a 1440px app at 680px is
-   unreadable. The contents sit in a rail at the left on a wide screen and
-   above the text on a narrow one. The page is the shell's panel (sidebar.css):
+   unreadable. The contents sit in a rail at the right on a wide screen and
+   above the text on a narrow one: the left is the sidebar's. The page is the shell's panel (sidebar.css):
    its bar holds the trail back to Milestones and Open the prototype, and the
    read scrolls under it, centred in the panel. */
 
 .doc-scroll { padding: 48px 24px 128px; }
-.doc-layout { display: grid; grid-template-columns: 200px minmax(0, 960px); column-gap: 48px; align-items: start; max-width: 1208px; margin: 0 auto; }
-.doc-head, .doc-body { grid-column: 2; }
+.doc-layout { display: grid; grid-template-columns: minmax(0, 960px) 200px; column-gap: 48px; align-items: start; max-width: 1208px; margin: 0 auto; }
+.doc-head, .doc-body { grid-column: 1; }
 .doc-trail { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 14px; line-height: 20px; }
 .doc-trail a { color: var(--text-tertiary); text-decoration: none; border-radius: var(--radius-xs); transition: color var(--dur-hover) var(--ease-hover); }
 .doc-trail a:hover { color: var(--text-primary); }
 .doc-trail > svg { flex: none; color: var(--fg-quaternary); }
 .doc-trail > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text-primary); }
-.doc-toc { grid-column: 1; grid-row: 2; }
+.doc-toc { grid-column: 2; grid-row: 2; }
 
 /* Head */
 .doc-head { display: flex; flex-direction: column; gap: 4px; max-width: 680px; margin-bottom: 48px; }
