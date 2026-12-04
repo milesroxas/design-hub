@@ -23,6 +23,18 @@ The skill asks every setup question before it creates anything.
 
 Working on Design Hub itself? Run `pnpm skill:link` once in your clone instead. It replaces the global copy with a link to `packages/design-hub/skills/miles-design-hub`, so every edit and every `git pull` reaches Claude with no reinstall. Do not run `npx skills add` or `npx skills update` for this skill afterwards: either one replaces the link with a fixed copy.
 
+**A new client, with a studio you already have.** On `studio.<apex>`, press **Copy a prompt for a new client** on the Clients page. Start Claude Code anywhere, in no folder, and paste it. The prompt is this, with your studio's address:
+
+```text
+Set up a new client in my Design Hub studio at studio.<apex>: a new project for them, the client added to the studio, the project linked to the client and shared.
+
+Use the miles-design-hub skill. If it is not installed globally, install it first: npx skills add milesroxas/design-hub --skill miles-design-hub -g -y
+
+Ask me every question with the question tool, with choices wherever there are any, before you create anything.
+```
+
+Claude asks the names once in chat, and everything else as choices to click (tracks, folder, GitHub, the client's slug, access length). Then it adds the client's address, creates and links the project, and shares it. It prints one sign-in link, for the client's first person: send it to them and never open it yourself, since whoever opens it first is signed in as them. You open the client from `studio.<apex>`. A slug and a project slug are part of the address, so pick ones the client may read.
+
 **In a terminal:**
 
 ```sh

@@ -30,6 +30,20 @@ Each project is then put under its client once:
 
 Pick a project name that is fine for the client to read: it is part of the address.
 
+### A new client and its first project, in one go
+
+On your studio page, press **Copy a prompt for a new client** under **Clients**. Open Claude Code without picking a folder and paste it. The prompt is this, with your studio's address:
+
+```text
+Set up a new client in my Design Hub studio at studio.example.com: a new project for them, the client added to the studio, the project linked to the client and shared.
+
+Use the miles-design-hub skill. If it is not installed globally, install it first: npx skills add milesroxas/design-hub --skill miles-design-hub -g -y
+
+Ask me every question with the question tool, with choices wherever there are any, before you create anything.
+```
+
+Claude asks for the names once, and everything else as choices you click. Then it does every step above: the client's address, the project, putting it under the client, and the first share. You get one link, for the client's first person. Send it to them; do not open it yourself.
+
 ## What reviewers see
 
 Someone who opens the address without signing in sees a short page that says to open the link they were sent. Their link shows who it is for and a **Continue** button. After it: the client's **Projects** page, and in each project the **Milestones** page, each prototype they may see, each walkthrough, and **Controls**. Nothing else is on the site, and search engines are kept out.
