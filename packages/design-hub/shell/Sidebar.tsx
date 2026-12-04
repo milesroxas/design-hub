@@ -145,14 +145,8 @@ function RailFoot({ who, studio }: { who?: { name: string; team: string } | null
         </p>
       ) : null}
       {studio ? (
-        <a
-          className="btn btn-secondary btn-sm index-rail-studio"
-          href={studio}
-          title="Back to studio"
-          aria-label="Back to studio"
-        >
-          <Icon name="arrow-left" size={16} />
-          <span className="btn-label">Studio</span>
+        <a className="btn btn-secondary btn-sm index-rail-studio" href={studio}>
+          <span className="btn-label">Back to studio</span>
         </a>
       ) : null}
     </div>

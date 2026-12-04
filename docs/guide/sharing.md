@@ -8,7 +8,7 @@ Claude checks the work, puts it on your studio's private site, and writes you a 
 
 A studio is one private site for all your clients. Each client gets an address of its own, such as `acme.example.com`, and every project you share with that client sits below it, such as `acme.example.com/rebrand/`. A client signs in once on their address and sees every project you have shared with them. They never see another client's anything.
 
-You and your team sign in at `studio.example.com`. Its **Clients** page lists every client with its projects. A project's row takes you into it with one click, already signed in, in a new tab. Click a client to open its page: its projects, its people, and **Open hub**, which takes you to the client's own address the same way. On a client's address, **Studio** at the bottom of the sidebar, beside your name, takes you back here. Your clients never see it. You manage people there too: each client's, and your studio's own under **Studio people**. A client never reaches this page.
+You and your team sign in at `studio.example.com`. Its **Clients** page lists every client with its projects. A project's row takes you into it with one click, already signed in, in a new tab. Click a client to open its page: its projects, its people, and **Open hub**, which takes you to the client's own address the same way. On a client's address, **Back to studio**, under your name at the bottom of the sidebar, takes you back here. Your clients never see it. You manage people there too: each client's, and your studio's own under **Studio people**. A client never reaches this page.
 
 You set up a studio once. Claude needs from you:
 
