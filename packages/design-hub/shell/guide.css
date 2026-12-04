@@ -17,13 +17,15 @@
 .doc-toc { grid-column: 2; grid-row: 2; }
 
 /* Head */
-.doc-head { display: flex; flex-direction: column; gap: 4px; max-width: 680px; margin-bottom: 48px; }
-.doc-kicker { font-size: 12px; line-height: 18px; color: var(--text-quaternary); }
-.doc-title { font-size: 24px; line-height: 32px; font-weight: 600; text-wrap: balance; }
+.doc-head { display: flex; flex-direction: column; gap: 8px; max-width: 680px; margin-bottom: 40px; }
+/* One step per level: the title 30, a section 20, a sub-section 16 at the body's size, so each reads as its rank. */
+.doc-kicker { font-size: 13px; line-height: 20px; color: var(--text-tertiary); }
+.doc-title { font-size: 30px; line-height: 38px; font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
 
 /* Contents */
 .doc-toc { position: sticky; top: 32px; max-height: calc(100dvh - 64px); overflow-y: auto; overscroll-behavior: contain; font-size: 13px; line-height: 20px; }
-.doc-toc-label { font-weight: 600; color: var(--text-tertiary); margin-bottom: 8px; }
+/* The label starts where the links' text does: past the 2px marker and its 12px. */
+.doc-toc-label { padding-inline-start: 14px; font-weight: 600; color: var(--text-tertiary); margin-bottom: 4px; }
 .doc-toc ol { list-style: none; padding: 0; margin: 0; }
 .doc-toc a { display: block; padding: 4px 0 4px 12px; border-inline-start: 2px solid transparent; color: var(--text-tertiary); text-decoration: none; text-wrap: pretty; transition: color var(--dur-hover) var(--ease-hover), border-color var(--dur-hover) var(--ease-hover); }
 .doc-toc .is-sub a { padding-inline-start: 24px; }
@@ -31,14 +33,15 @@
 .doc-toc a[aria-current] { color: var(--text-primary); border-color: var(--fg-primary); }
 
 /* Body */
-.doc-body { font-size: 16px; line-height: 1.6; color: var(--text-primary); }
+.doc-body { font-size: 16px; line-height: 26px; color: var(--text-primary); }
 .doc-body > * { max-width: 680px; }
 .doc-body > :is(.doc-figure, .doc-table) { max-width: none; }
-.doc-body > * + * { margin-top: 24px; }
-.doc-body > h2 { margin-top: 56px; font-size: 20px; line-height: 28px; font-weight: 600; text-wrap: balance; }
-.doc-body > h3 { margin-top: 40px; font-size: 16px; line-height: 24px; font-weight: 600; text-wrap: balance; }
-.doc-body > :is(h2, h3) + * { margin-top: 12px; }
-.doc-body > h3 + * { margin-top: 8px; }
+/* Blocks inside a section sit 20px apart; a section opens 56px down and a sub-section 32px, and a heading sits
+   close to what it heads, so the space says what belongs together. */
+.doc-body > * + * { margin-top: 20px; }
+.doc-body > h2 { margin-top: 56px; font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em; text-wrap: balance; }
+.doc-body > h3 { margin-top: 32px; font-size: 16px; line-height: 24px; font-weight: 600; text-wrap: balance; }
+.doc-body > :is(h2, h3) + * { margin-top: 8px; }
 .doc-body :is(h2, h3) { scroll-margin-top: 24px; }
 .doc-body p { text-wrap: pretty; }
 .doc-body strong { font-weight: 600; }
@@ -46,7 +49,7 @@
 .doc-body a:hover { text-decoration-color: currentColor; }
 .doc-body code { font: 14px/1 var(--sys-font-mono); padding: 2px 5px; border-radius: var(--radius-xs); background: var(--bg-tertiary); color: var(--text-secondary); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .doc-body :is(ul, ol) { padding-inline-start: 24px; }
-.doc-body li + li { margin-top: 8px; }
+.doc-body li + li { margin-top: 10px; }
 .doc-body li::marker { color: var(--text-tertiary); }
 .doc-body li > :is(ul, ol) { margin-top: 8px; }
 
