@@ -413,7 +413,15 @@ const headAction = (view: View, loaded: Loaded) =>
   ) : undefined;
 
 function NewClientPrompt() {
-  return <AgentPrompt prompt={newClientPrompt(location.host)} label="Copy a prompt for a new client" />;
+  return (
+    <AgentPrompt
+      prompt={newClientPrompt(location.host)}
+      kind="primary"
+      icon="plus"
+      label="New client"
+      hint="Copies a prompt to paste into a new Claude session"
+    />
+  );
 }
 
 /** What Studio pastes to Claude to finish a client whose address is not proven yet (DNS record, then `client add` again). */

@@ -1,3 +1,4 @@
+import type { IconName } from '@kit/Icon';
 import { Button } from '@kit/ui';
 import { useEffect, useRef, useState } from 'react';
 
@@ -12,13 +13,19 @@ export function AgentPrompt({
   label = 'Copy a prompt for Claude',
   kind = 'secondary',
   size = 'sm',
+  icon,
+  hint,
   buttonClassName,
   fieldClassName,
 }: {
   prompt: string;
   label?: string;
-  kind?: 'secondary' | 'tertiary';
+  kind?: 'primary' | 'secondary' | 'tertiary';
   size?: 'sm' | null;
+  /** Leads the label; a check replaces it once copied. */
+  icon?: IconName;
+  /** What pressing does, read after the label, for a label that names the goal rather than the copy. */
+  hint?: string;
   buttonClassName?: string;
   fieldClassName?: string;
 }) {
@@ -56,6 +63,9 @@ export function AgentPrompt({
         <Button
           kind={kind}
           size={size}
+          icon={icon && (copied === 'yes' ? 'check' : icon)}
+          title={hint}
+          aria-description={hint}
           className={buttonClassName}
           label={copied === 'yes' ? 'Copied. Paste it to Claude.' : label}
           onClick={copy}

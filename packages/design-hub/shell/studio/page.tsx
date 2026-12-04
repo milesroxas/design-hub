@@ -48,9 +48,11 @@ export function HubPage({
       {sidebar}
       <main className="hub">
         <header className="hub-head">
-          <h1>{title}</h1>
-          <p className="hub-voice">{voice}</p>
-          {action}
+          <div className="hub-head-text">
+            <h1>{title}</h1>
+            <p className="hub-voice">{voice}</p>
+          </div>
+          {action ? <div className="hub-head-action">{action}</div> : null}
         </header>
         {children}
       </main>

@@ -21,7 +21,12 @@ body { background: var(--bg-primary); }
 .hub { width: min(744px, 100% - 8px); margin: 0 auto; padding: 96px 0 128px; display: flex; flex-direction: column; }
 .hub-head, .hub-empty { padding-inline: 12px; }
 
-.hub-head { display: flex; flex-direction: column; gap: 8px; margin-bottom: 40px; }
+/* The title and voice on the left; the page's one primary action on the right, centred on the title's line. It wraps under the voice when the row is too narrow. */
+.hub-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px 24px; margin-bottom: 40px; }
+.hub-head-text { display: flex; flex-direction: column; gap: 8px; flex: 1 1 320px; min-width: 0; }
+.hub-head-action { flex: none; margin-top: -5px; }
+/* Copied by hand, the prompt takes the row's whole width. */
+.hub-head-action:has(textarea) { flex-basis: 100%; margin-top: 0; }
 .hub-head h1 { font-size: 18px; line-height: 28px; font-weight: 600; text-wrap: balance; }
 .hub-voice { font: 400 18px/28px var(--font-voice); letter-spacing: -0.01em; color: var(--text-secondary); max-width: 44ch; text-wrap: pretty; }
 
@@ -45,8 +50,6 @@ body { background: var(--bg-primary); }
 .hub-empty .agent-prompt-note { margin-top: 12px; }
 /* The new-client prompt, copied by hand, shows whole: it runs to three paragraphs. */
 .hub .agent-prompt > .agent-prompt-field { min-height: 200px; }
-/* The page's one action, under its voice. */
-.hub-head .agent-prompt { margin-top: 8px; }
 .hub-head .btn { position: relative; }
 /* The 32px button reaches 44px to the touch; nothing sits within 6px of it. */
 .hub-empty .btn::before, .hub-head .btn::before { content: ''; position: absolute; inset: -6px 0; }
