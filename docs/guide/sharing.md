@@ -32,7 +32,7 @@ Pick a project name that is fine for the client to read: it is part of the addre
 
 ### A new client and its first project, in one go
 
-On your studio page, press **Copy a prompt for a new client** under **Clients**. Open Claude Code without picking a folder and paste it. The prompt is this, with your studio's address:
+On your studio page, press **New client** at the top of **Clients**. It copies a prompt. Open Claude Code without picking a folder and paste it. The prompt is this, with your studio's address:
 
 ```text
 Set up a new client in my Design Hub studio at studio.example.com: a new project for them, the client added to the studio, the project linked to the client and shared.
