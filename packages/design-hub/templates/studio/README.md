@@ -32,6 +32,8 @@ design-hub client archive <client> --studio <studio>
 design-hub client list --studio <studio>
 design-hub studio deploy --studio <studio>     # installs and builds here, deploys, removes every older deployment
 design-hub studio link --dir <folder>          # this folder on another machine
+design-hub studio email --studio <studio> --from "<Name> <address>" \
+  --resend-key-file <file> --test <address>    # sign-in by a code sent by email; --off turns it off
 design-hub people link <your id> --studio <studio>   # a new sign-in link for you, on studio.<apex>
 design-hub people add --name "<name>" --studio <studio>   # a Studio person, their link on studio.<apex>
 ```
@@ -94,6 +96,14 @@ design-hub people add --name "<name>"                                           
   person's too, and is checked against the store again every five minutes.
   Open on the studio hub signs the Studio person in on the client's host with
   a one-time handoff that lasts 60 seconds.
+- **Email sign-in.** `studio email` turns it on, each step safe to run
+  again: the full-access Resend key goes into `.env` as `RESEND_FULL_KEY`,
+  the sender's domain is verified at Resend, a send-only key is made for it,
+  a test mail goes to `--test`, and only then are `RESEND_API_KEY` and
+  `MAIL_FROM` set on the site and the site deployed. A person with an address
+  (`people add --email`) is then mailed their link, and can sign in with a
+  code sent to that address. `studio email --off` takes the two off the site;
+  links work as before.
 - **Access.** A person's own length, else the client's (`client access`), else
   the studio's (`client access` with no client), else three months.
 - **Archive.** First everything of the client that can be read: its host stops

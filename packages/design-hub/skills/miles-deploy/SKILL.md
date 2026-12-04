@@ -5,7 +5,7 @@ description: "Share the prototypes through a studio and hand out sign-in links: 
 
 # Share
 
-A project is shared through a **studio**: one site that serves every client of the studio. A client has its own address, `<client>.<apex>`, and each of its projects sits at `/<project>/` below it. A person signs in once on their client's address and sees every project the studio has shared with that client, and nothing of any other client. The studio's own people sign in at `studio.<apex>`: it lists every client with its projects, **Open hub** goes into one with one click, already signed in, and **People** manages each client's people and the studio's own. No client reaches it. The user never types a command: run them and send any link they must click.
+A project is shared through a **studio**: one site that serves every client of the studio. A client has its own address, `<client>.<apex>`, and each of its projects sits at `/<project>/` below it. A person signs in once on their client's address and sees every project the studio has shared with that client, and nothing of any other client. The studio's own people sign in at `studio.<apex>`: it lists every client with its projects; a client's row opens its home, where **Open hub** goes into it already signed in and **People** manages its people; **Studio people** in the sidebar manages the studio's own. No client reaches it. The user never types a command: run them and send any link they must click.
 
 There is no password. Each person is named and signs in with their own one-time link. A link signs in one device, then stops working. An unused link signs in whoever opens it first, so it goes only to its person.
 
@@ -126,7 +126,7 @@ People belong to the linked project's client. Each gets their own link, on the c
 pnpm people add --name "<name>"
 ```
 
-A Client is the default kind. Their team, shown beside their name, is the client's name; a Studio person's is the studio's. `--team` overrides it, only for someone outside both (a freelancer's own company). Studio adds people from the People tab too (the round comments button, then **⋯**, **People**), and on `studio.<apex>` with **People** beside the client.
+A Client is the default kind. Their team, shown beside their name, is the client's name; a Studio person's is the studio's. `--team` overrides it, only for someone outside both (a freelancer's own company). Studio adds people from the People tab too (the round comments button, then **⋯**, **People**), and on `studio.<apex>` under **People** in the client's home, opened from its row.
 
 The studio's own people sign in at `studio.<apex>` and see every client. From any project on this machine, linked or not:
 
@@ -174,7 +174,7 @@ In order, each step safe to run again: the full key into the folder's `.env` (`R
 
 ## Internal and client-facing
 
-Every prototype is **Internal** until a Studio person marks it **Client-facing** with the switch beside it on the project's **Prototypes** page. Only then can a Client open it or see it listed. To check, open the project signed in as Studio and turn on **Client view**. A switch flipped under `pnpm dev` changes the dev store only; the studio has its own.
+Every prototype is **Internal** until a Studio person marks it **Client-facing** with the switch beside it in its milestone's home on the hub's index, or on its row there when it has no feature. Only then can a Client open it or see it listed. To check, open the project signed in as Studio and turn on **Client view**. A switch flipped under `pnpm dev` changes the dev store only; the studio has its own.
 
 Dials and variants follow the same rule. A Client's **Controls** has only the View tools (theme, reduce motion, speed), and each internal dial stays at its default. A Client gets the first variant and no picker. Studio marks a dial with the eye beside its row in Controls, and variants with the eye at the end of the picker. The brand board's Zoom and Guides are the client's from the start. Copy parameters and Save version are Studio's only.
 

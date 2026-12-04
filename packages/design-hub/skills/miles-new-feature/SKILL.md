@@ -39,4 +39,4 @@ One feature is one slug used in two places: `docs/sprints/<slug>/` and the `feat
 
 ## When done means decided
 
-When the user picks: the Decision section gets what was chosen, its values, what was rejected and why; then the folder is deleted, or `status: archived` when the user wants it kept. A take the client saw and did not pick gets `status: presented` and `presented: <date>`: it stays in its feature's group, so the studio can show what they weighed. A rule the decision made lands in `DESIGN.md` as a named rule the same day.
+When the user picks: the Decision section gets what was chosen, its values, what was rejected and why; then the folder is deleted, or `status: archived` when the user wants it kept. A take the client saw and did not pick gets `status: presented` and `presented: <date>`: it stays under Presented in its milestone's home, so the studio can show what they weighed, and frees the primary's place. A rule the decision made lands in `DESIGN.md` as a named rule the same day.

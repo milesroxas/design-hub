@@ -28,7 +28,7 @@ A prototype imports only `@kit/*` and files in its own folder. Never another pro
 
 ### Fork, don't flex
 
-A kit piece that needs to behave differently is copied into the feature folder and changed there. Never add a prop, a variant or a branch to `kit/` for one prototype. Promote on second use: when a second prototype copies the same thing, move it into `kit/` and point both at it, in one change that says so. A kit piece that lives in the package (`@kit/ui`, `@kit/dials`) is forked the same way: copy the file into `kit/` under the same name and every import takes the copy.
+A kit piece that needs to behave differently is copied into the feature folder and changed there. Never add a prop, a variant or a branch to `kit/` for one prototype. Promote on second use: when a second prototype copies the same thing, move it into `kit/` and point both at it, in one change that says so. A kit piece that lives in the package (`@kit/ui`, `@kit/dials`) is forked the same way: copy the file into `kit/` under the same name and every import takes the copy. An icon is `<Icon name size label?>` from `@kit/Icon`; a glyph the set lacks goes in `kit/icons.ts`, where every prototype gets it.
 
 ### No new dependency without the user
 

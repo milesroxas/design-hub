@@ -9,14 +9,14 @@ From the inside out, enforced by `pnpm quality` (`.fallowrc.jsonc`, boundaries):
 | Layer | What | May import |
 | --- | --- | --- |
 | `core/` | The pure kernel: README states, the catalog, fixture sets, checks, the Jev client, contacts, bytes, images, the review domain. No React, no DOM, no file system, no network except what a caller passes in. | nothing outside itself |
-| `kit/` | What prototypes import through `@kit/*`: dials, Variants, Space, ViewTools, Icon, fixtures, format, hooks, motion, prefs, ui/. Every export is public API: a project may shadow any file by name. | `core` |
+| `kit/` | What prototypes import through `@kit/*`: dials, Variants, Space, ViewTools, Icon, kept-state, fixtures, format, hooks, motion, prefs, ui/. Every export is public API: a project may shadow any file by name. | `core` |
 | `shell/` | The browser hub: index, loader, walkthroughs, the review panel. Its `index.html` is the Vite root. | `core`, `kit` |
-| `server/` | Node and HTTP: the review API, signed sessions, the gate for every client's host and the studio's own (`gate.ts`, host-neutral: it answers with a decision), the stores (`stores/`: Upstash and Postgres, and `chooseStore`, the one rule that picks one from the env), env, paths, the dev server adapter. | `core` |
+| `server/` | Node and HTTP: the review API, signed sessions, the gate for every client's host and the studio's own (`gate.ts`, host-neutral: it answers with a decision), the stores (`stores/`: Upstash and Postgres, and `chooseStore`, the one rule that picks one from the env), the mailer (`mailer.ts`, Resend in `mailers/`), env, paths, the dev server adapter. | `core` |
 | `vercel/` | A studio site's entries, which its `proxy.ts` and `api/` files import (`templates/studio/`): the Vercel adapter of the gate (`proxy.ts`, the only file that imports `@vercel/functions`), the files and review functions. A project has none. | `core`, `server` |
 | `vite/` | The plugin: the registry module, the `@kit` resolver, the Markdown compiler, the gate's font. | `core`, `server`, `vercel` |
 | `scripts/` | The `design-hub` CLI, one file per command. | `core`, `server`, `vite` |
 
-`templates/` is copied by `design-hub new`; `skills/` by `design-hub skills`, which also adds the template's scripts a project lacks (`SCRIPTS` in `scripts/skills.ts`) and the SessionStart upgrade hook (`SESSION_HOOK` in `scripts/lib/update.ts`); `configs/` holds what a project's tsconfig and Biome run extend.
+`templates/` is copied by `design-hub new`, and `templates/studio/` by `design-hub studio create`; `skills/` by `design-hub skills`, which also adds the template's scripts a project lacks (`SCRIPTS` in `scripts/skills.ts`) and the SessionStart upgrade hook (`SESSION_HOOK` in `scripts/lib/update.ts`); `configs/` holds what a project's tsconfig and Biome run extend.
 
 ## Rules
 

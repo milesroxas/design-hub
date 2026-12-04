@@ -29,7 +29,7 @@ Formats come from `@kit/Artboard` (`post-square`, `post-portrait`, `story`, `lin
 
 ## States
 
-Every state the board holds, one row each: each fixture set, each layout and each tone a dial reaches. `miles-port` and the export read this table.
+Every state the board holds, one row each: each fixture set, each layout and each tone a dial reaches. The fidelity guard and `miles-port` read this table.
 
 | State | How to reach it |
 | --- | --- |
