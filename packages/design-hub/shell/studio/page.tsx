@@ -29,16 +29,18 @@ export function useHubData<T extends object>(op: string): HubLoaded<T> {
   return loaded;
 }
 
-/** The page: the sidebar (who is signed in sits at its foot), the page's title and voice, and its body. */
+/** The page: the sidebar (who is signed in sits at its foot), the page's title, voice and one action, and its body. */
 export function HubPage({
   sidebar,
   title,
   voice,
+  action,
   children,
 }: {
   sidebar: ReactNode;
   title: string;
   voice: string;
+  action?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -48,6 +50,7 @@ export function HubPage({
         <header className="hub-head">
           <h1>{title}</h1>
           <p className="hub-voice">{voice}</p>
+          {action}
         </header>
         {children}
       </main>

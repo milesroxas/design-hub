@@ -99,7 +99,12 @@ export function StudioHub() {
   return (
     <>
       <div inert={home.open || undefined}>
-        <HubPage sidebar={sidebar} title={VIEWS[view].title} voice={VIEWS[view].voice}>
+        <HubPage
+          sidebar={sidebar}
+          title={VIEWS[view].title}
+          voice={VIEWS[view].voice}
+          action={headAction(view, loaded)}
+        >
           <Body loaded={loaded} view={view} query={query} shown={shown} home={home} />
         </HubPage>
       </div>
@@ -145,7 +150,7 @@ function Body({
       <section className="hub-empty">
         <h2>No clients yet</h2>
         <p>Claude adds the first. It shows here as soon as it is added.</p>
-        <AgentPrompt prompt={ADD_CLIENT_PROMPT} />
+        <NewClientPrompt />
       </section>
     );
   if (!shown.length) return <NoMatch query={query} />;
@@ -387,9 +392,29 @@ function ProjectRow({
   );
 }
 
-/** What Studio pastes to Claude to add a client (the miles-deploy skill runs `design-hub client add`). */
-const ADD_CLIENT_PROMPT =
-  'Add a client to my Design Hub studio. Use the miles-deploy skill. Ask me first for the client’s name, its first person, their company, and whether its address takes a codename.';
+/**
+ * What Studio pastes into a new Claude session, in any folder, to start a
+ * new client: its project, the client on the studio, the link and the first
+ * share. It names the studio by this host, so Claude finds the studio's
+ * folder by its apex; every answer is asked with the question tool.
+ */
+const newClientPrompt = (host: string) =>
+  [
+    `Set up a new client in my Design Hub studio at ${host}: a new project for them, the client added to the studio, the project linked to the client and shared.`,
+    'Use the miles-design-hub skill. If it is not installed globally, install it first: npx skills add milesroxas/design-hub --skill miles-design-hub -g -y',
+    'Ask me every question with the question tool, with choices wherever there are any, before you create anything.',
+  ].join('\n\n');
+
+/** The Clients page's action. Held while the list loads, so the list does not move when it lands; with no client yet, the empty list holds it instead. */
+const headAction = (view: View, loaded: Loaded) =>
+  view === 'clients' &&
+  (loaded.status === 'loading' || (loaded.status === 'ready' && loaded.clients.length)) ? (
+    <NewClientPrompt />
+  ) : undefined;
+
+function NewClientPrompt() {
+  return <AgentPrompt prompt={newClientPrompt(location.host)} label="Copy a prompt for a new client" />;
+}
 
 /** What Studio pastes to Claude to finish a client whose address is not proven yet (DNS record, then `client add` again). */
 const finishClientPrompt = (client: Client) =>

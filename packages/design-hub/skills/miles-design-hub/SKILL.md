@@ -1,6 +1,6 @@
 ---
 name: miles-design-hub
-description: "Start a new Design Hub project: ask every question up front, create it with `npm create @milesroxas/design-hub`, run the setup, hand off to the Paper skill. Global install only; never load inside a project. Triggers on: design hub, new design project, start a project, new prototype repo, set up prototypes, from the template."
+description: "Start a new Design Hub project: ask every question up front, create it with `npm create @milesroxas/design-hub`, run the setup, hand off to the Paper skill. Global install only; never load inside a project. Triggers on: design hub, new design project, new client, add a client and start its project, start a project, new prototype repo, set up prototypes, from the template."
 ---
 
 # Design Hub
@@ -26,7 +26,9 @@ A cloud container (no `~/SITES`, a home such as `/home/user`, a fresh VM per ses
 
 ## 2. Ask before anything is created
 
-Ask with the host's question tool (`AskUserQuestion` in Claude Code), never as a numbered list in chat. Why: each answer is one click, the recommended choice is already marked, and nothing gets skipped in a wall of text. The tool takes at most 4 questions per call and 2 to 4 options per question, and it always adds "Other" for a typed answer. Put the recommended option first with "(Recommended)" at the end of its label. Take the project name from the request; ask for it in chat only when the request has none.
+Ask with the host's question tool (`AskUserQuestion` in Claude Code), never as a numbered list in chat. Why: each answer is one click, the recommended choice is already marked, and nothing gets skipped in a wall of text. The tool takes at most 4 questions per call and 2 to 4 options per question, and it always adds "Other" for a typed answer. Put the recommended option first with "(Recommended)" at the end of its label. Take every answer the request gives (name, folder, tracks, studio, client, the client's first person) and drop those questions, and a round left with none. A request to set up a new client, such as the prompt the studio hub copies, is the owner's word for `client add`, and makes Share a yes.
+
+**Typed answers first, in one chat message.** Only names have no choices: the project's name and, for a new client, the client's name and its first person (and their company when it is not the client). Ask for every one the request lacks in one short message, before round 1, so every round after can offer choices made from them. Why: the user types once, then only clicks. Never ask in chat what a question can offer as options, and when a typed answer has a likely value (a slug made from a name, a company that is the client), offer it as the recommended option so "Other" is only for a different one.
 
 **Round 1: the project.**
 
@@ -53,13 +55,21 @@ The tracks decide everything a shell question used to: product draws `AppShell`,
 | Header | Question | Options |
 |---|---|---|
 | Share | Share the prototypes through a studio now? Each person signs in with their own link on their client's address. | Yes (Recommended) · Later. Why now: everything it needs is answered in one sitting, and the first link proves the share works before there is client work on it. Ask it only when this machine lists a studio. No command lists them: read `~/.design-hub/studios.json`, which holds each studio's slug and folder and no secret. With none, it is Later, and `miles-deploy` sets one up with its owner. |
-| Studio | Which studio shares this project? | One option per slug in the list. Asked only with Share a yes and more than one studio listed; with one, it is that one. Every command below names it with `--studio`. |
-| Client | Which client is this project for? | A client the studio has (its slug, typed) · A new client. Asked only with Share a yes. A new client needs the studio owner's word, since it adds an address and a DNS record: ask for it in the same round. |
+| Studio | Which studio shares this project? | One option per slug in the list. Asked only with Share a yes and more than one studio listed; with one, it is that one. A request that names `studio.<apex>`, as the studio hub's prompt does, picks the listed studio whose folder's `studio.json` has that `apex`, unasked. None matches: the studio is on another machine, and `miles-deploy` links it here (`studio link`) before step 4b. Every command below names it with `--studio`. |
+| Client | Which client is this project for? | A client the studio has (its slug, typed) · A new client. Asked only with Share a yes, and not when the request says it is a new client. A new client needs the studio owner's word, since it adds an address and a DNS record: ask for it in the same round. |
 | Front end | Which front end will the site use? | Astro (Recommended) · Next.js |
+
+**Round 3b: a new client.** Only for a new client, with its name from the first message.
+
+| Header | Question | Options |
+|---|---|---|
+| Slug | The client's slug, used in its address? | `<kebab-case of its name>` (Recommended) · a shorter form of it, when there is one. Never studio, www, api, mail or site. |
+| Address | Serve it at `<slug>.<apex>`, or a codename? | `<slug>.<apex>` (Recommended) · A codename (typed in "Other"). Asked only when the studio's `studio.json` has `dns.mode` `per-host` or `manual`: then the address is public in certificate logs, and a codename keeps the client's name out of them. |
+| Access | How long do the client's people keep access? | 3 months (Recommended) · 6 months · Open-ended |
+| Path | The project's path on the client's address? | `/<kebab-case of the project name>/` (Recommended) · a shorter form. The client reads it, so nothing internal. |
 
 **Round 4: typed answers, one short chat message each, only for what was chosen.**
 
-- A new client: its slug and name, and the name and company of the client's first person, who gets the client's first link.
 - Paper: the link to the Paper frame or page, and which frames hold the shell of each track: the sidebar and top bar for product, the header, footer and any pre-footer for website.
 - TypeSafe on: the API key. If the host has a secret field (such as `request_secret`), use it instead of chat, because a key typed in chat stays in the transcript.
 - Always, last: "Anything about the product for `PRODUCT.md`? Reply 'skip' to leave it empty."
@@ -89,8 +99,8 @@ It picks a port nothing holds and no other project claims, writes it to `.env` a
 
 The user does nothing in a terminal here; each step that needs them is one link to click.
 
-1. A new client, with the owner's word: `pnpm --dir <path> signin` first (signed out, it prints a `url`: send it to the user, then `pnpm --dir <path> signin --wait 300`), then `pnpm --dir <path> client add <client> --studio <studio> --name "<client name>" --person "<client's first person>" --team "<their company>"`. `links.client` is for that person only: put it in a message addressed to them, and tell the user not to open it, since it signs in whoever opens it first. It is the only link `client add` prints: the studio opens the client from `studio.<apex>`. `miles-deploy` has the rest.
-2. `pnpm --dir <path> project link --studio <studio> --client <client> --project <name>`, then commit `.design-hub/studio.json`.
+1. A new client, with the owner's word: `pnpm --dir <path> signin` first (signed out, it prints a `url`: send it to the user, then `pnpm --dir <path> signin --wait 300`), then `pnpm --dir <path> client add <client> --studio <studio> --name "<client name>" --person "<client's first person>" --team "<their company>"`, with `--host <codename>` when one was picked, and `pnpm --dir <path> client access <client> --studio <studio> --access 6m|open` when Access was not 3 months. `links.client` is for that person only: put it in a message addressed to them, and tell the user not to open it, since it signs in whoever opens it first. It is the only link `client add` prints: the studio opens the client from `studio.<apex>`. `miles-deploy` has the rest.
+2. `pnpm --dir <path> project link --studio <studio> --client <client> --project <path slug>`, then commit `.design-hub/studio.json`.
 3. `pnpm --dir <path> share`. On `ok: false`, follow `stage` and `fix` (the pre-flight steps are in `miles-deploy`).
 4. The user's own Studio link, on `studio.<apex>`, only when they have no device signed in there: when `pnpm --dir <path> people --studio <studio>` lists them, `pnpm --dir <path> people link <id> --studio <studio>`; else `pnpm --dir <path> people add --name "<user>" --studio <studio>`.
 

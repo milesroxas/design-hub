@@ -43,8 +43,13 @@ body { background: var(--bg-primary); }
 .hub-empty p { color: var(--text-tertiary); max-width: 52ch; text-wrap: pretty; }
 .hub-empty .btn { position: relative; margin-top: 12px; }
 .hub-empty .agent-prompt-note { margin-top: 12px; }
+/* The new-client prompt, copied by hand, shows whole: it runs to three paragraphs. */
+.hub .agent-prompt > .agent-prompt-field { min-height: 200px; }
+/* The page's one action, under its voice. */
+.hub-head .agent-prompt { margin-top: 8px; }
+.hub-head .btn { position: relative; }
 /* The 32px button reaches 44px to the touch; nothing sits within 6px of it. */
-.hub-empty .btn::before { content: ''; position: absolute; inset: -6px 0; }
+.hub-empty .btn::before, .hub-head .btn::before { content: ''; position: absolute; inset: -6px 0; }
 
 
 :root[data-motion="reduce"] .hub-row:not(.is-static):active { transform: none; }
