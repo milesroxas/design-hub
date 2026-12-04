@@ -18,21 +18,34 @@
 
 body { background: var(--bg-primary); }
 
-.hub { width: min(744px, 100% - 8px); margin: 0 auto; padding: 96px 0 128px; display: flex; flex-direction: column; }
-/* Beside the sidebar the column starts a fixed gutter from it, never centred in what is left: wide screens add room on
-   the right only. Its title's line sits on the sidebar's search row. Narrower, the sidebar is a bar on top (../sidebar.css). */
-@media (min-width: 1024px) { .index-frame > main.hub { width: min(800px, 100% - 112px); margin: 0 0 0 52px; padding-top: 20px; } }
-.hub-head, .hub-empty { padding-inline: 12px; }
+/* The shell, as an app's: the frame wears the sidebar's surface, and the page is one panel inset beside it, with a
+   hairline and rounded corners, as tall as the window. Its bar holds the title and the page's one action; the body
+   under it scrolls on its own and runs the panel's full width. Title, rows and action share a 24px edge on both
+   sides. Under 1024px the sidebar is a bar across the top (../sidebar.css) and the panel fills the width under it. */
+.hub-frame { background: var(--bg-secondary_subtle); }
+.hub-frame > .index-rail { background: transparent; border-right: 0; }
+.index-frame > main.hub { position: sticky; top: 8px; display: flex; flex-direction: column; width: auto; min-width: 0; height: calc(100dvh - 16px); margin: 8px 8px 8px 0; padding: 0; overflow: hidden; border: 1px solid var(--border-secondary); border-radius: var(--radius-lg); background: var(--bg-primary); box-shadow: var(--shadow-xs); }
+.hub-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 12px 64px; }
+.hub-empty { padding-inline: 12px; }
 
-/* The title and voice on the left; the page's one primary action on the right, centred on the title's line. It wraps under the voice when the row is too narrow. */
-.hub-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px 24px; margin-bottom: 32px; }
-.hub-head-text { display: flex; flex-direction: column; gap: 4px; flex: 1 1 320px; min-width: 0; }
-.hub-head-action { flex: none; margin-top: -3px; }
-/* Copied by hand, the prompt takes the row's whole width. */
-.hub-head-action:has(textarea) { flex-basis: 100%; margin-top: 0; }
-/* The title leads; the voice under it is the quieter line that says what the page holds. */
-.hub-head h1 { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.015em; text-wrap: balance; }
-.hub-voice { font: 400 15px/22px var(--font-voice); color: var(--text-tertiary); max-width: 60ch; text-wrap: pretty; }
+/* The bar: the title on the left, the page's one primary action on the right, one hairline under both. */
+.hub-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 52px; padding: 8px 24px; border-bottom: 1px solid var(--border-secondary); }
+.hub-head h1 { min-width: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub-head-action { flex: none; display: flex; }
+/* A bar's button is the bar's size: 32px, reaching 44px to the touch. */
+.hub-head .btn { position: relative; height: 32px; padding: 0 12px; font-size: 13px; }
+.hub-head .btn:has(> .icon:first-child) { padding-left: 10px; }
+.hub-head .btn .icon { width: 16px; height: 16px; }
+/* Copied by hand, the prompt opens under the bar, the body's width. */
+.hub-head:has(textarea) { flex-wrap: wrap; }
+.hub-head-action:has(textarea) { flex-basis: 100%; padding-bottom: 8px; }
+
+@media (max-width: 1023px) {
+  .hub-frame { background: var(--bg-primary); }
+  .index-frame > main.hub { position: static; width: auto; height: auto; margin: 0; padding: 0; overflow: visible; border: 0; border-radius: 0; box-shadow: none; }
+  .hub-body { overflow: visible; padding: 8px 4px 64px; }
+  .hub-head { padding-inline: 16px; }
+}
 
 .hub-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .hub-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; padding: 12px; border-radius: var(--radius-md); color: var(--text-primary); text-decoration: none; transition: background-color var(--dur-hover) var(--ease-hover), transform var(--dur-press-out) var(--ease-press); }
@@ -54,7 +67,6 @@ body { background: var(--bg-primary); }
 .hub-empty .agent-prompt-note { margin-top: 12px; }
 /* The new-client prompt, copied by hand, shows whole: it runs to three paragraphs. */
 .hub .agent-prompt > .agent-prompt-field { min-height: 200px; }
-.hub-head .btn { position: relative; }
 /* The 32px button reaches 44px to the touch; nothing sits within 6px of it. */
 .hub-empty .btn::before, .hub-head .btn::before { content: ''; position: absolute; inset: -6px 0; }
 
@@ -225,6 +237,6 @@ body { background: var(--bg-primary); }
 /* The sidebar (../sidebar.css) docks beside the page; a search that leaves nothing says so in the list's place. */
 .hub-none { min-height: 56px; display: flex; align-items: center; padding-inline: 12px; color: var(--text-tertiary); }
 /* On its own view the studio's people need no frame: the page's head names them. */
-.studio-people.is-page { margin-inline: 0; padding: 0 12px; border: 0; border-radius: 0; }
+.studio-people.is-page { margin-inline: 0; padding: 16px 12px 0; border: 0; border-radius: 0; }
 /* In a client's home its heading names them, and the reading column is their frame. */
 .studio-people.is-home { margin: 8px 0 0; padding: 0; border: 0; border-radius: 0; }

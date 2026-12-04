@@ -25,13 +25,11 @@ const VIEWS = {
     href: '#/',
     title: 'Clients',
     icon: 'briefcase-01',
-    voice: 'Every client of the studio. Open one to see its projects and people, or to work in its hub.',
   },
   people: {
     href: '#/people',
     title: 'Studio people',
     icon: 'users-01',
-    voice: 'The studio’s own people. They sign in here and see every client.',
   },
 } as const;
 type View = keyof typeof VIEWS;
@@ -99,12 +97,7 @@ export function StudioHub() {
   return (
     <>
       <div inert={home.open || undefined}>
-        <HubPage
-          sidebar={sidebar}
-          title={VIEWS[view].title}
-          voice={VIEWS[view].voice}
-          action={headAction(view, loaded)}
-        >
+        <HubPage sidebar={sidebar} title={VIEWS[view].title} action={headAction(view, loaded)}>
           <Body loaded={loaded} view={view} query={query} shown={shown} home={home} />
         </HubPage>
       </div>

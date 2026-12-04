@@ -23,7 +23,7 @@ export function ClientHub() {
     />
   );
   return (
-    <HubPage sidebar={sidebar} title="Projects" voice="What the studio has shared here, each in its own hub.">
+    <HubPage sidebar={sidebar} title="Projects">
       <Body loaded={loaded} query={query} />
     </HubPage>
   );

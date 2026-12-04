@@ -29,32 +29,31 @@ export function useHubData<T extends object>(op: string): HubLoaded<T> {
   return loaded;
 }
 
-/** The page: the sidebar (who is signed in sits at its foot), the page's title, voice and one action, and its body. */
+/**
+ * The page, in the shape of an app shell: the sidebar (who is signed in sits
+ * at its foot) on the frame, and beside it one inset panel whose bar holds the
+ * page's title and its one action, over the body, which scrolls on its own.
+ */
 export function HubPage({
   sidebar,
   title,
-  voice,
   action,
   children,
 }: {
   sidebar: ReactNode;
   title: string;
-  voice: string;
   action?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <div className="index-frame">
+    <div className="index-frame hub-frame">
       {sidebar}
       <main className="hub">
         <header className="hub-head">
-          <div className="hub-head-text">
-            <h1>{title}</h1>
-            <p className="hub-voice">{voice}</p>
-          </div>
+          <h1>{title}</h1>
           {action ? <div className="hub-head-action">{action}</div> : null}
         </header>
-        {children}
+        <div className="hub-body">{children}</div>
       </main>
     </div>
   );
