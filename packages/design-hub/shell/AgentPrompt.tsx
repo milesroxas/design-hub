@@ -14,6 +14,7 @@ export function AgentPrompt({
   kind = 'secondary',
   size = 'sm',
   icon,
+  iconSize,
   hint,
   buttonClassName,
   fieldClassName,
@@ -24,6 +25,7 @@ export function AgentPrompt({
   size?: 'sm' | null;
   /** Leads the label; a check replaces it once copied. */
   icon?: IconName;
+  iconSize?: number;
   /** What pressing does, read after the label, for a label that names the goal rather than the copy. */
   hint?: string;
   buttonClassName?: string;
@@ -64,6 +66,7 @@ export function AgentPrompt({
           kind={kind}
           size={size}
           icon={icon && (copied === 'yes' ? 'check' : icon)}
+          iconSize={iconSize}
           title={hint}
           aria-description={hint}
           className={buttonClassName}

@@ -1090,6 +1090,8 @@ function MailOff() {
         label="Copy a prompt to turn it on"
         kind="tertiary"
         size={null}
+        icon="copy-01"
+        iconSize={16}
         buttonClassName="rv-act rv-mail-copy"
         fieldClassName="rv-mail-prompt"
       />

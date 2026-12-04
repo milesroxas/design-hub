@@ -19,16 +19,20 @@
 body { background: var(--bg-primary); }
 
 .hub { width: min(744px, 100% - 8px); margin: 0 auto; padding: 96px 0 128px; display: flex; flex-direction: column; }
+/* Beside the sidebar the column starts a fixed gutter from it, never centred in what is left: wide screens add room on
+   the right only. Its title's line sits on the sidebar's search row. Narrower, the sidebar is a bar on top (../sidebar.css). */
+@media (min-width: 1024px) { .index-frame > main.hub { width: min(800px, 100% - 112px); margin: 0 0 0 52px; padding-top: 20px; } }
 .hub-head, .hub-empty { padding-inline: 12px; }
 
 /* The title and voice on the left; the page's one primary action on the right, centred on the title's line. It wraps under the voice when the row is too narrow. */
-.hub-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px 24px; margin-bottom: 40px; }
-.hub-head-text { display: flex; flex-direction: column; gap: 8px; flex: 1 1 320px; min-width: 0; }
-.hub-head-action { flex: none; margin-top: -5px; }
+.hub-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px 24px; margin-bottom: 32px; }
+.hub-head-text { display: flex; flex-direction: column; gap: 4px; flex: 1 1 320px; min-width: 0; }
+.hub-head-action { flex: none; margin-top: -3px; }
 /* Copied by hand, the prompt takes the row's whole width. */
 .hub-head-action:has(textarea) { flex-basis: 100%; margin-top: 0; }
-.hub-head h1 { font-size: 18px; line-height: 28px; font-weight: 600; text-wrap: balance; }
-.hub-voice { font: 400 18px/28px var(--font-voice); letter-spacing: -0.01em; color: var(--text-secondary); max-width: 44ch; text-wrap: pretty; }
+/* The title leads; the voice under it is the quieter line that says what the page holds. */
+.hub-head h1 { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.015em; text-wrap: balance; }
+.hub-voice { font: 400 15px/22px var(--font-voice); color: var(--text-tertiary); max-width: 60ch; text-wrap: pretty; }
 
 .hub-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .hub-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; padding: 12px; border-radius: var(--radius-md); color: var(--text-primary); text-decoration: none; transition: background-color var(--dur-hover) var(--ease-hover), transform var(--dur-press-out) var(--ease-press); }
@@ -61,10 +65,14 @@ body { background: var(--bg-primary); }
 /* The studio hub: the index's rows (../index.css). A client is the row with a
    home, which it opens (../Peek.tsx); its projects hang under it as quick
    links, and each opens that project. A project with no build stays still:
-   nothing to open. The middle column holds a client's address. */
+   nothing to open. The right column holds a client's address or a project's path, ending on the page's right edge,
+   as New client and the people lists do; a client's Open cue takes the address's place under the pointer. */
 .studio-clients { display: flex; flex-direction: column; }
-.ix-rows.studio-rows { grid-template-columns: minmax(0, 1fr) 220px 64px; }
-.studio-rows .ix-note, .studio-rows .ix-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ix-rows.studio-rows { grid-template-columns: minmax(0, 1fr) minmax(0, 240px); }
+.studio-rows .ix-note, .studio-rows .ix-status { grid-column: 2; grid-row: 1; justify-self: end; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: opacity var(--dur-hover) var(--ease-hover); }
+.studio-rows .ix-cue { grid-column: 2; }
+.studio-rows .ix-ms > .ix-row:focus-visible :is(.ix-note, .ix-status) { opacity: 0; }
+@media (hover: hover) and (pointer: fine) { .studio-rows .ix-ms > .ix-row:hover :is(.ix-note, .ix-status) { opacity: 0; } }
 .studio-host, .studio-slug { font-family: var(--sys-font-mono); font-size: 12px; line-height: 18px; color: var(--text-tertiary); }
 .ix-facts .studio-host { overflow-wrap: anywhere; }
 .studio-none { color: var(--text-tertiary); }
