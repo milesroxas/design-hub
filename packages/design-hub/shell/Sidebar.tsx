@@ -37,6 +37,7 @@ export function Sidebar({
   jumpsLabel,
   onJump,
   who,
+  studio,
   onSearch,
   noSearch,
   recent,
@@ -50,6 +51,8 @@ export function Sidebar({
   onJump?: (key: string) => void;
   /** Who is signed in, at the sidebar's foot, once known. */
   who?: { name: string; team: string } | null;
+  /** Where Studio goes back to every client, beside who is signed in: it is about who they are, not the page. Only on a client's hub, only for Studio. */
+  studio?: string | null;
   /** Search as a button that opens the page's own search (the index's command menu), in place of the field. */
   onSearch?: () => void;
   /** A page with nothing to search (a walkthrough) leaves Search out. */
@@ -124,6 +127,16 @@ export function Sidebar({
           </ul>
         </section>
       ) : null}
+      <RailFoot who={who} studio={studio} />
+    </aside>
+  );
+}
+
+/** The sidebar's foot: who is signed in, and for Studio on a client's hub the way back to the studio. Nothing until either is known. */
+function RailFoot({ who, studio }: { who?: { name: string; team: string } | null; studio?: string | null }) {
+  if (!who && !studio) return null;
+  return (
+    <div className="index-rail-foot">
       {who ? (
         <p className="index-rail-who">
           <span className="sr-only">Signed in as </span>
@@ -131,7 +144,18 @@ export function Sidebar({
           <span className="index-rail-who-team">{who.team}</span>
         </p>
       ) : null}
-    </aside>
+      {studio ? (
+        <a
+          className="btn btn-secondary btn-sm index-rail-studio"
+          href={studio}
+          title="Back to studio"
+          aria-label="Back to studio"
+        >
+          <Icon name="arrow-left" size={16} />
+          <span className="btn-label">Studio</span>
+        </a>
+      ) : null}
+    </div>
   );
 }
 

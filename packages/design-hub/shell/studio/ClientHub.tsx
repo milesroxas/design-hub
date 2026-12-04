@@ -13,11 +13,9 @@ type Answer = { projects: Listed[]; studio?: string | null };
 type Loaded = HubLoaded<Answer>;
 
 /** Where Studio goes back to every client: the dev studio in dev, which has no host; else the studio's host, once the read says it. Nothing for a Client. */
-function backToStudio(loaded: Loaded): { href: string; label: string } | undefined {
-  if (import.meta.env.DEV) return { href: '/_studio/', label: 'Clients' };
-  return loaded.status === 'ready' && loaded.studio
-    ? { href: `https://${loaded.studio}/`, label: 'Clients' }
-    : undefined;
+function studioHref(loaded: Loaded): string | null {
+  if (import.meta.env.DEV) return '/_studio/';
+  return loaded.status === 'ready' && loaded.studio ? `https://${loaded.studio}/` : null;
 }
 
 export function ClientHub() {
@@ -25,10 +23,10 @@ export function ClientHub() {
   const [query, setQuery] = useState('');
   const sidebar = (
     <Sidebar
-      back={backToStudio(loaded)}
       label="Search projects"
       search={loaded.status === 'ready' ? { query, setQuery } : undefined}
       who={loaded.status === 'ready' ? loaded.me : null}
+      studio={studioHref(loaded)}
       views={[{ key: 'projects', label: 'Projects', href: '#/', icon: 'grid-01', current: true }]}
     />
   );
