@@ -73,6 +73,7 @@ export const LIMITS = {
   body: 4000,
   url: 2000,
   target: 500,
+  targetText: 120,
   dialsChars: 8000,
   stateChars: 8000,
   states: 50,
@@ -194,6 +195,13 @@ export type Anchor = {
   state?: Record<string, unknown>;
   /** A CSS selector for the element the pin sits on, or null for the page as a whole. */
   target: string | null;
+  /**
+   * The element's words when the comment was written, cut short. The selector
+   * is a path of positions, so on another route, or another state of the
+   * page, it can find an unrelated element; a pin shows only while its
+   * element still reads the same. Absent on comments written before it existed.
+   */
+  text?: string;
   /** Where on the target, as fractions of its box. */
   offset: { x: number; y: number } | null;
   viewport: { width: number; height: number };
@@ -526,6 +534,11 @@ const ANCHOR_RULES: [keyof Anchor, (v: unknown) => boolean, string][] = [
     `a selector, ${LIMITS.target} characters at most, or null`,
   ],
   [
+    'text',
+    (v) => v === undefined || (typeof v === 'string' && v.length <= LIMITS.targetText),
+    `the element's words, ${LIMITS.targetText} characters at most`,
+  ],
+  [
     'offset',
     (v) => v === null || (isObject(v) && fraction(v.x) && fraction(v.y)),
     'x and y from 0 to 1, or null',
@@ -542,8 +555,21 @@ export function checkAnchor(input: unknown): Checked<Anchor> {
   );
   if (problems.length) return { ok: false, problems };
   // Every rule passed, so each field holds its Anchor type.
-  const { prototype, feature, url, dials, state, target, offset, viewport } = a as unknown as Anchor;
-  return { ok: true, value: { prototype, feature, url, dials, state, target, offset, viewport } };
+  const { prototype, feature, url, dials, state, target, text, offset, viewport } = a as unknown as Anchor;
+  return {
+    ok: true,
+    value: {
+      prototype,
+      feature,
+      url,
+      dials,
+      state,
+      target,
+      ...(text === undefined ? {} : { text }),
+      offset,
+      viewport,
+    },
+  };
 }
 
 /** The README states a client offers for triage: trimmed, capped, de-duplicated. */

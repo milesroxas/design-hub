@@ -466,7 +466,7 @@ function OpenThread({
       index={round.indexOf(root)}
       total={round.length}
       states={states}
-      at={here(root) ? pinPoint(root.anchor as Anchor) : null}
+      at={here(root) ? pinPoint(root.anchor as Anchor, true) : null}
       onStep={onStep}
       onClose={onClose}
       // A thread on this page is already in its state; one from another path or query reloads to it.

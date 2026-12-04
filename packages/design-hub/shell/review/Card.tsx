@@ -3,6 +3,7 @@
 // follows the page as it scrolls.
 import { Button } from '@kit/ui';
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { isHarness } from './anchor';
 import { besideButton, besidePoint, besideTrigger, type Placement } from './place';
 import { useKeyboardInset, useNarrow, useRevealPin, useSheetDrag } from './sheet';
 
@@ -21,7 +22,17 @@ function place(at: { x: number; y: number } | null, h: number, by?: string): CSS
   return b ? toStyle(besideButton(b, h, vp)) : { right: 16, bottom: 72 };
 }
 
-/** Re-renders once a frame on scroll and resize, so a card beside a pin moves with it. */
+/** Whether a change is the page's own, not the review layer's: the card moving must not move the card again. */
+const onPage = (r: MutationRecord) => {
+  const el = r.target instanceof Element ? r.target : r.target.parentElement;
+  return !isHarness(el);
+};
+
+/**
+ * Re-renders once a frame on scroll, resize and changes to the page, so a card
+ * beside a pin moves with it. Opening a thread sets the page to its state,
+ * which redraws the page after the card first renders: the pin is found then.
+ */
 function useFollow() {
   const [, tick] = useState(0);
   useEffect(() => {
@@ -33,10 +44,21 @@ function useFollow() {
         tick((n) => n + 1);
       });
     };
+    const observer = new MutationObserver((records) => {
+      if (records.some(onPage)) on();
+    });
+    observer.observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['class', 'style', 'hidden'],
+    });
     addEventListener('scroll', on, { capture: true, passive: true });
     addEventListener('resize', on);
     return () => {
       cancelAnimationFrame(frame);
+      observer.disconnect();
       removeEventListener('scroll', on, { capture: true });
       removeEventListener('resize', on);
     };

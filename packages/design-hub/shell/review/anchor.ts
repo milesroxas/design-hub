@@ -42,6 +42,16 @@ function selectorFor(el: Element): string | null {
   return `body > ${steps.join(' > ')}`;
 }
 
+/** An element's label or words, spaces collapsed: what a reader would name it by. */
+export function wordsOf(el: Element): string {
+  // biome-ignore lint/performance/useDomNodeTextContent: innerText keeps the spaces between a row's parts; textContent runs them together
+  const text = el.getAttribute('aria-label') || (el as HTMLElement).innerText || el.textContent || '';
+  return text.trim().replace(/\s+/g, ' ');
+}
+
+/** The words an anchor keeps, cut to the limit; undefined for an element with none. */
+const textFor = (el: Element) => wordsOf(el).slice(0, LIMITS.targetText) || undefined;
+
 function resolveTarget(selector: string | null): Element | null {
   if (!selector) return null;
   try {
@@ -63,36 +73,50 @@ function fittingState(): Record<string, unknown> {
 
 export const currentUrl = () => location.pathname + location.search + location.hash;
 
+const clamp = (v: number) => Math.min(1, Math.max(0, v));
+
+/** Where on the element a point lies, as fractions of its box. */
+function offsetOn(el: Element, point: { x: number; y: number }): NonNullable<Anchor['offset']> {
+  const r = el.getBoundingClientRect();
+  return {
+    x: clamp(r.width ? (point.x - r.left) / r.width : 0.5),
+    y: clamp(r.height ? (point.y - r.top) / r.height : 0.5),
+  };
+}
+
 export function captureAnchor(
   where: { prototype: string; feature: string },
   target: Element | null,
   point: { x: number; y: number } | null,
 ): Anchor {
   const selector = target ? selectorFor(target) : null;
-  let offset: Anchor['offset'] = null;
-  if (target && selector && point) {
-    const r = target.getBoundingClientRect();
-    const clamp = (v: number) => Math.min(1, Math.max(0, v));
-    offset = {
-      x: clamp(r.width ? (point.x - r.left) / r.width : 0.5),
-      y: clamp(r.height ? (point.y - r.top) / r.height : 0.5),
-    };
-  }
+  // The element a pin can find again; the hub's own parts and the page itself are none.
+  const el = selector ? target : null;
+  const text = el ? textFor(el) : undefined;
   return {
     ...where,
     url: currentUrl(),
     dials: snapshotDials(),
     state: fittingState(),
     target: selector,
-    offset,
+    ...(text ? { text } : {}),
+    offset: el && point ? offsetOn(el, point) : null,
     viewport: { width: innerWidth, height: innerHeight },
   };
 }
 
-/** Where a pin sits now, in viewport pixels, or null when its element is not on the page. */
-export function pinPoint(anchor: Anchor): { x: number; y: number } | null {
+/**
+ * Where a pin sits now, in viewport pixels, or null when its element is not
+ * on the page. Unless `open`, it is also null when the element no longer reads
+ * as it did: the selector found another element, on another route or in
+ * another state. The open thread's page is already in its state, so its pin
+ * shows even when the element's words have changed since.
+ */
+export function pinPoint(anchor: Anchor, open = false): { x: number; y: number } | null {
   const el = resolveTarget(anchor.target);
   if (!el) return null;
+  if (!open && anchor.text !== undefined && wordsOf(el).slice(0, LIMITS.targetText) !== anchor.text)
+    return null;
   const r = el.getBoundingClientRect();
   if (!r.width && !r.height) return null;
   const o = anchor.offset ?? { x: 0.5, y: 0.5 };

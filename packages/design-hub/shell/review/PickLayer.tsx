@@ -4,7 +4,7 @@
 // gets an outline on the element under it; a keyboard comments on the focused
 // element with Enter.
 import { useEffect, useRef } from 'react';
-import { isHarness } from './anchor';
+import { isHarness, wordsOf } from './anchor';
 import { nearest } from './place';
 import type { Draft } from './view';
 
@@ -61,10 +61,7 @@ export function draftPoint(d: Draft): { x: number; y: number } | null {
 /** What a comment is about, in words: the element's label or its first words. */
 export const describe = (el: Element | null) => {
   if (!el) return 'the whole page';
-  // biome-ignore lint/performance/useDomNodeTextContent: innerText keeps the spaces between a row's parts; textContent runs them together
-  const text = (el.getAttribute('aria-label') || (el as HTMLElement).innerText || el.textContent || '')
-    .trim()
-    .replace(/\s+/g, ' ');
+  const text = wordsOf(el);
   return text ? `“${text.length > 40 ? `${text.slice(0, 40)}…` : text}”` : `a ${el.localName} element`;
 };
 

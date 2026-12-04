@@ -667,6 +667,24 @@ test('a comment keeps the state its prototype kept for itself, and old comments 
   );
 });
 
+test('a comment keeps its element’s words, old comments read without them, and too many are refused', async () => {
+  const worded = await review.add(A, client, { body: 'x', anchor: { ...anchor, text: 'BPS compliance' } });
+  assert.equal(worded.anchor?.text, 'BPS compliance');
+  const plain = await review.add(A, client, { body: 'x', anchor });
+  assert.equal(plain.anchor && 'text' in plain.anchor, false);
+  await assert.rejects(
+    review.add(A, client, { body: 'x', anchor: { ...anchor, text: 'x'.repeat(LIMITS.targetText + 1) } }),
+    (e: unknown) => {
+      assert.ok(e instanceof ReviewError);
+      assert.deepEqual(
+        e.problems.map((p) => p.split(':')[0]),
+        ['anchor.text'],
+      );
+      return true;
+    },
+  );
+});
+
 test('triage runs on add, and a failing triager never loses the comment', async () => {
   const seen: string[][] = [];
   const triaged = createReview(suiteKV(LIVE), {

@@ -73,7 +73,7 @@ export function Pins({
       frame = 0;
       for (const pin of layer.current?.querySelectorAll<HTMLElement>('[data-pin]') ?? []) {
         const c = comments.find((x) => x.id === pin.dataset.pin);
-        moveTo(pin, c?.anchor ? pinPoint(c.anchor) : null);
+        moveTo(pin, c?.anchor ? pinPoint(c.anchor, c.id === active) : null);
       }
       const d = layer.current?.querySelector<HTMLElement>('[data-draft]');
       if (d && draft) moveTo(d, draftPoint(draft));
@@ -86,6 +86,8 @@ export function Pins({
     observer.observe(document.body, {
       subtree: true,
       childList: true,
+      // A pin shows only while its element reads as it did (pinPoint): words changing can show or hide it.
+      characterData: true,
       attributes: true,
       attributeFilter: ['class', 'style', 'hidden'],
     });
@@ -97,7 +99,7 @@ export function Pins({
       removeEventListener('scroll', schedule, { capture: true });
       removeEventListener('resize', schedule);
     };
-  }, [comments, draft]);
+  }, [comments, draft, active]);
 
   return (
     <div ref={layer} className="rv-pins">
