@@ -277,10 +277,11 @@ function Loading() {
 /**
  * An Open: a form the browser posts to the studio's host, which answers with
  * the client's host to go to. Only the slugs go; the address comes from the server.
+ * It opens in a new tab, every time, so the studio stays where it was.
  */
 function Opener({ client, project, children }: { client: string; project?: string; children: ReactNode }) {
   return (
-    <form className="studio-open" method="post" action={HANDOFF_START}>
+    <form className="studio-open" method="post" action={HANDOFF_START} target="_blank" rel="noopener">
       <input type="hidden" name="client" value={client} />
       {project ? <input type="hidden" name="project" value={project} /> : null}
       {children}

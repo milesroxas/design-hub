@@ -7,15 +7,25 @@ import { type HubLoaded, HubPage, hit, NoMatch, useHubData } from './page';
 /** What the hub shows of a project: the server sends no more. */
 type Listed = { slug: string; name: string };
 
-type Loaded = HubLoaded<{ projects: Listed[] }>;
+/** The client hub's read: its projects, and the studio's own host, sent to Studio only. */
+type Answer = { projects: Listed[]; studio?: string | null };
+
+type Loaded = HubLoaded<Answer>;
+
+/** Where Studio goes back to every client: the dev studio in dev, which has no host; else the studio's host, once the read says it. Nothing for a Client. */
+function backToStudio(loaded: Loaded): { href: string; label: string } | undefined {
+  if (import.meta.env.DEV) return { href: '/_studio/', label: 'Clients' };
+  return loaded.status === 'ready' && loaded.studio
+    ? { href: `https://${loaded.studio}/`, label: 'Clients' }
+    : undefined;
+}
 
 export function ClientHub() {
-  const loaded = useHubData<{ projects: Listed[] }>('projects');
+  const loaded = useHubData<Answer>('projects');
   const [query, setQuery] = useState('');
   const sidebar = (
     <Sidebar
-      // Dev has no studio host to come from, so the client's dev hub links back to the dev studio.
-      back={import.meta.env.DEV ? { href: '/_studio/', label: 'Clients' } : undefined}
+      back={backToStudio(loaded)}
       label="Search projects"
       search={loaded.status === 'ready' ? { query, setQuery } : undefined}
       who={loaded.status === 'ready' ? loaded.me : null}

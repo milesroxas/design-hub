@@ -441,12 +441,22 @@ test('a client’s hub lists its projects with a build, by slug and name; a proj
   await review.addProject(acme, studio, { slug: 'draft', name: 'Draft' });
   await review.startBuild({ client: 'acme', project: 'rebrand' }, studio, 'a'.repeat(16));
   await review.setBuild({ client: 'acme', project: 'rebrand' }, studio, 'a'.repeat(16));
-  const inClient = async (r: Request) => {
-    const res = await handleReview(r, { review, actor: studio, scope: acme });
+  const inClient = async (r: Request, actor: Person = studio) => {
+    const res = await handleReview(r, { review, actor, scope: acme });
     return { status: res.status, body: (await res.json()) as Record<string, any> };
   };
+  // Studio also gets the studio's own host, its way back to every client: none until it has one.
   assert.deepEqual((await inClient(get('projects'))).body, {
     projects: [{ slug: 'rebrand', name: 'Rebrand' }],
+    studio: null,
+  });
+  await review.setStudioHost(studio, 'studio.studio.test');
+  assert.equal((await inClient(get('projects'))).body.studio, 'studio.studio.test');
+  // A Client sees the same projects and never the studio's host.
+  const rae = (await review.addPerson(acme, studio, { name: 'Rae', team: 'Acme' })).person;
+  assert.deepEqual((await inClient(get('projects'), rae)).body, {
+    projects: [{ slug: 'rebrand', name: 'Rebrand' }],
+    studio: null,
   });
   assert.equal((await inClient(get('people'))).status, 200);
   for (const r of [

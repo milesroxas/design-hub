@@ -115,8 +115,12 @@ async function query(op: string, params: URLSearchParams, ctx: ApiContext): Prom
       // A prototype page's read: the caller's view, and what Studio marked on its dials and variants.
       return await review.controlsOf(projectScope(scope), actor, params.get('prototype'));
     case 'projects':
-      // A client's hub: every project of the scope's client with a build to open.
-      return { projects: (await review.listProjects(scope, actor)).map(listed) };
+      // A client's hub: every project of the scope's client with a build to open, and for Studio the
+      // studio's own host, its way back to every client. A Client never learns it.
+      return {
+        projects: (await review.listProjects(scope, actor)).map(listed),
+        studio: actor?.kind === 'studio' ? await review.studioHost(actor) : null,
+      };
     case 'people':
       return { people: (await review.listPeople(scope, actor)).map(visible) };
     case 'access': {

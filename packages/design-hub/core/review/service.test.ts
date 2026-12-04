@@ -1273,6 +1273,7 @@ const STUDIO_WIDE: [string, (actor: Person | null) => Promise<unknown>][] = [
   ['startHandoff', (a) => review.startHandoff(a, { client: 'acme', project: null })],
   ['studioClient', (a) => review.studioClient(a, 'acme')],
   ['studioHostProven', (a) => review.studioHostProven(a)],
+  ['studioHost', (a) => review.studioHost(a)],
   ['startStudioProof', (a) => review.startStudioProof(a)],
   ['endStudioProof', (a) => review.endStudioProof(a)],
 ];
@@ -2314,7 +2315,9 @@ test('the studio’s own host is Studio’s to set, once; it is no client’s, a
   const rae = await r.addPerson({ client: 'acme' }, ed, { name: 'Rae', team: 'Acme' });
   await rejects(r.setStudioHost(rae.person, 'studio.studio.test'), 'forbidden');
   assert.equal(await r.siteOfHost('studio.studio.test'), null);
+  assert.equal(await r.studioHost(ed), null);
   assert.equal(await r.setStudioHost(ed, 'studio.studio.test'), 'added');
+  assert.equal(await r.studioHost(ed), 'studio.studio.test');
   assert.equal(await r.setStudioHost(ed, 'studio.studio.test'), 'kept');
   assert.equal(await r.siteOfHost('STUDIO.studio.test.'), 'studio');
   assert.equal(await r.clientOfHost('studio.studio.test'), null);

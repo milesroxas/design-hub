@@ -946,6 +946,21 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     },
 
     /**
+     * The studio's own host (setStudioHost), so a Studio person on a client's
+     * host has a way back to every client: null before it has one. The first
+     * by name if a host was moved and the old entry stayed. Studio only.
+     */
+    async studioHost(actor: Person | null): Promise<string | null> {
+      allowStudio(actor);
+      const hosts = await kv.hgetall(keyOf('studio', 'hosts'));
+      return (
+        Object.keys(hosts)
+          .filter((h) => hosts[h] === STUDIO_SITE)
+          .sort()[0] ?? null
+      );
+    },
+
+    /**
      * Every client record the studio has, by name, each with all its
      * projects by name, archived ones too (an archive that stopped part way).
      * The studio's own view, for its hub and `client list`. Studio only.
