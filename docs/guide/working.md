@@ -18,7 +18,7 @@ Click **Open Design Hub** on the Design Hub page, or open the address Claude giv
 
 In a new project with no milestones yet, the page has **Copy a prompt for Claude**: press it and paste the prompt to Claude to start the first one.
 
-On your own computer the sidebar also has **Studio hub**. It opens a practice copy of the studio page, filled with made-up clients and people, so you can see how it works. Nothing there is real or shared.
+On your own computer the sidebar also has **Clients**, with a back arrow. It opens a practice copy of the studio page, filled with made-up clients and people, so you can see how it works. Nothing there is real or shared.
 
 ## Controls
 
