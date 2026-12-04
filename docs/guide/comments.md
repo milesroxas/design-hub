@@ -4,7 +4,7 @@ Everyone on a shared site is a named person who signed in with their own link, s
 
 ## Comments are on from the first share
 
-Every shared project has comments: the studio keeps them with its people. When Claude adds a client, you get your own sign-in link on that client's address. You are a Studio person there.
+Every shared project has comments: the studio keeps them with its people. You need no link of your own for a client: you open it from your studio page, already signed in, as a Studio person.
 
 ## Studio and Client
 
@@ -24,13 +24,13 @@ Studio sees every thread. The card of each one says **Internal** or **Client-fac
 
 ## Client view
 
-**⋯** and **Client view** show the comments exactly as a client gets them: only client-facing threads, with Studio's controls out of the way. Use it to check what a client will read before a presentation. A note over the bar says Client view is on; press **Leave** on it, or **⋯** and **Leave Client view**, to go back. A comment you write in Client view is client-facing. That browser remembers Client view until you leave it. It is also at the bottom of **Controls** on every prototype. It covers the **Prototypes** page too: there it lists only the client-facing prototypes (see [Share a link](sharing.md)).
+**⋯** and **Client view** show the comments exactly as a client gets them: only client-facing threads, with Studio's controls out of the way. Use it to check what a client will read before a presentation. A note over the bar says Client view is on; press **Leave** on it, or **⋯** and **Leave Client view**, to go back. A comment you write in Client view is client-facing. That browser remembers Client view until you leave it. It is also at the bottom of **Controls** on every prototype. It covers the **Milestones** page too: there it lists only the client-facing prototypes (see [Share a link](sharing.md)).
 
 ## Add someone
 
-On the site, press the round comments button, then **⋯** and **People**. Enter their name, their team (your studio, or the client's company), their kind (**Client**, or **Studio** for your own team) and how long their access lasts. **Default** is the project's length for a client, and open-ended for Studio. Copy the link and send it to them.
+On the site, press the round comments button, then **⋯** and **People**, then **Add person**. Enter their name, and their email if you have it. **Options** holds their kind (**Client**, or **Studio** for your own team) and how long their access lasts; **Default** is the client's length for a client, and open-ended for Studio. Press **Create link**, then **Copy**, and send it to them.
 
-Each link is for one person and signs in one device, then stops working. When they open it, the page says who it is for; they press **Continue** and they are in. For a second device, press **New link** on their row and send that one. An unused link lasts 14 days.
+Each link is for one person and signs in one device, then stops working. When they open it, the page says who it is for; they press **Continue** and they are in. For a second device, press **⋯** on their row, choose **New link** and send that one. An unused link lasts 14 days.
 
 Or say it:
 
@@ -44,7 +44,7 @@ While you are commenting, each comment is a numbered pin on the page. A thread k
 
 On a phone, tap instead of click. The bar sits along the bottom edge in place of the button, and a thread opens as a sheet from the bottom: drag it down to close it.
 
-A comment remembers exactly what you were looking at, including every Controls setting. **⋯** and **Show its state** on a thread bring that view back.
+A comment remembers exactly what you were looking at, including every Controls setting. Opening its thread puts the page back that way; closing the thread, or stopping commenting, brings back your own view. If the page no longer has something the comment was left on, a note says "Could not set back" and names it. A thread left on another page of the prototype has **⋯** and **Show its state**, which takes you there.
 
 The button can sit anywhere along the edge: drag it and it settles in the nearest corner or side, or move it with Alt and an arrow key. **⋯** and **Hide comments** tuck it away; the small tab left at the edge brings it back. Both are remembered in that browser.
 
@@ -58,6 +58,6 @@ Claude pulls the comments into the project, sorts them by state and kind, acts o
 
 > Revoke Dana's access.
 
-Their links stop working at once, and every device they signed in on is signed out within five minutes. Or press **Revoke** on their row in the People tab.
+Their links stop working at once, and every device they signed in on is signed out within five minutes. Or press **⋯** on their row in the People tab, choose **Revoke** and confirm. They move to **Revoked** at the bottom of the list, folded away; press it to see who had access.
 
-To sign them out of every device but keep them, press **Sign out everywhere**: their devices are signed out within five minutes, and you get one new link to send. To change how long they keep access, press **Access** and choose a length; it counts from today, and their signed-in devices follow within five minutes.
+To sign them out of every device but keep them, choose **Sign out everywhere** in the same menu: their devices are signed out within five minutes, and you get one new link to send. To change how long they keep access, choose **Change access** and pick a length; it counts from today, and their signed-in devices follow within five minutes.

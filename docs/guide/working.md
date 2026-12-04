@@ -14,7 +14,11 @@ Prototypes are deliberately plain: real structure and real behaviour, placeholde
 
 ## Open it
 
-Click **Open Design Hub** on the Design Hub page, or open the address Claude gives you. The **Prototypes** page lists every prototype in the project. Click one. A new prototype appears there on its own; no restart needed.
+Click **Open Design Hub** on the Design Hub page, or open the address Claude gives you. The **Milestones** page lists each piece of work, a milestone, with quick links under it: its **Main** prototype, its **Guide** and the explorations still in progress. Click a link to open it, or click the milestone to see all of its prototypes. A new prototype appears there on its own; no restart needed.
+
+In a new project with no milestones yet, the page has **Copy a prompt for Claude**: press it and paste the prompt to Claude to start the first one.
+
+On your own computer the sidebar also has **Studio hub**. It opens a practice copy of the studio page, filled with made-up clients and people, so you can see how it works. Nothing there is real or shared.
 
 ## Controls
 
@@ -24,7 +28,7 @@ The **View** group in Controls holds only what applies to the prototype: theme, 
 
 ## Walkthroughs
 
-A feature can have a walkthrough: a page that explains the prototype and links straight into its states. They are listed under **Walkthroughs** on the Prototypes page.
+A milestone can have a walkthrough: a page that explains the prototype and links straight into its states. It is the milestone's **Guide** link on the Milestones page, and **Open the walkthrough** at the bottom of **Controls**.
 
 > Write the walkthrough for checkout.
 

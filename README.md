@@ -68,7 +68,7 @@ DESIGN.md  PRODUCT.md  AGENTS.md
 - **Kit.** `@kit/ui`, `@kit/Space`, `@kit/Artboard` and more. A project's `kit/<name>` overrides the package's.
 - **Real content.** `fixtures-pull` reads Webflow, Payload, WordPress, or a JSON file (EmDash, anything else).
 - **Brand export.** `export` writes artboards to PNG and PDF through the installed Chrome.
-- **Review.** Named people, each signed in by a one-time link, comments pinned to the element and dial state.
+- **Review.** Named people, each signed in by a one-time link or a code sent by email, comments pinned to the element, the dial state and the state a prototype keeps (`@kit/kept-state`).
 - **Guardrails.** The fidelity guard on every write, axe in dev, `check` (TypeScript, Biome), `preflight` before sharing.
 - **CLI and skills.** `design-hub <command>`: flags only, one JSON object out, `--help` for the schema. The `miles-*` skills ship with it.
 
@@ -78,11 +78,11 @@ Projects upgrade themselves. Each new Claude Code session in a project checks np
 
 A project has no deployment of its own. It is shared through a **studio**: one site, on its owner's hosting account, with one database and one file store, that serves every client of the studio. Each client has its own address (`<client>.<apex>`), and each of its projects sits at `/<project>/` below it. A person signs in once on their client's address and sees every project shared with that client, and nothing of any other.
 
-- `design-hub studio create` makes the studio's folder and its site; `studio deploy` puts a newer package on it; `studio link` lists a studio folder on another machine.
+- `design-hub studio create` makes the studio's folder and its site; `studio deploy` puts a newer package on it; `studio link` lists a studio folder on another machine; `studio email` turns on sign-in by a code sent by email, beside the links.
 - `design-hub client add` gives a client its address and first sign-in links; `client access` sets how long its people keep access; `client archive` removes it and everything of it.
 - In a project, `pnpm project link` puts it under a client once, `pnpm share` runs the pre-flight, builds it for its path and uploads it into the studio, and `pnpm people add` gives each person a link that signs in one device, then stops working.
 
-Nothing to type: `design-hub signin` turns the Vercel sign-in into a link to click, and the `miles-deploy` skill runs the rest, asking the studio's owner before anything that spends, creates or deletes on the account, or touches DNS. Opening a comment reopens the exact URL and dial values the reviewer saw. Details: [packages/design-hub/README.md](packages/design-hub/README.md).
+Nothing to type: `design-hub signin` turns the Vercel sign-in into a link to click, and the `miles-deploy` skill runs the rest, asking the studio's owner before anything that spends, creates or deletes on the account, or touches DNS. Opening a comment reopens the exact URL, dial values and kept state the reviewer saw. Details: [packages/design-hub/README.md](packages/design-hub/README.md).
 
 ## TypeSafe checks (optional)
 

@@ -23,21 +23,21 @@ Design Hub runs on Node.js, a free program.
 
 1. **Project name**: the product or site, for example "Acme website".
 2. **What is this project?** Tick every one that applies: **Product** for app screens, **Website** for pages on a CMS, **Brand collateral** for social posts, slides and print. A full-service client gets all three. With **Website**, pick where the site is built (Webflow, Payload, WordPress or EmDash), and for Payload or WordPress, the front end. Not sure yet? Leave the platform empty; you can set it later.
-3. **Where should it live**: **This computer** is the simplest. Choose **GitHub** if your team already works there; the page walks you through signing in.
-4. Leave **TypeSafe API key** and **Conductor branch** empty unless someone gave you one.
-5. Click **Create project**. Setup takes a minute or two. When the page says **Your project is ready**, click **Open Design Hub**.
+3. Click **Continue**. On **Where should it live?**, **This computer** is the simplest. Choose **This computer and GitHub** if your team already works there; the page walks you through signing in.
+4. Leave **More options** closed unless someone gave you a TypeSafe API key or a Conductor branch.
+5. Click **Create project**. Setup takes a minute or two. When the page says your project is ready (for "Acme website", **acme-website is ready**), click **Open Design Hub**.
 
-Your browser shows the **Prototypes** page with a sample prototype for each kind of work you ticked. That is your project.
+Your browser shows the **Milestones** page with a sample for each kind of work you ticked. That is your project.
 
 ## 5. Install Claude Code
 
 Claude Code is the app you talk to. Download it from [claude.ai/download](https://claude.ai/download) and sign in.
 
-On the **Your project is ready** page, click **Work with Claude**. It opens Claude and copies your project's location. Paste that when Claude asks which folder to work in.
+On the page that says your project is ready, click **Work with Claude**. It opens Claude and copies your project's location. Paste that when Claude asks which folder to work in.
 
 ## Coming back later
 
-Your project folder has its own **Design Hub.command**. Double-click it: a Terminal window opens, and your browser opens the project's **Prototypes** page. Keep the Terminal window open while you work; closing it stops the hub.
+Your project folder has its own **Design Hub.command**. Double-click it: a Terminal window opens, and your browser opens the project's **Milestones** page. Keep the Terminal window open while you work; closing it stops the hub.
 
 ## Email sign-in, when you want it
 

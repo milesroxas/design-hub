@@ -8,7 +8,7 @@ Claude checks the work, puts it on your studio's private site, and writes you a 
 
 A studio is one private site for all your clients. Each client gets an address of its own, such as `acme.example.com`, and every project you share with that client sits below it, such as `acme.example.com/rebrand/`. A client signs in once on their address and sees every project you have shared with them. They never see another client's anything.
 
-You and your team sign in at `studio.example.com`. That page lists every client with its projects. **Open hub** beside a client, or a project's row, takes you into it with one click, already signed in. You manage people there too: each client's, and your studio's own. A client never reaches this page.
+You and your team sign in at `studio.example.com`. Its **Clients** page lists every client with its projects. A project's row takes you into it with one click, already signed in. Click a client to open its page: its projects, its people, and **Open hub**, which takes you to the client's own address the same way. You manage people there too: each client's, and your studio's own under **Studio people**. A client never reaches this page.
 
 You set up a studio once. Claude needs from you:
 
@@ -22,7 +22,7 @@ Claude asks before anything that creates or deletes something on your account, o
 
 > Add Acme as a client. Their first person is Dana.
 
-Claude adds the client's address and gives you one link, for Dana. You need none: Acme is on your studio page, and you open it from there. Claude asks how long access lasts for the client: three months, six months, or open-ended. You can change it for one person later.
+Claude adds the client's address and gives you one link, for Dana. You need none: Acme is on your studio page, and you open it from there. If Acme's row says **Waiting for its address**, the address is not ready yet: open Acme, press **Copy a prompt for Claude** and paste it to Claude to finish. Claude asks how long access lasts for the client: three months, six months, or open-ended. You can change it for one person later.
 
 Each project is then put under its client once:
 
@@ -32,11 +32,11 @@ Pick a project name that is fine for the client to read: it is part of the addre
 
 ## What reviewers see
 
-Someone who opens the address without signing in sees a short page that says to open the link they were sent. Their link shows who it is for and a **Continue** button. After it: the client's **Projects** page, and in each project the **Prototypes** page, each prototype they may see, each walkthrough, and **Controls**. Nothing else is on the site, and search engines are kept out.
+Someone who opens the address without signing in sees a short page that says to open the link they were sent. Their link shows who it is for and a **Continue** button. After it: the client's **Projects** page, and in each project the **Milestones** page, each prototype they may see, each walkthrough, and **Controls**. Nothing else is on the site, and search engines are kept out.
 
 ## Which prototypes a client sees
 
-Every prototype starts **Internal**: only your studio can open it. When one is ready for the client, open the project's **Prototypes** page on the shared site and turn on the switch beside it; it is then **Client-facing**, and clients see it listed and can open it. Turn the switch off and it is internal again, for everyone, at once. A client never receives an internal prototype's page, code, text or images: it is not hidden on their screen, the site refuses it.
+Every prototype starts **Internal**: only your studio can open it. When one is ready for the client, open the project's **Milestones** page on the shared site, click the prototype's milestone, and turn on the switch at the end of the prototype's row; it is then **Client-facing**, and clients see it listed and can open it. A prototype with no milestone, or a tool, has its switch on its own row. Turn the switch off and it is internal again, for everyone, at once. A client never receives an internal prototype's page, code, text or images: it is not hidden on their screen, the site refuses it.
 
 ## What a client can change
 
@@ -51,13 +51,13 @@ An internal dial is left out of the client's panel, not out of the page: its nam
 
 Walkthroughs are the exception: every walkthrough, and every feature's name, reaches everyone signed in, clients included, whatever the switches say. Do not write about internal work in a walkthrough until the client may see it.
 
-**Client view**, at the top of the **Prototypes** page, shows the page exactly as a client gets it. A note at the bottom says Client view is on; press **Leave** to go back. It is the same Client view as the comments' and the one in a prototype's **Controls**, so turning it on in one place turns it on in the others.
+**Client view**, at the top of the **Milestones** page, shows the page exactly as a client gets it. A note at the bottom says Client view is on; press **Leave** to go back. It is the same Client view as the comments' and the one in a prototype's **Controls**, so turning it on in one place turns it on in the others.
 
 The switches on your own computer (while you work with Claude, before sharing) only change that computer's copy. The shared site keeps its own: set them there.
 
 ## What to send
 
-Add each person on your studio page: press **People** beside the client, type their name and press **Create link**. The People tab in a project's comments does the same. Or ask Claude:
+Add each person on your studio page: click the client, press **Add person** under **People**, type their name and press **Create link**. The People tab in a project's comments does the same. Or ask Claude:
 
 > Add Dana from Acme as a client.
 
@@ -69,15 +69,15 @@ They open it and press **Continue**. That signs in the device they are on, and i
 
 ## Getting back in
 
-- **Another device**, such as a phone as well as a laptop: they ask you for a new link. Press **New link** on their row, under the client's **People** on your studio page or in the People tab, or ask Claude: "A new link for Dana." Their other devices stay signed in.
+- **Another device**, such as a phone as well as a laptop: they ask you for a new link. Press **⋯** on their row and choose **New link**, under the client's **People** on your studio page or in the People tab, or ask Claude: "A new link for Dana." Their other devices stay signed in.
 - **A link that stopped working**, or that they lost: the same, a new link.
-- **A lost or shared device:** press **Sign out everywhere** on their row. Every device they had signs out within five minutes, and you get one new link to send.
-- **Their access ended:** change their access on their row, then send a new link.
+- **A lost or shared device:** press **⋯** on their row and choose **Sign out everywhere**. Every device they had signs out within five minutes, and you get one new link to send.
+- **Their access ended:** press **⋯** on their row and choose **Change access**, then send a new link.
 - **With email sign-in on**, a person with an email on their row signs in on any device alone, with a code. See [Sign in by email](#sign-in-by-email).
 
 ## Sign in by email
 
-Email sign-in is a second way in, beside links. It is off until you turn it on, and links keep working either way. With it on, a person who has an email on their row signs in alone: they type their address on the sign-in page, get an 8-digit code by email, and type it in. A code lasts 10 minutes. Someone with no email on their row still signs in by link only. Adding a person with an email also mails them their link and the address to sign in at.
+Email sign-in is a second way in, beside links. It is off until you turn it on, and links keep working either way. With it on, a person who has an email on their row signs in alone: they type their address on the sign-in page, get an 8-digit code by email, and type it in. A code lasts 10 minutes. Someone with no email on their row still signs in by link only. Adding a person with an email also mails them their link and the address to sign in at, unless you untick **Email them the link** under **Options**.
 
 The People tab says which it is. With email off it has **Copy a prompt to turn it on**: press it and paste the prompt to Claude. Or ask Claude:
 
@@ -102,10 +102,10 @@ To turn it off, ask Claude: "Turn off email sign-in." Links work as before.
 
 ## Your own link
 
-Setting up the studio gives you your first link, for `studio.example.com`. It signs in one device, like everyone's. Your own row on the studio page has no buttons, so you cannot make yourself a link there. For another device, or if you lost it:
+Setting up the studio gives you your first link, for `studio.example.com`. It signs in one device, like everyone's. Your own row on the studio page has no **New link**, so you cannot make yourself a link there. For another device, or if you lost it:
 
 - **Ask Claude:** "A new studio link for me." Claude makes one from your computer and gives it to you. It finds you in your studio's list of people (your id is also `owner` in the studio folder's `studio.json`).
-- **Ask someone else in your studio:** on the studio page they open **Studio people** in the sidebar, then **New link** on your row.
+- **Ask someone else in your studio:** on the studio page they open **Studio people** in the sidebar, then **⋯** and **New link** on your row.
 
 Your studio's people are added the same way, on **Studio people** in the sidebar. They sign in at `studio.example.com` and see every client, so add only people from your own studio there. Someone from a client is added under that client.
 
