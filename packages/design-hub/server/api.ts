@@ -44,7 +44,7 @@ export const API_PATH = '/api/review';
 const MAX_BODY_BYTES = 64 * 1024;
 const STORE_DOWN = 'The review store did not answer. Try again.';
 
-const STATUS: Record<ReviewError['code'], number> = {
+export const STATUS: Record<ReviewError['code'], number> = {
   unauthorized: 401,
   forbidden: 403,
   not_found: 404,
@@ -296,7 +296,7 @@ async function command(op: string, b: Record<string, unknown>, ctx: ApiContext):
   }
 }
 
-async function readJson(request: Request): Promise<Record<string, unknown> | null> {
+export async function readJson(request: Request): Promise<Record<string, unknown> | null> {
   if (!(request.headers.get('content-type') ?? '').startsWith('application/json')) return null;
   const text = await request.text();
   if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) return null;
@@ -407,6 +407,9 @@ const studioOps = (review: Review, actor: Person, host: string, mailer: Mailer |
         const all = await review.listClients(actor);
         return { clients: all.filter((c) => c.client.archivedAt === null).map(studioListed) };
       }
+      // A Studio person's Macs: their own, or (the owner's alone) another person's, by `person`.
+      if (op === 'devices.list')
+        return { devices: await review.listDevices(actor, params.get('person') ?? undefined) };
       if (op !== 'people' && op !== 'access') return undefined;
       const { at } = await where(params.get('client'));
       if (op === 'access')
@@ -420,6 +423,9 @@ const studioOps = (review: Review, actor: Person, host: string, mailer: Mailer |
       return { people: listed.filter((p) => at === STUDIO_SITE || p.client !== null).map(visible) };
     },
     async command(op, body) {
+      // Allow on the connect page, and Remove Mac: only here, behind the session cookie (M15).
+      if (op === 'devices.approve') return { mac: await review.approveDevice(actor, body.code) };
+      if (op === 'devices.revoke') return { device: await review.revokeDevice(actor, str(body.id)) };
       return PEOPLE_COMMANDS.includes(op) ? peopleCommand(op, body, await people(body.client)) : undefined;
     },
   };
@@ -484,7 +490,7 @@ export function studioReview(
 }
 
 /** A studio request's host and what it serves, from one host lookup: a client, the studio's own host, or null. */
-async function hostSite(request: Request, review: Review, hosts: HostLookup) {
+export async function hostSite(request: Request, review: Review, hosts: HostLookup) {
   const host = hostName(hostOf(request));
   const site = host ? await hosts(host, (h) => review.siteOfHost(h)) : null;
   return host && site ? { host, site } : null;

@@ -483,6 +483,43 @@ test('an install or build that fails here stops create before the team is touche
   await stops(run({ positionals: ['deploy'], flags: flags({ studio: 'north' }) }, f.deps), /pnpm install/);
 });
 
+test('studio deploy gives a folder the Mac door only when its installed package has one; otherwise it writes neither file, deploys, and says how to move the folder', async () => {
+  const f = await created();
+  // A folder made before the Mac door: no api/mac.ts, no vercel.json entry, on a package without it.
+  const config = JSON.parse(readFileSync(join(f.dir, 'vercel.json'), 'utf8'));
+  const entry = config.functions['api/mac.ts'];
+  delete config.functions['api/mac.ts'];
+  writeFileSync(join(f.dir, 'vercel.json'), `${JSON.stringify(config, null, 2)}\n`);
+  rmSync(join(f.dir, 'api', 'mac.ts'));
+  const before = readFileSync(join(f.dir, 'vercel.json'), 'utf8');
+  f.installed.macDoor = false;
+  const out = await run({ positionals: ['deploy'], flags: flags({ studio: 'north' }) }, f.deps);
+  const version = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'package.json'), 'utf8')).version;
+  assert.deepEqual(Object.keys(out.macDoor as object), ['state', 'error', 'fix']);
+  const door = out.macDoor as { state: string; error: string; fix: string };
+  assert.equal(door.state, 'waiting');
+  assert.match(door.error, /has no Mac door/);
+  assert.ok(door.fix.includes(`pnpm add @milesroxas/design-hub@${version} in ${f.dir}`), door.fix);
+  assert.match(door.fix, /studio deploy --studio north --package <tgz>/);
+  assert.match(door.fix, /Then run design-hub studio deploy --studio north again\.$/);
+  assert.equal(existsSync(join(f.dir, 'api', 'mac.ts')), false);
+  assert.equal(readFileSync(join(f.dir, 'vercel.json'), 'utf8'), before);
+  assert.ok(out.deployment, 'the deploy went on');
+  // Once the folder's package has it, the next deploy adds both, and the one after keeps them.
+  f.installed.macDoor = true;
+  const moved = await run({ positionals: ['deploy'], flags: flags({ studio: 'north' }) }, f.deps);
+  assert.equal(moved.macDoor, 'added');
+  assert.ok(existsSync(join(f.dir, 'api', 'mac.ts')));
+  assert.deepEqual(
+    JSON.parse(readFileSync(join(f.dir, 'vercel.json'), 'utf8')).functions['api/mac.ts'],
+    entry,
+  );
+  assert.equal(
+    (await run({ positionals: ['deploy'], flags: flags({ studio: 'north' }) }, f.deps)).macDoor,
+    'kept',
+  );
+});
+
 test('studio deploy installs what package.json names, and --package swaps in a pack, even one at the same version', async () => {
   const pack = (version: string, body: string) => {
     const file = join(tmp('pack'), `milesroxas-design-hub-${version}.tgz`);
@@ -547,6 +584,8 @@ test('studio deploy acts on the studio it is named, or the folder it runs in, an
   assert.deepEqual(out, {
     studio: 'north',
     package: version,
+    // A folder from this version's template has the Mac door already.
+    macDoor: 'kept',
     // studio create set the owner and opened Studio access already: a deploy keeps both.
     owner: { id: readStudio(dir).owner, name: 'Ed Example', state: 'kept', endDates: 'kept', cleared: [] },
     deployment: 'dpl_new2',
@@ -684,6 +723,8 @@ test('a copied studio folder with its .env and no link is never deployed to anot
     {
       studio: 'north',
       package: undefined,
+      // The refused deploy above wrote the Mac door before its link check; this one keeps it.
+      macDoor: 'kept',
       owner: {
         id: readStudio(first.dir).owner,
         name: 'Ed Example',

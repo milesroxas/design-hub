@@ -206,6 +206,57 @@ export type Code = { hash: string; expiresAt: string; sentAt: string };
 export const CODE = { digits: 8, minutes: 10, tries: 5, gapSeconds: 60, perHour: 5 } as const;
 
 /**
+ * A Mac a Studio person let in (M3): stored with the studio under the hash of
+ * its token (`devices` in store.ts), written once when `join` collects the
+ * token and deleted when the Mac is removed, so nothing can bring a removed
+ * Mac back. When it was last used is kept beside it (`seen`) and read into
+ * `lastUsedAt`; never the token.
+ */
+export type Device = { id: string; person: string; name: string; createdAt: string; lastUsedAt: string };
+
+/**
+ * The rules for letting a Mac in (M3): a code of 8 letters for the person to
+ * check, good for 10 minutes and used once; "last used" written at most once
+ * an hour; a Mac unused for 90 days must join again. The letters leave out
+ * vowels and look-alikes, so a code never spells a word and reads one way.
+ */
+export const MAC = {
+  letters: 'BCDFGHJKLMNPQRSTVWXZ',
+  length: 8,
+  minutes: 10,
+  seenHours: 1,
+  idleDays: 90,
+  nameLength: 80,
+} as const;
+
+/**
+ * The Mac door's API number (M14): it goes up only when a call to `/api/mac`
+ * changes shape. The CLI sends MAC_API on every call; the site serves the
+ * range MAC_APIS and answers it on every call, so either side can tell the
+ * other is too old.
+ */
+export const MAC_API = 1;
+export const MAC_APIS = { min: 1, max: 1 } as const;
+
+/** A code as a person reads it: two groups of four, `BCDF-GHJK`. */
+export const showCode = (code: string): string => `${code.slice(0, 4)}-${code.slice(4)}`;
+
+/** A typed or linked code as it is stored: its letters, upper case, without the hyphen or spaces; null when it cannot be one. */
+export function macCodeOf(input: unknown): string | null {
+  if (typeof input !== 'string' || input.length > 20) return null;
+  const code = input.replace(/[\s-]/g, '').toUpperCase();
+  return code.length === MAC.length && [...code].every((c) => MAC.letters.includes(c)) ? code : null;
+}
+
+/** A Mac's name as `join` sends it (its ComputerName): printable, trimmed, at most MAC.nameLength characters; null for none. */
+export function macNameOf(input: unknown): string | null {
+  if (typeof input !== 'string') return null;
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what this removes.
+  const name = input.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  return name ? [...name].slice(0, MAC.nameLength).join('') : null;
+}
+
+/**
  * A handoff: a Studio person, signed in on the studio's host, opening one
  * client's hub (or one of its projects) on that client's host. Stored with
  * the client under the hash of its token, deleted when its host claims it,

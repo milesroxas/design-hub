@@ -76,7 +76,7 @@ const isApex = (v: unknown): v is string => typeof v === 'string' && hostName(v)
 const isText = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
 
 /** A studio's id: 16 random bytes, hex. */
-const STUDIO_ID = /^[a-f0-9]{32}$/;
+export const STUDIO_ID = /^[a-f0-9]{32}$/;
 
 /** The problems with a studio.json, by path; none for a well-formed one. */
 export function studioProblems(c: Partial<StudioConfig> | null): string[] {
@@ -132,7 +132,19 @@ export const writeStudio = (dir: string, config: StudioConfig) =>
 export const homeDir = (env: Record<string, string | undefined> = process.env) =>
   env.DESIGN_HUB_HOME ? resolve(env.DESIGN_HUB_HOME) : join(homedir(), '.design-hub');
 
-type List = { studios: Record<string, { dir: string }> };
+/**
+ * A studio this Mac joined (M16), under the studio's id: the address `join`
+ * was given, the one place its token is ever sent, and its owner's name when
+ * the studio gave one, for "ask <owner>" (M14).
+ */
+export type Joined = { address: string; owner: string | null };
+/** A join started at an address and not collected yet: the id the studio there answered, and when its code ends. */
+export type Pending = { id: string; expiresAt: string };
+type List = {
+  studios: Record<string, { dir: string }>;
+  joined?: Record<string, Joined>;
+  pending?: Record<string, Pending>;
+};
 const listFile = (home: string) => join(home, 'studios.json');
 
 function readList(home: string): List {
@@ -171,6 +183,82 @@ export function addToList(home: string, slug: string, dir: string): 'added' | 'k
   mkdirSync(home, { recursive: true });
   writeFileSync(listFile(home), `${JSON.stringify(list, null, 2)}\n`);
   return 'added';
+}
+
+/** The studios this Mac joined, by id; an entry that is not well formed is left out. */
+function joinedList(list: List): Record<string, Joined> {
+  const all = list.joined && typeof list.joined === 'object' ? list.joined : {};
+  return Object.fromEntries(
+    Object.entries(all).filter(
+      ([id, j]) => STUDIO_ID.test(id) && typeof j?.address === 'string' && hostName(j.address) === j.address,
+    ),
+  );
+}
+
+/** The studio this Mac joined with that id, or null. */
+export function joinedOf(home: string, id: string): Joined | null {
+  const joined = joinedList(readList(home));
+  return Object.hasOwn(joined, id) ? joined[id] : null;
+}
+
+const writeList = (home: string, list: List) => {
+  mkdirSync(home, { recursive: true });
+  writeFileSync(listFile(home), `${JSON.stringify(list, null, 2)}\n`);
+};
+
+/**
+ * Stops when this Mac joined the studio `id` at an address other than
+ * `address` (M16): its token goes only where it was first collected, so a
+ * site that answers another studio's id never re-points it. A studio that
+ * really moved is joined again by hand, its old entry removed first.
+ */
+export function refuseElsewhere(home: string, id: string, address: string): void {
+  const joined = joinedList(readList(home));
+  const kept = Object.hasOwn(joined, id) ? joined[id] : null;
+  if (kept && kept.address !== address)
+    throw new CliError(`This Mac joined that studio at ${kept.address}, not ${address}.`, {
+      fix: `Use design-hub join --studio ${kept.address}. If the studio really moved, check the new address with its owner, remove the studio's entry under joined in ${listFile(home)}, then run join at the new address.`,
+    });
+}
+
+/**
+ * Records that this Mac joined the studio `id` at `address`, once its token
+ * is collected, beside the studio folders listed here, which keep working.
+ * Another id at the same address (a studio made again there) is added and
+ * the old entry left alone; an id joined at another address is refused.
+ */
+export function recordJoined(home: string, id: string, entry: Joined): void {
+  refuseElsewhere(home, id, entry.address);
+  const list = readList(home);
+  list.joined = { ...joinedList(list), [id]: entry };
+  writeList(home, list);
+}
+
+/** The pending joins, by address; an entry that is not well formed is left out. */
+function pendingList(list: List): Record<string, Pending> {
+  const all = list.pending && typeof list.pending === 'object' ? list.pending : {};
+  return Object.fromEntries(
+    Object.entries(all).filter(
+      ([address, p]) =>
+        hostName(address) === address && STUDIO_ID.test(p?.id) && typeof p?.expiresAt === 'string',
+    ),
+  );
+}
+
+/** The join started at `address` and not collected yet, or null. */
+export function pendingAt(home: string, address: string): Pending | null {
+  const pending = pendingList(readList(home));
+  return Object.hasOwn(pending, address) ? pending[address] : null;
+}
+
+/** Notes a join started at `address`, or, with null, that it ended. The one before at that address is replaced. */
+export function recordPending(home: string, address: string, entry: Pending | null): void {
+  const list = readList(home);
+  const rest = Object.entries(pendingList(list)).filter(([at]) => at !== address);
+  const pending = Object.fromEntries(entry ? [...rest, [address, entry]] : rest);
+  if (Object.keys(pending).length > 0) list.pending = pending;
+  else delete list.pending;
+  writeList(home, list);
 }
 
 export type Studio = { dir: string; config: StudioConfig };

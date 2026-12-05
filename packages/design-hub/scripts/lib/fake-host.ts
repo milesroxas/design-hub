@@ -4,7 +4,7 @@
 // answers over HTTPS. `calls` records every call in order, so a test can say
 // what a command asked for and what it never did; fakeDeps adds pnpm's runs
 // in the studio folder to the same list.
-import { writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { memoryFiles } from '../../core/files.ts';
 import { LINK_PATH, PROOF_PATH } from '../../core/prototype.ts';
@@ -250,6 +250,8 @@ export function fakeDeps(home: string, cwd = home) {
   const hosts: string[] = [];
   /** pnpm runs, by their first argument (install, update, run), that fail as pnpm does. */
   const pnpmFails = new Set<string>();
+  /** What an install puts in node_modules: a Design Hub with the Mac door, unless a test says not. */
+  const installed = { macDoor: true };
   const deps: StudioDeps = {
     home,
     cwd,
@@ -270,7 +272,7 @@ export function fakeDeps(home: string, cwd = home) {
     },
     now: () => new Date(clock.at),
     files: () => files,
-    // Installs nothing: an install that passes writes the lockfile, as pnpm does.
+    // An install that passes writes the lockfile, as pnpm does, and a Design Hub's `./vercel` entry.
     pnpm: (dir, args) => {
       fake.calls.push(`pnpm ${args.join(' ')}`);
       if (pnpmFails.has(args[0]))
@@ -279,7 +281,10 @@ export function fakeDeps(home: string, cwd = home) {
           stdout: '',
           stderr: 'ERR_PNPM_META_FETCH_FAIL  GET https://registry.npmjs.org/react',
         };
-      if (args[0] === 'install') writeFileSync(join(dir, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n");
+      if (args[0] === 'install') {
+        writeFileSync(join(dir, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n");
+        installHub(dir, installed.macDoor);
+      }
       return { status: 0, stdout: '', stderr: '' };
     },
     // No mail key in a fake studio's .env: a test that mails sets one.
@@ -303,6 +308,25 @@ export function fakeDeps(home: string, cwd = home) {
     hosts,
     clock,
     pnpmFails,
+    installed,
     dns,
   };
+}
+
+/**
+ * A Design Hub in the folder's node_modules as an install leaves it: its
+ * package.json's `./vercel` entry (kept beside what a test wrote there), and
+ * that entry's file, with or without the Mac door's export.
+ */
+function installHub(dir: string, macDoor: boolean): void {
+  const at = join(dir, 'node_modules', '@milesroxas', 'design-hub');
+  mkdirSync(join(at, 'dist', 'vercel'), { recursive: true });
+  const file = join(at, 'package.json');
+  const pkg = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { name: '@milesroxas/design-hub' };
+  pkg.exports = { './vercel': { types: './dist/vercel/index.d.ts', default: './dist/vercel/index.js' } };
+  writeFileSync(file, JSON.stringify(pkg));
+  writeFileSync(
+    join(at, 'dist', 'vercel', 'index.js'),
+    `export function reviewFunction() {}\n${macDoor ? 'export function macFunction(now = () => new Date()) {}\n' : ''}`,
+  );
 }

@@ -39,6 +39,7 @@ import { escapeHtml } from '../core/html.ts';
 import {
   CODE_ASK,
   CODE_USE,
+  CONNECT_PATH,
   GATE_FONT,
   handoffPath,
   hostName,
@@ -52,11 +53,14 @@ import {
 import {
   type Client,
   CODE,
+  MAC,
+  macCodeOf,
   type Person,
   type PersonKind,
   type Project,
   type Scope,
   STUDIO_SITE,
+  showCode,
 } from '../core/review/model.ts';
 import { type CapKind, type HostScope, type Review, ReviewError } from '../core/review/service.ts';
 import { studioReview } from './api.ts';
@@ -140,6 +144,8 @@ input[inputmode=numeric]{font-variant-numeric:tabular-nums}
 .go:active{transform:scale(.97)}
 .alt{width:auto;margin-top:4px;background:transparent;color:var(--ink);box-shadow:none;text-align:left}
 .help{margin-top:32px;color:var(--ink-3)}
+.code{margin-top:8px;font-size:28px;line-height:1.15;font-weight:600;letter-spacing:.08em;font-variant-numeric:tabular-nums}
+.go[aria-busy=true]{background:var(--brand-hover);cursor:progress}
 .alt+.help,form+form+.help{margin-top:12px}
 @media(hover:hover) and (pointer:fine){.go:hover{background:var(--brand-hover)}.alt:hover{background:transparent;color:var(--ink-3)}}
 @media(pointer:coarse){input{font-size:16px}}
@@ -150,7 +156,17 @@ input[inputmode=numeric]{font-variant-numeric:tabular-nums}
 `;
 
 /** Which gate page this is, on its main element, so `design-hub share` can tell the sign-in page from anything else. */
-type GatePage = 'sign-in' | 'link' | 'used' | 'stopped' | 'code' | 'slow';
+type GatePage =
+  | 'sign-in'
+  | 'link'
+  | 'used'
+  | 'stopped'
+  | 'code'
+  | 'slow'
+  | 'connect'
+  | 'connected'
+  | 'connect-gone'
+  | 'connect-refused';
 
 /**
  * Whose pages these are: the site's name, in the tab, and the studio's
@@ -163,12 +179,17 @@ type Face = { siteName: string; mailer?: Pick<Mailer, 'name'> | null };
 const brandOf = ({ siteName, mailer }: Face) =>
   mailer && !mailer.name.includes('@') ? mailer.name : siteName;
 
-/** A page's words, already HTML: the title, the line under it, a quieter second line, the form or button, and one line of help. */
-type Parts = { title: string; lead: string; note?: string; body?: string; help?: string };
+/**
+ * A page's words, already HTML: the title, the line under it, a quieter
+ * second line, the form or button, and one line of help. `script`: the one
+ * script a page may run (SCRIPT, the connect page's), which only its hash in
+ * that page's policy lets run.
+ */
+type Parts = { title: string; lead: string; note?: string; body?: string; help?: string; script?: boolean };
 
 const line = (name: string, html?: string) => (html ? `<p class="${name}">${html}</p>\n` : '');
 
-function shell(face: Face, page: GatePage, { title, lead, note, body, help }: Parts): string {
+function shell(face: Face, page: GatePage, { title, lead, note, body, help, script }: Parts): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -187,7 +208,7 @@ function shell(face: Face, page: GatePage, { title, lead, note, body, help }: Pa
 <p class="brand">${escapeHtml(brandOf(face))}</p>
 <h1>${title}</h1>
 ${line('lead', lead)}${line('note', note)}${body ? `${body}\n` : ''}${line('help', help)}</main>
-</body>
+${script ? `<script>${SCRIPT}</script>\n` : ''}</body>
 </html>
 `;
 }
@@ -303,11 +324,60 @@ const stoppedPage = (face: Face, why: string) =>
     body: '<a class="go" href="/">Back to the clients</a>',
   });
 
+/**
+ * The connect page's one script: Allow shows it is sending and ignores a
+ * second press. A page the browser brings back from its cache (Back after
+ * Allow) shows Allow again instead of sending forever. The form posts
+ * without it too.
+ */
+const SCRIPT = `for(const f of document.querySelectorAll('form[data-once]')){const b=f.querySelector('button'),t=b.textContent;f.addEventListener('submit',e=>{if(b.getAttribute('aria-busy')){e.preventDefault();return}b.setAttribute('aria-busy','true');b.textContent='Allowing…'});addEventListener('pageshow',e=>{if(e.persisted){b.removeAttribute('aria-busy');b.textContent=t}})}`;
+
+/** What the connect page shows: the code to check, the name the Mac gave, and who it will work as. */
+type Asked = { code: string; mac: string; as: string };
+
+/**
+ * /connect, for a Studio person signed in on the studio's own host: Allow
+ * lets the Mac whose code this is work as them (M3). The code is what they
+ * check; the Mac's name is the asker's to choose, so the page shows it
+ * quietly and never rests on it. `busy` shows the sending state, for the
+ * preview; in a browser the script sets it.
+ */
+const connectPage = (face: Face, { code, mac, as }: Asked, busy = false) =>
+  shell(face, 'connect', {
+    title: `Allow this Mac to work as ${escapeHtml(as)}?`,
+    lead: 'Only if Claude on this Mac shows this code now.',
+    body: `<div class="field"><p class="code">${escapeHtml(showCode(code))}</p>
+<p class="hint">This Mac says it is <strong>${escapeHtml(mac)}</strong>.</p></div>
+<form method="post" action="${CONNECT_PATH}" data-once>${hidden({ code })}<button class="go" type="submit"${busy ? ' aria-busy="true">Allowing…' : '>Allow'}</button></form>`,
+    script: true,
+  });
+
+const connectedPage = (face: Face, as: string) =>
+  shell(face, 'connected', {
+    title: `This Mac can now work as ${escapeHtml(as)}`,
+    lead: 'Go back to Claude.',
+  });
+
+const CODE_GONE = 'This code no longer works.';
+const connectGonePage = (face: Face) =>
+  shell(face, 'connect-gone', {
+    title: 'This code no longer works',
+    lead: 'A code works once, for 10 minutes. Ask Claude on your Mac for a new one.',
+  });
+
+const NOT_YOURS = 'Only the studio’s own people can allow a Mac.';
+const connectRefusedPage = (face: Face) =>
+  shell(face, 'connect-refused', {
+    title: 'You cannot allow this Mac',
+    lead: 'Only the studio’s own people can.',
+  });
+
 const SIGNED_OUT = 'Sign in with the link the studio sent you.';
 const USED = 'This link has been used, has expired or was removed.';
 const OPEN_IN_BROWSER = 'Open this link in a browser to sign in.';
 
 const SAMPLE = { email: 'rae@acme.example', next: '/', sent: 0, tries: 0 };
+const SAMPLE_MAC: Asked = { code: 'BCDFGHJK', mac: 'Rae’s MacBook Pro', as: 'Rae Chen' };
 const LONG_EMAIL = 'rae.chen-montgomery.design-review@product-studio.acme-international.example';
 const sampleCode = (face: Face, problem: CodeProblem, email = SAMPLE.email) =>
   codePage(face, { ...SAMPLE, email, problem });
@@ -329,27 +399,45 @@ const PREVIEWS: Record<string, (face: Face) => string> = {
   'code-tries': (face) => sampleCode(face, 'tries'),
   'code-long': (face) => sampleCode(face, 'wrong', LONG_EMAIL),
   slow: slowPage,
+  connect: (face) => connectPage(face, SAMPLE_MAC),
+  'connect-sending': (face) => connectPage(face, SAMPLE_MAC, true),
+  'connect-long': (face) =>
+    connectPage(face, {
+      ...SAMPLE_MAC,
+      mac: 'Rae Chen-Montgomery’s MacBook Pro (16-inch, Nov 2024) in the Design Review Room',
+      as: 'Rae Chen-Montgomery of the Product Studio',
+    }),
+  connected: (face) => connectedPage(face, SAMPLE_MAC.as),
+  'connect-gone': connectGonePage,
+  'connect-refused': connectRefusedPage,
 };
 
 // `design-hub dev` has no gate; the Vite plugin serves this at /_gate/ so the pages can be reviewed:
 // ?page=link, link-no-email, used, stopped, email (sign-in with the email form), code, code-wrong, code-expired,
-// code-tries, code-long (a long address) and slow (the cap's 429).
+// code-tries, code-long (a long address), slow (the cap's 429), and the connect page's states: connect,
+// connect-sending, connect-long (a long Mac name and person), connected, connect-gone and connect-refused.
 export async function gatePreview(
   page: string | null,
   siteName = DEFAULT_SITE_NAME,
 ): Promise<{ html: string; csp: string }> {
   // hasOwn, so ?page=__proto__ or toString never reaches Object.prototype.
-  const render = page !== null && Object.hasOwn(PREVIEWS, page) ? PREVIEWS[page] : PREVIEWS['sign-in'];
-  return { html: render({ siteName }), csp: await csp() };
+  const name = page !== null && Object.hasOwn(PREVIEWS, page) ? page : 'sign-in';
+  const html = PREVIEWS[name]({ siteName });
+  return { html, csp: await csp(html.includes('<script>')) };
 }
 
-let cspPromise: Promise<string> | undefined;
-function csp() {
-  cspPromise ??= sha256(CSS).then(
-    (css) =>
-      `default-src 'none'; style-src 'sha256-${base64(css)}'; script-src 'none'; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
-  );
-  return cspPromise;
+const policies = new Map<boolean, Promise<string>>();
+/** The gate pages' policy: no script, or with `script`, only SCRIPT by its hash. */
+function csp(script = false): Promise<string> {
+  let policy = policies.get(script);
+  if (!policy) {
+    policy = Promise.all([sha256(CSS), script ? sha256(SCRIPT) : null]).then(
+      ([css, js]) =>
+        `default-src 'none'; style-src 'sha256-${base64(css)}'; script-src ${js ? `'sha256-${base64(js)}'` : "'none'"}; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
+    );
+    policies.set(script, policy);
+  }
+  return policy;
 }
 
 const NO_STORE = 'no-store, max-age=0';
@@ -363,7 +451,8 @@ function wantsHtml(request: Request): boolean {
 export const isRead = (request: Request) => request.method === 'GET' || request.method === 'HEAD';
 
 type Extra = {
-  cookie?: string;
+  /** One cookie to set, or several. */
+  cookie?: string | (string | undefined)[];
   allow?: string;
   referrer?: 'no-referrer' | 'same-origin';
   /** Seconds, on a 503 that passes (a store that did not answer), so the review panel retries instead of switching off. */
@@ -384,7 +473,7 @@ function gateHeaders(type: string, { cookie, allow, referrer = 'no-referrer', re
     'x-robots-tag': 'noindex, nofollow',
     'referrer-policy': referrer,
   });
-  if (cookie) headers.append('set-cookie', cookie);
+  for (const one of [cookie].flat()) if (one) headers.append('set-cookie', one);
   if (allow) headers.set('allow', allow);
   if (retryAfter) headers.set('retry-after', String(retryAfter));
   return headers;
@@ -400,7 +489,7 @@ export const plain = (request: Request, status: number, text: string, extra: Ext
 async function page(request: Request, status: number, html: string, text: string, extra: Extra = {}) {
   if (!wantsHtml(request)) return plain(request, status, text, extra);
   const headers = gateHeaders('text/html; charset=utf-8', extra);
-  headers.set('content-security-policy', await csp());
+  headers.set('content-security-policy', await csp(html.includes('<script>')));
   return new Response(request.method === 'HEAD' ? null : html, { status, headers });
 }
 
@@ -470,6 +559,46 @@ const tryCookie = () =>
   `${TRY_COOKIE}=${base64url(crypto.getRandomValues(new Uint8Array(32)))}; Path=/; Max-Age=${TRY_SECONDS}; HttpOnly; Secure; SameSite=Strict`;
 const browserOf = (request: Request) => readCookie(request, TRY_COOKIE) ?? null;
 
+// A signed-out visit to /connect on the studio's own host (M3) keeps the
+// Mac's code, and only the code, for as long as a code lasts, so the
+// sign-in that follows (a link or an email code) comes back to it. The way
+// back is built here from the code's own letters, checked again when read,
+// never a path the request sent: no open redirect. A client's host never
+// sets or reads it. Only a page the person opened themselves keeps it
+// (`join` opening the browser is Sec-Fetch-Site: none): a link or an image
+// on another site, or on a client's host (same-site), could plant a code
+// anyone can start, and the next sign-in would land on its Allow.
+const CONNECT_COOKIE = '__Host-hub_connect';
+
+/** Whether a request is a document the person opened here themselves: no Fetch Metadata, or a document from no site or this origin. */
+function openedHere(request: Request): boolean {
+  const dest = request.headers.get('sec-fetch-dest');
+  const site = request.headers.get('sec-fetch-site');
+  return (
+    (dest === null || dest === 'document') && (site === null || site === 'none' || site === 'same-origin')
+  );
+}
+
+/** The cookie that keeps a signed-out GET /connect?code='s code, opened here by the person; none for anything else. */
+function connectKept(request: Request): string | undefined {
+  if (request.method !== 'GET' || !openedHere(request)) return undefined;
+  const code = macCodeOf(new URL(request.url).searchParams.get('code'));
+  return code === null
+    ? undefined
+    : `${CONNECT_COOKIE}=${code}; Path=/; Max-Age=${MAC.minutes * 60}; HttpOnly; Secure; SameSite=Strict`;
+}
+
+/**
+ * A sign-in that holds: on to `next`, or, on the studio's own host with a
+ * kept code, back to /connect for it, the kept code cleared.
+ */
+function signedInOnward(ctx: Ctx, at: HostScope, cookie: string, next: string): Response {
+  const kept = at === STUDIO_SITE ? macCodeOf(readCookie(ctx.request, CONNECT_COOKIE)) : null;
+  return kept === null
+    ? signedIn(cookie, next)
+    : signedIn([cookie, clearedCookie(CONNECT_COOKIE)], `${CONNECT_PATH}?code=${kept}`);
+}
+
 /**
  * Counts one request against the cap per network address, before any person
  * is looked up: null when it may go on (or the adapter gave no address), the
@@ -532,7 +661,7 @@ async function sessionFor(gate: Gate, person: Person, at: Date): Promise<string>
 }
 
 /** A 303 to `location` on this host, setting `cookie`: where a link or a handoff sends the person it signed in. */
-function signedIn(cookie: string, location: string): Response {
+function signedIn(cookie: Extra['cookie'], location: string): Response {
   const headers = gateHeaders('text/plain; charset=utf-8', { cookie });
   headers.set('location', location);
   return new Response(null, { status: 303, headers });
@@ -548,7 +677,7 @@ async function signInWithLink(
   const person = await ask(() => review.useLink(at, token, browserOf(request)));
   if (person === undefined) return storeDown(request);
   if (!person) return noLink(ctx, at);
-  return signedIn(await sessionFor(gate, person, ctx.at), '/');
+  return signedInOnward(ctx, at, await sessionFor(gate, person, ctx.at), '/');
 }
 
 /** A one-time link where `at` reaches: shown on a read, used on a same-origin POST. */
@@ -635,7 +764,7 @@ async function signInWithCode(ctx: Ctx, { review, gate }: Setup, at: HostScope, 
   const next = safeNext(form.get('next'));
   const person = await ask(() => review.useCode(at, email, form.get('code') ?? '', browserOf(request)));
   if (person === undefined) return storeDown(request);
-  if (person) return signedIn(await sessionFor(gate, person, ctx.at), next);
+  if (person) return signedInOnward(ctx, at, await sessionFor(gate, person, ctx.at), next);
   const sent = countOf(form.get('sent')) || ctx.at.getTime();
   const tries = Math.min(countOf(form.get('tries')) + 1, CODE.tries);
   return codeAnswer(ctx, 401, { email, next, sent, tries, problem: problemOf(sent, tries, ctx.at) });
@@ -666,9 +795,9 @@ async function code(
  * fetch, a POST to any path but a link) a plain 401: there is nothing to
  * sign in with here. A cookie that was sent but does not hold is cleared.
  */
-function signedOut(ctx: Ctx, staleCookie: boolean): Promise<Response> | Response {
+function signedOut(ctx: Ctx, staleCookie: boolean, kept?: string): Promise<Response> | Response {
   const { request } = ctx;
-  const extra = staleCookie ? { cookie: clearedCookie(PERSON_COOKIE) } : {};
+  const extra = { cookie: [staleCookie ? clearedCookie(PERSON_COOKIE) : undefined, kept] };
   if (!isRead(request)) return plain(request, 401, SIGNED_OUT, extra);
   return page(request, 401, signInFor(ctx), SIGNED_OUT, { ...extra, ...signInExtra(ctx) });
 }
@@ -951,6 +1080,55 @@ async function startHandoff(ctx: Ctx, review: Review, { claim }: Session): Promi
 }
 
 /**
+ * /connect on the studio's own host (M3): a GET shows the Mac a code names,
+ * for the signed-in Studio person to check; Allow, a same-origin form POST,
+ * lets it work as them. The person is read from the store on both, whatever
+ * the cookie's stamp says. A code unknown, used or late is one page; a
+ * person who may not have a Mac is another.
+ */
+async function connect(ctx: Ctx, review: Review, { claim }: Session): Promise<Response> {
+  const { request } = ctx;
+  const post = request.method === 'POST';
+  if (!post && !isRead(request))
+    return plain(request, 405, 'Method not allowed', { allow: 'GET, HEAD, POST' });
+  if (post && !sameOrigin(request)) return plain(request, 403, 'Forbidden');
+  const person = await ask(() => review.sessionPerson(STUDIO_SITE, claim.id, claim.epoch));
+  if (person === undefined) return storeDown(request);
+  if (!person)
+    return page(request, 401, signInFor(ctx), SIGNED_OUT, {
+      cookie: [clearedCookie(PERSON_COOKIE), connectKept(request)],
+      ...signInExtra(ctx),
+    });
+  try {
+    return post ? await allowMac(ctx, review, person) : await showMac(ctx, review, person);
+  } catch (error) {
+    if (!(error instanceof ReviewError)) {
+      console.error('[gate]', error);
+      return storeDown(request);
+    }
+    return error.code === 'forbidden'
+      ? page(request, 403, connectRefusedPage(ctx), NOT_YOURS)
+      : page(request, 404, connectGonePage(ctx), CODE_GONE);
+  }
+}
+
+/** GET /connect?code=: the Mac the code names, for the person to check, or the page for a code that no longer works. */
+async function showMac(ctx: Ctx, review: Review, person: Person): Promise<Response> {
+  const { request } = ctx;
+  const code = macCodeOf(new URL(request.url).searchParams.get('code'));
+  const asked = code === null ? null : await review.peekDevice(person, code);
+  if (!asked || code === null) return page(request, 404, connectGonePage(ctx), CODE_GONE);
+  const html = connectPage(ctx, { code, mac: asked.name, as: person.name });
+  return page(request, 200, html, 'Open this page in a browser.', FORM_PAGE);
+}
+
+/** Allow: the Mac the form's code names works as this person from now on. */
+async function allowMac(ctx: Ctx, review: Review, person: Person): Promise<Response> {
+  await review.approveDevice(person, macCodeOf((await formOf(ctx.request)).get('code')));
+  return page(ctx.request, 200, connectedPage(ctx, person.name), `This Mac can now work as ${person.name}.`);
+}
+
+/**
  * The host proof `studio create` and `studio deploy` ask the studio's own
  * host for: its answer, on a GET whose ask the store holds. Any other ask,
  * method or store failure is the plain 404 every unknown path there gets.
@@ -961,15 +1139,30 @@ async function studioProof(ctx: Ctx, review: Review, given: string): Promise<Res
   return answer ? plain(request, 200, answer) : notFound(request);
 }
 
+/** A refusal on the studio's own host: the one any host gives, except that a signed-out visit to /connect keeps its code. */
+const refuseOnStudioHost = (ctx: Ctx, refusal: Refusal, connecting: boolean) =>
+  connecting && refusal.refused === 'signed-out'
+    ? signedOut(ctx, refusal.stale, connectKept(ctx.request))
+    : refuse(ctx, refusal);
+
+/**
+ * `/api/mac`, before any session is read: the Mac door checks its own token
+ * and never reads a cookie (M15), so a POST passes with no session and
+ * nothing in its headers, and anything else is 405.
+ */
+const macDoor = (request: Request): Decision =>
+  request.method === 'POST' ? { pass: 'next' } : plain(request, 405, 'Method not allowed', { allow: 'POST' });
+
 /**
  * The studio's own host (`studio.<apex>`): Studio signs in here with a
  * Studio person's link, and nobody else gets in. Its session is signed to
  * `studio`, so a client host's cookie never holds here, and a Client's
  * cookie answers the sign-in page a client host shows, word for word; a
  * Client's link reads as an unknown one (the used page). Its host proof
- * is answered before any session. Signed in, `/` is the studio hub and `/api/review` its data (the
- * review function checks the session again), and a POST to /_gate/handoff
- * opens a client. Everything else is the plain 404, every path a client's
+ * is answered before any session, and so is a POST to `/api/mac`, the Mac
+ * door, which checks a Mac's token itself. Signed in, `/` is the studio hub and `/api/review` its data (the
+ * review function checks the session again), a POST to /_gate/handoff
+ * opens a client, and /connect lets a Mac in. Everything else is the plain 404, every path a client's
  * host answers included.
  */
 async function studioHost(ctx: Ctx, { review, keys }: Looked, url: URL): Promise<Decision> {
@@ -982,9 +1175,11 @@ async function studioHost(ctx: Ctx, { review, keys }: Looked, url: URL): Promise
   if (where.kind === 'link') return link(ctx, { review, gate }, STUDIO_SITE, where.token);
   if (where.kind === 'proof') return studioProof(ctx, review, where.ask);
   if (where.kind === 'asset' && isRead(request)) return { pass: 'next' };
+  if (where.kind === 'mac') return macDoor(request);
   const held = await session(review, gate, STUDIO_SITE, request, ctx.at);
-  if ('refused' in held) return refuse(ctx, held);
+  if ('refused' in held) return refuseOnStudioHost(ctx, held, where.kind === 'connect');
   if (where.kind === 'handoff') return startHandoff(ctx, review, held);
+  if (where.kind === 'connect') return connect(ctx, review, held);
   const headers = passHeaders(held.current ? await sessionFor(gate, held.current, ctx.at) : undefined);
   return where.kind === 'page'
     ? { pass: 'rewrite', to: new URL(STUDIO_PAGE, url), headers }

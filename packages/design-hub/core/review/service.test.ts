@@ -1289,6 +1289,10 @@ const STUDIO_WIDE: [string, (actor: Person | null) => Promise<unknown>][] = [
   ['owner', (a) => review.owner(a)],
   ['setOwner', (a) => review.setOwner(a, studio.id)],
   ['openStudioPeople', (a) => review.openStudioPeople(a)],
+  ['peekDevice', (a) => review.peekDevice(a, 'BCDFGHJK')],
+  ['approveDevice', (a) => review.approveDevice(a, 'BCDFGHJK')],
+  ['listDevices', (a) => review.listDevices(a)],
+  ['revokeDevice', (a) => review.revokeDevice(a, 'nope')],
 ];
 /** The ops that name an id, whose answer to an unknown one is what out of scope must match. */
 const BY_ID = new Set([
@@ -1326,6 +1330,11 @@ const ACTORLESS = [
   'studioProofAnswer',
   // The actor's own role: it refuses nobody, and answers null for nobody signed in.
   'role',
+  // A Mac asking to join, collecting its token by its secret, and each later call by its token (M3), and the store's mark.
+  'startDevice',
+  'collectDevice',
+  'deviceActor',
+  'studioId',
 ];
 
 test('every op of the review service is in the cross-client test or named as having no actor', () => {

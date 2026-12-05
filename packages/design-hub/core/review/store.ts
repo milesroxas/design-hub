@@ -59,8 +59,28 @@ const PREFIX = 'hub4:';
  * address, `<kind>:<HMAC of the address>` to the requests counted that
  * minute, raised by HINCRBY, so the count is the cap; the key of two minutes
  * before goes on the next count.
+ *
+ * Macs (M3). `connect`: a Mac asking to join, hex(sha256(secret)) to
+ * `{ code, name, expiresAt }`, swept of ended ones when another starts; and
+ * `ok:<that hash>` to the id of the Studio person who allowed it, written
+ * with HSETNX, so one Allow holds. `join` collects once: deleting the
+ * request (HDEL) decides who. `devices`: hex(sha256(token)) to a Device,
+ * written once with HSETNX and deleted when the Mac is removed. `seen`: the
+ * same hash to when the Mac was last used, kept apart so its hourly write
+ * can never bring back a removed Mac. Never a secret or a token.
  */
-type StudioName = 'people' | 'revoked' | 'epochs' | 'links' | 'settings' | 'mark' | 'proof' | 'mail';
+type StudioName =
+  | 'people'
+  | 'revoked'
+  | 'epochs'
+  | 'links'
+  | 'settings'
+  | 'mark'
+  | 'proof'
+  | 'mail'
+  | 'connect'
+  | 'devices'
+  | 'seen';
 
 /**
  * The studio's clients, outside every scope: `clients`, a client's slug to

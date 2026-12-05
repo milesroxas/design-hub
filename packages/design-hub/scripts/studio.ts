@@ -12,7 +12,8 @@
 //                   older deployment out of reach, and sets up the studio's
 //                   own host if it is not yet. Before the deploy, once, it
 //                   sets the studio's owner and clears Studio people's end
-//                   dates (ownerStep)
+//                   dates (ownerStep); it also gives a folder made by an
+//                   older version the Mac door (macDoor)
 //   studio link     lists a studio folder that already exists on this machine
 //                   and links it to the studio's project on its team
 //   studio email    turns email sign-in on (email.md, "Turning it on"): the
@@ -28,6 +29,7 @@ import {
   copyFileSync,
   cpSync,
   existsSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -80,7 +82,7 @@ export const spec = {
       name: 'action',
       required: true,
       description:
-        'create: scaffold --dir, install and build it here, set it up on --team, deploy, set up studio.<apex> (its DNS record and domain) and list it. deploy: install and build the studio folder here, so the site installs the package its package.json names; once, make the studio’s owner (studio.json’s owner, else its one Studio person, else --owner) the one person who adds and removes Studio people, and clear every Studio person’s end date; deploy it again, remove every older deployment, and set up studio.<apex> if it is not yet. link: list an existing studio folder (--dir) on this machine and link it to the studio’s project. email: turn email sign-in on, in this order, each step safe to run again: the full Resend key into .env; the sender’s domain at Resend (one already verified, or a verified parent, is used as it is, with no DNS change); else the domain made and its records added (Cloudflare by its API; Vercel DNS and manual print them and stop) and verified; a new send-only key for that domain; a test mail to --test; only then RESEND_API_KEY and MAIL_FROM on the site, a deploy, and the earlier send-only key removed. With --off: take the two off the site and deploy; links work as before.',
+        'create: scaffold --dir, install and build it here, set it up on --team, deploy, set up studio.<apex> (its DNS record and domain) and list it. deploy: install and build the studio folder here, so the site installs the package its package.json names; once, make the studio’s owner (studio.json’s owner, else its one Studio person, else --owner) the one person who adds and removes Studio people, and clear every Studio person’s end date; give a folder made by an older version the Mac door that design-hub join uses (api/mac.ts and its vercel.json entry); deploy it again, remove every older deployment, and set up studio.<apex> if it is not yet. link: list an existing studio folder (--dir) on this machine and link it to the studio’s project. email: turn email sign-in on, in this order, each step safe to run again: the full Resend key into .env; the sender’s domain at Resend (one already verified, or a verified parent, is used as it is, with no DNS change); else the domain made and its records added (Cloudflare by its API; Vercel DNS and manual print them and stop) and verified; a new send-only key for that domain; a test mail to --test; only then RESEND_API_KEY and MAIL_FROM on the site, a deploy, and the earlier send-only key removed. With --off: take the two off the site and deploy; links work as before.',
     },
   ],
   flags: {
@@ -164,7 +166,7 @@ export const spec = {
     },
   },
   output:
-    'create: { ok, studio, dir, folder, list, package, vercel, env: { GATE_SECRET: set | kept, database: created | connected | kept, files: created | kept, pulled }, mark: claimed | kept (the database marked as this studio’s), filesMark: claimed | kept (the file store, the same), dns, owner, deployment, removed, studioHost: { host, state: ready | waiting, error?, fix?, record? }, link? (the owner’s, on the studio’s host, the run it first answers), next }. deploy: { ok, studio, package, owner: { id, name, state: set | kept | changed, from? { id, name } (the owner before, revoked or ended, when it changed), endDates: cleared | kept, cleared: [{ id, name }] (whose end dates this run cleared; one already ended stays ended) } or, when the store cannot be read or written, { state: waiting, error, fix } and the deploy goes on, deployment, removed, studioHost, link? }. The deploy is done whatever studioHost says; while it is waiting, its fix says what to do (a record to add, a certificate still coming) and the next deploy finishes it. package is what the folder’s package.json names for @milesroxas/design-hub. link: { ok, studio, dir, list, env, warnings }. email: { ok, studio, from, domain, dns: none (already verified) | added | exists | printed, key (the send-only key’s name at Resend), test: sent, secrets, package, deployment, removed, keysRemoved, next }; while a step waits on a person it stops with ok: false, what to do (records to add, a domain not verified yet) and “run this again”. email --off: { ok, studio, secrets, package, deployment, removed, next }',
+    'create: { ok, studio, dir, folder, list, package, vercel, env: { GATE_SECRET: set | kept, database: created | connected | kept, files: created | kept, pulled }, mark: claimed | kept (the database marked as this studio’s), filesMark: claimed | kept (the file store, the same), dns, owner, deployment, removed, studioHost: { host, state: ready | waiting, error?, fix?, record? }, link? (the owner’s, on the studio’s host, the run it first answers), next }. deploy: { ok, studio, package, owner: { id, name, state: set | kept | changed, from? { id, name } (the owner before, revoked or ended, when it changed), endDates: cleared | kept, cleared: [{ id, name }] (whose end dates this run cleared; one already ended stays ended) } or, when the store cannot be read or written, { state: waiting, error, fix } and the deploy goes on, macDoor: added | kept (api/mac.ts and its vercel.json entry, written into a folder made before they existed) or, when the folder’s installed package has no Mac door, { state: waiting, error, fix } with neither written, deployment, removed, studioHost, link? }. The deploy is done whatever studioHost says; while it is waiting, its fix says what to do (a record to add, a certificate still coming) and the next deploy finishes it. package is what the folder’s package.json names for @milesroxas/design-hub. link: { ok, studio, dir, list, env, warnings }. email: { ok, studio, from, domain, dns: none (already verified) | added | exists | printed, key (the send-only key’s name at Resend), test: sent, secrets, package, deployment, removed, keysRemoved, next }; while a step waits on a person it stops with ok: false, what to do (records to add, a domain not verified yet) and “run this again”. email --off: { ok, studio, secrets, package, deployment, removed, next }',
 } as const satisfies CommandSpec;
 
 type Flags = Args<typeof spec>['flags'];
@@ -278,6 +280,10 @@ function packFile(tgz: string | undefined): string | undefined {
   return resolve(tgz);
 }
 
+/** This package's version: what a studio folder is moved to. */
+const ownVersion = () =>
+  (JSON.parse(readFileSync(join(PACKAGE, 'package.json'), 'utf8')) as { version: string }).version;
+
 /**
  * Names the package the studio site installs in its package.json: this one's
  * published version, or a packed .tgz copied beside it. A pack the folder
@@ -286,7 +292,7 @@ function packFile(tgz: string | undefined): string | undefined {
 function namePackage(dir: string, tgz: string | undefined): void {
   const pkg = manifestOf(dir);
   const before = pkg.dependencies[HUB] ?? '';
-  let spec = (JSON.parse(readFileSync(join(PACKAGE, 'package.json'), 'utf8')) as { version: string }).version;
+  let spec = ownVersion();
   if (tgz) {
     const copy = join(dir, basename(tgz));
     if (copy !== tgz) copyFileSync(tgz, copy);
@@ -335,6 +341,82 @@ function installAndBuild(dir: string, deps: StudioDeps): string {
       });
   }
   return spec;
+}
+
+/** The Mac door's function file and its vercel.json entry, as the template has them. */
+const MAC_FILE = 'api/mac.ts';
+
+/**
+ * Whether the package installed in the studio folder has the Mac door: its
+ * `./vercel` entry exports macFunction. Judged by what is installed, never by
+ * a version number, after the install step.
+ */
+function hasMacDoor(dir: string): boolean {
+  const at = join(dir, 'node_modules', HUB);
+  try {
+    const { exports } = JSON.parse(readFileSync(join(at, 'package.json'), 'utf8')) as {
+      exports?: Record<string, string | { default?: string }>;
+    };
+    const entry = exports?.['./vercel'];
+    const file = typeof entry === 'string' ? entry : entry?.default;
+    if (typeof file !== 'string') return false;
+    return /\bexport\s+(?:async\s+)?function\s+macFunction\b|\bexport\s+(?:const|let)\s+macFunction\b|\bexport\s*\{[^}]*\bmacFunction\b/.test(
+      readFileSync(join(at, file), 'utf8'),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The Mac door for a deploy: added or kept when the folder's package has it;
+ * otherwise neither file is written (api/mac.ts would import what the package
+ * lacks) and the answer says how to move the folder, as emailReady does.
+ */
+function macDoorFor(dir: string, slug: string) {
+  if (hasMacDoor(dir)) return macDoor(dir);
+  return {
+    state: 'waiting' as const,
+    error: `The studio folder’s ${HUB} has no Mac door, so design-hub join cannot reach this studio yet; the deploy went on without it.`,
+    fix: `Move the studio folder to a newer ${HUB}: pnpm add ${HUB}@${ownVersion()} in ${dir}, or design-hub studio deploy --studio ${slug} --package <tgz>. Then run design-hub studio deploy --studio ${slug} again.`,
+  };
+}
+
+/**
+ * Gives a studio folder the Mac door (`/api/mac`) when it lacks it: the
+ * template's `api/mac.ts` and its `functions` entry in vercel.json. The
+ * template reaches only a new folder (scaffold keeps one that exists), so
+ * without this `join` would meet a 404 on every studio made before. Safe to
+ * run again: `kept` when both are there as the template has them.
+ */
+export function macDoor(dir: string): 'added' | 'kept' {
+  const template = join(TEMPLATES, 'studio');
+  const want = readFileSync(join(template, MAC_FILE), 'utf8');
+  const file = join(dir, MAC_FILE);
+  let added = false;
+  if (!existsSync(file) || readFileSync(file, 'utf8') !== want) {
+    mkdirSync(join(dir, 'api'), { recursive: true });
+    writeFileSync(file, want);
+    added = true;
+  }
+  const configFile = join(dir, 'vercel.json');
+  // A folder with no vercel.json is not one Vercel can serve; the link check stops its deploy, not this.
+  if (!existsSync(configFile)) return added ? 'added' : 'kept';
+  let config: { functions?: Record<string, unknown> };
+  try {
+    config = JSON.parse(readFileSync(configFile, 'utf8'));
+  } catch {
+    throw new CliError(`${configFile} is not valid JSON; nothing was deployed.`, {
+      fix: `Copy vercel.json from a new studio folder (${join(template, 'vercel.json')}), then run this again.`,
+    });
+  }
+  if (!config.functions?.[MAC_FILE]) {
+    const entry = JSON.parse(readFileSync(join(template, 'vercel.json'), 'utf8')).functions[MAC_FILE];
+    config.functions = { ...config.functions, [MAC_FILE]: entry };
+    writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`);
+    added = true;
+  }
+  return added ? 'added' : 'kept';
 }
 
 /** The studio folder from the template, or the one already there when it is this studio's. */
@@ -722,6 +804,8 @@ async function deploy(flags: Flags, deps: StudioDeps) {
   const tgz = packFile(flags.package);
   if (tgz) namePackage(dir, tgz);
   const pkg = installAndBuild(dir, deps);
+  // After the install: what the installed package has decides the Mac door.
+  const mac = macDoorFor(dir, config.slug);
   const studio = { dir, config };
   // A Postgres studio's table, made or closed to other roles again, so an upgrade applies what a newer package needs.
   if (config.providers.kv === 'postgres') await deps.prepareStore(studio);
@@ -734,6 +818,7 @@ async function deploy(flags: Flags, deps: StudioDeps) {
   return {
     studio: config.slug,
     package: pkg,
+    macDoor: mac,
     owner,
     ...deployed,
     studioHost: own,

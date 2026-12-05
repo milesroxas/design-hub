@@ -18,6 +18,7 @@ import * as exportCmd from './export.ts';
 import * as fixturesPull from './fixtures-pull.ts';
 import * as guard from './guard.ts';
 import { HOOKS, runHook } from './hook.ts';
+import * as join from './join.ts';
 import { type CommandSpec, type Result, runCommand } from './lib/cli.ts';
 import * as create from './new.ts';
 import * as people from './people.ts';
@@ -51,6 +52,7 @@ const COMMANDS: Record<string, Command> = {
   guard,
   preflight,
   signin,
+  join,
   share,
   people,
   studio,

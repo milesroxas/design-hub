@@ -13,6 +13,7 @@ import { base64url, hex, sha256 } from '../bytes.ts';
 import { type ControlKind, controlField, type Marks, readMarks } from '../controls.ts';
 import { isBuildId } from '../files.ts';
 import { hostName, isClientSlug, isProjectSlug, isPrototypeSlug } from '../prototype.ts';
+import { deviceOps } from './devices.ts';
 import {
   type Access,
   type Anchor,
@@ -193,10 +194,10 @@ const browserOf = async (value: string | null | undefined) =>
 
 /**
  * The gate's cap per network address, per clock minute (email.md, section 3):
- * sign-in POSTs (a link's Continue, asking for a code, using one) and views of
- * a link's page, each counted apart.
+ * sign-in POSTs (a link's Continue, asking for a code, using one), views of
+ * a link's page, and Macs asking to join (`devices.start`), each counted apart.
  */
-const CAP = { post: 10, view: 60 } as const;
+const CAP = { post: 10, view: 60, join: 10 } as const;
 export type CapKind = keyof typeof CAP;
 
 /** What a mail provider answered a send: taken, refused, or no answer at all (server/mailer.ts). */
@@ -334,9 +335,13 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
    * The owner-only check (M13), after the op's own check has passed: in a
    * client's scope by the policy's `studio` action, on the studio's own
    * host (or an op that names no client) by the same rule. A member is
-   * told who to ask.
+   * told who to ask, and `task`, what only the owner can do.
    */
-  async function allowOwner(at: HostScope, actor: Person): Promise<void> {
+  async function allowOwner(
+    at: HostScope,
+    actor: Person,
+    task = 'change the studio’s own people',
+  ): Promise<void> {
     const owner = await ownerId();
     const ranked = { ...actor, role: roleOf(actor, owner) };
     if (at === STUDIO_SITE ? ownsStudio(ranked) : can(ranked, at, 'studio')) return;
@@ -345,7 +350,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     throw new ReviewError(
       'forbidden',
       active(p)
-        ? `Only ${p.name} can change the studio’s own people. Ask ${p.name}.`
+        ? `Only ${p.name} can ${task}. Ask ${p.name}.`
         : 'The studio has no owner right now. Ask whoever deploys the studio to set one.',
     );
   }
@@ -921,6 +926,26 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
 
   return {
     person,
+
+    ...deviceOps({
+      kv,
+      now: () => deps.now(),
+      random: (n) => deps.random(n),
+      newId,
+      studioPerson: (id) => personAt('studio', id),
+      active,
+      studioActor: (actor) => {
+        allowStudio(actor);
+        return actor;
+      },
+      allowOwner,
+      refuse: (code, message) => new ReviewError(code, message),
+    }),
+
+    /** The id of the studio this store serves (its studio.json `id`, the store's mark), or null for a store no studio marked. */
+    async studioId(): Promise<string | null> {
+      return kv.hget(keyOf('studio', 'mark'), 'id');
+    },
 
     /**
      * The client a host serves, asked by the gate and the studio's functions
