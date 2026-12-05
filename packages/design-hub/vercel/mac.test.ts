@@ -124,10 +124,8 @@ const allow = (cookie: string, code: string, headers: Record<string, string> = S
   });
 
 /** A Mac let in by `who` through the page: its token. */
-async function joinAs(s: Site, who: { cookie: string }) {
-  const started = await (
-    await call(s, macRequest({ op: 'devices.start', name: 'Max’s MacBook Pro' }))
-  ).json();
+async function joinAs(s: Site, who: { cookie: string }, name = 'Max’s MacBook Pro') {
+  const started = await (await call(s, macRequest({ op: 'devices.start', name }))).json();
   const code = started.code.replace('-', '');
   assert.equal((await s.gate(allow(who.cookie, code))).status, 200);
   const done = await (await call(s, macRequest({ op: 'devices.collect', secret: started.secret }))).json();
@@ -449,7 +447,8 @@ test('Allow through /api/review: the session cookie, same origin', async () => {
 test('a token works for nothing after its Mac is removed, or its person revoked', async () => {
   const s = await site();
   const token = await joinAs(s, s.max);
-  const other = await joinAs(s, s.max);
+  // Another name: the same name again would replace the first Mac (one row a Mac).
+  const other = await joinAs(s, s.max, 'Max’s iMac');
   const mine = (await (await whoami(s, token)).json()).mac.id;
   const list = await s.api.fetch(
     new Request(`https://${STUDIO}/api/review?op=devices.list`, { headers: { cookie: s.max.cookie } }),
@@ -492,6 +491,10 @@ test('a member is refused another person’s Macs through /api/review; the owner
   assert.equal(revoke.status, 403);
   await joinAs(s, s.max);
   assert.equal((await asks(s.miles.cookie, s.max.person.id)).status, 200);
+  // Every person's at once (`person=*`): the owner's alone.
+  const all = (await (await asks(s.miles.cookie, '*')).json()).devices as { person: string }[];
+  assert.deepEqual(all.map((d) => d.person).sort(), [s.max.person.id, s.miles.person.id].sort());
+  assert.equal((await asks(s.max.cookie, '*')).status, 403);
 });
 
 test('devices.start is capped per network address, as sign-in is, the address read by the function', async () => {

@@ -25,6 +25,7 @@ import { deleteItem, readItem, type Security, security, TOKEN, writeItem } from 
 import { type MacAnswer, macCall, macToken, studioAddress } from './lib/mac.ts';
 import {
   homeDir,
+  joinedOf,
   pendingAt,
   recordJoined,
   recordPending,
@@ -163,9 +164,14 @@ async function collect(host: string, seconds: number, deps: JoinDeps) {
     deleteItem(deps.security, 'pending', studio);
     recordPending(deps.home, host, null);
   };
+  // A Mac joining again sends the token it holds, so the studio removes that row (one row a Mac). Only to the
+  // address this Mac joined that studio at: never to another.
+  const held =
+    joinedOf(deps.home, studio)?.address === host ? readItem(deps.security, 'token', studio) : null;
+  const sent = held ? { secret, earlier: held } : { secret };
   const deadline = deps.now() + seconds * 1000;
   for (;;) {
-    const answer = await macCall(deps.fetch, host, 'devices.collect', { secret });
+    const answer = await macCall(deps.fetch, host, 'devices.collect', sent);
     const done = collected(answer, host, expiresAt, ended);
     if (done) {
       ended();

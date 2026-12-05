@@ -11,8 +11,13 @@ import {
   formFailure,
   GROUP_SHOWN,
   groupPeople,
+  headActionOf,
   initialView,
   lensOf,
+  macFailure,
+  macRemoves,
+  macsAsked,
+  managesStudio,
   menuActions,
   openAfterAdd,
   revokedOf,
@@ -25,6 +30,7 @@ import {
   stepFrom,
   stepTarget,
   threadOf,
+  usedText,
   type View,
   type ViewAction,
   view,
@@ -367,6 +373,77 @@ test('a row’s menu: a new link first, the address, access, sign out, Revoke la
   assert.deepEqual(menuActions({ own: false, ended: true }), ['access', 'email', 'revoke']);
   assert.deepEqual(menuActions({ own: true, ended: false }), ['email']);
   assert.deepEqual(menuActions({ own: true, ended: true }), ['email']);
+});
+
+test('a studio member sees none of the owner-only actions on any Studio person row, their own included', () => {
+  for (const own of [true, false])
+    for (const ended of [true, false])
+      assert.deepEqual(menuActions({ own, ended, manages: false }), [], `own ${own}, ended ${ended}`);
+  // The owner, and anyone on a site that sends no role (older, or no owner set), sees every action as before.
+  assert.deepEqual(
+    menuActions({ own: false, ended: false, manages: true }),
+    menuActions({ own: false, ended: false }),
+  );
+  assert.equal(managesStudio('member'), false);
+  for (const role of ['owner', null, undefined] as const)
+    assert.equal(managesStudio(role), true, String(role));
+});
+
+test('the owner asks for every person’s Macs; a member, or a site with no role, asks for their own only', () => {
+  assert.equal(macsAsked('owner'), true);
+  for (const role of ['member', null, undefined] as const) assert.equal(macsAsked(role), false, String(role));
+});
+
+test('a row’s Remove lines: "Remove Mac" for one Mac, each Mac by name when there are several', () => {
+  const mac = (id: string, name: string) => ({ id, person: 'p', name });
+  assert.deepEqual(
+    macRemoves([mac('a', 'Studio iMac')]).map((r) => r.label),
+    ['Remove Mac'],
+  );
+  assert.deepEqual(
+    macRemoves([mac('a', 'Studio iMac'), mac('b', 'MacBook Air')]).map((r) => [r.mac.id, r.label]),
+    [
+      ['a', 'Remove Studio iMac'],
+      ['b', 'Remove MacBook Air'],
+    ],
+  );
+  assert.deepEqual(macRemoves([]), []);
+});
+
+test('when a Mac was last used reads in calendar days where the page is', () => {
+  const now = new Date(2026, 11, 5, 9, 30);
+  const at = (y: number, m: number, d: number, h = 12) => new Date(y, m, d, h).toISOString();
+  assert.equal(usedText(at(2026, 11, 5, 1), now), 'Used today');
+  // Late last night is yesterday, though fewer than 24 hours ago.
+  assert.equal(usedText(at(2026, 11, 4, 23), now), 'Used yesterday');
+  assert.equal(usedText(at(2026, 11, 2), now), 'Used 3 days ago');
+  assert.equal(usedText(at(2026, 8, 7), now), 'Used 89 days ago');
+  // A clock a little ahead on the server never reads as the future.
+  assert.equal(usedText(new Date(now.getTime() + 60_000).toISOString(), now), 'Used today');
+});
+
+test("a failed Remove Mac says the site's refusal when it named who to ask, else a sentence with no status in it", () => {
+  const ask = 'Only Dana Lee can remove another person’s Macs. Ask Dana Lee.';
+  assert.equal(macFailure({ status: 403, message: ask }), ask);
+  for (const f of [
+    { status: 503, message: 'The review store did not answer. Reload in a minute.' },
+    { status: 500, message: 'Request failed (500).' },
+    { message: 'Failed to fetch' },
+    { status: 403 },
+  ])
+    assert.equal(macFailure(f), 'The Mac was not removed. Try again in a minute.', JSON.stringify(f));
+});
+
+test("the head's Turn on email sign-in and New client are the owner's: a member sees neither, a site with no role sees both", () => {
+  const at = (manages: boolean) => ({ loading: false, clients: 2, mail: 'off' as const, manages });
+  assert.equal(headActionOf('people', at(true)), 'mail');
+  assert.equal(headActionOf('clients', at(true)), 'newClient');
+  assert.equal(headActionOf('people', at(false)), null);
+  assert.equal(headActionOf('clients', at(false)), null);
+  assert.equal(headActionOf('people', { ...at(true), mail: 'on' }), null);
+  // Held while the list loads, so it does not move when it lands; with no client yet the empty list holds it.
+  assert.equal(headActionOf('clients', { ...at(true), loading: true, clients: 0 }), 'newClient');
+  assert.equal(headActionOf('clients', { ...at(true), clients: 0 }), null);
 });
 
 test('the address check ignores a press that lands within the settle time, so a double press on Create link never sends', () => {

@@ -407,7 +407,7 @@ const studioOps = (review: Review, actor: Person, host: string, mailer: Mailer |
         const all = await review.listClients(actor);
         return { clients: all.filter((c) => c.client.archivedAt === null).map(studioListed) };
       }
-      // A Studio person's Macs: their own, or (the owner's alone) another person's, by `person`.
+      // A Studio person's Macs: their own, or (the owner's alone) another person's, by `person`, or every person's (`person=*`).
       if (op === 'devices.list')
         return { devices: await review.listDevices(actor, params.get('person') ?? undefined) };
       if (op !== 'people' && op !== 'access') return undefined;

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
+import { EVERYONE } from './devices.ts';
 import { KEY_HOLDER, MAC, macCodeOf, type Person, STUDIO_SITE } from './model.ts';
 import { createReview, type Review, ReviewError } from './service.ts';
 import { type KV, keyOf, memoryKV, type Snapshot } from './store.ts';
@@ -250,6 +251,82 @@ test('a member manages their own Macs, and is refused another person’s; the ow
   assert.deepEqual(await review.listDevices(max), []);
   // The owner's Mac is still there.
   assert.equal((await review.listDevices(owner)).length, 1);
+});
+
+test('the list leaves out a Mac removed or unused for 90 days, with no call from it; the owner may list every person’s, a member only their own', async () => {
+  await joined(max, 'Old Mac');
+  clock += 60 * DAY;
+  const kept = await joined(max, 'Max’s MacBook Pro');
+  await joined(owner, 'Miles’s Mac');
+  const removed = await joined(max, 'Lent Mac');
+  const lent = (await review.listDevices(max)).find((d) => d.name === 'Lent Mac');
+  assert.ok(lent);
+  await review.revokeDevice(max, lent.id);
+  assert.equal(await review.deviceActor(removed), null);
+  // Thirty more days: the old Mac is 90 days unused and leaves the list before it ever calls again.
+  clock += 30 * DAY;
+  assert.deepEqual(
+    (await review.listDevices(max)).map((d) => d.name),
+    ['Max’s MacBook Pro'],
+  );
+  assert.ok(await review.deviceActor(kept));
+  const everyone = await review.listDevices(owner, EVERYONE);
+  assert.deepEqual(
+    everyone.map((d) => [d.person, d.name]).sort((a, b) => a[1].localeCompare(b[1])),
+    [
+      [max.id, 'Max’s MacBook Pro'],
+      [owner.id, 'Miles’s Mac'],
+    ],
+  );
+  await rejects(review.listDevices(max, EVERYONE), 'forbidden', /^Only Miles can see another person’s Macs/);
+  assert.ok((await review.listDevices(max)).every((d) => d.person === max.id));
+});
+
+/** A Mac that `who` let in, sending `earlier` with its collect: its token. */
+async function joinedAgain(who: Person, earlier: string, name = 'Max’s MacBook Pro'): Promise<string> {
+  const { code, secret } = await review.startDevice(name);
+  await review.approveDevice(who, code);
+  const done = await review.collectDevice(secret, earlier);
+  assert.ok(done && done.state === 'done', 'the join succeeds');
+  return done.token;
+}
+const rows = () => Object.keys(snapshot.hashes[keyOf('studio', 'devices')] ?? {}).length;
+
+test('two Macs of one person with the same name both stay: the name decides nothing', async () => {
+  const one = await joined(max);
+  const two = await joined(max);
+  assert.ok(await review.deviceActor(one));
+  assert.ok(await review.deviceActor(two));
+  assert.deepEqual(
+    (await review.listDevices(max)).map((d) => d.name),
+    ['Max’s MacBook Pro', 'Max’s MacBook Pro'],
+  );
+});
+
+test('the same Mac joining again with the token it holds leaves one row, the new one', async () => {
+  const first = await joined(max);
+  const again = await joinedAgain(max, first);
+  assert.equal(await review.deviceActor(first), null, 'the earlier grant is gone');
+  assert.equal((await review.deviceActor(again))?.person.id, max.id);
+  assert.equal(rows(), 1);
+});
+
+test('a token of another person sent with collect removes nothing', async () => {
+  const owners = await joined(owner);
+  await joinedAgain(max, owners);
+  assert.ok(await review.deviceActor(owners), 'the owner’s Mac still works');
+  assert.equal(rows(), 2);
+});
+
+test('an unknown or already removed token removes nothing, and the join still succeeds', async () => {
+  const kept = await joined(max, 'Max’s iMac');
+  const gone = await joined(max);
+  await review.revokeDevice(max, (await review.deviceActor(gone))?.device.id ?? '');
+  await joinedAgain(max, gone);
+  await joinedAgain(max, `t${'x'.repeat(42)}`);
+  await joinedAgain(max, 'not a token at all');
+  assert.ok(await review.deviceActor(kept));
+  assert.equal(rows(), 4);
 });
 
 test('start sweeps requests that ended', async () => {

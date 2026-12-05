@@ -1,12 +1,14 @@
 // The People card, for Studio: who can comment, and until when. The list
 // leads; adding someone waits behind one Add person button, and a row's
 // actions behind its one trailing menu (a new link, their address, access,
-// sign out everywhere, Revoke). Whatever a row opens (an editor, a question,
+// sign out everywhere, Remove Mac, Revoke). On the studio hub a row also lists
+// the person's Macs. Whatever a row opens (an editor, a question,
 // a new link) opens inside the row, and the row's menu steps aside meanwhile,
 // so a row never shows two groups of controls at once. When the studio sends
 // mail, an add with an address mails the person their link, once Studio has
 // seen the address again (a typo would hand a working link to a stranger).
 import { fmtDate } from '@kit/format';
+import { Icon } from '@kit/Icon';
 import { Badge, Button, Checkbox, Chevron, type MenuEntry, Select, useMenu } from '@kit/ui';
 import {
   createContext,
@@ -22,21 +24,24 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { type Access, LIMITS, LINK_DAYS, type PersonKind } from '../../core/review/model';
+import { type Access, type Device, LIMITS, LINK_DAYS, type PersonKind } from '../../core/review/model';
 import { isPhone, useVisibleArea } from '../viewport';
 import { Action } from './Card';
-import { act, type Mailed, type MailState, type Me, type ReviewStore } from './client';
+import { act, type Mailed, type MailState, type Me, type ReviewStore, signedOut } from './client';
 import {
   checkSettled,
   type Failure,
   formFailure,
   groupPeople,
+  macFailure,
+  macRemoves,
   menuActions,
   openAfterAdd,
   type RowAction,
   revokedOf,
   shownOf,
   stateBadge,
+  usedText,
 } from './view';
 
 /** A link to hand over, and, for a new person, what became of their invite and which group they joined. */
@@ -711,28 +716,86 @@ function ShareLink({ link, onDone }: { link: Link; onDone: () => void }) {
 
 const ended = (p: Me) => p.accessEndsAt !== null && p.accessEndsAt <= new Date().toISOString();
 
-/** A question with its answer and a way out, in the row. Keep takes focus, never the destructive answer. */
+/**
+ * A question with its answer and a way out, in the row. Keep takes focus,
+ * never the destructive answer. `busy` while the answer is on its way: the
+ * answer ignores a second press and Keep waits. `failure` is why the last
+ * answer did not go, said after the buttons, so they never move.
+ */
 function Confirm({
   text,
   label,
   onYes,
   onNo,
+  busy,
+  failure,
 }: {
   text: string;
   label: string;
   onYes: () => void;
   onNo: () => void;
+  busy?: boolean;
+  failure?: string | null;
 }) {
   const keep = useRef<HTMLButtonElement>(null);
+  const question = useId();
   useEffect(() => keep.current?.focus(), []);
   return (
     <>
-      <p className="rv-confirm">{text}</p>
+      <p id={question} className="rv-confirm">
+        {text}
+      </p>
       <div className="rv-row">
-        <Button kind="tertiary" size={null} className="rv-act rv-act-danger" label={label} onClick={onYes} />
-        <Button ref={keep} kind="tertiary" size={null} className="rv-act" label="Keep" onClick={onNo} />
+        <Button
+          kind="tertiary"
+          size={null}
+          className="rv-act rv-act-danger"
+          label={label}
+          busy={busy}
+          onClick={busy ? undefined : onYes}
+        />
+        <Button
+          ref={keep}
+          kind="tertiary"
+          size={null}
+          className="rv-act"
+          label="Keep"
+          disabled={busy}
+          onClick={onNo}
+        />
       </div>
+      {/* After the buttons, so they never move when it shows. */}
+      {failure ? <FormError id={`${question}-failure`} text={failure} /> : null}
     </>
+  );
+}
+
+/**
+ * Removing one Mac, asked once in the row. Remove is busy until the site
+ * answers; then the row lists the Mac no more. A failure is said under
+ * the buttons, and the question can be answered again.
+ */
+function RemoveMac({ mac, remove, onDone }: { mac: Device; remove: Macs['remove']; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const yes = () => {
+    if (busy) return;
+    setBusy(true);
+    setFailure(null);
+    remove(mac.id).then(onDone, (error: { status?: number; message?: string }) => {
+      setBusy(false);
+      if (!signedOut(error)) setFailure(macFailure(error));
+    });
+  };
+  return (
+    <Confirm
+      text={`Remove ${mac.name}? It stops working with the studio. Copies already on it stay there.`}
+      label="Remove"
+      busy={busy}
+      failure={failure}
+      onYes={yes}
+      onNo={onDone}
+    />
   );
 }
 
@@ -824,29 +887,43 @@ const ACTION_LABEL: Record<Exclude<RowAction, 'email'>, string> = {
 const labelOf = (a: RowAction, person: Me) =>
   a === 'email' ? (person.email ? 'Change email' : 'Add email') : ACTION_LABEL[a];
 
+/** One line of a row's menu: a person's action, or Remove for one of their Macs (`mac:<id>`). */
+type Entry = { value: string; label: string; danger: boolean };
+
+/** What the row's menu holds: the person's actions, then, set apart, Remove for each Mac, and Revoke last. */
+function entriesOf(person: Me, actions: RowAction[], macs: Device[]): Entry[] {
+  const plain = actions.filter((a) => a !== 'revoke');
+  return [
+    ...plain.map((a) => ({ value: a, label: labelOf(a, person), danger: false })),
+    ...macRemoves(macs).map(({ mac, label }) => ({ value: `mac:${mac.id}`, label, danger: true })),
+    ...(actions.includes('revoke')
+      ? [{ value: 'revoke', label: labelOf('revoke', person), danger: true }]
+      : []),
+  ];
+}
+
 /**
- * A row's one trailing control: an icon button that opens its menu, Revoke
- * last and set apart, or the action itself by name when there is only one.
- * Busy while a new link is on its way.
+ * A row's one trailing control: an icon button that opens its menu, the
+ * destructive lines last and set apart, Revoke the very last, or the one
+ * action by name when there is only one. Busy while a new link is on its way.
  */
 function RowMenu({
   person,
-  own,
+  entries,
   busy,
   run,
   buttonRef,
 }: {
   person: Me;
-  own: boolean;
+  entries: Entry[];
   busy: boolean;
-  run: (a: RowAction) => void;
+  run: (value: string) => void;
   buttonRef: Ref<HTMLButtonElement>;
 }) {
   const menuClass = useContext(MenuClass);
-  const actions = menuActions({ own, ended: ended(person) });
-  const items: MenuEntry[] = actions.flatMap((a): MenuEntry[] => [
-    ...(a === 'revoke' ? (['-'] as const) : []),
-    { label: labelOf(a, person), value: a, danger: a === 'revoke' },
+  const items: MenuEntry[] = entries.flatMap((e, i): MenuEntry[] => [
+    ...(e.danger && i > 0 && !entries[i - 1].danger ? (['-'] as const) : []),
+    { label: e.label, value: e.value, danger: e.danger },
   ]);
   const { triggerProps, menu } = useMenu({
     sheet: true,
@@ -855,19 +932,20 @@ function RowMenu({
     within: '.rv-card, .studio-people',
     className: menuClass,
     label: `Actions for ${person.name}`,
-    onSelect: (value) => run(value as RowAction),
+    onSelect: (value) => run(value ?? ''),
   });
+  if (entries.length === 0) return null;
   // One action needs no menu: the row shows it by name.
-  if (actions.length === 1)
+  if (entries.length === 1)
     return (
       <Button
         ref={buttonRef}
         kind="tertiary"
         size={null}
         className="rv-act rv-row-act"
-        label={labelOf(actions[0], person)}
+        label={entries[0].label}
         busy={busy}
-        onClick={() => run(actions[0])}
+        onClick={() => run(entries[0].value)}
       />
     );
   return (
@@ -892,7 +970,28 @@ function RowMenu({
   );
 }
 
-type Mode = 'idle' | Exclude<RowAction, 'link'> | 'link';
+type Mode = 'idle' | Exclude<RowAction, 'link'> | 'link' | 'mac';
+
+/** The studio hub's Macs, for its people's rows: those loaded (null until then), and how one is removed. */
+export type Macs = { devices: Device[] | null; remove: (id: string) => Promise<void> };
+
+/** A person's Macs, under their name: each Mac's name and when it was last used. */
+function MacList({ person, macs }: { person: Me; macs: Device[] }) {
+  const now = new Date();
+  return (
+    <ul className="rv-macs" aria-label={`${person.name}’s Macs`}>
+      {macs.map((m) => (
+        <li key={m.id} className="rv-mac">
+          <span className="rv-mac-name">
+            <Icon name="laptop-01" size={16} />
+            <span>{m.name}</span>
+          </span>
+          <span className="rv-mac-used">{usedText(m.lastUsedAt, now)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /** Where access stands: Ended or Revoked as a badge, a running end date as plain words. */
 function AccessState({ state }: { state: NonNullable<ReturnType<typeof stateBadge>> }) {
@@ -915,56 +1014,54 @@ function Badges({ person }: { person: Me }) {
 }
 
 /**
- * One person: the name, the address under it, their badges, the one menu.
- * A revoked person has no menu and no badge: the Revoked fold they sit in
- * already says it. `onRevoked` runs once a revoke lands, as the row leaves
- * its group for the fold.
+ * What a row has open, and where focus goes when it closes: back to the menu
+ * button that opened it, or, when the row has none left (its one Mac
+ * removed), to the row itself, so focus stays where it was.
  */
-function PersonRow({
-  person,
-  store,
-  own,
-  onRevoked,
-}: {
-  person: Me;
-  store: PeopleStore;
-  own: boolean;
-  onRevoked?: () => void;
-}) {
+function useRowMode() {
   const [mode, setMode] = useState<Mode>('idle');
-  const [link, setLink] = useState<Link | null>(null);
-  const [busy, setBusy] = useState(false);
+  const row = useRef<HTMLLIElement>(null);
   const button = useRef<HTMLButtonElement | null>(null);
   const back = useRef(false);
-  // Whatever closes in the row hands focus back to the menu button that opened it.
   useEffect(() => {
     if (mode !== 'idle' || !back.current) return;
     back.current = false;
-    button.current?.focus();
+    (button.current ?? row.current)?.focus();
   }, [mode]);
   const idle = () => {
     back.current = true;
     setMode('idle');
   };
-  const showLink = (href: string) => {
-    setLink({ name: person.name, href });
-    setMode('link');
-  };
-  const run = (a: RowAction) => {
-    if (a !== 'link') return setMode(a);
-    if (busy) return;
-    setBusy(true);
-    act(
-      store
-        .newLink(person.id)
-        .then(showLink)
-        .finally(() => setBusy(false)),
-    );
-  };
+  return { mode, setMode, idle, row, button };
+}
+
+/** What a row opens in place of its controls: an editor, a question, a new link. */
+function RowOpened({
+  mode,
+  person,
+  store,
+  link,
+  mac,
+  macsOf,
+  idle,
+  showLink,
+  onRevoked,
+}: {
+  mode: Exclude<Mode, 'idle'>;
+  person: Me;
+  store: PeopleStore;
+  link: Link | null;
+  mac: Device | null;
+  macsOf?: Macs;
+  idle: () => void;
+  showLink: (href: string) => void;
+  onRevoked?: () => void;
+}) {
   const views: Record<Exclude<Mode, 'idle'>, () => ReactNode> = {
     email: () => <EmailEditor person={person} store={store} onDone={idle} />,
     access: () => <AccessPicker person={person} store={store} onDone={idle} />,
     link: () => (link ? <ShareLink key={link.href} link={link} onDone={idle} /> : null),
+    mac: () => (mac && macsOf ? <RemoveMac mac={mac} remove={macsOf.remove} onDone={idle} /> : null),
     revoke: () => (
       <Confirm
         text={`Remove ${person.name}’s access everywhere?`}
@@ -982,25 +1079,103 @@ function PersonRow({
       />
     ),
   };
-  const editing = mode === 'email';
   return (
-    <li data-revoked={person.revokedAt ? '' : undefined}>
-      <div className="rv-who">
-        <strong className="rv-name">{person.name}</strong>
-        {person.email && !editing ? (
-          <span className="rv-muted rv-email" title={person.email}>
-            {person.email}
-          </span>
-        ) : null}
-      </div>
-      {person.revokedAt ? null : <Badges person={person} />}
-      {person.revokedAt || mode !== 'idle' ? null : (
-        <RowMenu person={person} own={own} busy={busy} run={run} buttonRef={button} />
-      )}
+    <fieldset className="rv-inline" aria-label={person.name} onKeyDown={escapeTo(idle)}>
+      {views[mode]()}
+    </fieldset>
+  );
+}
+
+/** The name, and the address under it, which steps aside while its editor is open. */
+function Who({ person, editing }: { person: Me; editing: boolean }) {
+  return (
+    <div className="rv-who">
+      <strong className="rv-name">{person.name}</strong>
+      {person.email && !editing ? (
+        <span className="rv-muted rv-email" title={person.email}>
+          {person.email}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+/** A row's menu: none for someone revoked; else the actions this person may take on it, and its Macs. */
+const rowEntries = (person: Me, own: boolean, manages: boolean, macs: Device[]): Entry[] =>
+  person.revokedAt ? [] : entriesOf(person, menuActions({ own, ended: ended(person), manages }), macs);
+
+/**
+ * One person: the name, the address under it, their badges, the one menu,
+ * and, on the studio hub, their Macs. A revoked person has no menu, no badge
+ * and no Macs: the Revoked fold they sit in already says it. `onRevoked`
+ * runs once a revoke lands, as the row leaves its group for the fold.
+ */
+function PersonRow({
+  person,
+  store,
+  own,
+  manages = true,
+  macs = [],
+  macsOf,
+  onRevoked,
+}: {
+  person: Me;
+  store: PeopleStore;
+  own: boolean;
+  /** False for a studio member: the row holds none of the owner's actions. */
+  manages?: boolean;
+  /** This person's Macs, on the studio hub; none elsewhere. */
+  macs?: Device[];
+  macsOf?: Macs;
+  onRevoked?: () => void;
+}) {
+  const { mode, setMode, idle, row, button } = useRowMode();
+  const [link, setLink] = useState<Link | null>(null);
+  const [mac, setMac] = useState<Device | null>(null);
+  const [busy, setBusy] = useState(false);
+  const showLink = (href: string) => {
+    setLink({ name: person.name, href });
+    setMode('link');
+  };
+  const run = (value: string) => {
+    const picked = macs.find((m) => `mac:${m.id}` === value);
+    if (picked) {
+      setMac(picked);
+      return setMode('mac');
+    }
+    const a = value as RowAction;
+    if (a !== 'link') return setMode(a);
+    if (busy) return;
+    setBusy(true);
+    act(
+      store
+        .newLink(person.id)
+        .then(showLink)
+        .finally(() => setBusy(false)),
+    );
+  };
+  const live = !person.revokedAt;
+  const entries = rowEntries(person, own, manages, macsOf ? macs : []);
+  return (
+    <li ref={row} tabIndex={-1} data-revoked={live ? undefined : ''}>
+      <Who person={person} editing={mode === 'email'} />
+      {live ? <Badges person={person} /> : null}
+      {mode === 'idle' ? (
+        <RowMenu person={person} entries={entries} busy={busy} run={run} buttonRef={button} />
+      ) : null}
+      {live && macs.length ? <MacList person={person} macs={macs} /> : null}
       {mode === 'idle' ? null : (
-        <fieldset className="rv-inline" aria-label={person.name} onKeyDown={escapeTo(idle)}>
-          {views[mode]()}
-        </fieldset>
+        <RowOpened
+          mode={mode}
+          person={person}
+          store={store}
+          link={link}
+          mac={mac}
+          macsOf={macsOf}
+          idle={idle}
+          showLink={showLink}
+          onRevoked={onRevoked}
+        />
       )}
     </li>
   );
@@ -1021,6 +1196,7 @@ function PeopleGroup({
   onOpen,
   store,
   me,
+  rows,
   onRevoked,
 }: {
   kind: PersonKind;
@@ -1030,6 +1206,7 @@ function PeopleGroup({
   onOpen: (open: boolean) => void;
   store: PeopleStore;
   me: Me | null;
+  rows: RowsAs;
   onRevoked: () => void;
 }) {
   const { shown, more } = shownOf(people, open);
@@ -1039,7 +1216,16 @@ function PeopleGroup({
       {titled ? <h3 className="rv-group-title">{KIND_NAMES[kind]}</h3> : null}
       <ul id={list} className="rv-people">
         {shown.map((p) => (
-          <PersonRow key={p.id} person={p} store={store} own={p.id === me?.id} onRevoked={onRevoked} />
+          <PersonRow
+            key={p.id}
+            person={p}
+            store={store}
+            own={p.id === me?.id}
+            manages={rows.manages}
+            macs={rows.macs?.devices?.filter((d) => d.person === p.id)}
+            macsOf={rows.macs}
+            onRevoked={onRevoked}
+          />
         ))}
       </ul>
       {more ? (
@@ -1114,6 +1300,7 @@ function PeopleList({
   setOpen,
   store,
   me,
+  rows,
   onRevoked,
 }: {
   people: Me[] | null;
@@ -1123,6 +1310,7 @@ function PeopleList({
   setOpen: (open: Record<PersonKind, boolean>) => void;
   store: PeopleStore;
   me: Me | null;
+  rows: RowsAs;
   onRevoked: () => void;
 }) {
   if (people === null) return <p className="rv-muted">Loading people…</p>;
@@ -1138,10 +1326,14 @@ function PeopleList({
       onOpen={(next) => setOpen({ ...open, [g.kind]: next })}
       store={store}
       me={me}
+      rows={rows}
       onRevoked={onRevoked}
     />
   ));
 }
+
+/** What every row of a list can do and show: the owner's actions (`manages`), and the studio hub's Macs. */
+type RowsAs = { manages: boolean; macs?: Macs };
 
 /** Email off, for Studio: that people sign in by link only. The studio's people page turns it on, from its header. */
 function MailOff() {
@@ -1176,7 +1368,9 @@ function MailLines({ mail }: { mail: MailState | null }) {
  * `only` fixes the kind the form adds, for a list that holds one kind (the
  * studio hub's sections); `menuClassName` is the class of every select's
  * and menu's popup, the review panel's harness material unless a page gives
- * its own.
+ * its own. `manages` false (a studio member on Studio people, M13) leaves out
+ * Add person and every row's owner-only actions. `macs`, the studio hub's,
+ * lists each person's Macs on their row, with Remove in its menu.
  */
 export function People({
   store,
@@ -1186,6 +1380,8 @@ export function People({
   mail,
   only,
   menuClassName = 'rv-menu',
+  manages = true,
+  macs,
 }: {
   store: PeopleStore;
   me: Me | null;
@@ -1194,6 +1390,8 @@ export function People({
   mail: MailState | null;
   only?: PersonKind;
   menuClassName?: string;
+  manages?: boolean;
+  macs?: Macs;
 }) {
   // Each group folds on its own; one a person was just added to opens.
   const [open, setOpen] = useState<Record<PersonKind, boolean>>({ client: false, studio: false });
@@ -1220,15 +1418,18 @@ export function People({
           setOpen={setOpen}
           store={store}
           me={me}
+          rows={{ manages, macs }}
           onRevoked={() => setToFold(true)}
         />
-        <AddPerson
-          store={store}
-          clientDefault={access}
-          mail={mail}
-          only={only}
-          onAdded={(kind) => setOpen((was) => openAfterAdd(was, kind))}
-        />
+        {manages ? (
+          <AddPerson
+            store={store}
+            clientDefault={access}
+            mail={mail}
+            only={only}
+            onAdded={(kind) => setOpen((was) => openAfterAdd(was, kind))}
+          />
+        ) : null}
         {revoked.length ? (
           <RevokedFold
             people={revoked}

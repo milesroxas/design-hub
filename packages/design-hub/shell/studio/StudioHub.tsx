@@ -3,10 +3,12 @@ import { Icon } from '@kit/Icon';
 import { Button } from '@kit/ui';
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { HANDOFF_START } from '../../core/prototype';
+import type { Role } from '../../core/review/model';
 import { AgentPrompt } from '../AgentPrompt';
 import { CenterPeek, HomeLink, useHome } from '../Peek';
 import { createReviewStore, type MailState, type Me, useReviewState } from '../review/client';
-import { People } from '../review/People';
+import { type Macs, People } from '../review/People';
+import { headActionOf, macsAsked, managesStudio } from '../review/view';
 import { Sidebar } from '../Sidebar';
 import '../index.css';
 import { type HubLoaded, HubPage, hit, NoMatch, useHubData } from './page';
@@ -142,13 +144,13 @@ function Body({
   const [folds, setFolds] = useStoredState<Record<string, boolean>>('studio-folds', {});
   if (loaded.status === 'loading') return <Loading />;
   if (loaded.status === 'error') return <Failed signedOut={loaded.signedOut} />;
-  if (view === 'people') return <StudioPeople store={people} me={loaded.me} />;
+  if (view === 'people') return <StudioPeople store={people} me={loaded.me} role={loaded.role} />;
   if (!loaded.clients.length)
     return (
       <section className="hub-empty">
         <h2>No clients yet</h2>
         <p>Claude adds the first. It shows here as soon as it is added.</p>
-        <NewClientPrompt />
+        {managesStudio(loaded.role) ? <NewClientPrompt /> : null}
       </section>
     );
   if (!shown.length) return <NoMatch query={query} />;
@@ -198,6 +200,8 @@ function PeopleBody({
   failed,
   busy,
   onRetry,
+  manages,
+  macs,
 }: {
   store: PeopleStore;
   me: Me | null;
@@ -205,6 +209,8 @@ function PeopleBody({
   failed: boolean;
   busy: boolean;
   onRetry: () => void;
+  manages?: boolean;
+  macs?: Macs;
 }) {
   const s = useReviewState(store);
   if (s.status === 'guest') return <Failed signedOut />;
@@ -227,11 +233,14 @@ function PeopleBody({
       <People
         store={store}
         me={me}
-        people={s.people}
+        // Held until the Macs arrive too, so no row grows under the reader as they land; a failed load settles as none.
+        people={macs?.devices === null ? null : s.people}
         access={s.access}
         mail={s.mail}
         only={client ? 'client' : 'studio'}
         menuClassName=""
+        manages={manages}
+        macs={macs}
       />
     </>
   );
@@ -240,16 +249,33 @@ function PeopleBody({
 /**
  * The studio's own people, who sign in here and see every client: a view of
  * their own, so the People controls show at once, loaded on arrival, with no
- * button to open them.
+ * button to open them. Each row lists the person's Macs: the owner sees
+ * everyone's, anyone else only their own. A member sees none of the owner's
+ * controls, each of which would be refused (M13).
  */
-function StudioPeople({ store, me }: { store: PeopleStore; me: Me | null }) {
+function StudioPeople({ store, me, role }: { store: PeopleStore; me: Me | null; role: Role | null }) {
   const { busy, failed, load } = usePeopleLoad(store);
+  const { devices } = useReviewState(store);
+  const everyone = macsAsked(role);
   useEffect(() => {
     void load();
-  }, [load]);
+    void store.loadDevices(everyone);
+  }, [load, store, everyone]);
+  const macs = useMemo<Macs>(() => ({ devices, remove: store.removeDevice }), [devices, store]);
   return (
     <div className="studio-people is-page">
-      <PeopleBody store={store} me={me} failed={failed} busy={busy} onRetry={load} />
+      <PeopleBody
+        store={store}
+        me={me}
+        failed={failed}
+        busy={busy}
+        onRetry={() => {
+          void load();
+          void store.loadDevices();
+        }}
+        manages={managesStudio(role)}
+        macs={macs}
+      />
     </div>
   );
 }
@@ -403,12 +429,17 @@ const newClientPrompt = (host: string) =>
     'Ask me every question with the question tool, with choices wherever there are any, before you create anything.',
   ].join('\n\n');
 
-/** The Clients page's action. Held while the list loads, so the list does not move when it lands; with no client yet, the empty list holds it instead. */
+/** The page's head action (headActionOf): the owner's, so a member sees none. */
 const headAction = (view: View, loaded: Loaded, mail: MailState | null) => {
-  if (view === 'people') return mail === 'off' ? <MailPrompt /> : undefined;
-  return loaded.status === 'loading' || (loaded.status === 'ready' && loaded.clients.length) ? (
-    <NewClientPrompt />
-  ) : undefined;
+  const ready = loaded.status === 'ready';
+  const action = headActionOf(view, {
+    loading: loaded.status === 'loading',
+    clients: ready ? loaded.clients.length : 0,
+    mail,
+    manages: ready ? managesStudio(loaded.role) : true,
+  });
+  if (action === 'mail') return <MailPrompt />;
+  return action === 'newClient' ? <NewClientPrompt /> : undefined;
 };
 
 /** What Studio pastes to Claude to turn email sign-in on (the miles-deploy skill runs `design-hub studio email`). */

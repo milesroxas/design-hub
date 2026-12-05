@@ -3,21 +3,27 @@
 // sidebar docked to its left, who is signed in at its foot, the page's head
 // and its body).
 import { type ReactNode, useEffect, useState } from 'react';
+import type { Role } from '../../core/review/model';
 import { call, type Me } from '../review/client';
 
-/** A hub's data: loading, failed (signed out, or anything else), or ready with who is signed in and the list. */
+/**
+ * A hub's data: loading, failed (signed out, or anything else), or ready
+ * with who is signed in, their role on the studio (null for a Client, or
+ * from a site older than roles) and the list.
+ */
 export type HubLoaded<T extends object> =
   | { status: 'loading' }
   | { status: 'error'; signedOut: boolean }
-  | ({ status: 'ready'; me: Me | null } & T);
+  | ({ status: 'ready'; me: Me | null; role: Role | null } & T);
 
-/** Who is signed in, and the answer to `op`, the page's one list. */
+/** Who is signed in and their role, and the answer to `op`, the page's one list. */
 export function useHubData<T extends object>(op: string): HubLoaded<T> {
   const [loaded, setLoaded] = useState<HubLoaded<T>>({ status: 'loading' });
   useEffect(() => {
     let current = true;
-    Promise.all([call<{ person: Me | null }>('me'), call<T>(op)]).then(
-      ([{ person }, data]) => current && setLoaded({ status: 'ready', me: person, ...data }),
+    Promise.all([call<{ person: Me | null; role?: Role | null }>('me'), call<T>(op)]).then(
+      ([{ person, role = null }, data]) =>
+        current && setLoaded({ status: 'ready', me: person, role, ...data }),
       // By status, not body: the review API's 401 is JSON, the gate's in front of it is text.
       (error: { status?: number }) =>
         current && setLoaded({ status: 'error', signedOut: error.status === 401 }),

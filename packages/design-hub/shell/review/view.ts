@@ -280,9 +280,78 @@ export type RowAction = 'link' | 'email' | 'access' | 'signOut' | 'revoke';
  * row holds only your address: nobody revokes, signs out or limits
  * themselves here.
  */
-export function menuActions({ own, ended }: { own: boolean; ended: boolean }): RowAction[] {
+export function menuActions({
+  own,
+  ended,
+  manages = true,
+}: {
+  own: boolean;
+  ended: boolean;
+  /** False for a studio member on Studio people (M13): each of these is the owner's, and would answer 403. */
+  manages?: boolean;
+}): RowAction[] {
+  if (!manages) return [];
   if (own) return ['email'];
   return ended ? ['access', 'email', 'revoke'] : ['link', 'email', 'access', 'signOut', 'revoke'];
+}
+
+/**
+ * Whether the signed-in person manages the studio's own people: anyone but a
+ * member. With no role (a site older than roles) everything shows as before.
+ */
+export const managesStudio = (role: 'owner' | 'member' | null | undefined) => role !== 'member';
+
+/**
+ * Whose Macs the studio hub asks for: everyone's for the owner (the list
+ * shows each on its person's row), only one's own for anyone else.
+ */
+export const macsAsked = (role: 'owner' | 'member' | null | undefined) => role === 'owner';
+
+/**
+ * The studio hub's head action: Turn on email sign-in on Studio people while
+ * mail is off, New client on Clients (held while the list loads, so it does
+ * not move; with no client yet the empty list holds it). Both are the
+ * owner's (M1): a member sees neither.
+ */
+export function headActionOf(
+  view: 'clients' | 'people',
+  s: { loading: boolean; clients: number; mail: 'off' | 'on' | 'failing' | null; manages: boolean },
+): 'mail' | 'newClient' | null {
+  if (!s.manages) return null;
+  if (view === 'people') return s.mail === 'off' ? 'mail' : null;
+  return s.loading || s.clients > 0 ? 'newClient' : null;
+}
+
+/** A Mac as a row shows it. */
+type MacOf = { id: string; person: string; name: string };
+
+/**
+ * The Mac lines in a person's menu: one Remove each, named when there are
+ * several, so each line says which. A plain "Remove Mac" when there is one.
+ */
+export function macRemoves<T extends MacOf>(macs: T[]): { mac: T; label: string }[] {
+  return macs.map((mac) => ({ mac, label: macs.length === 1 ? 'Remove Mac' : `Remove ${mac.name}` }));
+}
+
+/**
+ * When a Mac was last used, in calendar days where the page is: today,
+ * yesterday, or so many days ago. A listed Mac is under MAC.idleDays old.
+ */
+export function usedText(lastUsedAt: string, now: Date): string {
+  const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  const days = Math.max(0, Math.round((day(now) - day(new Date(lastUsedAt))) / 86_400_000));
+  if (days === 0) return 'Used today';
+  return days === 1 ? 'Used yesterday' : `Used ${days} days ago`;
+}
+
+/**
+ * What a failed Remove Mac says under its question: the site's own refusal
+ * when it gave one (403, someone else's Mac: it names who to ask), else
+ * that nothing changed and when to try again. Never a status number.
+ */
+export function macFailure(f: { status?: number; message?: string }): string {
+  if (f.status === 403 && f.message) return f.message;
+  return 'The Mac was not removed. Try again in a minute.';
 }
 
 /** A path, query and hash split at the first '#'; a bare '#' counts as no hash. */

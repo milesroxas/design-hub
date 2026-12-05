@@ -297,6 +297,42 @@ test('a studio made again at the same address is joined under its new id, the ol
   rmSync(w.home, { recursive: true, force: true });
 });
 
+test('joining again sends the token this Mac holds, so the studio keeps one row for it; never to another address', async () => {
+  const s = await site();
+  const w = joinWorld(s);
+  const bodies: Record<string, unknown>[] = [];
+  const deps: JoinDeps = {
+    ...w.deps,
+    fetch: (async (url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body ?? '{}')));
+      return w.deps.fetch(url, init);
+    }) as typeof fetch,
+  };
+  const joinOnce = async () => {
+    const begun = await w.run({ studio: STUDIO }, deps);
+    await s.allow(String(begun.code).replace('-', ''));
+    await w.run({ studio: STUDIO, wait: 10 }, deps);
+    return w.keychain.items.get(`design-hub/${STUDIO_ID}`) ?? '';
+  };
+  const first = await joinOnce();
+  assert.equal(bodies.find((b) => b.op === 'devices.collect')?.earlier, undefined, 'a first join sends none');
+  const second = await joinOnce();
+  assert.equal(bodies.filter((b) => b.op === 'devices.collect').at(-1)?.earlier, first);
+  assert.equal((await s.whoami(first)).status, 401, 'the earlier row is gone');
+  assert.equal((await s.whoami(second)).status, 200);
+  // A token held for that id under another address is never sent: the record moves while a join waits.
+  const begun = await w.run({ studio: STUDIO }, deps);
+  const list = JSON.parse(readFileSync(join(w.home, 'studios.json'), 'utf8'));
+  list.joined[STUDIO_ID].address = 'studio.elsewhere.test';
+  writeFileSync(join(w.home, 'studios.json'), JSON.stringify(list));
+  await s.allow(String(begun.code).replace('-', ''));
+  bodies.length = 0;
+  await assert.rejects(w.run({ studio: STUDIO, wait: 10 }, deps), /studio\.elsewhere\.test/);
+  assert.equal(bodies.filter((b) => b.op === 'devices.collect').length, 1, 'the collect was sent');
+  assert.equal(JSON.stringify(bodies).includes(second), false);
+  rmSync(w.home, { recursive: true, force: true });
+});
+
 test('an id this Mac joined at another address while a join waited is refused at collect, and no token is kept under it', async () => {
   const s = await site();
   const w = joinWorld(s);

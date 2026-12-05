@@ -55,7 +55,8 @@ async function op(review: Review, request: Request, body: Record<string, unknown
       return json(200, { ...started, code: showCode(started.code), studio });
     }
     case 'devices.collect': {
-      const collected = await review.collectDevice(body.secret);
+      // `earlier`: the token this Mac already holds for this studio, whose row the new one replaces.
+      const collected = await review.collectDevice(body.secret, body.earlier);
       if (!collected) return json(404, { error: 'This code no longer works. Run design-hub join again.' });
       return json(collected.state === 'waiting' ? 202 : 200, collected);
     }

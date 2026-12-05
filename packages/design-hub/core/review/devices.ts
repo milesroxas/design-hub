@@ -46,6 +46,9 @@ const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 const MINUTE_MS = 60_000;
 
+/** `listDevices`'s `of` for every Studio person's Macs, the owner's alone. No person's id is this. */
+export const EVERYONE = '*';
+
 /** What a Mac's request to join holds, under the hash of its secret. */
 type Request = { code: string; name: string; expiresAt: string };
 
@@ -133,6 +136,22 @@ export function deviceOps({
     return (await openRequests(false)).find(([, r]) => r.code === given) ?? null;
   }
 
+  /**
+   * A Mac that joins again sends the token it already holds (`earlier`), so
+   * its old row goes (M3, one row a Mac) and a person's list keeps no dead
+   * rows. Only that token's row, and only when it is the same person's: the
+   * name decides nothing, so two Macs with one name both stay. Run after the
+   * new row is written, so a failure between the two leaves an extra row,
+   * never none. An unknown or removed token removes nothing.
+   */
+  async function dropEarlier(earlier: unknown, person: string, kept: string): Promise<void> {
+    if (typeof earlier !== 'string' || !TOKEN.test(earlier)) return;
+    const hash = await hashOf(earlier);
+    if (hash === kept || readDevice(await kv.hget(devices, hash))?.person !== person) return;
+    await kv.hdel(devices, hash);
+    await kv.hdel(seen, hash);
+  }
+
   /** MAC.length letters, each equally likely, and none an open request has. */
   function newCode(taken: Set<string>): string {
     const letters = MAC.letters;
@@ -196,8 +215,9 @@ export function deviceOps({
      * for a secret that names no open request (unknown, late, collected
      * already), or one whose approver can no longer have a Mac. Deleting the
      * request decides which of two collects at once gets the token.
+     * `earlier` is the token this Mac held before, if any (dropEarlier).
      */
-    async collectDevice(secret: unknown): Promise<Collected | null> {
+    async collectDevice(secret: unknown, earlier?: unknown): Promise<Collected | null> {
       if (typeof secret !== 'string' || !TOKEN.test(secret)) return null;
       const hash = await hashOf(secret);
       const request = readRequest(await kv.hget(connect, hash));
@@ -210,7 +230,9 @@ export function deviceOps({
       if (!taken || request.expiresAt <= iso() || !mayJoin(p)) return null;
       const token = TOKEN_START + base64url(random(32));
       const device: Stored = { id: newId(), person: p.id, name: request.name, createdAt: iso() };
-      await kv.hsetnx(devices, await hashOf(token), JSON.stringify(device));
+      const row = await hashOf(token);
+      await kv.hsetnx(devices, row, JSON.stringify(device));
+      await dropEarlier(earlier, p.id, row);
       const ownerId = await kv.hget(keyOf('studio', 'settings'), 'owner');
       const owner = ownerId === null ? null : ownerId === p.id ? p : await studioPerson(ownerId);
       return {
@@ -250,18 +272,26 @@ export function deviceOps({
       return { person, device: { ...stored, lastUsedAt } };
     },
 
-    /** A Studio person's Macs, oldest first: the actor's own, or (the owner's alone) another person's. */
+    /**
+     * Studio people's Macs, oldest first: the actor's own, or (the owner's
+     * alone) another person's, or with EVERYONE every person's. A Mac unused
+     * for MAC.idleDays is left out: it must join again, and its next call
+     * removes it.
+     */
     async listDevices(asked: Person | null, of?: string): Promise<Device[]> {
       const actor = studioActor(asked);
       const who = of ?? actor.id;
       if (who !== actor.id) await allowOwner(STUDIO_SITE, actor, 'see another person’s Macs');
       const [all, last] = await Promise.all([kv.hgetall(devices), kv.hgetall(seen)]);
+      const since = new Date(now().getTime() - MAC.idleDays * DAY_MS).toISOString();
       return Object.entries(all)
         .map(([hash, json]) => {
           const d = readDevice(json);
           return d && { ...d, lastUsedAt: last[hash] ?? d.createdAt };
         })
-        .filter((d): d is Device => d !== null && d.person === who)
+        .filter(
+          (d): d is Device => d !== null && (who === EVERYONE || d.person === who) && d.lastUsedAt > since,
+        )
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
     },
 

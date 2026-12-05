@@ -11,10 +11,12 @@ import {
   type Audience,
   type Comment,
   clientsOf,
+  type Device,
   type Person,
   type PersonKind,
   type Scope,
 } from '../../core/review/model';
+import { macOps } from './macs';
 import { keepUnsent } from './unsent';
 import { afterFailure, signedOutState } from './view';
 
@@ -46,6 +48,8 @@ type State = {
   access: Access | null;
   /** How sign-in mail stands, loaded with the people. */
   mail: MailState | null;
+  /** The Macs the studio hub shows on its people's rows (loadDevices); null until they load, or where none can. */
+  devices: Device[] | null;
   error: string | null;
 };
 
@@ -136,6 +140,7 @@ export function createReviewStore(prototype: string, client?: string) {
     people: null,
     access: null,
     mail: null,
+    devices: null,
     error: null,
   };
   const listeners = new Set<() => void>();
@@ -195,6 +200,13 @@ export function createReviewStore(prototype: string, client?: string) {
       mergePerson(r.person);
       return new URL(r.link, location.origin).href;
     });
+
+  const macs = macOps({
+    call,
+    devices: () => state.devices,
+    setDevices: (devices) => set({ devices }),
+    onSignedOut: () => set(signedOutState()),
+  });
 
   return {
     subscribe(listener: () => void) {
@@ -319,6 +331,10 @@ export function createReviewStore(prototype: string, client?: string) {
     revoke: (id: string) =>
       attempt(async () => mergePerson((await call<{ person: Me }>('people.revoke', { id, ...at })).person)),
     clearError: () => set({ error: null }),
+
+    /** The studio hub's Macs (macs.ts): `loadDevices(everyone)`, again as last asked with no argument; `removeDevice(id)`. */
+    loadDevices: macs.load,
+    removeDevice: macs.remove,
   };
 }
 
