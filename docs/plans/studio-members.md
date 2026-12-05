@@ -64,7 +64,7 @@ The site counts the files it permits each month. On a free studio, a share whose
 
 | Home | Give access | New project by a member | Take access away |
 | --- | --- | --- | --- |
-| Org | Add to the studio's team (one per studio), which has write on every studio repo. Joining the team invites to the org | The member's Claude creates the repo in the org and gives the team write | Remove from the team. Leaving the org is asked separately, since the org may hold other work |
+| Org, usable as a home only while its base permission is `none` (answer 6) | Add to the studio's team (one per studio), which has write on every studio repo. Joining the team invites to the org | The member's Claude creates the repo in the org and gives the team write | Remove from the org, which ends the team, every org repo and any repo they made (answer 7). The confirmation says other work in that org goes too |
 | Personal account | Add as collaborator on each studio repo; Claude accepts the invites on the member's Mac | A request on the studio page; the owner's Claude creates the repo and adds every member | Remove as collaborator on each studio repo |
 | Elsewhere (a client's org) | Shown as "managed by <owner>"; **Work on this** without access says who to ask | Not offered | Shown, never done |
 
@@ -150,21 +150,24 @@ Shipped: slice 1. Findings in `studio-members-findings.md`; section 5 there is w
 - On an org home, the team does not fence a member in: the org's base permission does, and removal means removal from the org, which needs `admin:org` on the owner's Mac.
 
 For slice 2: findings section 2 (the two header forms, the round trip) and section 4 with section 5's Keychain paragraph; `studio.json` already holds `owner`; the Mac's name from `scutil --get ComputerName`; count the store reads a Mac call makes in the real run; `/api/mac` answers set `cache-control: no-store` themselves; the one-time step checks `owner` names a live person; the real run uses a `dh-test-` studio in sas-team.
-For slice 3: findings section 1 and section 5's budget and permit paragraphs; the permit carries `typeOf(path)` and the Mac sends it back to the letter; the site takes a file's type from its path, never from the Mac; two shares starting together must not both pass the budget; a share bigger than the budget says so; how the site knows a studio is free is still to decide, with Miles if it asks him anything.
-For slice 4: findings section 3; ask Miles how org members should be fenced (base permission `none`, or say so on the confirmation) and whether **Remove from studio** on an org home removes from the org; `npx -y --package=file:<tgz> design-hub join` for the walkthrough before the publish.
+For slice 3: findings section 1 and section 5's budget and permit paragraphs; the permit carries `typeOf(path)` and the Mac sends it back to the letter; the site takes a file's type from its path, never from the Mac; two shares starting together must not both pass the budget; a share bigger than the budget says so; free or paid is recorded by `studio deploy` (answer 8).
+For slice 4: findings section 3; answers 6 and 7 in section 7 (an org needs base permission `none`; removal is from the org); check `admin:org` before queuing a removal and say how to add it; `npx -y --package=file:<tgz> design-hub join` for the walkthrough before the publish.
 For slice 5: nothing new from slice 1.
 
 Why five. The model had no check of its own until a Mac used it, so it joins the slice that does. Moving "every project command" to one path while share stayed on the keys could never pass its own check, so share moves with the rest; step 0 of section 8 still cuts a slice over 3,000 lines into parts. The learning test stays alone: it writes no product code and can stop the plan. The page stays alone: it waits on Miles's design session.
 
 ## 7. Answered questions
 
-Miles answered the first four after the design session and the fifth after the review.
+Miles answered the first four after the design session, the fifth after the review, and six to eight after slice 1.
 
 1. **Client people.** A member adds and removes client people (Dana at Acme), as any studio person can today. Only the owner adds or removes studio people, since that touches Macs and GitHub.
 2. **When GitHub changes run.** At the owner's next Claude session in any linked project, after a one-line notice, or at once from **Copy prompt**. As section 3 says.
 3. **A member with no GitHub account.** Parked until after Max has joined. When it comes: question cards for choices, the private secret card for anything secret.
 4. **The Suits & Sandals studio's GitHub home.** Miles's personal account for now. It moves to the `suits-sandals-lab` org once he has tested everything end to end. So slice 4 must make a change of home cheap: the home is one value in `studio.json`, new repos go to the new home, existing repos keep working where they are (access is per repo, M5), and moving a repo is never part of changing the home.
 5. **One way for every GitHub home, or the org path.** The review offered access per repo on every home, with a member's **New project** always a request to the owner. Miles kept the org path: on an org, the studio's team and a member creating repos alone (M5).
+6. **Fencing members on an org.** Slice 1 found that an org's base permission gives every member read on every org repo. Miles: an org is a studio's home only while its base permission is `none`. The owner's Mac reads it (only an owner can) when the home is set and before each access change, and stops with the setting to change otherwise.
+7. **Removal on an org.** Slice 1 found that leaving the team keeps the base permission and admin on any repo the member made. Miles: **Remove from studio** removes the person from the org, and the confirmation says so, with "other work in <org> goes too". This replaces "leaving the org is asked separately" and needs `admin:org` on the owner's Mac.
+8. **Free or paid.** Miles: `studio deploy` reads the Vercel team's plan with the owner's sign-in and records it in the studio's store, never asked. A read that fails counts as free, so the file budget is on. An upgrade lifts it at the next `studio deploy`.
 
 ## 8. How it is built and working with Miles
 
