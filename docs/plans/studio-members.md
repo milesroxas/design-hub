@@ -1,6 +1,6 @@
 # Studio members: join a studio and start contributing
 
-Status: slice 1 shipped: the four learning tests passed on free plans, recorded in `studio-members-findings.md`. No product code yet. Next: slice 2.
+Status: slices 1 and 2 shipped. Slice 2: one owner, a Mac joins by approval in the browser (`design-hub join`, `/api/mac`, the connect page), Macs on the person's row. Project commands still use the keys. Next: slice 3.
 
 Read before building: `AGENTS.md` (root and `packages/design-hub/`), and the code that holds what a studio, a client and a project are and how the studio site serves them: `core/review/` (model, policy, store, service), `server/session.ts`, `server/gate.ts`, `server/api.ts`, `scripts/lib/builds.ts`, `scripts/lib/linked.ts`. This plan changes how a person's Mac talks to the studio; it does not repeat those. Earlier plans are shipped and deleted; `README.md` here says how to read one.
 
@@ -141,7 +141,19 @@ Five slices. Each leaves `pnpm check`, `pnpm test` and `pnpm quality` green and 
 | 4 | GitHub: repo on the project, home detection, **Work on this** as a prompt and its steps (find, pull or clone, access check, invite accept), **New project** both ways, pending changes, the hook's ask and `design-hub github run`, GitHub access queued by **Remove from studio**. | Tests with a fake GitHub for each home in section 3. A pending change with a bad name is refused at both ends. The walkthrough with Max on Miles's real studio, from prompts pasted by hand. |
 | 5 | The studio page (Work on this, New project, Shared by, Macs, Remove from studio, GitHub pending) and the connect page's final look, designed with Miles in his own session: the orchestrator stops after slice 4 and starts again when he says the design is on main; the setup app's **Join my studio**; the guide; `miles-design-hub` and `miles-deploy`; the version; `release-check`; publish. | One reviewer on the UI with `emil-ui-review`; the walkthrough in section 1. |
 
-Part 2 of 3 shipped (slice 2): the model and the owner, then Mac approval (`join`, `/api/mac`, the connect page). Part 3 (Macs on the person's row) is next.
+Shipped: slice 2, in three parts (the owner, Mac approval, Macs on the person's row). Decided beyond this plan:
+- `join` is two runs, since Claude shows a command's output only when it ends: the first answers the code and opens the page, `join --wait 100` collects. The secret waits in the Keychain (service `design-hub-join`); the waiting join is found by its address under `pending` in `studios.json`.
+- While `settings.owner` is not set, every studio person passes what they pass today. The key-holding CLI acts as the owner. A member cannot change their own record either.
+- The one-time step counts a person as live when not revoked and not past their end date, clears only end dates still ahead, and chooses an owner again when the stored one is no longer live. `--owner` takes an id or an exact name.
+- `studio deploy` writes the Mac door only when the folder's installed package has it; otherwise `macDoor` is `waiting` with the fix. An existing studio moves its package up first, then deploys.
+- A signed-out visit to `/connect?code=` keeps the code for ten minutes, only for a navigation the person made themselves (`Sec-Fetch-Site` absent, `none` or `same-origin`), and sign-in returns there.
+- `join` records a studio only after the token is collected, never re-points an id it knows at another address, and follows no redirect. Tokens start with `t` and secrets with `s`, so neither can read as a flag to `security`.
+- A Mac that joins again sends its old token with `devices.collect` and the site replaces that row. The Mac's name decides nothing.
+- A member's hub hides the owner-only controls, "Turn on email sign-in" and "New client" included. `whoami` makes 6 store reads. The test studio `dh-test` is on free Neon: sas-team has no free Upstash plan.
+
+For slice 3 (from slice 2): the token helper is `scripts/lib/mac.ts` with `scripts/lib/keychain.ts`; the API number is 1; ask Miles whether "Sign out everywhere" also ends the person's Macs (today it leaves them); cap `devices.collect` and `whoami` before every command uses the door; decide whether 6 store reads a call is fine; the client-host review panel does not read the role; the owner's "This Mac needs to join" message must also cover `macDoor: waiting`; the test studio `dh-test` exists with owner "Max Test".
+For slice 4 (from slice 2): `Person.github` and its check exist, `people add` has no `--github`, and `join` does not send the `gh` username yet; in the walkthrough Claude runs `join --wait 100` again until Allow.
+For slice 5 (from slice 2): the connect page and the Macs lines keep the plain look until the design; buttons on the studio page show no keyboard focus ring in dark (on the board); a member's Studio people page says nothing about who manages it.
 
 Shipped: slice 1. Findings in `studio-members-findings.md`; section 5 there is what the build uses. Decided beyond this plan:
 - A permit is a Blob client token, one per file, made on the site at no cost. Not a presigned URL: it refused `text/javascript`.
