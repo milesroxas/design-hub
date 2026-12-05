@@ -149,8 +149,8 @@ Shipped: slice 1. Findings in `studio-members-findings.md`; section 5 there is w
 - An existing studio folder never gets new template files: `studio deploy` must write `api/mac.ts` and its `vercel.json` entry.
 - On an org home, the team does not fence a member in: the org's base permission does, and removal means removal from the org, which needs `admin:org` on the owner's Mac.
 
-For slice 2: findings section 2 (the two header forms, the round trip) and section 4 with section 5's Keychain paragraph; `studio.json` already holds `owner`; the Mac's name from `scutil --get ComputerName`; count the store reads a Mac call makes in the real run; the real run uses a `dh-test-` studio in sas-team.
-For slice 3: findings section 1 and section 5's budget and permit paragraphs; the permit carries `typeOf(path)` and the Mac sends it back to the letter; how the site knows a studio is free is still to decide, with Miles if it asks him anything.
+For slice 2: findings section 2 (the two header forms, the round trip) and section 4 with section 5's Keychain paragraph; `studio.json` already holds `owner`; the Mac's name from `scutil --get ComputerName`; count the store reads a Mac call makes in the real run; `/api/mac` answers set `cache-control: no-store` themselves; the one-time step checks `owner` names a live person; the real run uses a `dh-test-` studio in sas-team.
+For slice 3: findings section 1 and section 5's budget and permit paragraphs; the permit carries `typeOf(path)` and the Mac sends it back to the letter; the site takes a file's type from its path, never from the Mac; two shares starting together must not both pass the budget; a share bigger than the budget says so; how the site knows a studio is free is still to decide, with Miles if it asks him anything.
 For slice 4: findings section 3; ask Miles how org members should be fenced (base permission `none`, or say so on the confirmation) and whether **Remove from studio** on an org home removes from the org; `npx -y --package=file:<tgz> design-hub join` for the walkthrough before the publish.
 For slice 5: nothing new from slice 1.
 
