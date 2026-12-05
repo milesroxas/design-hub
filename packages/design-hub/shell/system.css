@@ -259,3 +259,7 @@
 .agent-prompt { display: flex; flex-direction: column; align-items: flex-start; align-self: stretch; }
 .agent-prompt > .agent-prompt-field { max-width: 560px; min-height: 0; resize: none; }
 .agent-prompt > .agent-prompt-note { margin-bottom: 4px; }
+
+/* iOS turns what looks like an address, a place or a date into an underlined link of its own; the pages' viewport
+   tags ask it not to (format-detection), and any it still makes reads as the text it sits in. */
+.sys a[x-apple-data-detectors] { color: inherit !important; font: inherit !important; text-decoration: none !important; }

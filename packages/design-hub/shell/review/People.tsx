@@ -21,7 +21,9 @@ import {
   useRef,
   useState,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { type Access, LIMITS, LINK_DAYS, type PersonKind } from '../../core/review/model';
+import { isPhone, useVisibleArea } from '../viewport';
 import { Action } from './Card';
 import { act, type Mailed, type MailState, type Me, type ReviewStore } from './client';
 import {
@@ -560,6 +562,9 @@ function AddPerson({
 }) {
   const [stage, setStage] = useState<'closed' | 'form' | 'link'>('closed');
   const [link, setLink] = useState<Link | null>(null);
+  // Decided once, on open, so turning the phone never redraws the form and loses what was typed: a page of its own
+  // on a phone, in the studio's pages, whose stylesheet dresses it; the review panel keeps the box in place.
+  const [asPage, setAsPage] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const back = useRef(false);
   useEffect(() => {
@@ -572,8 +577,8 @@ function AddPerson({
     setStage('closed');
   };
   // One box holds every step, from the form to the new link, so a page can draw it once and it stays put between steps.
-  if (stage === 'form')
-    return (
+  const box =
+    stage === 'form' ? (
       <div className="rv-add">
         <AddForm
           store={store}
@@ -588,24 +593,69 @@ function AddPerson({
           }}
         />
       </div>
-    );
-  if (stage === 'link' && link)
-    return (
+    ) : stage === 'link' && link ? (
       <div className="rv-add">
         <ShareLink key={link.href} link={link} onDone={close} />
       </div>
-    );
+    ) : null;
+  if (box && !asPage) return box;
   return (
-    <Button
-      ref={button}
-      kind="tertiary"
-      size={null}
-      icon="plus"
-      iconSize={16}
-      className="rv-act rv-add-person"
-      label="Add person"
-      onClick={() => setStage('form')}
-    />
+    <>
+      <Button
+        ref={button}
+        kind="tertiary"
+        size={null}
+        icon="plus"
+        iconSize={16}
+        className="rv-act rv-add-person"
+        label="Add person"
+        onClick={() => {
+          setAsPage(isPhone() && Boolean(button.current?.closest('.studio-people')));
+          setStage('form');
+        }}
+      />
+      {box ? <AddPage onClose={close}>{box}</AddPage> : null}
+    </>
+  );
+}
+
+/**
+ * On a phone, adding someone is a page of its own over everything: a bar that
+ * names it and closes it, then the same box the list draws in place on a wider
+ * screen. The page behind is inert while it is open, and the page is as tall
+ * as what the keyboard leaves, so the field being typed in stays in view.
+ */
+function AddPage({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  const page = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  useVisibleArea(page, true);
+  useEffect(() => {
+    const root = document.getElementById('root');
+    root?.setAttribute('inert', '');
+    document.body.classList.add('has-page');
+    return () => {
+      root?.removeAttribute('inert');
+      document.body.classList.remove('has-page');
+    };
+  }, []);
+  return createPortal(
+    <div
+      ref={page}
+      className="studio-people rv-add-page"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      onKeyDown={escapeTo(onClose)}
+    >
+      <div className="rv-add-page-bar">
+        <h2 id={titleId} className="rv-add-page-title">
+          Add person
+        </h2>
+        <Button kind="tertiary" size="sm" icon="x-close" iconSize={16} aria-label="Close" onClick={onClose} />
+      </div>
+      {children}
+    </div>,
+    document.body,
   );
 }
 
