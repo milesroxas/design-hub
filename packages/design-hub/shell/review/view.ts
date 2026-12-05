@@ -344,14 +344,79 @@ export function usedText(lastUsedAt: string, now: Date): string {
   return days === 1 ? 'Used yesterday' : `Used ${days} days ago`;
 }
 
+/** A question a person's row asks before it acts, in a dialog: removing a Mac, revoking them, signing them out. */
+export type Ask = { kind: 'mac' | 'revoke' | 'signOut'; name: string };
+
 /**
- * What a failed Remove Mac says under its question: the site's own refusal
- * when it gave one (403, someone else's Mac: it names who to ask), else
- * that nothing changed and when to try again. Never a status number.
+ * A row's question, in its dialog's words: the title is the question, the
+ * body what happens, the confirm the outcome's verb, the dismiss what it
+ * keeps. Every one is destructive, so Keep takes focus. `fallback` is what
+ * a failure says when the site gave no sentence of its own.
  */
-export function macFailure(f: { status?: number; message?: string }): string {
-  if (f.status === 403 && f.message) return f.message;
-  return 'The Mac was not removed. Try again in a minute.';
+export function askWords({ kind, name }: Ask) {
+  const dismiss = 'Keep';
+  if (kind === 'mac')
+    return {
+      title: `Remove ${name}?`,
+      body: 'It stops working with the studio. Copies already on it stay there.',
+      confirm: 'Remove',
+      dismiss,
+      fallback: 'The Mac was not removed. Try again in a minute.',
+    };
+  if (kind === 'revoke')
+    return {
+      title: `Remove ${name}’s access everywhere?`,
+      body: 'They can no longer open anything.',
+      confirm: 'Revoke',
+      dismiss,
+      fallback: 'Their access was not removed. Try again in a minute.',
+    };
+  return {
+    title: `Sign ${name} out of every device?`,
+    body: 'They get one new link.',
+    confirm: 'Sign out',
+    dismiss,
+    fallback: 'They were not signed out. Try again in a minute.',
+  };
+}
+
+/**
+ * What a failed answer says in its dialog: the site's own sentence when it
+ * refused for a reason trying again will not fix (403: who to ask; 422: the
+ * person's access ended or they were revoked meanwhile), else the
+ * question's fallback, that nothing changed and when to try again. Never a
+ * status number.
+ */
+export function askFailure(f: { status?: number; message?: string }, fallback: string): string {
+  return (f.status === 403 || f.status === 422) && f.message ? f.message : fallback;
+}
+
+/**
+ * What a key does while a row's question is open, wherever focus is: Escape
+ * closes it (not while the answer sends), Tab stays inside it, and any
+ * other key aimed at the page behind goes nowhere, so `/` cannot take focus
+ * to the search behind the scrim. A key inside it does what it does there.
+ */
+export function askKey(key: string, inside: boolean): 'close' | 'trap' | 'hold' | 'pass' {
+  if (key === 'Escape') return 'close';
+  if (key === 'Tab') return 'trap';
+  return inside ? 'pass' : 'hold';
+}
+
+/**
+ * An answer a row's question sends, said once: when it fails, the question
+ * says why, so the store's own record of it (its banner behind the scrim)
+ * is cleared, except a 401, which signs the page out.
+ */
+export function sayOnce<T>(
+  pending: Promise<T>,
+  clear: () => void,
+  signedOut: (error: unknown) => boolean,
+): Promise<T> {
+  return pending.catch((error: unknown) => {
+    if (!signedOut(error)) clear();
+    throw error;
+  });
 }
 
 /** A path, query and hash split at the first '#'; a bare '#' counts as no hash. */

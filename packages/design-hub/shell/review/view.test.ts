@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   afterFailure,
+  askFailure,
+  askKey,
+  askWords,
   CHECK_SETTLE_MS,
   checkSettled,
   type Draft,
@@ -14,7 +17,6 @@ import {
   headActionOf,
   initialView,
   lensOf,
-  macFailure,
   macRemoves,
   macsAsked,
   managesStudio,
@@ -23,6 +25,7 @@ import {
   revokedOf,
   roundOf,
   samePage,
+  sayOnce,
   scopeOf,
   shownOf,
   signedOutState,
@@ -422,16 +425,81 @@ test('when a Mac was last used reads in calendar days where the page is', () => 
   assert.equal(usedText(new Date(now.getTime() + 60_000).toISOString(), now), 'Used today');
 });
 
-test("a failed Remove Mac says the site's refusal when it named who to ask, else a sentence with no status in it", () => {
+test("each row question's dialog words: the title asks, the body says what happens, the confirm is the outcome, Keep keeps", () => {
+  assert.deepEqual(askWords({ kind: 'mac', name: 'Studio iMac' }), {
+    title: 'Remove Studio iMac?',
+    body: 'It stops working with the studio. Copies already on it stay there.',
+    confirm: 'Remove',
+    dismiss: 'Keep',
+    fallback: 'The Mac was not removed. Try again in a minute.',
+  });
+  assert.deepEqual(askWords({ kind: 'revoke', name: 'Dana Lee' }), {
+    title: 'Remove Dana Lee’s access everywhere?',
+    body: 'They can no longer open anything.',
+    confirm: 'Revoke',
+    dismiss: 'Keep',
+    fallback: 'Their access was not removed. Try again in a minute.',
+  });
+  assert.deepEqual(askWords({ kind: 'signOut', name: 'Dana Lee' }), {
+    title: 'Sign Dana Lee out of every device?',
+    body: 'They get one new link.',
+    confirm: 'Sign out',
+    dismiss: 'Keep',
+    fallback: 'They were not signed out. Try again in a minute.',
+  });
+  for (const kind of ['mac', 'revoke', 'signOut'] as const)
+    assert.doesNotMatch(Object.values(askWords({ kind, name: 'X' })).join(' '), /—/);
+});
+
+test("a failed answer says the site's refusal when it named who to ask, else the question's sentence, with no status in it", () => {
   const ask = 'Only Dana Lee can remove another person’s Macs. Ask Dana Lee.';
-  assert.equal(macFailure({ status: 403, message: ask }), ask);
+  const fallback = askWords({ kind: 'mac', name: 'X' }).fallback;
+  assert.equal(askFailure({ status: 403, message: ask }, fallback), ask);
+  // Access ended or revoked meanwhile: trying again will not help, so the site's reason is said.
+  for (const why of [
+    'Their access has ended; change their access first.',
+    'That person is revoked; add them again.',
+  ])
+    assert.equal(askFailure({ status: 422, message: why }, fallback), why);
   for (const f of [
     { status: 503, message: 'The review store did not answer. Reload in a minute.' },
     { status: 500, message: 'Request failed (500).' },
     { message: 'Failed to fetch' },
     { status: 403 },
   ])
-    assert.equal(macFailure(f), 'The Mac was not removed. Try again in a minute.', JSON.stringify(f));
+    assert.equal(askFailure(f, fallback), fallback, JSON.stringify(f));
+});
+
+test("a key while a row's question is open: Escape closes it and Tab stays in it wherever focus is, and nothing else reaches the page behind", () => {
+  for (const inside of [true, false]) {
+    assert.equal(askKey('Escape', inside), 'close');
+    assert.equal(askKey('Tab', inside), 'trap');
+  }
+  assert.equal(askKey('/', false), 'hold');
+  assert.equal(askKey('j', false), 'hold');
+  assert.equal(askKey('Enter', true), 'pass');
+  assert.equal(askKey(' ', true), 'pass');
+});
+
+test("a failed Revoke or Sign out is said once, in its dialog: the store's banner is cleared, except for a 401, and the failure still reaches the dialog", async () => {
+  const is401 = (e: unknown) => (e as { status?: number }).status === 401;
+  for (const [status, cleared] of [
+    [500, 1],
+    [422, 1],
+    [403, 1],
+    [401, 0],
+  ] as const) {
+    let clears = 0;
+    const error = { status, message: 'x' };
+    await assert.rejects(
+      sayOnce(Promise.reject(error), () => clears++, is401),
+      (e) => e === error,
+    );
+    assert.equal(clears, cleared, String(status));
+  }
+  let clears = 0;
+  assert.equal(await sayOnce(Promise.resolve('href'), () => clears++, is401), 'href');
+  assert.equal(clears, 0);
 });
 
 test("the head's Turn on email sign-in and New client are the owner's: a member sees neither, a site with no role sees both", () => {

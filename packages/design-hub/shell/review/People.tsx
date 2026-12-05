@@ -17,6 +17,7 @@ import {
   type MouseEvent,
   type ReactNode,
   type Ref,
+  type RefObject,
   useContext,
   useEffect,
   useId,
@@ -26,19 +27,21 @@ import {
 import { createPortal } from 'react-dom';
 import { type Access, type Device, LIMITS, LINK_DAYS, type PersonKind } from '../../core/review/model';
 import { isPhone, useVisibleArea } from '../viewport';
+import { AskDialog } from './Ask';
 import { Action } from './Card';
 import { act, type Mailed, type MailState, type Me, type ReviewStore, signedOut } from './client';
 import {
+  type Ask,
   checkSettled,
   type Failure,
   formFailure,
   groupPeople,
-  macFailure,
   macRemoves,
   menuActions,
   openAfterAdd,
   type RowAction,
   revokedOf,
+  sayOnce,
   shownOf,
   stateBadge,
   usedText,
@@ -716,89 +719,6 @@ function ShareLink({ link, onDone }: { link: Link; onDone: () => void }) {
 
 const ended = (p: Me) => p.accessEndsAt !== null && p.accessEndsAt <= new Date().toISOString();
 
-/**
- * A question with its answer and a way out, in the row. Keep takes focus,
- * never the destructive answer. `busy` while the answer is on its way: the
- * answer ignores a second press and Keep waits. `failure` is why the last
- * answer did not go, said after the buttons, so they never move.
- */
-function Confirm({
-  text,
-  label,
-  onYes,
-  onNo,
-  busy,
-  failure,
-}: {
-  text: string;
-  label: string;
-  onYes: () => void;
-  onNo: () => void;
-  busy?: boolean;
-  failure?: string | null;
-}) {
-  const keep = useRef<HTMLButtonElement>(null);
-  const question = useId();
-  useEffect(() => keep.current?.focus(), []);
-  return (
-    <>
-      <p id={question} className="rv-confirm">
-        {text}
-      </p>
-      <div className="rv-row">
-        <Button
-          kind="tertiary"
-          size={null}
-          className="rv-act rv-act-danger"
-          label={label}
-          busy={busy}
-          onClick={busy ? undefined : onYes}
-        />
-        <Button
-          ref={keep}
-          kind="tertiary"
-          size={null}
-          className="rv-act"
-          label="Keep"
-          disabled={busy}
-          onClick={onNo}
-        />
-      </div>
-      {/* After the buttons, so they never move when it shows. */}
-      {failure ? <FormError id={`${question}-failure`} text={failure} /> : null}
-    </>
-  );
-}
-
-/**
- * Removing one Mac, asked once in the row. Remove is busy until the site
- * answers; then the row lists the Mac no more. A failure is said under
- * the buttons, and the question can be answered again.
- */
-function RemoveMac({ mac, remove, onDone }: { mac: Device; remove: Macs['remove']; onDone: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
-  const yes = () => {
-    if (busy) return;
-    setBusy(true);
-    setFailure(null);
-    remove(mac.id).then(onDone, (error: { status?: number; message?: string }) => {
-      setBusy(false);
-      if (!signedOut(error)) setFailure(macFailure(error));
-    });
-  };
-  return (
-    <Confirm
-      text={`Remove ${mac.name}? It stops working with the studio. Copies already on it stay there.`}
-      label="Remove"
-      busy={busy}
-      failure={failure}
-      onYes={yes}
-      onNo={onDone}
-    />
-  );
-}
-
 function AccessPicker({ person, store, onDone }: { person: Me; store: PeopleStore; onDone: () => void }) {
   const label = useId();
   const menu = useContext(MenuClass);
@@ -970,7 +890,7 @@ function RowMenu({
   );
 }
 
-type Mode = 'idle' | Exclude<RowAction, 'link'> | 'link' | 'mac';
+type Mode = 'idle' | 'email' | 'access' | 'link';
 
 /** The studio hub's Macs, for its people's rows: those loaded (null until then), and how one is removed. */
 export type Macs = { devices: Device[] | null; remove: (id: string) => Promise<void> };
@@ -1035,49 +955,24 @@ function useRowMode() {
   return { mode, setMode, idle, row, button };
 }
 
-/** What a row opens in place of its controls: an editor, a question, a new link. */
+/** What a row opens in place of its controls: an editor, or a new link. Its questions are dialogs (`AskDialog`). */
 function RowOpened({
   mode,
   person,
   store,
   link,
-  mac,
-  macsOf,
   idle,
-  showLink,
-  onRevoked,
 }: {
   mode: Exclude<Mode, 'idle'>;
   person: Me;
   store: PeopleStore;
   link: Link | null;
-  mac: Device | null;
-  macsOf?: Macs;
   idle: () => void;
-  showLink: (href: string) => void;
-  onRevoked?: () => void;
 }) {
   const views: Record<Exclude<Mode, 'idle'>, () => ReactNode> = {
     email: () => <EmailEditor person={person} store={store} onDone={idle} />,
     access: () => <AccessPicker person={person} store={store} onDone={idle} />,
     link: () => (link ? <ShareLink key={link.href} link={link} onDone={idle} /> : null),
-    mac: () => (mac && macsOf ? <RemoveMac mac={mac} remove={macsOf.remove} onDone={idle} /> : null),
-    revoke: () => (
-      <Confirm
-        text={`Remove ${person.name}’s access everywhere?`}
-        label="Revoke"
-        onYes={() => act(store.revoke(person.id).then(onRevoked ?? idle))}
-        onNo={idle}
-      />
-    ),
-    signOut: () => (
-      <Confirm
-        text={`Sign ${person.name} out of every device? They get one new link.`}
-        label="Sign out"
-        onYes={() => act(store.signOut(person.id).then(showLink))}
-        onNo={idle}
-      />
-    ),
   };
   return (
     <fieldset className="rv-inline" aria-label={person.name} onKeyDown={escapeTo(idle)}>
@@ -1131,20 +1026,16 @@ function PersonRow({
 }) {
   const { mode, setMode, idle, row, button } = useRowMode();
   const [link, setLink] = useState<Link | null>(null);
-  const [mac, setMac] = useState<Device | null>(null);
   const [busy, setBusy] = useState(false);
   const showLink = (href: string) => {
     setLink({ name: person.name, href });
     setMode('link');
   };
+  const asking = useRowAsk({ person, store, macs, macsOf, row, button, mode, idle, showLink, onRevoked });
   const run = (value: string) => {
-    const picked = macs.find((m) => `mac:${m.id}` === value);
-    if (picked) {
-      setMac(picked);
-      return setMode('mac');
-    }
+    if (asking.open(value)) return;
     const a = value as RowAction;
-    if (a !== 'link') return setMode(a);
+    if (a !== 'link') return setMode(a as Mode);
     if (busy) return;
     setBusy(true);
     act(
@@ -1165,20 +1056,80 @@ function PersonRow({
       ) : null}
       {live && macs.length ? <MacList person={person} macs={macs} /> : null}
       {mode === 'idle' ? null : (
-        <RowOpened
-          mode={mode}
-          person={person}
-          store={store}
-          link={link}
-          mac={mac}
-          macsOf={macsOf}
-          idle={idle}
-          showLink={showLink}
-          onRevoked={onRevoked}
-        />
+        <RowOpened mode={mode} person={person} store={store} link={link} idle={idle} />
       )}
+      {asking.dialog}
     </li>
   );
+}
+
+/** A row's question, and what answering it does: the Mac it removes, if it is about one. */
+type RowAsk = Ask & { mac?: string };
+
+/**
+ * A row's questions, each a dialog over the page: removing one of its Macs,
+ * revoking the person, signing them out everywhere. `open` takes a menu
+ * value and answers whether it was one of them. When the dialog closes,
+ * focus goes back to the menu button that opened it, or, when the row has
+ * none left (its one Mac removed), to the row itself; after a sign-out the
+ * new link the row shows takes it instead.
+ */
+function useRowAsk({
+  person,
+  store,
+  macs,
+  macsOf,
+  row,
+  button,
+  mode,
+  idle,
+  showLink,
+  onRevoked,
+}: {
+  person: Me;
+  store: PeopleStore;
+  macs: Device[];
+  macsOf?: Macs;
+  row: RefObject<HTMLLIElement | null>;
+  button: RefObject<HTMLButtonElement | null>;
+  mode: Mode;
+  idle: () => void;
+  showLink: (href: string) => void;
+  onRevoked?: () => void;
+}) {
+  const [ask, setAsk] = useState<RowAsk | null>(null);
+  const back = useRef(false);
+  useEffect(() => {
+    if (ask || !back.current) return;
+    back.current = false;
+    if (mode === 'idle') (button.current ?? row.current)?.focus();
+  }, [ask, mode, button, row]);
+  const close = () => {
+    back.current = true;
+    setAsk(null);
+  };
+  const open = (value: string) => {
+    const picked = macs.find((m) => `mac:${m.id}` === value);
+    if (picked) setAsk({ kind: 'mac', name: picked.name, mac: picked.id });
+    else if (value === 'revoke' || value === 'signOut') setAsk({ kind: value, name: person.name });
+    else return false;
+    return true;
+  };
+  const answer = (a: RowAsk): (() => Promise<unknown>) => {
+    if (a.kind === 'mac') return () => (macsOf ? macsOf.remove(a.mac ?? '') : Promise.resolve());
+    if (a.kind === 'revoke') return () => sayOnce(store.revoke(person.id), store.clearError, signedOut);
+    return () => sayOnce(store.signOut(person.id), store.clearError, signedOut);
+  };
+  const done = (a: RowAsk) => (value: unknown) => {
+    close();
+    if (a.kind === 'revoke') (onRevoked ?? idle)();
+    else if (a.kind === 'signOut') showLink(value as string);
+  };
+  const scope = row.current?.closest('.studio-people') ? undefined : 'rv-menu';
+  const dialog = ask ? (
+    <AskDialog ask={ask} scope={scope} run={answer(ask)} onDone={done(ask)} onClose={close} />
+  ) : null;
+  return { open, dialog };
 }
 
 /**

@@ -255,6 +255,8 @@ body.has-page { overflow: hidden; }
 @media (prefers-contrast: more) { .studio-people .input:focus-visible { box-shadow: var(--focus-ring), var(--shadow-xs); } }
 /* Every button shows the ring to the keyboard, the primary too, whose own shadow would otherwise win. */
 .studio-people .btn:focus-visible { box-shadow: var(--focus-ring), var(--shadow-xs); }
+/* Dark sets --shadow-xs to none, which would void the list above and the ring with it. */
+.dark-mode .studio-people .btn:focus-visible { box-shadow: var(--focus-ring); }
 /* 16px on a touch screen or a phone, as kit/base.css sets every input, so iOS does not zoom into a field. */
 @media (pointer: coarse), (max-width: 767px) { .studio-people .input { font-size: 16px; } }
 .studio-people .btn.rv-act { height: 32px; padding: 0 10px; color: var(--text-tertiary); font-weight: 500; }
