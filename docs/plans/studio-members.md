@@ -141,7 +141,7 @@ Five slices. Each leaves `pnpm check`, `pnpm test` and `pnpm quality` green and 
 | 4 | GitHub: repo on the project, home detection, **Work on this** as a prompt and its steps (find, pull or clone, access check, invite accept), **New project** both ways, pending changes, the hook's ask and `design-hub github run`, GitHub access queued by **Remove from studio**. | Tests with a fake GitHub for each home in section 3. A pending change with a bad name is refused at both ends. The walkthrough with Max on Miles's real studio, from prompts pasted by hand. |
 | 5 | The studio page (Work on this, New project, Shared by, Macs, Remove from studio, GitHub pending) and the connect page's final look, designed with Miles in his own session: the orchestrator stops after slice 4 and starts again when he says the design is on main; the setup app's **Join my studio**; the guide; `miles-design-hub` and `miles-deploy`; the version; `release-check`; publish. | One reviewer on the UI with `emil-ui-review`; the walkthrough in section 1. |
 
-Part 1 of 3 shipped (slice 2): the model and the owner. Parts 2 (Mac approval) and 3 (Macs on the person's row) are next.
+Part 2 of 3 shipped (slice 2): the model and the owner, then Mac approval (`join`, `/api/mac`, the connect page). Part 3 (Macs on the person's row) is next.
 
 Shipped: slice 1. Findings in `studio-members-findings.md`; section 5 there is what the build uses. Decided beyond this plan:
 - A permit is a Blob client token, one per file, made on the site at no cost. Not a presigned URL: it refused `text/javascript`.
