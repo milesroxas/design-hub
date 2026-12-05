@@ -135,7 +135,6 @@ body { background: var(--bg-primary); }
 /* How people sign in, over the list: one line, and while email is off the quiet action that copies the prompt,
    its text on the line's left edge. While the last sign-in email failed, a second line in the tone that asks for attention. */
 .studio-people .rv-mail { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-.studio-people .rv-mail .rv-mail-copy { margin-inline-start: -11px; }
 .studio-people .rv-mail-failing { color: var(--utility-warning-700); }
 @media (max-width: 600px) {
   .studio-people .rv-invite, .studio-people .rv-options-fields { grid-template-columns: minmax(0, 1fr); }

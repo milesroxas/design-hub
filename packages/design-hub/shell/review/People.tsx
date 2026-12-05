@@ -22,7 +22,6 @@ import {
   useState,
 } from 'react';
 import { type Access, LIMITS, LINK_DAYS, type PersonKind } from '../../core/review/model';
-import { AgentPrompt } from '../AgentPrompt';
 import { Action } from './Card';
 import { act, type Mailed, type MailState, type Me, type ReviewStore } from './client';
 import {
@@ -1076,25 +1075,11 @@ function PeopleList({
   ));
 }
 
-/** What Studio pastes to Claude to turn email sign-in on (the miles-deploy skill runs `design-hub studio email`). */
-const MAIL_PROMPT =
-  'Turn on email sign-in for my Design Hub studio, so people with an email can sign in with a code. Use the miles-deploy skill. Ask me first for the sender’s name and address, a file holding a full-access Resend API key, and an address for the test mail.';
-
-/** Email off, for Studio: that people sign in by link only, and a prompt to copy for Claude that sets email up. */
+/** Email off, for Studio: that people sign in by link only. The studio's people page turns it on, from its header. */
 function MailOff() {
   return (
     <div className="rv-mail">
       <p className="rv-muted">Email sign-in is off, so people sign in by link only.</p>
-      <AgentPrompt
-        prompt={MAIL_PROMPT}
-        label="Copy a prompt to turn it on"
-        kind="tertiary"
-        size={null}
-        icon="copy-01"
-        iconSize={16}
-        buttonClassName="rv-act rv-mail-copy"
-        fieldClassName="rv-mail-prompt"
-      />
     </div>
   );
 }

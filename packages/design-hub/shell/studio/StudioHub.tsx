@@ -5,7 +5,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react
 import { HANDOFF_START } from '../../core/prototype';
 import { AgentPrompt } from '../AgentPrompt';
 import { CenterPeek, HomeLink, useHome } from '../Peek';
-import { createReviewStore, type Me, useReviewState } from '../review/client';
+import { createReviewStore, type MailState, type Me, useReviewState } from '../review/client';
 import { People } from '../review/People';
 import { Sidebar } from '../Sidebar';
 import '../index.css';
@@ -68,6 +68,9 @@ export function StudioHub() {
   );
   const shown = clients.map((c) => shownOf(c, q)).filter((c) => c !== null);
   const home = useHome(route.home, clients, HOME_AT);
+  // The studio's people, held here so the page's head knows how sign-in mail stands.
+  const people = useMemo(() => createReviewStore(''), []);
+  const { mail } = useReviewState(people);
   // Search finds clients and projects: typing on Studio people goes to Clients, where the matches are.
   const onType = () => {
     if (view !== 'clients') location.hash = VIEWS.clients.href;
@@ -97,8 +100,8 @@ export function StudioHub() {
   return (
     <>
       <div inert={home.open || undefined}>
-        <HubPage sidebar={sidebar} title={VIEWS[view].title} action={headAction(view, loaded)}>
-          <Body loaded={loaded} view={view} query={query} shown={shown} home={home} />
+        <HubPage sidebar={sidebar} title={VIEWS[view].title} action={headAction(view, loaded, mail)}>
+          <Body loaded={loaded} view={view} query={query} shown={shown} home={home} people={people} />
         </HubPage>
       </div>
       <CenterPeek
@@ -127,17 +130,19 @@ function Body({
   query,
   shown,
   home,
+  people,
 }: {
   loaded: Loaded;
   view: View;
   query: string;
   shown: Client[];
   home: Home;
+  people: PeopleStore;
 }) {
   const [folds, setFolds] = useStoredState<Record<string, boolean>>('studio-folds', {});
   if (loaded.status === 'loading') return <Loading />;
   if (loaded.status === 'error') return <Failed signedOut={loaded.signedOut} />;
-  if (view === 'people') return <StudioPeople me={loaded.me} />;
+  if (view === 'people') return <StudioPeople store={people} me={loaded.me} />;
   if (!loaded.clients.length)
     return (
       <section className="hub-empty">
@@ -237,8 +242,7 @@ function PeopleBody({
  * their own, so the People controls show at once, loaded on arrival, with no
  * button to open them.
  */
-function StudioPeople({ me }: { me: Me | null }) {
-  const store = useMemo(() => createReviewStore(''), []);
+function StudioPeople({ store, me }: { store: PeopleStore; me: Me | null }) {
   const { busy, failed, load } = usePeopleLoad(store);
   useEffect(() => {
     void load();
@@ -400,11 +404,28 @@ const newClientPrompt = (host: string) =>
   ].join('\n\n');
 
 /** The Clients page's action. Held while the list loads, so the list does not move when it lands; with no client yet, the empty list holds it instead. */
-const headAction = (view: View, loaded: Loaded) =>
-  view === 'clients' &&
-  (loaded.status === 'loading' || (loaded.status === 'ready' && loaded.clients.length)) ? (
+const headAction = (view: View, loaded: Loaded, mail: MailState | null) => {
+  if (view === 'people') return mail === 'off' ? <MailPrompt /> : undefined;
+  return loaded.status === 'loading' || (loaded.status === 'ready' && loaded.clients.length) ? (
     <NewClientPrompt />
   ) : undefined;
+};
+
+/** What Studio pastes to Claude to turn email sign-in on (the miles-deploy skill runs `design-hub studio email`). */
+const MAIL_PROMPT =
+  'Turn on email sign-in for my Design Hub studio, so people with an email can sign in with a code. Use the miles-deploy skill. Ask me first for the sender’s name and address, a file holding a full-access Resend API key, and an address for the test mail.';
+
+/** Studio people's action while email sign-in is off: the prompt that turns it on, as New client hands over its own. */
+function MailPrompt() {
+  return (
+    <AgentPrompt
+      prompt={MAIL_PROMPT}
+      kind="primary"
+      label="Turn on email sign-in"
+      hint="Copies a prompt to paste into a new Claude session"
+    />
+  );
+}
 
 function NewClientPrompt() {
   return (
