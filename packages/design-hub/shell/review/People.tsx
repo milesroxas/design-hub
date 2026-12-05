@@ -164,6 +164,7 @@ function KindField({ kind, onKind }: { kind: PersonKind; onKind: (k: PersonKind)
         Kind
       </span>
       <Select
+        sheet
         labelId={kindLabel}
         menuClassName={menu}
         value={kind}
@@ -518,6 +519,7 @@ function AddOptions({
               Access
             </span>
             <Select
+              sheet
               labelId={accessLabel}
               menuClassName={menu}
               value={access}
@@ -696,6 +698,7 @@ function AccessPicker({ person, store, onDone }: { person: Me; store: PeopleStor
       </p>
       <div ref={row} className="rv-row">
         <Select
+          sheet
           labelId={label}
           menuClassName={menu}
           value={null}
@@ -796,6 +799,7 @@ function RowMenu({
     { label: labelOf(a, person), value: a, danger: a === 'revoke' },
   ]);
   const { triggerProps, menu } = useMenu({
+    sheet: true,
     items,
     align: 'end',
     within: '.rv-card, .studio-people',

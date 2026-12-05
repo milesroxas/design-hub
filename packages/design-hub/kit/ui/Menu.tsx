@@ -44,10 +44,18 @@ export type MenuConfig = {
   within?: string;
   /** Added to the popup, which portals to <body>: the way a layer with its own material and stacking dresses its menus. */
   className?: string;
+  /**
+   * On a phone-width screen, opens as a sheet from the bottom over a scrim, with rows a thumb can hit,
+   * in place of a popover beside its trigger. For the hub's own chrome; a prototype's menus leave it off.
+   */
+  sheet?: boolean;
   onSelect?: (value: string | undefined, item: MenuItem) => void;
 };
 
 type Phase = 'closed' | 'open' | 'closing';
+
+/** Where a `sheet` menu opens as a sheet: too narrow for a popover beside its trigger to read well. */
+const SHEET_QUERY = '(max-width: 767px)';
 
 let closeOpen: (() => void) | null = null;
 
@@ -86,7 +94,8 @@ export function useMenu(config: MenuConfig) {
     const onPointer = (e: PointerEvent) => {
       const t = e.target as Node;
       if (popupRef.current?.contains(t) || triggerRef.current?.contains(t)) return;
-      close();
+      // A tap on a sheet's scrim is its way out: focus goes back to the trigger, as Escape sends it.
+      close((t as Element).classList?.contains('menu-scrim'));
     };
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== 'Escape') return;
@@ -94,14 +103,19 @@ export function useMenu(config: MenuConfig) {
       close(true);
     };
     const onAway = () => close();
+    // Only a change of width moves the trigger: a phone's keyboard or URL bar changes the height alone.
+    const width = innerWidth;
+    const onResize = () => {
+      if (innerWidth !== width) close();
+    };
     document.addEventListener('pointerdown', onPointer);
     document.addEventListener('keydown', onKey);
-    addEventListener('resize', onAway);
+    addEventListener('resize', onResize);
     addEventListener('hashchange', onAway);
     return () => {
       document.removeEventListener('pointerdown', onPointer);
       document.removeEventListener('keydown', onKey);
-      removeEventListener('resize', onAway);
+      removeEventListener('resize', onResize);
       removeEventListener('hashchange', onAway);
     };
   }, [phase, close]);
@@ -153,6 +167,8 @@ function MenuPopup({
 }) {
   const { items, align = 'end', header, selected, checkable, role = 'menu', onSelect } = config;
   const [shown, setShown] = useState(false);
+  // Decided once, on open: a sheet stays a sheet until it closes, whatever the window does meanwhile.
+  const { asSheet, scrimRef } = useSheet(config.sheet, popupRef);
   const typed = useRef({ text: '', at: 0 });
 
   const enabled = () => [
@@ -164,13 +180,14 @@ function MenuPopup({
     const menu = popupRef.current;
     const trigger = triggerRef.current;
     if (!menu || !trigger) return;
-    place(
-      menu,
-      trigger,
-      typeof config.width === 'function' ? config.width(trigger) : config.width,
-      align,
-      config.within,
-    );
+    if (!asSheet)
+      place(
+        menu,
+        trigger,
+        typeof config.width === 'function' ? config.width(trigger) : config.width,
+        align,
+        config.within,
+      );
     const frame = requestAnimationFrame(() => setShown(true));
     const focus = setTimeout(() => {
       const picked = selected != null ? menu.querySelector<HTMLElement>('.menu-item.is-selected') : null;
@@ -183,8 +200,8 @@ function MenuPopup({
   }, []);
 
   useEffect(() => {
-    if (phase === 'closing') afterTransition(popupRef.current, 120).then(onExited);
-  }, [phase, onExited, popupRef]);
+    if (phase === 'closing') afterTransition(popupRef.current, asSheet ? 200 : 120).then(onExited);
+  }, [phase, onExited, popupRef, asSheet]);
 
   // Type to jump: letters typed within half a second build one query, matched from the item after focus.
   const typeahead = (e: KeyboardEvent<HTMLDivElement>, list: HTMLButtonElement[], i: number) => {
@@ -217,51 +234,82 @@ function MenuPopup({
     onSelect?.(item.value, item);
   };
 
-  const cls = [
-    'menu',
-    config.className,
-    shown && phase === 'open' ? 'is-open' : '',
-    phase === 'closing' ? 'is-closing' : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
+  const state = stateClass(shown, phase);
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: role is menu or listbox, both interactive
-    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: menu and listbox both take aria-label
-    <div
-      ref={popupRef}
-      className={cls}
-      role={role}
-      tabIndex={-1}
-      aria-label={config.label ?? header}
-      onKeyDown={onKeyDown}
-    >
-      {header ? (
-        <div className="menu-header" aria-hidden="true">
-          {header}
-        </div>
-      ) : null}
-      {items.map((item, n) => {
-        // biome-ignore lint/a11y/useSemanticElements: an <hr> brings borders the menu rule does not want
-        // biome-ignore lint/suspicious/noArrayIndexKey: separators have no identity; the list is fixed while open
-        if (item === '-') return <div key={`sep-${n}`} className="menu-sep" role="separator" />;
-        if ('heading' in item)
+    <>
+      {asSheet ? <div ref={scrimRef} className={`menu-scrim${state}`} aria-hidden="true" /> : null}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: role is menu or listbox, both interactive */}
+      {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: menu and listbox both take aria-label */}
+      <div
+        ref={popupRef}
+        className={`menu${asSheet ? ' is-sheet' : ''}${config.className ? ` ${config.className}` : ''}${state}`}
+        role={role}
+        tabIndex={-1}
+        aria-label={config.label ?? header}
+        onKeyDown={onKeyDown}
+      >
+        <MenuHead header={header} title={asSheet ? config.label : undefined} />
+        {items.map((item, n) => {
+          // biome-ignore lint/a11y/useSemanticElements: an <hr> brings borders the menu rule does not want
+          // biome-ignore lint/suspicious/noArrayIndexKey: separators have no identity; the list is fixed while open
+          if (item === '-') return <div key={`sep-${n}`} className="menu-sep" role="separator" />;
+          if ('heading' in item)
+            return (
+              <div key={`head-${item.heading}`} className="menu-header" role="presentation">
+                {item.heading}
+              </div>
+            );
           return (
-            <div key={`head-${item.heading}`} className="menu-header" role="presentation">
-              {item.heading}
-            </div>
+            <MenuRow
+              key={`${item.label}-${item.value ?? n}`}
+              item={item}
+              role={rowRole(role, checkable || item.checked !== undefined)}
+              selected={item.checked ?? (selected != null && selected === item.value)}
+              onPick={pick}
+            />
           );
-        return (
-          <MenuRow
-            key={`${item.label}-${item.value ?? n}`}
-            item={item}
-            role={rowRole(role, checkable || item.checked !== undefined)}
-            selected={item.checked ?? (selected != null && selected === item.value)}
-            onPick={pick}
-          />
-        );
-      })}
+        })}
+      </div>
+    </>
+  );
+}
+
+/** ' is-open' once shown and open, ' is-closing' on the way out: appended to the popup's and the scrim's class. */
+const stateClass = (shown: boolean, phase: Phase) =>
+  shown && phase === 'open' ? ' is-open' : phase === 'closing' ? ' is-closing' : '';
+
+/**
+ * Whether a `sheet` menu opens as a sheet, decided once on open so it stays one until it closes, and the
+ * scrim under it: one step under the menu, whatever layer dresses it (the review panel's is near the top).
+ * While a sheet is open the page under it does not scroll.
+ */
+function useSheet(sheet: boolean | undefined, popupRef: RefObject<HTMLDivElement | null>) {
+  const [asSheet] = useState(() => Boolean(sheet) && matchMedia(SHEET_QUERY).matches);
+  const scrimRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const menu = popupRef.current;
+    if (!asSheet || !scrimRef.current || !menu) return;
+    scrimRef.current.style.zIndex = String((Number(getComputedStyle(menu).zIndex) || 50) - 1);
+    // The page under a sheet holds still: its own class, so a dialog closing meanwhile never lifts it.
+    document.body.classList.add('has-sheet');
+    return () => document.body.classList.remove('has-sheet');
+  }, [asSheet, popupRef]);
+  return { asSheet, scrimRef };
+}
+
+/** The menu's own header, or on a sheet its label as a title, since the trigger that named it is out of view. */
+function MenuHead({ header, title }: { header?: string; title?: string }) {
+  if (header)
+    return (
+      <div className="menu-header" aria-hidden="true">
+        {header}
+      </div>
+    );
+  if (!title) return null;
+  return (
+    <div className="menu-title" aria-hidden="true">
+      {title}
     </div>
   );
 }
@@ -376,6 +424,7 @@ export function Select({
   placeholder = 'Select',
   labelId,
   'aria-label': ariaLabel,
+  sheet,
 }: {
   value: string | null;
   options: SelectOption[];
@@ -386,6 +435,8 @@ export function Select({
   placeholder?: string;
   labelId?: string;
   'aria-label'?: string;
+  /** Opens as a sheet on a phone-width screen: see `MenuConfig.sheet`. */
+  sheet?: boolean;
 }) {
   const valueId = useId();
   // Set on the first pick, so the value settles in when it changes and not when the control mounts.
@@ -398,6 +449,7 @@ export function Select({
     selected: value ?? undefined,
     label: ariaLabel,
     className: menuClassName,
+    sheet,
     width: (trigger) => Math.max(trigger.offsetWidth, width || 0),
     onSelect: (v) => {
       if (v == null || v === value) return;

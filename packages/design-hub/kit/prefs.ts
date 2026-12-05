@@ -66,14 +66,20 @@ function subscribe(fn: () => void) {
 function applyTheme() {
   const shown = pinned ?? appearance;
   const dark = shown === 'dark' || (shown === 'system' && darkQuery.matches);
-  // The browser chrome and native controls follow the app's theme, not the OS: the class decides.
+  // The browser chrome and native controls follow the app's theme, not the OS: the class decides. The
+  // status bar takes the page's own dark background, so the top of a phone reads as one surface.
   root.style.colorScheme = dark ? 'dark' : 'light';
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0c0e12' : '#ffffff');
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute('content', dark ? darkChrome() : '#ffffff');
   if (dark === root.classList.contains('dark-mode')) return;
   root.classList.add('no-tx');
   root.classList.toggle('dark-mode', dark);
   requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('no-tx')));
 }
+
+/** The dark page background: the hub's own (.sys, --bg-primary), or a project's tokens on a prototype. */
+const darkChrome = () => (root.classList.contains('sys') ? '#0a0a0a' : '#0c0e12');
 
 function applyMotion() {
   if (motionQuery.matches || urlReduce || forceReduce) root.dataset.motion = 'reduce';

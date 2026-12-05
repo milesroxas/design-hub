@@ -269,6 +269,7 @@ function ThreadMenu({
 }) {
   const items = menuItems(root, states, canTriage, canDelete, !!onShow);
   const menu = useMenu({
+    sheet: true,
     className: 'rv-menu',
     label: 'Thread options',
     width: 220,

@@ -674,6 +674,7 @@ function facetsOf(milestones: Milestone[], studio: boolean): Facet[] {
 
 function useFilterMenu(facets: Facet[], filters: Filters, onFilters: (f: Filters) => void) {
   return useMenu({
+    sheet: true,
     label: 'Filter',
     align: 'end',
     width: 220,
@@ -695,6 +696,7 @@ function useDisplayMenu(
   onFoldAll: (to: boolean) => void,
 ) {
   return useMenu({
+    sheet: true,
     label: 'Display',
     align: 'end',
     width: 220,

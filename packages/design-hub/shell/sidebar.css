@@ -104,11 +104,13 @@
   .index-rail-sub, .index-rail-recent { display: none; }
   .index-search-open { flex: 1 1 100%; order: 1; }
   .index-search { flex: 1 1 100%; order: 1; }
-  /* In the top bar, one quiet line after the views: "Miles Roxas · Local". */
   /* In the top bar the foot is one row again, the way back sized to its label. */
   .index-rail-foot { order: 0; flex-direction: row; align-items: center; gap: 8px; margin: 0 0 0 auto; padding: 0; border: 0; }
-  .index-rail-who { flex-direction: row; gap: 6px; }
+  /* A phone's top bar keeps to the way back, the views and Settings: the name moves into the Settings sheet
+     (and stays for a screen reader),
+     and a lone view is the page's own title, so its tab steps out. */
+  .index-rail-me .index-rail-who { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .index-rail-nav:has(> .index-rail-item:only-child) { display: none; }
   .index-rail-studio { width: auto; }
-  .index-rail-who-team::before { content: "·" / ""; margin-right: 6px; color: var(--text-quaternary); }
 }
 :root[data-motion="reduce"] :is(.index-rail-link, .index-search input, .index-search-clear, .index-search-open) { transition: none; }

@@ -193,6 +193,7 @@ export function Bar(p: Props) {
     'filter:client': () => p.onFilter('client'),
   };
   const more = useMenu({
+    sheet: true,
     className: 'rv-menu',
     label: 'Comment options',
     width: 264,

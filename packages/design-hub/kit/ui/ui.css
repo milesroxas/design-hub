@@ -2,7 +2,7 @@
    the motion layer from the same file, transform and opacity only.
    Reduced motion keys off :root[data-motion="reduce"] (prefs.ts). */
 
-body.has-overlay { overflow: hidden; }
+body.has-overlay, body.has-sheet { overflow: hidden; }
 /* iOS ignores overflow: hidden on body for touch scrolling: the overlay owns the
    touch instead, and a sheet's body scrolls on its own without chaining to the page. */
 .overlay { touch-action: none; overscroll-behavior: contain; }
@@ -186,6 +186,15 @@ body.has-overlay { overflow: hidden; }
 .menu-check { color: var(--fg-brand-primary); }
 .menu-sep { height: 1px; background: var(--border-secondary); margin: 4px 0; flex: none; }
 .menu-header { padding: 8px 10px 4px; color: var(--text-tertiary); font-size: 12px; line-height: 18px; font-weight: 500; }
+/* A `sheet` menu on a phone-width screen: pinned to the bottom over a scrim, clear of the home indicator,
+   rising on the drawer curve and leaving faster than it came. Rows are 48px for a thumb. */
+.menu.is-sheet { position: fixed; top: auto; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); min-width: 0; max-width: none; max-height: min(70dvh, 560px); overflow-y: auto; overscroll-behavior: contain; padding: 8px; border-radius: var(--radius-2xl); box-shadow: var(--shadow-xl, var(--shadow-md)); opacity: 1; transform: translateY(calc(100% + 16px)); transition: transform 180ms var(--ease-out); }
+.menu.is-sheet.is-open { transform: none; transition: transform 300ms var(--ease-drawer, cubic-bezier(0.32, 0.72, 0, 1)); }
+.menu.is-sheet .menu-item { min-height: 48px; padding: 12px; font-size: 16px; }
+.menu.is-sheet .menu-header { padding: 12px 12px 4px; font-size: 13px; }
+.menu-title { padding: 8px 12px 4px; font-size: 15px; line-height: 22px; font-weight: 600; color: var(--text-primary); }
+.menu-scrim { position: fixed; inset: 0; z-index: 49; background: rgb(0 0 0 / 0.32); opacity: 0; touch-action: none; transition: opacity 180ms var(--ease-out); }
+.menu-scrim.is-open { opacity: 1; transition-duration: 300ms; }
 
 /* ---------- overlays ---------- */
 /* Dialogs are centred, so they scale from their own centre. The exit is
@@ -244,6 +253,8 @@ body.has-overlay { overflow: hidden; }
 :root[data-motion="reduce"] .menu-item.is-pressed { transform: none; }
 :root[data-motion="reduce"] .select-value.is-picked { animation: none; }
 :root[data-motion="reduce"] :is(.menu, .menu[data-side], .menu.is-open, .dialog, .overlay.is-open .dialog) { transform: none; transition: opacity 160ms var(--ease-hover); }
+:root[data-motion="reduce"] .menu.is-sheet { opacity: 0; }
+:root[data-motion="reduce"] .menu.is-sheet.is-open { opacity: 1; }
 :root[data-motion="reduce"] :is(.sheet, .overlay.is-open .sheet) { transform: none; transition: opacity 160ms var(--ease-hover); }
 :root[data-motion="reduce"] .overlay-sheet:not(.is-open) .sheet { opacity: 0; }
 :root[data-motion="reduce"] :is(.toast, .toast.is-open, .toast.is-leaving) { transform: none; transition: opacity 200ms var(--ease-hover); }

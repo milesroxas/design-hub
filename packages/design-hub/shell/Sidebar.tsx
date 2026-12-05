@@ -6,7 +6,7 @@
 import { Icon, type IconName } from '@kit/Icon';
 import { setAppearance, useAppearance } from '@kit/prefs';
 import { Button, useMenu } from '@kit/ui';
-import { type RefObject, useEffect, useRef } from 'react';
+import { type RefObject, useEffect, useRef, useSyncExternalStore } from 'react';
 import './sidebar.css';
 
 /** A jump under a view: to a group on that view's page. Without hits while searching, it dims. */
@@ -136,7 +136,7 @@ export function Sidebar({
 
 /** The sidebar's foot: who is signed in with Settings beside it, then for Studio on a client's hub the way back to the studio. */
 function RailFoot({ who, studio }: { who?: { name: string; team: string } | null; studio?: string | null }) {
-  const settings = useSettingsMenu();
+  const settings = useSettingsMenu(who);
   return (
     <div className="index-rail-foot">
       <div className="index-rail-me">
@@ -167,10 +167,13 @@ function RailFoot({ who, studio }: { who?: { name: string; team: string } | null
   );
 }
 
-/** Settings: the theme for now, remembered per browser (kit/prefs.ts). */
-function useSettingsMenu() {
+/** Settings: the theme for now, remembered per browser (kit/prefs.ts). In the top bar the name steps out of the row, so the sheet carries it. */
+function useSettingsMenu(who?: { name: string; team: string } | null) {
   const appearance = useAppearance();
+  const topBar = useSyncExternalStore(onTopBar, isTopBar);
   return useMenu({
+    header: topBar && who ? `${who.name} · ${who.team}` : undefined,
+    sheet: true,
     label: 'Settings',
     align: 'end',
     width: 200,
@@ -181,6 +184,14 @@ function useSettingsMenu() {
       { label: 'Dark', checked: appearance === 'dark', onClick: () => setAppearance('dark') },
     ],
   });
+}
+
+/** Below 1024px the sidebar is a bar across the top (sidebar.css). */
+const TOP_BAR = matchMedia('(max-width: 1023px)');
+const isTopBar = () => TOP_BAR.matches;
+function onTopBar(fn: () => void) {
+  TOP_BAR.addEventListener('change', fn);
+  return () => TOP_BAR.removeEventListener('change', fn);
 }
 
 /** The modifier a shortcut names: Command on Apple's keyboards, Control elsewhere. */
