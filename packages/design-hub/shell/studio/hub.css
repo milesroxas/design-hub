@@ -88,7 +88,7 @@ body { background: var(--bg-primary); }
 /* At the narrowest the name keeps its room and the address gives way: the home shows it whole. */
 @media (max-width: 360px) { .ix-rows.studio-rows { grid-template-columns: minmax(0, 1fr) minmax(0, 104px); } }
 /* A client's home is as tall when its people are loading as when they have arrived, so the foot never moves. */
-.ix-modal:has(.studio-people.is-home) { height: min(640px, 100%); }
+.ix-modal:has(.studio-people.is-home) { height: min(880px, 100%); }
 .ix-overlay[data-full] .ix-modal:has(.studio-people.is-home) { height: 100%; }
 
 /* A section's people: the review panel's People controls (review/People.tsx)
@@ -179,6 +179,20 @@ body { background: var(--bg-primary); }
   .studio-people .rv-tags { grid-column: 1; grid-row: 2; justify-content: flex-start; margin-top: -4px; }
   .studio-people .rv-until { line-height: 18px; }
   .studio-people .btn.rv-row-menu, .studio-people .btn.rv-row-act { grid-column: 2; }
+}
+/* With room, the address leaves the name for a column of its own, so a list of people reads across like a table.
+   The name's column is a fixed share of the row, so every address starts on the same edge whatever ends the row
+   (a badge, the menu, Add email). The row's own markup is unchanged: its name and address box steps aside
+   (display: contents) and the grid places both. */
+.studio-people { container: people / inline-size; }
+@container people (min-width: 640px) {
+  .studio-people .rv-people li { grid-template-columns: minmax(0, 30%) minmax(0, 1fr) auto minmax(26px, auto); column-gap: 16px; }
+  .studio-people .rv-who { display: contents; }
+  .studio-people .rv-name { grid-column: 1; grid-row: 1; }
+  .studio-people .rv-email { grid-column: 2; grid-row: 1; color: var(--text-secondary); }
+  .studio-people .rv-people [data-revoked] :is(.rv-name, .rv-email) { opacity: 0.55; }
+  .studio-people .rv-tags { grid-column: 3; }
+  .studio-people .btn.rv-row-menu, .studio-people .btn.rv-row-act { grid-column: 4; }
 }
 .studio-people .rv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 4px; }
 /* A line that starts with a ghost button steps back by its padding and border (10px + 1px), so its text lines up. */

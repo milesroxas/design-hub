@@ -118,10 +118,11 @@
 .ix-empty .agent-prompt, .ix-read .agent-prompt { margin-top: 8px; }
 
 /* The peek: one bar, a reading column and a quiet column of facts, and a foot that never scrolls away.
+   It grows with the window (72% of its width, up to 1280px), so a big screen gets a big peek.
    The bar says where you are and holds every control but the one primary action, which sits alone in the foot. */
-.ix-overlay { position: fixed; z-index: 5; inset: 0; display: grid; place-items: start center; padding: 64px 24px 24px; background: oklch(0.2 0.02 265 / 0.32); opacity: 0; visibility: hidden; transition: opacity var(--dur-dialog-out) var(--ease-in), visibility 0s linear var(--dur-dialog-out); }
+.ix-overlay { position: fixed; z-index: 5; inset: 0; display: grid; place-items: start center; padding: clamp(24px, 8vh, 80px) clamp(16px, 4vw, 64px) clamp(16px, 4vh, 40px); background: oklch(0.2 0.02 265 / 0.32); opacity: 0; visibility: hidden; transition: opacity var(--dur-dialog-out) var(--ease-in), visibility 0s linear var(--dur-dialog-out); }
 .ix-overlay[data-open] { opacity: 1; visibility: visible; transition: opacity var(--dur-dialog) var(--ease-out), visibility 0s; }
-.ix-modal { container-type: inline-size; display: flex; flex-direction: column; width: min(760px, 100%); max-height: min(640px, 100%); overflow: hidden; border-radius: var(--radius-xl); background: var(--bg-primary); box-shadow: 0 0 0 1px oklch(0 0 0 / 0.08), var(--shadow-xl); transform: scale(0.97); transition: transform var(--dur-dialog-out) var(--ease-in); }
+.ix-modal { container-type: inline-size; display: flex; flex-direction: column; width: min(clamp(760px, 72vw, 1280px), 100%); max-height: min(1040px, 100%); overflow: hidden; border-radius: var(--radius-xl); background: var(--bg-primary); box-shadow: 0 0 0 1px oklch(0 0 0 / 0.08), var(--shadow-xl); transform: scale(0.97); transition: transform var(--dur-dialog-out) var(--ease-in); }
 .ix-overlay[data-open] .ix-modal { transform: none; transition: transform var(--dur-dialog) var(--ease-out); }
 .ix-overlay[data-instant], .ix-overlay[data-instant] .ix-modal { transition: none; }
 .ix-modal:focus-visible { outline: none; }
