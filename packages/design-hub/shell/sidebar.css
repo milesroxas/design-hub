@@ -85,6 +85,10 @@
 .index-rail-foot { margin-top: auto; display: flex; flex-direction: column; gap: 12px; padding-top: 16px; border-top: 1px solid var(--border-secondary); }
 .index-rail-who { display: flex; flex-direction: column; gap: 2px; padding-inline: 8px; font-size: 13px; line-height: 18px; }
 .index-rail-studio { width: 100%; }
+/* Who is signed in, with Settings (the theme) at the row's end. */
+.index-rail-me { display: flex; align-items: center; gap: 8px; }
+.index-rail-me .index-rail-who { flex: 1; min-width: 0; }
+.index-rail-settings { flex: none; margin-left: auto; }
 .index-rail-who-name { font-weight: 500; color: var(--text-secondary); overflow-wrap: anywhere; }
 .index-rail-who-team { color: var(--text-tertiary); overflow-wrap: anywhere; }
 @media (max-width: 1023px) {

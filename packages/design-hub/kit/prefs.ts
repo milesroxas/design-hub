@@ -18,6 +18,7 @@ const params = new URLSearchParams(location.search);
 const urlReduce = params.get('motion') === 'reduce';
 const listeners = new Set<() => void>();
 
+const THEME_KEY = 'proto:theme';
 const COMMENTS_KEY = 'proto:comments';
 const CLIENT_VIEW_KEY = 'proto:client-view';
 
@@ -29,12 +30,13 @@ let forceReduce = false;
 let speed = 1;
 let lapse: LapseHandle | null = null;
 
-// Every page opens in the system theme, so a reviewer sees what their OS asks for. ?theme= overrides it,
-// and a choice in View or a product setting lasts until the page reloads.
+// A page opens in the system theme, so a reviewer sees what their OS asks for, until the person picks
+// one (the sidebar's foot, or View): that choice is remembered per browser. ?theme= overrides both.
 function readAppearance(): Appearance {
   const fromUrl = params.get('theme');
   if (fromUrl === 'light' || fromUrl === 'dark' || fromUrl === 'system') return fromUrl;
-  return 'system';
+  const kept = readStored(THEME_KEY);
+  return kept === 'light' || kept === 'dark' ? kept : 'system';
 }
 
 // Storage throws in a private window or with site data blocked: the page then runs on its defaults.
@@ -99,6 +101,7 @@ export const urlAppearance = (): 'light' | 'dark' | null => {
 export function setAppearance(next: Appearance) {
   if (next === appearance) return;
   appearance = next;
+  store(THEME_KEY, next);
   applyTheme();
   emit();
 }

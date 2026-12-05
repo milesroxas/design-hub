@@ -1,9 +1,11 @@
 // The sidebar every hub page docks to its left edge: the prototype index
 // (Index.tsx), a walkthrough (Guide.tsx), the studio hub and a client's hub (studio/). Under it, the way
 // back; then Search; then the page's views, each with its jumps nested under
-// it; at its foot, who is signed in. The page says what is searched, what each view holds and where a jump
+// it; at its foot, who is signed in and Settings. The page says what is searched, what each view holds and where a jump
 // lands; the sidebar only draws them. Its look is sidebar.css.
 import { Icon, type IconName } from '@kit/Icon';
+import { setAppearance, useAppearance } from '@kit/prefs';
+import { Button, useMenu } from '@kit/ui';
 import { type RefObject, useEffect, useRef } from 'react';
 import './sidebar.css';
 
@@ -132,18 +134,30 @@ export function Sidebar({
   );
 }
 
-/** The sidebar's foot: who is signed in, and for Studio on a client's hub the way back to the studio. Nothing until either is known. */
+/** The sidebar's foot: who is signed in with Settings beside it, then for Studio on a client's hub the way back to the studio. */
 function RailFoot({ who, studio }: { who?: { name: string; team: string } | null; studio?: string | null }) {
-  if (!who && !studio) return null;
+  const settings = useSettingsMenu();
   return (
     <div className="index-rail-foot">
-      {who ? (
-        <p className="index-rail-who">
-          <span className="sr-only">Signed in as </span>
-          <span className="index-rail-who-name">{who.name}</span>
-          <span className="index-rail-who-team">{who.team}</span>
-        </p>
-      ) : null}
+      <div className="index-rail-me">
+        {who ? (
+          <p className="index-rail-who">
+            <span className="sr-only">Signed in as </span>
+            <span className="index-rail-who-name">{who.name}</span>
+            <span className="index-rail-who-team">{who.team}</span>
+          </p>
+        ) : null}
+        <Button
+          kind="tertiary"
+          size="sm"
+          icon="settings-02"
+          iconSize={16}
+          aria-label="Settings"
+          className="index-rail-settings"
+          {...settings.triggerProps}
+        />
+        {settings.menu}
+      </div>
       {studio ? (
         <a className="btn btn-secondary btn-sm index-rail-studio" href={studio}>
           <span className="btn-label">Back to studio</span>
@@ -151,6 +165,22 @@ function RailFoot({ who, studio }: { who?: { name: string; team: string } | null
       ) : null}
     </div>
   );
+}
+
+/** Settings: the theme for now, remembered per browser (kit/prefs.ts). */
+function useSettingsMenu() {
+  const appearance = useAppearance();
+  return useMenu({
+    label: 'Settings',
+    align: 'end',
+    width: 200,
+    items: [
+      { heading: 'Theme' },
+      { label: 'System', checked: appearance === 'system', onClick: () => setAppearance('system') },
+      { label: 'Light', checked: appearance === 'light', onClick: () => setAppearance('light') },
+      { label: 'Dark', checked: appearance === 'dark', onClick: () => setAppearance('dark') },
+    ],
+  });
 }
 
 /** The modifier a shortcut names: Command on Apple's keyboards, Control elsewhere. */
