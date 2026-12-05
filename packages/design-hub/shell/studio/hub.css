@@ -14,6 +14,8 @@
   --dur-hover: 120ms;
   --dur-menu: 180ms;
   --dur-menu-out: 120ms;
+  --dur-dialog: 220ms;
+  --dur-dialog-out: 150ms;
 }
 
 body { background: var(--bg-primary); }
