@@ -121,6 +121,18 @@ body { background: var(--bg-primary); }
 :root[data-motion="reduce"] .studio-people .rv-add { transition: opacity 180ms var(--ease-out); }
 /* Inside the box the new link drops its own fill: the box is the surface. */
 .studio-people .rv-add > .rv-share { max-width: none; padding: 0; border-radius: 0; background: none; }
+/* On a phone, adding someone is a page of its own (AddPage in People.tsx): the whole screen, as tall as what the
+   keyboard leaves (--vv-height, viewport.ts), under the menus it opens. It rises on the drawer curve; under reduced
+   motion it fades. The box inside drops its own panel, since the page is the panel. */
+.studio-people.rv-add-page { position: fixed; z-index: 40; inset: var(--vv-top, 0px) 0 auto; height: var(--vv-height, 100dvh); gap: 0; margin: 0; padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px); border: 0; border-radius: 0; background: var(--bg-primary); overflow-y: auto; overscroll-behavior: contain; transition: transform 300ms var(--ease-drawer, cubic-bezier(0.32, 0.72, 0, 1)); }
+@starting-style { .studio-people.rv-add-page { transform: translateY(100%); } }
+:root[data-motion="reduce"] .studio-people.rv-add-page { transition: opacity 180ms var(--ease-out); }
+@starting-style { :root[data-motion="reduce"] .studio-people.rv-add-page { transform: none; opacity: 0; } }
+.rv-add-page-bar { position: sticky; top: 0; z-index: 1; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 0 4px 0 16px; border-bottom: 1px solid var(--border-secondary); background: var(--bg-primary); }
+.rv-add-page-title { margin: 0; font-size: 16px; line-height: 24px; font-weight: 600; }
+.rv-add-page-bar .btn.btn-icon { width: 44px; height: 44px; }
+.studio-people.rv-add-page .rv-add { max-width: none; margin: 0; padding: 16px; border: 0; border-radius: 0; background: none; transition: none; }
+body.has-page { overflow: hidden; }
 .studio-people .rv-add > .rv-invite:focus { outline: none; }
 .studio-people .rv-options { display: flex; flex-direction: column; gap: 8px; }
 .studio-people .rv-options > .rv-disclose { align-self: flex-start; margin-inline-start: -11px; gap: 2px; padding-inline-end: 6px; }

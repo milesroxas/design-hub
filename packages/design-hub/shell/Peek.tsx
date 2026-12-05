@@ -4,6 +4,7 @@
 // The home is the hash, so it has a link and Back closes it.
 import { Button } from '@kit/ui';
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { useVisibleArea } from './viewport';
 
 /**
  * The home the hash names, among the list's. It keeps its last subject while
@@ -126,6 +127,23 @@ function useDialogKeys(
   return { dialog, onKeyDown };
 }
 
+/** Where the home sits in the list's order, and a step to the one before or after it, when there is one. */
+function stepper(order: string[], id: string | undefined, onStep: (id: string) => void) {
+  const at = id ? order.indexOf(id) : -1;
+  const step = (d: number) => {
+    const next = order[at + d];
+    if (at >= 0 && next) onStep(next);
+  };
+  return { at, step };
+}
+
+/** On a phone the home is a page of its own, as tall as what the keyboard leaves: the overlay to size. */
+function useVisibleOverlay(open: boolean) {
+  const overlay = useRef<HTMLDivElement>(null);
+  useVisibleArea(overlay, open);
+  return overlay;
+}
+
 /** A list's row for a home: it opens the home over the list, and a modified click keeps the link's own meaning. */
 export function HomeLink({
   id,
@@ -191,20 +209,18 @@ export function CenterPeek({
   children: ReactNode;
 }) {
   const backdrop = useBackdropClose(onClose);
-  const at = id ? order.indexOf(id) : -1;
-  const step = (d: number) => {
-    const next = order[at + d];
-    if (at >= 0 && next) onStep(next);
-  };
+  const { at, step } = stepper(order, id, onStep);
   const { dialog, onKeyDown } = useDialogKeys(open, id, {
     close: onClose,
     primary: onPrimary,
     next: () => step(1),
     previous: () => step(-1),
   });
+  const overlay = useVisibleOverlay(open);
 
   return (
     <div
+      ref={overlay}
       className="ix-overlay"
       data-open={open || undefined}
       data-instant={instant || undefined}

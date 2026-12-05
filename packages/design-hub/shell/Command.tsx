@@ -2,7 +2,9 @@
 // action. Opened many times a day, so it opens and closes with no motion.
 // Enter opens a prototype and shows a milestone's home.
 import { Icon, type IconName } from '@kit/Icon';
+import { Button } from '@kit/ui';
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { usePhone, useVisibleArea } from './viewport';
 
 export type CommandItem = {
   id: string;
@@ -41,6 +43,10 @@ export function CommandMenu({ items, onClose }: { items: CommandItem[]; onClose:
   const list = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => field.current?.focus(), []);
+  // On a phone the menu takes the screen, as tall as what the keyboard leaves.
+  const overlay = useRef<HTMLDivElement>(null);
+  useVisibleArea(overlay, true);
+  const phone = usePhone();
   const shown = resultsOf(items, query.trim().toLowerCase());
   const at = Math.min(active, Math.max(0, shown.length - 1));
 
@@ -73,6 +79,7 @@ export function CommandMenu({ items, onClose }: { items: CommandItem[]; onClose:
 
   return (
     <div
+      ref={overlay}
       className="ix-cmd-overlay sys"
       onPointerDown={(e) => {
         if (e.target === e.currentTarget) close();
@@ -88,7 +95,7 @@ export function CommandMenu({ items, onClose }: { items: CommandItem[]; onClose:
             aria-controls="ix-cmd-list"
             aria-activedescendant={shown[at] ? `ix-cmd-${shown[at].id}` : undefined}
             aria-label="Search milestones, prototypes and actions"
-            placeholder="Search milestones, prototypes and actions"
+            placeholder={phone ? 'Search' : 'Search milestones, prototypes and actions'}
             autoComplete="off"
             spellCheck={false}
             value={query}
@@ -100,6 +107,8 @@ export function CommandMenu({ items, onClose }: { items: CommandItem[]; onClose:
           <span className="ix-kbd" aria-hidden="true">
             esc
           </span>
+          {/* On a phone the menu covers the page, so its way out is a word where the esc key's hint was. */}
+          <Button kind="tertiary" size={null} label="Cancel" className="ix-cmd-cancel" onClick={close} />
         </div>
         <div ref={list} id="ix-cmd-list" className="ix-cmd-list" role="listbox" aria-label="Results">
           {shown.length === 0 ? <p className="ix-cmd-none">Nothing matches “{query}”.</p> : null}
