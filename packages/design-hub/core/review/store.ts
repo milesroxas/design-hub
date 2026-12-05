@@ -45,7 +45,9 @@ const PREFIX = 'hub4:';
  * The studio's own records: Studio people (profile, revocation, epoch and
  * links, as a client's below) and `settings`, one field each: `access` is the
  * default access length, `hostProvenAt` when the studio's own host first
- * answered its proof. `proof`: while a command waits for the studio's own
+ * answered its proof, `owner` the id of the studio's owner (M13: a role is
+ * read from it, never stored on a person), `studioOpenAt` when Studio
+ * people's end dates were cleared, once (M12). `proof`: while a command waits for the studio's own
  * host, one field, hex(sha256(ask)) to the answer the gate gives there.
  * `mark`, one field, `id`: the id of the one studio
  * this database serves (its studio.json `id`), set once by `studio create`

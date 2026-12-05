@@ -104,7 +104,43 @@ export type Person = {
   revokedAt: string | null;
   /** Bumped on revoke and on sign out everywhere, which ends every session signed with the old one. */
   epoch: number;
+  /**
+   * The clients a person may see: `'all'` for a Studio person, null for a
+   * Client, who sees their own client alone (M7). `'all'` is the one value
+   * there is until scoping gets a plan of its own. A profile stored before
+   * this reads as `'all'` for Studio and null for a Client (clientsOf).
+   */
+  clients: 'all' | null;
+  /** Their GitHub username (isGithub), or null. A profile stored before this reads as null. */
+  github: string | null;
 };
+
+/**
+ * A Studio person's role, read from the studio's `settings.owner` and never
+ * stored on a person (M13): the owner runs the studio's own people, a member
+ * does everything else a Studio person does (roleOf in policy.ts).
+ */
+export type Role = 'owner' | 'member';
+
+/**
+ * The id the commands that hold the store's keys act under (the CLI's
+ * actor). They act as the owner (M13): whoever holds the keys can already do
+ * anything to the store. No stored person has it (newId gives 19
+ * characters), so no session, link or handoff ever names it.
+ */
+export const KEY_HOLDER = 'cli';
+
+/** The clients a person of `kind` may see, from what their profile stores: Studio's `'all'`, absent included; a Client's always null. */
+export const clientsOf = (kind: PersonKind, stored: unknown): 'all' | null =>
+  kind === 'studio' && (stored === undefined || stored === 'all') ? 'all' : null;
+
+/**
+ * A GitHub username by GitHub's own rule: 1 to 39 letters, digits and
+ * hyphens, no hyphen first or last, and never two together.
+ */
+const isGithub = (v: unknown): v is string =>
+  typeof v === 'string' && /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i.test(v);
+const GITHUB_PROBLEM = 'github: a GitHub username, such as max-example';
 
 /**
  * Where an op runs: one client, and one of its projects for anything about
@@ -271,6 +307,9 @@ const PROFILE_RULES: [string, (v: unknown) => boolean][] = [
   ['kind', (v) => PERSON_KINDS.includes(v as PersonKind)],
   // Absent on a profile stored before email existed: it reads as null (no migration).
   ['email', (v) => v === undefined || isTextOrNull(v)],
+  // Absent on a profile stored before them: clientsOf and null (no migration).
+  ['clients', (v) => v === undefined || v === null || v === 'all'],
+  ['github', (v) => v === undefined || v === null || isGithub(v)],
   ['accessEndsAt', isTextOrNull],
   ['createdAt', isText],
 ];
@@ -354,8 +393,24 @@ export function checkEmail(input: unknown): Checked<string | null> {
   return address ? { ok: true, value: address } : { ok: false, problems: [EMAIL_PROBLEM] };
 }
 
-/** `team` absent: the service fills it, the studio's name for Studio and the client's for a Client. `email` absent is links only. */
-export type PersonInput = Pick<Person, 'name' | 'kind' | 'email'> & { team?: string; access: Access | null };
+/**
+ * `team` absent: the service fills it, the studio's name for Studio and the
+ * client's for a Client. `email` absent is links only. `github` is Studio's
+ * alone, and optional.
+ */
+export type PersonInput = Pick<Person, 'name' | 'kind' | 'email' | 'github'> & {
+  team?: string;
+  access: Access | null;
+};
+
+/** A GitHub username as given (empty is none, as an address is), Studio's alone; a problem pushed for anything else. */
+function githubOf(input: unknown, kind: unknown, problems: string[]): string | null {
+  const github = typeof input === 'string' ? input.trim() || null : (input ?? null);
+  if (github === null) return null;
+  if (!isGithub(github)) problems.push(GITHUB_PROBLEM);
+  else if (kind !== 'studio') problems.push('github: Studio people only');
+  return isGithub(github) ? github : null;
+}
 
 export function checkPersonInput(input: unknown): Checked<PersonInput> {
   const i = (input ?? {}) as Record<string, unknown>;
@@ -370,6 +425,7 @@ export function checkPersonInput(input: unknown): Checked<PersonInput> {
   // Absent, the service picks: the project default for a Client, open-ended for Studio.
   const access = i.access ?? null;
   if (access !== null && !isAccess(access)) problems.push(ACCESS_PROBLEM);
+  const github = githubOf(i.github, kind, problems);
   return problems.length
     ? { ok: false, problems }
     : {
@@ -379,6 +435,7 @@ export function checkPersonInput(input: unknown): Checked<PersonInput> {
           ...(team === undefined ? {} : { team }),
           kind: kind as PersonKind,
           email: email.ok ? email.value : null,
+          github,
           access: access as Access | null,
         },
       };

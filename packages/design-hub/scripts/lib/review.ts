@@ -6,9 +6,10 @@
 // store, the one `design-hub dev` uses, in its one scope. Credentials a
 // project's .env may still hold for a store of its own are never read. In a
 // studio folder there is no project to act in, so the review commands stop
-// before any store is opened. The CLI acts as Studio, because whoever holds
-// the store's credentials can already do anything to it.
-import type { Person, Scope } from '../../core/review/model.ts';
+// before any store is opened. The CLI acts as Studio, and as the studio's
+// owner (KEY_HOLDER), because whoever holds the store's credentials can
+// already do anything to it.
+import { KEY_HOLDER, type Person, type Scope } from '../../core/review/model.ts';
 import { createReview, type Review } from '../../core/review/service.ts';
 import { jevTriager } from '../../core/review/triage.ts';
 import { checks } from '../../server/checks.ts';
@@ -58,9 +59,9 @@ export async function cliReview(local: boolean, deps: ProjectDeps = realProjectD
     review,
     store: 'studio',
     scope,
-    actor: localStudio('cli', studio.config.name),
+    actor: localStudio(KEY_HOLDER, studio.config.name),
     studio: { studio: link.studio, client: client.slug, host: client.host, project: link.project },
   };
 }
 
-export const cliActor = () => localStudio('cli', 'CLI');
+export const cliActor = () => localStudio(KEY_HOLDER, 'CLI');

@@ -64,6 +64,8 @@ const root = {
   team: 'Studio',
   kind: 'studio',
   client: null,
+  clients: 'all',
+  github: null,
   email: null,
   accessEndsAt: null,
   createdAt: '',

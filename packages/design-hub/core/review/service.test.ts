@@ -5,9 +5,12 @@ import {
   accessEnd,
   CODE,
   type Comment,
+  KEY_HOLDER,
   LIMITS,
+  LOCAL_CLIENT,
   type Person,
   type Scope,
+  STUDIO_SITE,
   threadLabel,
 } from './model.ts';
 import { createReview, REUSE_SECONDS, type Review, ReviewError } from './service.ts';
@@ -77,6 +80,8 @@ beforeEach(async () => {
     team: 'Studio',
     kind: 'studio',
     client: null,
+    clients: 'all',
+    github: null,
     email: null,
     accessEndsAt: null,
     createdAt: '',
@@ -979,7 +984,12 @@ test('only Studio sets an audience: a Client is forbidden, a signed-out caller u
   await rejects(review.setAudience(A, null, 'secret-plan', 'client'), 'unauthorized');
   const revoked = await review.revoke(A, studio, client.id);
   await rejects(
-    review.setAudience(A, { ...revoked, kind: 'studio', client: null }, 'secret-plan', 'client'),
+    review.setAudience(
+      A,
+      { ...revoked, kind: 'studio', client: null, clients: 'all' },
+      'secret-plan',
+      'client',
+    ),
     'forbidden',
   );
   assert.equal(await review.audienceOf(A, 'secret-plan'), 'internal');
@@ -1276,6 +1286,9 @@ const STUDIO_WIDE: [string, (actor: Person | null) => Promise<unknown>][] = [
   ['studioHost', (a) => review.studioHost(a)],
   ['startStudioProof', (a) => review.startStudioProof(a)],
   ['endStudioProof', (a) => review.endStudioProof(a)],
+  ['owner', (a) => review.owner(a)],
+  ['setOwner', (a) => review.setOwner(a, studio.id)],
+  ['openStudioPeople', (a) => review.openStudioPeople(a)],
 ];
 /** The ops that name an id, whose answer to an unknown one is what out of scope must match. */
 const BY_ID = new Set([
@@ -1311,6 +1324,8 @@ const ACTORLESS = [
   'proofAnswer',
   'claimHandoff',
   'studioProofAnswer',
+  // The actor's own role: it refuses nobody, and answers null for nobody signed in.
+  'role',
 ];
 
 test('every op of the review service is in the cross-client test or named as having no actor', () => {
@@ -2952,4 +2967,236 @@ test('a refused address is said in a sentence, taken or malformed, by add and by
     PROBLEM,
   ]);
   assert.equal((await r.person(ACME, rae.id))?.email, 'rae@acme.test');
+});
+
+// M13: the owner runs the studio's own people; a member does the rest of what Studio does.
+
+/** A studio with an owner (Ed), a member (Mo), a Client of Acme (Rae) and a second Studio person (Sam), every write seen. */
+async function ownedStudio(now?: () => Date) {
+  let snapshot = '';
+  const r = createReview(
+    suiteKV(live('acme', 'bravo'), (x) => {
+      snapshot = JSON.stringify(x);
+    }),
+    now ? { now } : {},
+  );
+  const keys = { ...studio, id: KEY_HOLDER };
+  const ed = await r.addStudioPerson(keys, { name: 'Ed', team: 'Studio' });
+  const mo = await r.addStudioPerson(keys, { name: 'Mo', team: 'Studio' });
+  const sam = await r.addStudioPerson(keys, { name: 'Sam', team: 'Studio' });
+  const rae = (await r.addPerson(A, keys, { name: 'Rae', team: 'Acme' })).person;
+  assert.deepEqual(await r.setOwner(keys, ed.id), { owner: ed.id, state: 'set' });
+  return { r, keys, ed, mo, sam, rae, seen: () => snapshot };
+}
+
+const NOT_OWNER = 'Only Ed can change the studio’s own people. Ask Ed.';
+const LOCAL: Scope = { client: LOCAL_CLIENT };
+
+/** Each op on the studio's own people (M13), with the person it acts on; where `at` is, a client's scope or the studio's host. */
+const OWNER_ONLY: [string, (r: Review, actor: Person, sam: Person) => Promise<unknown>][] = [
+  ['addPerson studio, in a client', (r, a) => r.addPerson(A, a, { name: 'Oz', kind: 'studio' })],
+  ['addPerson, on the studio host', (r, a) => r.addPerson(STUDIO_SITE, a, { name: 'Oz', kind: 'studio' })],
+  ['addStudioPerson', (r, a) => r.addStudioPerson(a, { name: 'Oz', team: 'Studio' })],
+  ['newLink, in a client', (r, a, sam) => r.newLink(A, a, sam.id)],
+  ['newLink, on the studio host', (r, a, sam) => r.newLink(STUDIO_SITE, a, sam.id)],
+  ['newStudioLink', (r, a, sam) => r.newStudioLink(a, sam.id)],
+  ['signOutEverywhere', (r, a, sam) => r.signOutEverywhere(STUDIO_SITE, a, sam.id)],
+  ['revoke', (r, a, sam) => r.revoke(A, a, sam.id)],
+  ['setAccess', (r, a, sam) => r.setAccess(STUDIO_SITE, a, sam.id, '6m')],
+  ['setEmail', (r, a, sam) => r.setEmail(A, a, sam.id, 'sam@studio.test')],
+  ['setStudioAccess', (r, a) => r.setStudioAccess(a, '6m')],
+  [
+    'setDefaultAccess, the local store’s, which is the studio’s',
+    (r, a) => r.setDefaultAccess(LOCAL, a, '6m'),
+  ],
+];
+
+for (const [name, op] of OWNER_ONLY)
+  test(`M13: a member is refused ${name}, told who to ask, with nothing written; the owner and the keys pass`, async () => {
+    const { r, keys, ed, mo, sam, seen } = await ownedStudio();
+    const before = seen();
+    assert.deepEqual(await outcome(op(r, mo, sam)), { code: 'forbidden', message: NOT_OWNER, problems: [] });
+    assert.equal(seen(), before, 'nothing written');
+    assert.ok('value' in (await outcome(op(r, ed, sam))), 'the owner');
+    assert.ok('value' in (await outcome(op(r, keys, sam))), 'the keys');
+  });
+
+test('M13: a member still adds and removes client people, and does everything else Studio does', async () => {
+  const { r, mo, rae } = await ownedStudio();
+  const kim = (await r.addPerson(A, mo, { name: 'Kim' })).person;
+  await r.newLink(A, mo, kim.id);
+  await r.signOutEverywhere(A, mo, kim.id);
+  await r.setAccess(A, mo, kim.id, '6m');
+  await r.setEmail(A, mo, kim.id, 'kim@acme.test');
+  await r.setDefaultAccess(A, mo, '6m');
+  assert.equal((await r.revoke(A, mo, rae.id)).revokedAt !== null, true);
+  // Studio-wide reads and a client's setup stay every Studio person's.
+  assert.equal((await r.listClients(mo)).length, 2);
+  assert.ok((await r.listPeople(STUDIO_SITE, mo)).length >= 3);
+  await r.addProject(A, mo, { slug: 'rebrand', name: 'Rebrand' });
+  await r.setAudience(A, mo, anchor.prototype, 'client');
+  assert.equal((await r.add(A, mo, { body: 'Mo’s note', anchor })).author.id, mo.id);
+});
+
+test('M13: the role is read from the owner, never stored on a person; while no owner is set every Studio person passes as before', async () => {
+  const { r, keys, ed, mo, rae, sam } = await ownedStudio();
+  assert.equal(await r.role(ed), 'owner');
+  assert.equal(await r.role(mo), 'member');
+  assert.equal(await r.role(keys), 'owner');
+  assert.equal(await r.role(rae), null);
+  assert.equal(await r.role(null), null);
+  assert.equal('role' in ((await r.person(A, ed.id)) as object), false);
+  // The owner is set once: a second ask keeps it.
+  assert.deepEqual(await r.setOwner(keys, mo.id), { owner: ed.id, state: 'kept' });
+  assert.equal(await r.owner(mo), ed.id);
+  // A store the one-time step has not reached: every Studio person owns it, as before roles.
+  const fresh = createReview(suiteKV(live('acme')));
+  const one = await fresh.addStudioPerson(keys, { name: 'One', team: 'Studio' });
+  const two = await fresh.addStudioPerson(one, { name: 'Two', team: 'Studio' });
+  assert.equal(await fresh.role(two), 'owner');
+  await fresh.setStudioAccess(two, '6m');
+  await fresh.revoke(STUDIO_SITE, two, one.id);
+  // Only a live Studio person can be made the owner.
+  await rejects(fresh.setOwner(keys, one.id), 'not_found');
+  await rejects(fresh.setOwner(keys, sam.id), 'not_found');
+  assert.equal(await fresh.owner(two), null);
+});
+
+test('M13: with the owner gone, a member is told the studio has no owner and who sets one, and the keys still pass', async () => {
+  const { r, keys, ed, mo } = await ownedStudio();
+  const other = await r.addStudioPerson(ed, { name: 'Lu', team: 'Studio' });
+  await r.revoke(STUDIO_SITE, keys, ed.id);
+  await assert.rejects(r.newStudioLink(mo, other.id), {
+    message: 'The studio has no owner right now. Ask whoever deploys the studio to set one.',
+  });
+  assert.ok(await r.newStudioLink(keys, other.id));
+});
+
+test('M13: an owner revoked or past their end date is replaced, and the answer names who it was; a live one is kept', async () => {
+  let at = Date.parse('2030-01-01T00:00:00Z');
+  const { r, keys, ed, mo, sam } = await ownedStudio(() => new Date(at));
+  assert.deepEqual(await r.setOwner(keys, mo.id), { owner: ed.id, state: 'kept' });
+  await r.revoke(STUDIO_SITE, keys, ed.id);
+  assert.deepEqual(await r.setOwner(keys, mo.id), { owner: mo.id, state: 'changed', from: ed.id });
+  assert.equal(await r.role(mo), 'owner');
+  assert.equal(await r.role(sam), 'member');
+  // Mo's access ends: the studio has no live owner, and Sam may be made it.
+  await r.setAccess(STUDIO_SITE, keys, mo.id, '3m');
+  at += 120 * DAY;
+  await assert.rejects(r.newStudioLink(sam, sam.id), { message: /^The studio has no owner right now\./ });
+  assert.deepEqual(await r.setOwner(keys, sam.id), { owner: sam.id, state: 'changed', from: mo.id });
+});
+
+test('M13: no one whose access has ended, or who is revoked, can be made the owner', async () => {
+  let at = Date.parse('2030-01-01T00:00:00Z');
+  const fresh = createReview(suiteKV(live('acme')), { now: () => new Date(at) });
+  const keys = { ...studio, id: KEY_HOLDER };
+  const fay = await fresh.addStudioPerson(keys, { name: 'Fay', team: 'Studio', access: '3m' });
+  at += 120 * DAY;
+  await rejects(fresh.setOwner(keys, fay.id), 'not_found');
+  assert.equal(await fresh.owner(keys), null);
+});
+
+test('a profile stored before clients and github reads as every client for Studio and none for a Client, and passes as before', async () => {
+  const kv = suiteKV(live('acme', 'bravo'));
+  const r = createReview(kv);
+  const old = (id: string, kind: string, extra: object = {}) =>
+    JSON.stringify({
+      id,
+      name: id,
+      team: 'T',
+      kind,
+      email: null,
+      accessEndsAt: null,
+      createdAt: '',
+      ...extra,
+    });
+  await kv.hset(keyOf('studio', 'people'), 'olds', old('olds', 'studio'));
+  await kv.hset(keyOf({ client: 'acme' }, 'people'), 'oldc', old('oldc', 'client'));
+  // A Client's profile that says every client is still a Client of their own client.
+  await kv.hset(keyOf({ client: 'acme' }, 'people'), 'odd', old('odd', 'client', { clients: 'all' }));
+  const s = (await r.sessionPerson(STUDIO_SITE, 'olds', 0)) as Person;
+  assert.deepEqual([s.clients, s.github], ['all', null]);
+  assert.equal((await r.sessionPerson(B, 'olds', 0))?.id, 'olds');
+  const c = (await r.sessionPerson(A, 'oldc', 0)) as Person;
+  assert.deepEqual([c.clients, c.github], [null, null]);
+  const odd = (await r.sessionPerson(A, 'odd', 0)) as Person;
+  assert.equal(odd.clients, null);
+  assert.equal(await r.sessionPerson(B, 'odd', 0), null);
+  await rejects(r.listClients(odd), 'forbidden');
+  // The old Studio profile does what Studio does: every client, the studio's own people while no owner is set.
+  assert.equal((await r.listClients(s)).length, 2);
+  await r.setAudience(B, s, anchor.prototype, 'client');
+  assert.ok(await r.addStudioPerson(s, { name: 'New', team: 'T' }));
+  // A Studio profile whose clients is a value nothing writes sees no client; a bad GitHub username is no person.
+  await kv.hset(keyOf('studio', 'people'), 'none', old('none', 'studio', { clients: null }));
+  await kv.hset(keyOf('studio', 'people'), 'bad', old('bad', 'studio', { github: '-x' }));
+  assert.equal(await r.sessionPerson(A, 'none', 0), null);
+  assert.equal(await r.sessionPerson(STUDIO_SITE, 'none', 0), null);
+  assert.equal(await r.sessionPerson(STUDIO_SITE, 'bad', 0), null);
+});
+
+test('github: a Studio person’s GitHub username by GitHub’s rule, optional; a Client has none', async () => {
+  const keys = { ...studio, id: KEY_HOLDER };
+  const max = await review.addStudioPerson(keys, { name: 'Max', team: 'Studio', github: 'max-example' });
+  assert.equal(max.github, 'max-example');
+  assert.equal((await review.person(A, max.id))?.github, 'max-example');
+  assert.equal((await review.addStudioPerson(keys, { name: 'No', team: 'Studio' })).github, null);
+  assert.equal((await review.addStudioPerson(keys, { name: 'E', team: 'Studio', github: ' ' })).github, null);
+  const via = await review.addPerson(A, keys, { name: 'Via', kind: 'studio', github: 'Via1' });
+  assert.deepEqual([via.person.github, via.person.clients], ['Via1', 'all']);
+  for (const bad of ['-max', 'max-', 'ma--x', 'm_x', 'a'.repeat(40), 'max example', 7])
+    await rejects(review.addStudioPerson(keys, { name: 'Bad', team: 'Studio', github: bad }), 'invalid');
+  assert.ok(await review.addStudioPerson(keys, { name: 'Long', team: 'Studio', github: 'a'.repeat(39) }));
+  await assert.rejects(review.addPerson(A, keys, { name: 'Rae', github: 'rae' }), {
+    problems: ['github: Studio people only'],
+  });
+  assert.equal(client.github, null);
+  assert.equal(client.clients, null);
+});
+
+test('M12: a Studio person has no end date unless one is set; a Client keeps three months', async () => {
+  const keys = { ...studio, id: KEY_HOLDER };
+  assert.equal((await review.addStudioPerson(keys, { name: 'Jo', team: 'Studio' })).accessEndsAt, null);
+  assert.equal((await review.addPerson(A, keys, { name: 'Lu', kind: 'studio' })).person.accessEndsAt, null);
+  const kim = (await review.addPerson(A, keys, { name: 'Kim' })).person;
+  // Three months from the clock's 1 January 2030.
+  assert.match(String(kim.accessEndsAt), /^2030-04-01T/);
+});
+
+test('M12, once: the end date of every live Studio person is cleared, and a later run leaves one the owner set since', async () => {
+  const { r, keys, ed, mo, sam, rae } = await ownedStudio();
+  await r.setAccess(STUDIO_SITE, ed, mo.id, '3m');
+  await r.setAccess(STUDIO_SITE, ed, sam.id, '6m');
+  await r.revoke(STUDIO_SITE, ed, sam.id);
+  await r.setAccess(A, ed, rae.id, '3m');
+  await rejects(r.openStudioPeople(mo), 'forbidden');
+  assert.deepEqual(await r.openStudioPeople(keys), {
+    state: 'cleared',
+    cleared: [{ id: mo.id, name: 'Mo' }],
+  });
+  assert.equal((await r.person(A, mo.id))?.accessEndsAt, null);
+  // A revoked person and a Client keep theirs.
+  assert.notEqual((await r.person(A, sam.id))?.accessEndsAt, null);
+  assert.notEqual((await r.person(A, rae.id))?.accessEndsAt, null);
+  await r.setAccess(STUDIO_SITE, ed, mo.id, '6m');
+  assert.deepEqual(await r.openStudioPeople(keys), { state: 'kept', cleared: [] });
+  assert.notEqual((await r.person(A, mo.id))?.accessEndsAt, null);
+});
+
+test('M12, once: a Studio person whose access has already ended stays ended, and cannot sign in', async () => {
+  let at = Date.parse('2030-01-01T00:00:00Z');
+  const { r, keys, ed, mo, sam } = await ownedStudio(() => new Date(at));
+  await r.setAccess(STUDIO_SITE, ed, mo.id, '3m');
+  await r.setAccess(STUDIO_SITE, ed, sam.id, '6m');
+  at += 120 * DAY;
+  const ended = (await r.person(A, mo.id))?.accessEndsAt;
+  assert.equal(await r.sessionPerson(STUDIO_SITE, mo.id, 0), null);
+  assert.deepEqual(await r.openStudioPeople(keys), {
+    state: 'cleared',
+    cleared: [{ id: sam.id, name: 'Sam' }],
+  });
+  assert.equal((await r.person(A, mo.id))?.accessEndsAt, ended);
+  assert.equal(await r.sessionPerson(STUDIO_SITE, mo.id, 0), null);
+  assert.equal((await r.person(A, sam.id))?.accessEndsAt, null);
 });

@@ -32,6 +32,8 @@ export const localStudio = (id = 'local', team = 'Local'): Person => ({
   kind: 'studio',
   client: null,
   email: null,
+  clients: 'all',
+  github: null,
   accessEndsAt: null,
   createdAt: new Date(0).toISOString(),
   revokedAt: null,

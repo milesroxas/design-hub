@@ -70,6 +70,8 @@ test('the network address the cap counts is the one Vercel sets, x-real-ip; with
     id: 'cli',
     kind: 'studio',
     client: null,
+    clients: 'all',
+    github: null,
     accessEndsAt: null,
     revokedAt: null,
     epoch: 0,

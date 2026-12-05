@@ -5,7 +5,16 @@
 // answer is merged in place, so a write never refetches the list. The list is
 // what the server sent for this person: nothing here filters it.
 import { useSyncExternalStore } from 'react';
-import type { Access, Anchor, Audience, Comment, Person, PersonKind, Scope } from '../../core/review/model';
+import {
+  type Access,
+  type Anchor,
+  type Audience,
+  type Comment,
+  clientsOf,
+  type Person,
+  type PersonKind,
+  type Scope,
+} from '../../core/review/model';
 import { keepUnsent } from './unsent';
 import { afterFailure, signedOutState } from './view';
 
@@ -201,10 +210,12 @@ export function createReviewStore(prototype: string, client?: string) {
         const { person, client = '' } = await call<{ person: Me | null; client?: string }>('me');
         if (n !== loads) return;
         if (!person) return set({ status: 'guest', me: null });
+        // A site older than this shell sends no `clients`: Studio's reads as every client, as a stored profile does.
+        const me = { ...person, clients: clientsOf(person.kind, person.clients) };
         const params = { prototype, ...(viewAs ? { viewAs } : {}) };
         const { comments } = await call<{ comments: Comment[] }>('comments', undefined, params);
         if (n !== loads) return;
-        set({ status: 'ready', me: person, client, comments, error: null });
+        set({ status: 'ready', me, client, comments, error: null });
       } catch (error) {
         if (n !== loads) return;
         if (signedOut(error)) set(signedOutState());

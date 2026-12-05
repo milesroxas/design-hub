@@ -97,7 +97,10 @@ async function query(op: string, params: URLSearchParams, ctx: ApiContext): Prom
   switch (op) {
     case 'me':
       // The client is this request's: the page judges its controls in it, as the service does every op.
-      return actor ? { person: visible(actor), client: scope.client } : { person: null };
+      // The role is read from the studio's owner (M13): null for a Client.
+      return actor
+        ? { person: visible(actor), client: scope.client, role: await review.role(actor) }
+        : { person: null };
     case 'comments':
       // viewAs=client is Studio's Client view; the service checks the value and never widens a Client's view.
       return {
@@ -197,6 +200,7 @@ async function peopleCommand(
         kind: b.kind,
         access: b.access,
         email: b.email,
+        github: b.github,
       });
       return { ...link(issued), mailed: await invite(review, invites, issued, b.mail) };
     }
@@ -398,7 +402,7 @@ const studioOps = (review: Review, actor: Person, host: string, mailer: Mailer |
   };
   return {
     async query(op, params) {
-      if (op === 'me') return { person: visible(actor), client: STUDIO_SITE };
+      if (op === 'me') return { person: visible(actor), client: STUDIO_SITE, role: await review.role(actor) };
       if (op === 'clients') {
         const all = await review.listClients(actor);
         return { clients: all.filter((c) => c.client.archivedAt === null).map(studioListed) };

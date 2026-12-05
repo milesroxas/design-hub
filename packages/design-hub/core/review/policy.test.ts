@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Audience, Comment, Person, PersonKind, Scope } from './model.ts';
-import { type Action, audienceFor, can, inScope, viewOf, visibleTo } from './policy.ts';
+import {
+  type Audience,
+  type Comment,
+  KEY_HOLDER,
+  type Person,
+  type PersonKind,
+  type Scope,
+} from './model.ts';
+import { type Action, audienceFor, can, inScope, ownsStudio, roleOf, viewOf, visibleTo } from './policy.ts';
 
 const person = (id: string, kind: PersonKind, revokedAt: string | null = null): Person => ({
   id,
@@ -9,6 +16,8 @@ const person = (id: string, kind: PersonKind, revokedAt: string | null = null): 
   team: kind === 'studio' ? 'Studio' : 'Acme',
   kind,
   client: kind === 'studio' ? null : 'acme',
+  clients: kind === 'studio' ? 'all' : null,
+  github: null,
   email: null,
   accessEndsAt: null,
   createdAt: '',
@@ -91,32 +100,62 @@ for (const [action, audience, studioOwn, studioOther, clientOwn, clientOther] of
 }
 
 // The scope rows: who an op in a scope belongs to at all.
-const SCOPES: [string, Pick<Person, 'kind' | 'client'>, Scope, boolean][] = [
-  ['Studio, in a client', { kind: 'studio', client: null }, A, true],
-  ['Studio, in another client', { kind: 'studio', client: null }, B, true],
-  ['Studio, in a client with no project', { kind: 'studio', client: null }, { client: 'bravo' }, true],
-  ['a Client, in their own client', { kind: 'client', client: 'acme' }, A, true],
+const ALL = 'all' as const;
+const SCOPES: [string, Pick<Person, 'kind' | 'client' | 'clients'>, Scope, boolean][] = [
+  ['Studio, in a client', { kind: 'studio', client: null, clients: ALL }, A, true],
+  ['Studio, in another client', { kind: 'studio', client: null, clients: ALL }, B, true],
+  [
+    'Studio, in a client with no project',
+    { kind: 'studio', client: null, clients: ALL },
+    { client: 'bravo' },
+    true,
+  ],
+  ['a Client, in their own client', { kind: 'client', client: 'acme', clients: null }, A, true],
   [
     'a Client, in another project of it',
-    { kind: 'client', client: 'acme' },
+    { kind: 'client', client: 'acme', clients: null },
     { client: 'acme', project: 'x' },
     true,
   ],
-  ['a Client, in another client', { kind: 'client', client: 'acme' }, B, false],
-  ['a Client, in a client spelled otherwise', { kind: 'client', client: 'acme' }, { client: 'Acme' }, false],
-  ['Studio that names a client', { kind: 'studio', client: 'acme' }, A, false],
-  ['a Client with no client', { kind: 'client', client: null }, A, false],
+  ['a Client, in another client', { kind: 'client', client: 'acme', clients: null }, B, false],
+  [
+    'a Client, in a client spelled otherwise',
+    { kind: 'client', client: 'acme', clients: null },
+    { client: 'Acme' },
+    false,
+  ],
+  ['Studio that names a client', { kind: 'studio', client: 'acme', clients: ALL }, A, false],
+  ['a Client with no client', { kind: 'client', client: null, clients: null }, A, false],
+  // M7: Studio sees every client by `clients: 'all'`; any other value sees none, and a Client gains nothing from it.
+  ['Studio whose clients are not all', { kind: 'studio', client: null, clients: null }, A, false],
+  [
+    'Studio whose clients are a value nothing writes',
+    { kind: 'studio', client: null, clients: ['acme'] as unknown as null },
+    A,
+    false,
+  ],
+  [
+    'a Client whose clients say all, in another client',
+    { kind: 'client', client: 'acme', clients: ALL },
+    B,
+    false,
+  ],
   // A scope that names no client is nobody's, a Client who names none included.
-  ['Studio, in a scope with an empty client', { kind: 'studio', client: null }, { client: '' }, false],
+  [
+    'Studio, in a scope with an empty client',
+    { kind: 'studio', client: null, clients: ALL },
+    { client: '' },
+    false,
+  ],
   [
     'a Client with no client, in a scope with none',
-    { kind: 'client', client: undefined as unknown as null },
+    { kind: 'client', client: undefined as unknown as null, clients: null },
     {} as Scope,
     false,
   ],
   [
     'a Client with a null client, in a scope with a null one',
-    { kind: 'client', client: null },
+    { kind: 'client', client: null, clients: null },
     { client: null } as unknown as Scope,
     false,
   ],
@@ -195,4 +234,60 @@ test('audienceFor: a Client’s thread is client-facing; Studio’s is internal 
   assert.equal(audienceFor(studio, null), 'internal');
   assert.equal(audienceFor(studio, 'client'), 'client');
   assert.equal(audienceFor(studio, 'internal'), 'internal');
+});
+
+// M13: the owner-only action. A role is read from the studio's owner, never stored on a person.
+const owner = { ...studio, id: 'owner', role: 'owner' as const };
+const member = { ...studio, id: 'member', role: 'member' as const };
+const EVERY: Action[] = [...new Set(TABLE.map(([action]) => action))];
+
+test('roleOf: the owner, the commands that hold the keys and, while none is set, every Studio person own the studio; a Client has no role', () => {
+  assert.equal(roleOf(owner, 'owner'), 'owner');
+  assert.equal(roleOf(member, 'owner'), 'member');
+  assert.equal(roleOf({ ...studio, id: KEY_HOLDER }, 'owner'), 'owner');
+  assert.equal(roleOf(member, null), 'owner');
+  assert.equal(roleOf(client, null), null);
+  assert.equal(roleOf({ ...client, id: 'owner' }, 'owner'), null);
+});
+
+test('a member passes every check the owner passes on every thread and in every client, and only the owner passes studio', () => {
+  // Each judged on a thread of their own and on another's, so `edit` compares like with like.
+  const judged = (who: typeof studio, scope: Scope, action: Action, audience: Audience) =>
+    [thread(who.id, audience), thread('someone', audience)].map((root) => can(who, scope, action, root));
+  for (const scope of [A, B])
+    for (const action of EVERY)
+      for (const audience of ['client', 'internal'] as const) {
+        assert.deepEqual(
+          judged(member, scope, action, audience),
+          judged(owner, scope, action, audience),
+          action,
+        );
+        // And both pass exactly what the Studio person before roles passes.
+        assert.deepEqual(
+          judged(owner, scope, action, audience),
+          judged(studio, scope, action, audience),
+          action,
+        );
+        assert.deepEqual(can(member, scope, action), can(studio, scope, action), action);
+      }
+  for (const scope of [A, B, { client: 'acme' }]) {
+    assert.equal(can(owner, scope, 'studio'), true);
+    assert.equal(can(member, scope, 'studio'), false);
+  }
+  assert.equal(ownsStudio(owner), true);
+  assert.equal(ownsStudio(member), false);
+});
+
+test('studio: never a Client’s, a revoked owner’s, one with no role, or one who does not see every client', () => {
+  const forged = { ...client, role: 'owner' as const, clients: 'all' as const };
+  assert.equal(can(forged, A, 'studio'), false);
+  assert.equal(ownsStudio(forged), false);
+  // A Client passes nothing new: what they passed before, with or without a role.
+  for (const action of EVERY) assert.equal(can(forged, A, action), can(client, A, action), action);
+  assert.equal(can({ ...owner, revokedAt: '2030-01-01T00:00:00Z' }, A, 'studio'), false);
+  assert.equal(can(studio, A, 'studio'), false, 'no role read');
+  assert.equal(can({ ...owner, clients: null }, A, 'studio'), false);
+  assert.equal(ownsStudio({ ...owner, clients: null }), false);
+  assert.equal(ownsStudio(null), false);
+  assert.equal(can(null, A, 'studio'), false);
 });

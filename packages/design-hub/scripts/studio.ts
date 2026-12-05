@@ -10,7 +10,9 @@
 //   studio deploy   installs and builds the folder here and deploys it again (a
 //                   package upgrade reaches the site this way), then puts every
 //                   older deployment out of reach, and sets up the studio's
-//                   own host if it is not yet
+//                   own host if it is not yet. Before the deploy, once, it
+//                   sets the studio's owner and clears Studio people's end
+//                   dates (ownerStep)
 //   studio link     lists a studio folder that already exists on this machine
 //                   and links it to the studio's project on its team
 //   studio email    turns email sign-in on (email.md, "Turning it on"): the
@@ -34,7 +36,7 @@ import {
 } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { escapeHtml } from '../core/html.ts';
-import { emailOf } from '../core/review/model.ts';
+import { emailOf, hasAccess, KEY_HOLDER, STUDIO_SITE } from '../core/review/model.ts';
 import type { Review } from '../core/review/service.ts';
 import { readEnv, removeEnv, writeEnv } from '../server/env.ts';
 import { localStudio } from '../server/local.ts';
@@ -78,7 +80,7 @@ export const spec = {
       name: 'action',
       required: true,
       description:
-        'create: scaffold --dir, install and build it here, set it up on --team, deploy, set up studio.<apex> (its DNS record and domain) and list it. deploy: install and build the studio folder here, so the site installs the package its package.json names, deploy it again, remove every older deployment, and set up studio.<apex> if it is not yet. link: list an existing studio folder (--dir) on this machine and link it to the studio’s project. email: turn email sign-in on, in this order, each step safe to run again: the full Resend key into .env; the sender’s domain at Resend (one already verified, or a verified parent, is used as it is, with no DNS change); else the domain made and its records added (Cloudflare by its API; Vercel DNS and manual print them and stop) and verified; a new send-only key for that domain; a test mail to --test; only then RESEND_API_KEY and MAIL_FROM on the site, a deploy, and the earlier send-only key removed. With --off: take the two off the site and deploy; links work as before.',
+        'create: scaffold --dir, install and build it here, set it up on --team, deploy, set up studio.<apex> (its DNS record and domain) and list it. deploy: install and build the studio folder here, so the site installs the package its package.json names; once, make the studio’s owner (studio.json’s owner, else its one Studio person, else --owner) the one person who adds and removes Studio people, and clear every Studio person’s end date; deploy it again, remove every older deployment, and set up studio.<apex> if it is not yet. link: list an existing studio folder (--dir) on this machine and link it to the studio’s project. email: turn email sign-in on, in this order, each step safe to run again: the full Resend key into .env; the sender’s domain at Resend (one already verified, or a verified parent, is used as it is, with no DNS change); else the domain made and its records added (Cloudflare by its API; Vercel DNS and manual print them and stop) and verified; a new send-only key for that domain; a test mail to --test; only then RESEND_API_KEY and MAIL_FROM on the site, a deploy, and the earlier send-only key removed. With --off: take the two off the site and deploy; links work as before.',
     },
   ],
   flags: {
@@ -95,7 +97,7 @@ export const spec = {
     owner: {
       type: 'string',
       description:
-        'For create: your name. You are the studio’s first Studio person and get the first sign-in link, on studio.<apex>, where every client opens.',
+        'For create: your name. You are the studio’s first Studio person and get the first sign-in link, on studio.<apex>, where every client opens. For deploy: the studio’s owner, by id or by a name only one Studio person has. Needed when the studio has several Studio people with access and none of them is its owner yet (studio.json’s owner revoked or ended, or none). deploy lists them when it needs one.',
     },
     team: {
       type: 'string',
@@ -162,7 +164,7 @@ export const spec = {
     },
   },
   output:
-    'create: { ok, studio, dir, folder, list, package, vercel, env: { GATE_SECRET: set | kept, database: created | connected | kept, files: created | kept, pulled }, mark: claimed | kept (the database marked as this studio’s), filesMark: claimed | kept (the file store, the same), dns, owner, deployment, removed, studioHost: { host, state: ready | waiting, error?, fix?, record? }, link? (the owner’s, on the studio’s host, the run it first answers), next }. deploy: { ok, studio, package, deployment, removed, studioHost, link? }. The deploy is done whatever studioHost says; while it is waiting, its fix says what to do (a record to add, a certificate still coming) and the next deploy finishes it. package is what the folder’s package.json names for @milesroxas/design-hub. link: { ok, studio, dir, list, env, warnings }. email: { ok, studio, from, domain, dns: none (already verified) | added | exists | printed, key (the send-only key’s name at Resend), test: sent, secrets, package, deployment, removed, keysRemoved, next }; while a step waits on a person it stops with ok: false, what to do (records to add, a domain not verified yet) and “run this again”. email --off: { ok, studio, secrets, package, deployment, removed, next }',
+    'create: { ok, studio, dir, folder, list, package, vercel, env: { GATE_SECRET: set | kept, database: created | connected | kept, files: created | kept, pulled }, mark: claimed | kept (the database marked as this studio’s), filesMark: claimed | kept (the file store, the same), dns, owner, deployment, removed, studioHost: { host, state: ready | waiting, error?, fix?, record? }, link? (the owner’s, on the studio’s host, the run it first answers), next }. deploy: { ok, studio, package, owner: { id, name, state: set | kept | changed, from? { id, name } (the owner before, revoked or ended, when it changed), endDates: cleared | kept, cleared: [{ id, name }] (whose end dates this run cleared; one already ended stays ended) } or, when the store cannot be read or written, { state: waiting, error, fix } and the deploy goes on, deployment, removed, studioHost, link? }. The deploy is done whatever studioHost says; while it is waiting, its fix says what to do (a record to add, a certificate still coming) and the next deploy finishes it. package is what the folder’s package.json names for @milesroxas/design-hub. link: { ok, studio, dir, list, env, warnings }. email: { ok, studio, from, domain, dns: none (already verified) | added | exists | printed, key (the send-only key’s name at Resend), test: sent, secrets, package, deployment, removed, keysRemoved, next }; while a step waits on a person it stops with ok: false, what to do (records to add, a domain not verified yet) and “run this again”. email --off: { ok, studio, secrets, package, deployment, removed, next }',
 } as const satisfies CommandSpec;
 
 type Flags = Args<typeof spec>['flags'];
@@ -520,6 +522,120 @@ async function setUpStudioHost(deps: StudioDeps, studio: Studio, host: Host): Pr
   }
 }
 
+/** Someone the owner step names: their id and name. */
+type Named = { id: string; name: string };
+
+/** What the owner step says: who owns the studio, and what this run changed; or why the store could not be read. */
+type OwnerStep =
+  | (Named & {
+      state: 'set' | 'kept' | 'changed';
+      from?: Named;
+      endDates: 'cleared' | 'kept';
+      cleared: Named[];
+    })
+  | ({ state: 'waiting'; error: string; fix: string } & Record<string, unknown>);
+
+/** A stop of the owner step: no owner can be told, or `--owner` names no one or someone else. It stops the deploy. */
+class OwnerStop extends CliError {}
+
+type Live = Named & { email: string | null };
+
+/**
+ * The live Studio person `--owner` names: by id, or by a name exactly one of
+ * them has. Refused, listing them, for anything else.
+ */
+function ownerAsked(live: Live[], asked: string | undefined, again: string): string | undefined {
+  if (asked === undefined || live.some((p) => p.id === asked)) return asked;
+  const called = live.filter((p) => p.name === asked);
+  if (called.length === 1) return called[0].id;
+  throw new OwnerStop(
+    called.length
+      ? `More than one Studio person is called ${asked}; nothing was deployed.`
+      : `--owner ${asked} is not the id or the name of a Studio person who still has access; nothing was deployed.`,
+    { people: live, fix: `Run ${again} --owner <id> again, with an id from people.` },
+  );
+}
+
+/**
+ * Who owns the studio, among the live Studio people (not revoked, access
+ * not ended): the owner already set while they are live; else studio.json's
+ * owner when live; else the one live Studio person; else `--owner`. Refused
+ * when `--owner` names someone else, or nobody can be told.
+ */
+function chooseOwner(
+  live: Live[],
+  { kept, named, asked }: { kept: string | null; named: string | null; asked: string | undefined },
+  slug: string,
+): string {
+  const again = `design-hub studio deploy --studio ${slug}`;
+  const isLive = (id: string | null) => live.some((p) => p.id === id);
+  const wanted = ownerAsked(live, asked, again);
+  const chosen = isLive(kept) ? kept : isLive(named) ? named : live.length === 1 ? live[0].id : null;
+  if (chosen && wanted !== undefined && wanted !== chosen)
+    throw new OwnerStop("--owner names someone other than the studio's owner; nothing was deployed.", {
+      owner: chosen,
+      fix: `Run ${again} again without --owner. The owner stays who they are.`,
+    });
+  const owner = chosen ?? wanted;
+  if (owner) return owner;
+  throw new OwnerStop(
+    live.length
+      ? `The studio has ${live.length} Studio people and none of them is its owner yet; nothing was deployed.`
+      : 'The studio has no Studio people, so no one can be its owner; nothing was deployed.',
+    {
+      people: live,
+      fix: live.length
+        ? `Run ${again} --owner <id>, with the id from people of the person who owns the studio. Only they will add and remove Studio people.`
+        : `Add the owner with design-hub people add --studio ${slug} --name "<their name>", then run ${again} again.`,
+    },
+  );
+}
+
+/** The owner step against the store: choose (chooseOwner), set, then clear end dates once. */
+async function setOwnerUp(deps: StudioDeps, studio: Studio, asked: string | undefined): Promise<OwnerStep> {
+  const review = await openReview(deps, studio);
+  const keys = localStudio(KEY_HOLDER, 'CLI');
+  const at = deps.now?.() ?? new Date();
+  const all = await review.listPeople(STUDIO_SITE, keys);
+  const live = all.filter((p) => hasAccess(p, at)).map(({ id, name, email }) => ({ id, name, email }));
+  const kept = await review.owner(keys);
+  const owner = chooseOwner(live, { kept, named: studio.config.owner, asked }, studio.config.slug);
+  const set = await review.setOwner(keys, owner);
+  const opened = await review.openStudioPeople(keys);
+  const named = (id: string): Named => ({ id, name: all.find((p) => p.id === id)?.name ?? '' });
+  return {
+    ...named(set.owner),
+    state: set.state,
+    ...(set.from ? { from: named(set.from) } : {}),
+    endDates: opened.state,
+    cleared: opened.cleared,
+  };
+}
+
+/**
+ * The one-time step of M12 and M13, safe to run again: the studio's owner
+ * set in the store (chooseOwner), then the end date of every live Studio
+ * person cleared, once. A live owner is kept; one revoked or past their end
+ * date is chosen again. It stops before anything changes when no owner can
+ * be told, or `--owner` names someone else (OwnerStop). Any other failure,
+ * the store not opening or a call to it failing, is reported, never a stop:
+ * the deploy goes on, and the next run finishes the step.
+ */
+async function ownerStep(deps: StudioDeps, studio: Studio, asked: string | undefined): Promise<OwnerStep> {
+  try {
+    return await setOwnerUp(deps, studio, asked);
+  } catch (error) {
+    if (error instanceof OwnerStop) throw error;
+    const detail = error instanceof CliError || error instanceof MarkError ? error.detail : {};
+    return {
+      fix: `Fix what error names, then run design-hub studio deploy --studio ${studio.config.slug} again.`,
+      ...detail,
+      state: 'waiting',
+      error: (error as Error).message,
+    };
+  }
+}
+
 /** A new one-time link for the studio's owner, on the studio's own host. */
 async function ownerLink(review: Review, config: StudioConfig): Promise<string> {
   const { token } = await review.newStudioLink(localStudio('cli', 'CLI'), String(config.owner));
@@ -578,6 +694,8 @@ async function create(flags: Flags, deps: StudioDeps) {
     config.owner = person.id;
     writeStudio(dir, config);
   }
+  // A new studio's owner is set before anyone else can be added (M13).
+  await ownerStep(deps, studio, undefined);
   const deployed = await deployAlone(host);
   const { link: first, ...own } = await setUpStudioHost(deps, studio, host);
   return {
@@ -607,6 +725,8 @@ async function deploy(flags: Flags, deps: StudioDeps) {
   const studio = { dir, config };
   // A Postgres studio's table, made or closed to other roles again, so an upgrade applies what a newer package needs.
   if (config.providers.kv === 'postgres') await deps.prepareStore(studio);
+  // Before the deploy: a studio whose owner cannot be told is never deployed without one.
+  const owner = await ownerStep(deps, studio, flags.owner);
   const host = deps.host(dir, config);
   const deployed = await deployAlone(host);
   // For a studio made before it had one, the owner's first link on the studio's host comes the run it answers.
@@ -614,6 +734,7 @@ async function deploy(flags: Flags, deps: StudioDeps) {
   return {
     studio: config.slug,
     package: pkg,
+    owner,
     ...deployed,
     studioHost: own,
     ...(first ? { link: first } : {}),

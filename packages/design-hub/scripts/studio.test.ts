@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { KEY_HOLDER, STUDIO_SITE } from '../core/review/model.ts';
 import { keyOf } from '../core/review/store.ts';
 import { readEnv } from '../server/env.ts';
 import { localStudio } from '../server/local.ts';
@@ -546,6 +547,8 @@ test('studio deploy acts on the studio it is named, or the folder it runs in, an
   assert.deepEqual(out, {
     studio: 'north',
     package: version,
+    // studio create set the owner and opened Studio access already: a deploy keeps both.
+    owner: { id: readStudio(dir).owner, name: 'Ed Example', state: 'kept', endDates: 'kept', cleared: [] },
     deployment: 'dpl_new2',
     removed: ['dpl_new1'],
     studioHost: { host: 'studio.example.com', state: 'ready' },
@@ -681,6 +684,13 @@ test('a copied studio folder with its .env and no link is never deployed to anot
     {
       studio: 'north',
       package: undefined,
+      owner: {
+        id: readStudio(first.dir).owner,
+        name: 'Ed Example',
+        state: 'kept',
+        endDates: 'kept',
+        cleared: [],
+      },
       deployment: 'dpl_north1',
       removed: ['dpl_live'],
       studioHost: { host: 'studio.example.com', state: 'ready' },
@@ -808,6 +818,14 @@ test('studio deploy without the DNS token or the store in .env is done, and says
     assert.deepEqual(out.removed, ['dpl_new1'], missing);
     const step = out.studioHost as Record<string, string>;
     assert.equal(step.state, 'waiting', missing);
+    // A store the owner step cannot open is reported, never a stop: every Studio person passes as before.
+    if (missing === 'KV_REST_API_URL') {
+      const owner = out.owner as Record<string, string>;
+      assert.equal(owner.state, 'waiting');
+      assert.match(owner.error, /No review store/);
+      // The store's own fix wins, as the studio host step's does.
+      assert.match(owner.fix, /studio link/);
+    }
     assert.match(
       step.error,
       new RegExp(missing === 'KV_REST_API_URL' ? 'No review store' : missing),
@@ -873,4 +891,242 @@ test('studio link on Cloudflare DNS without the token warns that client add and 
     String((out.warnings as string[])[0]),
     /client add needs it, and studio deploy until studio\.example\.com answers/,
   );
+});
+
+// The one-time step of M12 and M13 in studio deploy.
+
+/**
+ * A studio as one made before owners: Ed (studio.json's owner), Mo and Sam
+ * as Studio people with end dates, Rae a Client, and no owner in the store.
+ */
+async function beforeOwners() {
+  const made = await created();
+  const keys = localStudio(KEY_HOLDER, 'CLI');
+  const ed = readStudio(made.dir).owner as string;
+  const mo = (await made.review.addPerson(STUDIO_SITE, keys, { name: 'Mo', kind: 'studio', access: '3m' }))
+    .person;
+  const sam = (await made.review.addPerson(STUDIO_SITE, keys, { name: 'Sam', kind: 'studio', access: '6m' }))
+    .person;
+  await made.review.addClient(keys, { slug: 'acme', host: 'acme.example.com', name: 'Acme' });
+  const rae = (await made.review.addPerson({ client: 'acme' }, keys, { name: 'Rae' })).person;
+  await made.kv.hdel(keyOf('studio', 'settings'), 'owner');
+  await made.kv.hdel(keyOf('studio', 'settings'), 'studioOpenAt');
+  made.fake.calls.length = 0;
+  const deploy = (given: Partial<Flags> = {}) =>
+    run({ positionals: ['deploy'], flags: flags({ studio: 'north', ...given }) }, made.deps);
+  const ends = async (id: string) => (await made.review.person({ client: 'acme' }, id))?.accessEndsAt;
+  return { ...made, keys, ed, mo, sam, rae, deploy, ends };
+}
+
+/** A deploy that stops: its message and detail, and that nothing was deployed or set. */
+async function stopped(s: Awaited<ReturnType<typeof beforeOwners>>, given: Partial<Flags>, message: RegExp) {
+  let detail: Record<string, unknown> = {};
+  await assert.rejects(s.deploy(given), (e: unknown) => {
+    assert.match((e as Error).message, message);
+    detail = (e as { detail: Record<string, unknown> }).detail;
+    return true;
+  });
+  assert.equal(s.fake.calls.includes('deploy'), false, 'nothing deployed');
+  assert.equal(await s.review.owner(s.keys), null, 'no owner set');
+  return detail;
+}
+
+test('studio deploy, once: studio.json’s owner owns the studio, and every live Studio person’s end date is cleared', async () => {
+  const s = await beforeOwners();
+  await s.review.revoke(STUDIO_SITE, s.keys, s.sam.id);
+  const out = await s.deploy();
+  assert.deepEqual(out.owner, {
+    id: s.ed,
+    name: 'Ed Example',
+    state: 'set',
+    endDates: 'cleared',
+    cleared: [{ id: s.mo.id, name: 'Mo' }],
+  });
+  assert.equal(await s.review.owner(s.keys), s.ed);
+  assert.equal(await s.review.role(s.mo), 'member');
+  assert.equal(await s.ends(s.mo.id), null);
+  // A revoked Studio person and a Client keep theirs.
+  assert.notEqual(await s.ends(s.sam.id), null);
+  assert.notEqual(await s.ends(s.rae.id), null);
+  // A second run changes nothing, and leaves an end date the owner set since.
+  await s.review.setAccess(STUDIO_SITE, s.keys, s.mo.id, '3m');
+  const before = await s.ends(s.mo.id);
+  const again = await s.deploy();
+  assert.deepEqual(again.owner, {
+    id: s.ed,
+    name: 'Ed Example',
+    state: 'kept',
+    endDates: 'kept',
+    cleared: [],
+  });
+  assert.equal(await s.ends(s.mo.id), before);
+  assert.equal(await s.review.owner(s.keys), s.ed);
+});
+
+test('studio deploy: with studio.json’s owner gone, the one live Studio person owns the studio', async () => {
+  const s = await beforeOwners();
+  await s.review.revoke(STUDIO_SITE, s.keys, s.ed);
+  await s.review.revoke(STUDIO_SITE, s.keys, s.sam.id);
+  const out = (await s.deploy()).owner as Record<string, unknown>;
+  assert.deepEqual([out.id, out.name, out.state], [s.mo.id, 'Mo', 'set']);
+  assert.equal(await s.review.owner(s.keys), s.mo.id);
+});
+
+test('studio deploy: several Studio people and no owner to tell stops before the deploy and lists them; --owner picks one', async () => {
+  const s = await beforeOwners();
+  await s.review.revoke(STUDIO_SITE, s.keys, s.ed);
+  const detail = await stopped(
+    s,
+    {},
+    /^The studio has 2 Studio people and none of them is its owner yet; nothing was deployed\.$/,
+  );
+  assert.deepEqual((detail.people as { id: string }[]).map((p) => p.id).sort(), [s.mo.id, s.sam.id].sort());
+  assert.match(String(detail.fix), /--owner <id>/);
+  // An id that is not a live Studio person is refused, a Client's and a revoked one's included.
+  for (const id of ['nope', s.rae.id, s.ed])
+    await stopped(
+      s,
+      { owner: id },
+      new RegExp(
+        `^--owner ${id} is not the id or the name of a Studio person who still has access; nothing was deployed\\.$`,
+      ),
+    );
+  const out = (await s.deploy({ owner: s.sam.id })).owner as Record<string, unknown>;
+  assert.deepEqual([out.id, out.state], [s.sam.id, 'set']);
+  assert.ok(s.fake.calls.includes('deploy'));
+  // Run again, the owner is kept: the same --owner is fine, another is refused.
+  assert.equal(((await s.deploy({ owner: s.sam.id })).owner as Record<string, unknown>).state, 'kept');
+  await assert.rejects(s.deploy({ owner: s.mo.id }), /--owner names someone other than the studio's owner/);
+});
+
+test('studio deploy: --owner that disagrees with studio.json’s live owner is refused before anything changes', async () => {
+  const s = await beforeOwners();
+  await stopped(
+    s,
+    { owner: s.mo.id },
+    /^--owner names someone other than the studio's owner; nothing was deployed\.$/,
+  );
+  assert.deepEqual((await s.ends(s.mo.id)) !== null, true);
+});
+
+test('studio deploy: a studio with no live Studio person stops and says so', async () => {
+  const s = await beforeOwners();
+  for (const id of [s.ed, s.mo.id, s.sam.id]) await s.review.revoke(STUDIO_SITE, s.keys, id);
+  const detail = await stopped(
+    s,
+    {},
+    /^The studio has no Studio people, so no one can be its owner; nothing was deployed\.$/,
+  );
+  assert.deepEqual(detail.people, []);
+});
+
+const DAYS_120 = 120 * 86_400_000;
+
+test('studio deploy: a Studio person whose access has ended stays ended, is never the one live person, and --owner refuses them', async () => {
+  const s = await beforeOwners();
+  await s.review.revoke(STUDIO_SITE, s.keys, s.ed);
+  await s.review.revoke(STUDIO_SITE, s.keys, s.sam.id);
+  s.clock.at += DAYS_120;
+  const ended = await s.ends(s.mo.id);
+  // Mo is the one person not revoked, but their access ended: no one is left to own the studio.
+  await stopped(
+    s,
+    {},
+    /^The studio has no Studio people, so no one can be its owner; nothing was deployed\.$/,
+  );
+  await stopped(
+    s,
+    { owner: s.mo.id },
+    /^--owner .* is not the id or the name of a Studio person who still has access/,
+  );
+  assert.equal(await s.ends(s.mo.id), ended);
+  assert.equal(await s.review.sessionPerson(STUDIO_SITE, s.mo.id, 0), null);
+});
+
+test('studio deploy names whose end dates it cleared, and leaves one already ended', async () => {
+  const s = await beforeOwners();
+  s.clock.at += DAYS_120;
+  const ended = await s.ends(s.mo.id);
+  const out = (await s.deploy()).owner as Record<string, unknown>;
+  assert.deepEqual(out.cleared, [{ id: s.sam.id, name: 'Sam' }]);
+  assert.equal(await s.ends(s.mo.id), ended);
+  assert.equal(await s.ends(s.sam.id), null);
+});
+
+test('studio deploy: an owner revoked since is chosen again by the same order, and the answer says who from and who to', async () => {
+  const s = await beforeOwners();
+  await s.deploy();
+  await s.review.revoke(STUDIO_SITE, s.keys, s.ed);
+  // Two people left and studio.json names the revoked owner: stop and list them.
+  await assert.rejects(s.deploy(), (e: unknown) => {
+    assert.match((e as Error).message, /^The studio has 2 Studio people and none of them is its owner yet/);
+    assert.deepEqual(
+      ((e as { detail: { people: { id: string }[] } }).detail.people.map((p) => p.id) as string[]).sort(),
+      [s.mo.id, s.sam.id].sort(),
+    );
+    return true;
+  });
+  const out = (await s.deploy({ owner: s.mo.id })).owner as Record<string, unknown>;
+  assert.deepEqual(
+    [out.id, out.name, out.state, out.from],
+    [s.mo.id, 'Mo', 'changed', { id: s.ed, name: 'Ed Example' }],
+  );
+  assert.equal(await s.review.role(s.mo), 'owner');
+  // A live owner is kept again, and a different --owner is refused as before.
+  assert.equal(((await s.deploy()).owner as Record<string, unknown>).state, 'kept');
+  await assert.rejects(s.deploy({ owner: s.sam.id }), /--owner names someone other than the studio's owner/);
+  // The owner revoked with one live person left: that one, with no flag.
+  await s.review.revoke(STUDIO_SITE, s.keys, s.mo.id);
+  const next = (await s.deploy()).owner as Record<string, unknown>;
+  assert.deepEqual([next.id, next.state, next.from], [s.sam.id, 'changed', { id: s.mo.id, name: 'Mo' }]);
+});
+
+test('studio deploy: a store that fails after it opened is reported as waiting, and the deploy goes on; the next one finishes', async () => {
+  const s = await beforeOwners();
+  const plain = s.deps.store;
+  s.deps.store = (studio) => ({
+    ...plain(studio),
+    hgetall: async () => {
+      throw new Error('write CONNECTION_CLOSED');
+    },
+  });
+  const out = await s.deploy();
+  assert.match(String(out.deployment), /^dpl_new/);
+  const owner = out.owner as Record<string, string>;
+  assert.deepEqual([owner.state, owner.error], ['waiting', 'write CONNECTION_CLOSED']);
+  assert.match(owner.fix, /run design-hub studio deploy --studio north again/);
+  assert.equal(await s.review.owner(s.keys), null);
+  s.deps.store = plain;
+  assert.equal(((await s.deploy()).owner as Record<string, unknown>).state, 'set');
+});
+
+test('studio deploy --owner takes a name only one Studio person has, as create takes it; otherwise it lists them with their ids', async () => {
+  const s = await beforeOwners();
+  await s.review.revoke(STUDIO_SITE, s.keys, s.ed);
+  await s.review.addPerson(STUDIO_SITE, s.keys, { name: 'Sam', kind: 'studio' });
+  const twice = await stopped(
+    s,
+    { owner: 'Sam' },
+    /^More than one Studio person is called Sam; nothing was deployed\.$/,
+  );
+  assert.ok((twice.people as { id: string }[]).some((p) => p.id === s.sam.id));
+  const none = await stopped(
+    s,
+    { owner: 'Ed Example' },
+    /^--owner Ed Example is not the id or the name of a Studio person who still has access; nothing was deployed\.$/,
+  );
+  assert.deepEqual((none.people as { id: string; name: string }[]).map((p) => p.name).sort(), [
+    'Mo',
+    'Sam',
+    'Sam',
+  ]);
+  assert.match(String(none.fix), /--owner <id>/);
+  const out = (await s.deploy({ owner: 'Mo' })).owner as Record<string, unknown>;
+  assert.deepEqual([out.id, out.state], [s.mo.id, 'set']);
+});
+
+test('studio deploy --owner with the live owner’s name is the owner, not someone else', async () => {
+  const s = await beforeOwners();
+  const out = (await s.deploy({ owner: 'Ed Example' })).owner as Record<string, unknown>;
+  assert.deepEqual([out.id, out.state], [s.ed, 'set']);
 });

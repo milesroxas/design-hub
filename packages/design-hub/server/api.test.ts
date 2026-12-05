@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
-import type { Person } from '../core/review/model.ts';
+import { KEY_HOLDER, type Person } from '../core/review/model.ts';
 import { can } from '../core/review/policy.ts';
 import { createReview, REUSE_SECONDS, type Review } from '../core/review/service.ts';
 import { type KV, keyOf, memoryKV } from '../core/review/store.ts';
-import { actorFrom, handleReview, studioHandler } from './api.ts';
+import { actorFrom, handleReview, handleStudioReview, studioHandler } from './api.ts';
 import { hostCache } from './hosts.ts';
 import { LOCAL_SCOPE } from './local.ts';
 import { type FakeMailer, fakeMailer } from './mailers/fake.ts';
@@ -48,6 +48,8 @@ beforeEach(async () => {
     team: 'Studio',
     kind: 'studio',
     client: null,
+    clients: 'all',
+    github: null,
     email: null,
     accessEndsAt: null,
     createdAt: '',
@@ -934,4 +936,83 @@ test('the studio hub’s add mails a client’s person their own client’s addr
     for (const k of Object.keys(env)) delete process.env[k];
     globalThis.fetch = realFetch;
   }
+});
+
+// M13 through /api/review: the owner runs the studio's own people, and a member is told who to ask.
+
+/** Ed owns the studio (beforeEach's Studio person), Mo is a member, Sam another Studio person, Rae a Client here. */
+async function owned() {
+  const keys = { ...studio, id: KEY_HOLDER };
+  const mo = await review.addStudioPerson(keys, { name: 'Mo', team: 'Studio' });
+  const sam = await review.addStudioPerson(keys, { name: 'Sam', team: 'Studio' });
+  const rae = (await review.addPerson(S, keys, { name: 'Rae', team: 'Acme' })).person;
+  await review.setOwner(keys, studio.id);
+  return { mo, sam, rae };
+}
+
+const onStudio = async (r: Request, actor: Person) => {
+  const res = await handleStudioReview(r, { review, actor, host: 'hub.example', mailer: null });
+  return { status: res.status, body: (await res.json()) as Record<string, any> };
+};
+
+test('me carries the role, read from the studio’s owner: owner, member, or null for a Client', async () => {
+  const { mo, rae } = await owned();
+  assert.equal((await call(get('me'))).body.role, 'owner');
+  assert.equal((await call(get('me'), mo)).body.role, 'member');
+  assert.equal((await call(get('me'), rae)).body.role, null);
+  assert.equal((await onStudio(get('me'), mo)).body.role, 'member');
+  assert.equal((await onStudio(get('me'), studio)).body.role, 'owner');
+});
+
+const NOT_OWNER = 'Only Ed can change the studio’s own people. Ask Ed.';
+/** Each owner-only command, on a client's host (`client`) or the studio's own (`studio`), naming Sam where it acts on a person. */
+const OWNER_COMMANDS: [string, 'client' | 'studio', (sam: string) => Record<string, unknown>][] = [
+  ['people.add studio', 'client', () => ({ op: 'people.add', name: 'Oz', kind: 'studio' })],
+  ['people.add', 'studio', () => ({ op: 'people.add', name: 'Oz', kind: 'studio' })],
+  ['people.link', 'client', (id) => ({ op: 'people.link', id })],
+  ['people.link', 'studio', (id) => ({ op: 'people.link', id })],
+  ['people.signOut', 'client', (id) => ({ op: 'people.signOut', id })],
+  ['people.signOut', 'studio', (id) => ({ op: 'people.signOut', id })],
+  ['people.revoke', 'client', (id) => ({ op: 'people.revoke', id })],
+  ['people.revoke', 'studio', (id) => ({ op: 'people.revoke', id })],
+  ['people.access', 'client', (id) => ({ op: 'people.access', id, access: '6m' })],
+  ['people.access', 'studio', (id) => ({ op: 'people.access', id, access: '6m' })],
+  ['people.email', 'client', (id) => ({ op: 'people.email', id, email: 'sam@studio.test' })],
+  ['people.email', 'studio', (id) => ({ op: 'people.email', id, email: 'sam@studio.test' })],
+  // The dev store's default is the studio's own.
+  ['access.set, the studio’s default', 'client', () => ({ op: 'access.set', access: '6m' })],
+];
+
+for (const [name, where, body] of OWNER_COMMANDS)
+  test(`M13 over /api/review: a member is refused ${name} on the ${where} host with one sentence; the owner is not`, async () => {
+    const { mo, sam } = await owned();
+    const send = (actor: Person) =>
+      where === 'client' ? call(post(body(sam.id)), actor) : onStudio(post(body(sam.id)), actor);
+    assert.deepEqual(await send(mo), { status: 403, body: { error: NOT_OWNER, problems: [] } });
+    assert.equal((await review.person(S, sam.id))?.revokedAt, null);
+    assert.equal((await send(studio)).status, 200);
+  });
+
+test('M13 over /api/review: a member adds, links, sets and revokes a client’s people', async () => {
+  const { mo, rae } = await owned();
+  const kim = await call(post({ op: 'people.add', name: 'Kim', team: 'Acme' }), mo);
+  assert.equal(kim.status, 200);
+  assert.equal((await call(post({ op: 'people.link', id: kim.body.person.id }), mo)).status, 200);
+  assert.equal((await call(post({ op: 'people.access', id: rae.id, access: '6m' }), mo)).status, 200);
+  assert.equal((await call(post({ op: 'people.revoke', id: rae.id }), mo)).status, 200);
+  assert.equal((await call(get('people'), mo)).status, 200);
+});
+
+test('people.add takes a Studio person’s GitHub username, checked by GitHub’s rule', async () => {
+  await owned();
+  const max = await call(post({ op: 'people.add', name: 'Max', kind: 'studio', github: 'max-example' }));
+  assert.deepEqual(
+    [max.status, max.body.person.github, max.body.person.clients],
+    [200, 'max-example', 'all'],
+  );
+  const bad = await call(post({ op: 'people.add', name: 'Bad', kind: 'studio', github: '-bad' }));
+  assert.deepEqual(
+    [bad.status, bad.body.problems],
+    [422, ['github: a GitHub username, such as max-example']],
+  );
 });

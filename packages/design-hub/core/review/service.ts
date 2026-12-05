@@ -37,6 +37,7 @@ import {
   checkStates,
   checkTriage,
   checkViewAs,
+  clientsOf,
   DEFAULT_ACCESS,
   EMAIL_PROBLEM,
   emailOf,
@@ -57,6 +58,7 @@ import {
   type PersonKind,
   type Profile,
   type Project,
+  type Role,
   readClient,
   readComment,
   readProject,
@@ -65,7 +67,17 @@ import {
   STUDIO_SITE,
   type Triage,
 } from './model.ts';
-import { type Action, audienceFor, can, inScope, viewOf, visibleTo } from './policy.ts';
+import {
+  type Action,
+  audienceFor,
+  can,
+  inScope,
+  isStudioWide,
+  ownsStudio,
+  roleOf,
+  viewOf,
+  visibleTo,
+} from './policy.ts';
 import { type KV, keyOf, sweepPrefix } from './store.ts';
 
 export type ErrorCode = 'unauthorized' | 'forbidden' | 'not_found' | 'invalid';
@@ -244,8 +256,7 @@ const homeOf = ({ client }: Pick<Person, 'client'>): Home => (client === null ? 
  */
 export type HostScope = Scope | typeof STUDIO_SITE;
 /** Whether a person may be signed in where `at` is: in the client's scope, or Studio on the studio's host. */
-const reaches = (p: Person, at: HostScope) =>
-  at === STUDIO_SITE ? p.kind === 'studio' && p.client === null : inScope(p, at);
+const reaches = (p: Person, at: HostScope) => (at === STUDIO_SITE ? isStudioWide(p) : inScope(p, at));
 
 /** A person and a new one-time link's token for them. */
 type Issued = { person: Person; token: string };
@@ -311,8 +322,32 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
    */
   function allowStudio(actor: Person | null): asserts actor is Person {
     if (!actor) throw new ReviewError('unauthorized', 'Sign in with your link to do that.');
-    if (actor.kind !== 'studio' || actor.client !== null || actor.revokedAt)
-      throw new ReviewError('forbidden', 'You cannot do that.');
+    if (!isStudioWide(actor) || actor.revokedAt) throw new ReviewError('forbidden', 'You cannot do that.');
+  }
+
+  /** The studio's owner (`settings.owner`), a person's id, or null while none is set. */
+  const ownerId = () => kv.hget(keyOf('studio', 'settings'), 'owner');
+  /** The actor's role, read from the studio's owner: null for a Client (roleOf). */
+  const roleFor = async (actor: Person): Promise<Role | null> => roleOf(actor, await ownerId());
+
+  /**
+   * The owner-only check (M13), after the op's own check has passed: in a
+   * client's scope by the policy's `studio` action, on the studio's own
+   * host (or an op that names no client) by the same rule. A member is
+   * told who to ask.
+   */
+  async function allowOwner(at: HostScope, actor: Person): Promise<void> {
+    const owner = await ownerId();
+    const ranked = { ...actor, role: roleOf(actor, owner) };
+    if (at === STUDIO_SITE ? ownsStudio(ranked) : can(ranked, at, 'studio')) return;
+    // An owner revoked or past their end date is no one to ask: the next `studio deploy` sets another.
+    const p = owner === null ? null : await personAt('studio', owner);
+    throw new ReviewError(
+      'forbidden',
+      active(p)
+        ? `Only ${p.name} can change the studio’s own people. Ask ${p.name}.`
+        : 'The studio has no owner right now. Ask whoever deploys the studio to set one.',
+    );
   }
 
   /** Whether the actor may act on this thread, or on `subject`, a reply in it. */
@@ -350,8 +385,17 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     // Any revocation record means revoked, an empty one included: it reads as the start of time.
     const revokedAt = revoked == null ? null : revoked || new Date(0).toISOString();
     const client = home === 'studio' ? null : home.client;
-    // A profile stored before email existed has none: links only.
-    return { ...profile, email: profile.email ?? null, client, revokedAt, epoch: Number(epoch ?? 0) };
+    // A profile stored before email existed has none: links only. One stored before clients and
+    // github reads as every client for Studio, none for a Client, and no GitHub username.
+    return {
+      ...profile,
+      email: profile.email ?? null,
+      clients: clientsOf(profile.kind, profile.clients),
+      github: profile.github ?? null,
+      client,
+      revokedAt,
+      epoch: Number(epoch ?? 0),
+    };
   };
   const personAt = async (home: Home, id: string): Promise<Person | null> => {
     const [json, revoked, epoch] = await Promise.all([
@@ -646,6 +690,8 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       ...fields,
       team,
       client: null,
+      clients: 'all',
+      // M12: no end date unless one is set.
       accessEndsAt: accessEnd(access ?? 'open', deps.now()),
       createdAt: now(),
       revokedAt: null,
@@ -1344,13 +1390,16 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       // A Client belongs to one client: the studio's own host names none.
       const scope = fields.kind === 'studio' ? null : at;
       if (scope === STUDIO_SITE) throw new ReviewError('invalid', NOT_VALID, ['kind: studio here']);
+      if (!scope) await allowOwner(at, by);
       // S13: the person's own length, else (a Client) the client's default, then the studio's, then 3m.
+      // M12: a Studio person's has no end unless one is set.
       const length = access ?? (scope ? await readDefault(scope) : 'open');
       const p: Person = {
         id: newId(),
         ...fields,
         team: team ?? (scope ? ((await clientAt(scope.client))?.name ?? 'Client') : by.team),
         client: scope ? scope.client : null,
+        clients: scope ? null : 'all',
         accessEndsAt: accessEnd(length, deps.now()),
         createdAt: now(),
         revokedAt: null,
@@ -1362,15 +1411,17 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
 
     /** Another one-time link, for another device. Their sessions and other unused links stay. */
     async newLink(scope: HostScope, actor: Person | null, id: string): Promise<Issued> {
-      await allowPeople(scope, actor);
+      const by = await allowPeople(scope, actor);
       const p = await needActive(scope, id);
+      if (p.kind === 'studio') await allowOwner(scope, by);
       return { person: p, token: await issueLink(p) };
     },
 
     /** Ends every session they hold, every unused link and their sign-in code, and gives one new link. */
     async signOutEverywhere(scope: HostScope, actor: Person | null, id: string): Promise<Issued> {
-      await allowPeople(scope, actor);
+      const by = await allowPeople(scope, actor);
       const p = await needActive(scope, id);
+      if (p.kind === 'studio') await allowOwner(scope, by);
       // The epoch first: a failure after it has still ended every session. Atomic, so two at once raise it twice.
       const next = { ...p, epoch: await kv.hincrby(keyOf(homeOf(p), 'epochs'), id, 1) };
       // An unused code is an unused way in, as a link is.
@@ -1383,6 +1434,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       const by = await allowPeople(scope, actor);
       if (by.id === id) throw new ReviewError('invalid', 'You cannot revoke yourself.');
       const p = await needPerson(scope, id);
+      if (p.kind === 'studio') await allowOwner(scope, by);
       const revokedAt = p.revokedAt ?? now();
       // Revocation and the epoch before the links go, so a failure part-way never leaves an active
       // person; a leftover link opens nothing for someone revoked.
@@ -1397,9 +1449,10 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
 
     /** Sets one person's access length, counted from now. Their sessions follow at the gate's next check, within five minutes. */
     async setAccess(scope: HostScope, actor: Person | null, id: string, access: unknown): Promise<Person> {
-      await allowPeople(scope, actor);
+      const by = await allowPeople(scope, actor);
       const length = valid(checkAccess(access));
       const p = await needPerson(scope, id);
+      if (p.kind === 'studio') await allowOwner(scope, by);
       if (p.revokedAt) throw new ReviewError('invalid', 'That person is revoked; add them again.');
       await savePerson({ ...p, accessEndsAt: accessEnd(length, deps.now()) });
       // Read back, so the answer carries a revocation or epoch that landed meanwhile.
@@ -1415,9 +1468,10 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
      * sent to the old address. Studio only (the `people` action).
      */
     async setEmail(at: HostScope, actor: Person | null, id: string, email: unknown): Promise<Person> {
-      await allowPeople(at, actor);
+      const by = await allowPeople(at, actor);
       const address = valid(checkEmail(email));
       const p = await needPerson(at, id);
+      if (p.kind === 'studio') await allowOwner(at, by);
       if (p.revokedAt) throw new ReviewError('invalid', 'That person is revoked; add them again.');
       // Claimed even when the profile names it already: saving it again mends an entry that a change at
       // the same moment, or a step that stopped part way, left missing or someone else's.
@@ -1442,9 +1496,11 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
      * gone. Studio only.
      */
     async setDefaultAccess(scope: Scope, actor: Person | null, access: unknown): Promise<Access> {
-      await allow(scope, actor, 'people', NO_PERSON);
+      const by = await allow(scope, actor, 'people', NO_PERSON);
       const length = valid(checkAccess(access));
       if (scope.client === LOCAL_CLIENT) {
+        // The local store's default is the studio's own setting: the owner's (M13).
+        await allowOwner(scope, by);
         await kv.hset(keyOf('studio', 'settings'), 'access', length);
         return length;
       }
@@ -1457,12 +1513,14 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     /** A new Studio person, who works in every client. No link: each comes from newStudioLink, for one host. Studio only. */
     async addStudioPerson(actor: Person | null, input: unknown): Promise<Person> {
       allowStudio(actor);
+      await allowOwner(STUDIO_SITE, actor);
       return newStudioPerson(input);
     },
 
     /** Another one-time link for a Studio person: it signs in one device, on the studio's host or whichever client host it is opened. Studio only. */
     async newStudioLink(actor: Person | null, id: string): Promise<Issued> {
       allowStudio(actor);
+      await allowOwner(STUDIO_SITE, actor);
       const p = await personAt('studio', id);
       if (!p) throw new ReviewError('not_found', NO_PERSON);
       if (!active(p)) throw new ReviewError('invalid', 'That person is revoked or their access has ended.');
@@ -1477,9 +1535,72 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
 
     async setStudioAccess(actor: Person | null, access: unknown): Promise<Access> {
       allowStudio(actor);
+      await allowOwner(STUDIO_SITE, actor);
       const length = valid(checkAccess(access));
       await kv.hset(keyOf('studio', 'settings'), 'access', length);
       return length;
+    },
+
+    /** The actor's role (M13), read from the studio's owner: null for a Client or nobody signed in. */
+    async role(actor: Person | null): Promise<Role | null> {
+      return actor ? roleFor(actor) : null;
+    },
+
+    /** The studio's owner, a person's id, or null while none is set. Studio only. */
+    async owner(actor: Person | null): Promise<string | null> {
+      allowStudio(actor);
+      return ownerId();
+    },
+
+    /**
+     * Makes a live Studio person (there, not revoked, access not ended) the
+     * studio's owner. A live owner already set is kept (`kept`); one revoked
+     * or past their end date is replaced (`changed`, `from` naming them). The
+     * owner's alone, which every Studio person is while none is set, and the
+     * commands that hold the keys always.
+     */
+    async setOwner(
+      actor: Person | null,
+      id: string,
+    ): Promise<{ owner: string; state: 'set' | 'kept' | 'changed'; from?: string }> {
+      allowStudio(actor);
+      await allowOwner(STUDIO_SITE, actor);
+      const settings = keyOf('studio', 'settings');
+      const kept = await ownerId();
+      if (kept !== null && active(await personAt('studio', kept))) return { owner: kept, state: 'kept' };
+      const p = await personAt('studio', id);
+      if (!active(p)) throw new ReviewError('not_found', NO_PERSON);
+      if (kept !== null) {
+        await kv.hset(settings, 'owner', p.id);
+        return { owner: p.id, state: 'changed', from: kept };
+      }
+      if (await kv.hsetnx(settings, 'owner', p.id)) return { owner: p.id, state: 'set' };
+      return { owner: (await ownerId()) as string, state: 'kept' };
+    },
+
+    /**
+     * M12, once per studio: clears the end date of every live Studio person
+     * (not revoked, end date still ahead), from when Studio access ended like
+     * a Client's. One whose access has already ended stays ended. Marked done
+     * in `settings.studioOpenAt` after, so a later run leaves an end date the
+     * owner set since; a run stopped part way clears again. Answers who it
+     * cleared, or `kept` when it was done before. The owner's alone.
+     */
+    async openStudioPeople(
+      actor: Person | null,
+    ): Promise<{ state: 'cleared' | 'kept'; cleared: { id: string; name: string }[] }> {
+      allowStudio(actor);
+      await allowOwner(STUDIO_SITE, actor);
+      const settings = keyOf('studio', 'settings');
+      if ((await kv.hget(settings, 'studioOpenAt')) !== null) return { state: 'kept', cleared: [] };
+      const cleared: { id: string; name: string }[] = [];
+      for (const p of await peopleAt('studio'))
+        if (active(p) && p.accessEndsAt !== null) {
+          await savePerson({ ...p, accessEndsAt: null });
+          cleared.push({ id: p.id, name: p.name });
+        }
+      await kv.hsetnx(settings, 'studioOpenAt', now());
+      return { state: 'cleared', cleared };
     },
 
     /** Who a link signs in here, without using it: mail and chat previews open links too. */

@@ -7,7 +7,19 @@
 // refused. A revoked person, or a visitor who is not signed in, may do
 // nothing here. Nor may anyone outside the op's scope: a Client works only in
 // their own client, and the service answers anything outside it as not found.
-import type { Audience, Comment, Person, PersonKind, Scope } from './model.ts';
+// Of Studio, only the owner runs the studio's own people (`studio`, M13): adds
+// them, gives them links, signs them out, revokes them, sets their access
+// and address, and sets the studio's access default. A member does
+// everything else Studio does, a client's people included.
+import {
+  type Audience,
+  type Comment,
+  KEY_HOLDER,
+  type Person,
+  type PersonKind,
+  type Role,
+  type Scope,
+} from './model.ts';
 
 export type Action =
   | 'read'
@@ -18,10 +30,23 @@ export type Action =
   | 'triage'
   | 'people'
   | 'audience'
-  | 'setup';
+  | 'setup'
+  | 'studio';
 
-/** Only what the rules read, so the browser's signed-in person (no epoch) is checked by the same rules. */
-type Actor = Pick<Person, 'id' | 'kind' | 'revokedAt' | 'client'>;
+/**
+ * Only what the rules read, so the browser's signed-in person (no epoch) is
+ * checked by the same rules. `role` is read from the studio's owner
+ * (roleOf), never stored: absent, the actor is no owner.
+ */
+type Actor = Pick<Person, 'id' | 'kind' | 'revokedAt' | 'client' | 'clients'> & { role?: Role | null };
+
+/**
+ * Whether a person is Studio who sees every client: Studio, with no client
+ * of their own and `clients: 'all'`. Anything else (a value other than
+ * `'all'`, which nothing writes yet) sees no client: it fails closed.
+ */
+export const isStudioWide = (p: Pick<Person, 'kind' | 'client' | 'clients'>): boolean =>
+  p.kind === 'studio' && p.client === null && p.clients === 'all';
 
 /**
  * Whether an op in `scope` is the actor's at all: Studio works in every
@@ -29,10 +54,26 @@ type Actor = Pick<Person, 'id' | 'kind' | 'revokedAt' | 'client'>;
  * disagree (Studio with a client, a Client with none) is in no scope, and
  * so is every op on a scope that names no client: it fails closed here.
  */
-export function inScope(actor: Pick<Person, 'kind' | 'client'>, scope: Scope): boolean {
+export function inScope(actor: Pick<Person, 'kind' | 'client' | 'clients'>, scope: Scope): boolean {
   if (typeof scope.client !== 'string' || scope.client === '') return false;
-  return actor.kind === 'studio' ? actor.client === null : actor.client === scope.client;
+  return actor.kind === 'studio' ? isStudioWide(actor) : actor.client === scope.client;
 }
+
+/**
+ * A Studio person's role, given the studio's owner (`settings.owner`, a
+ * person's id, or null while none is set): the owner, the commands that
+ * hold the keys (KEY_HOLDER), and, while no owner is set, every Studio
+ * person, as before roles existed; anyone else Studio is a member. A Client
+ * has none.
+ */
+export function roleOf(actor: Pick<Person, 'id' | 'kind' | 'client'>, owner: string | null): Role | null {
+  if (actor.kind !== 'studio' || actor.client !== null) return null;
+  return owner === null || actor.id === owner || actor.id === KEY_HOLDER ? 'owner' : 'member';
+}
+
+/** Whether the actor runs the studio's own people (M13): a live Studio person who sees every client, as its owner. */
+export const ownsStudio = (actor: Actor | null): boolean =>
+  !!actor && !actor.revokedAt && isStudioWide(actor) && actor.role === 'owner';
 
 /** Whether a comment reaches a Client. Only the exact value counts, so a record without one stays inside. */
 const clientFacing = (c: Pick<Comment, 'audience'>) => c.audience === 'client';
@@ -67,6 +108,8 @@ export function can(
     case 'audience':
     case 'setup':
       return studio;
+    case 'studio':
+      return ownsStudio(actor);
   }
 }
 
