@@ -553,7 +553,8 @@
 .rv .rv-body .btn.rv-add-person:not(.btn-icon) { justify-content: flex-start; width: calc(100% + 16px); height: 32px; margin-inline: -8px; padding: 0 8px 0 5px; border-radius: 10px; }
 .rv-invite { display: flex; flex-direction: column; gap: 12px; }
 /* Open, the form keeps its distance from the list it adds to. */
-.rv-body > .rv-invite, .rv-body > .rv-share { margin-top: 8px; }
+.rv-body > .rv-add { display: flex; flex-direction: column; margin-top: 8px; }
+.rv-invite:focus { outline: none; }
 /* Options: kind and access keep their defaults until asked for. The chevron turns to say open. */
 .rv-options { display: flex; flex-direction: column; gap: 8px; }
 .rv-options > .rv-disclose { align-self: flex-start; margin-inline-start: -9px; gap: 2px; padding-inline-end: 4px; }

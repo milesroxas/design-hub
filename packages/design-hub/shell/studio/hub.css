@@ -111,8 +111,17 @@ body { background: var(--bg-primary); }
    and what goes under it, so the cells align at the top and a refusal sits under its own field. */
 .studio-people .rv-invite { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px 16px; max-width: 720px; }
 .studio-people .rv-invite > :not(.field) { grid-column: 1 / -1; }
-/* Open, the form keeps its distance from the list it adds to. */
-.studio-people .rv-body > .rv-invite, .studio-people .rv-body > .rv-share { margin-top: 8px; }
+/* Adding someone happens in one filled panel where Add person was: the form, the address check, then the new link,
+   the box (.rv-add) staying mounted while the steps change inside it, so the list never jumps and the box never
+   blinks between them. It settles in once, from 4px above on the strong ease-out, a dropdown's pace; reduced motion
+   keeps the fade. The border carries it in light mode, where the fill is a step off white. Inline, not a dialog: a
+   client's people already sit in a dialog, and a dialog over a dialog is the pattern to avoid. */
+.studio-people .rv-add { display: flex; flex-direction: column; max-width: 720px; margin-top: 8px; padding: 16px; border: 1px solid var(--border-secondary); border-radius: var(--radius-lg); background: var(--bg-secondary); transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out); }
+@starting-style { .studio-people .rv-add { opacity: 0; transform: translateY(-4px); } }
+:root[data-motion="reduce"] .studio-people .rv-add { transition: opacity 180ms var(--ease-out); }
+/* Inside the box the new link drops its own fill: the box is the surface. */
+.studio-people .rv-add > .rv-share { max-width: none; padding: 0; border-radius: 0; background: none; }
+.studio-people .rv-add > .rv-invite:focus { outline: none; }
 .studio-people .rv-options { display: flex; flex-direction: column; gap: 8px; }
 .studio-people .rv-options > .rv-disclose { align-self: flex-start; margin-inline-start: -11px; gap: 2px; padding-inline-end: 6px; }
 .studio-people .btn.rv-disclose .btn-chevron { width: 16px; height: 16px; }

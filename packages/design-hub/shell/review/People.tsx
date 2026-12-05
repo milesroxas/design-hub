@@ -343,16 +343,22 @@ function AddFields({
 }) {
   const name = useRef<HTMLInputElement>(null);
   const errorId = useId();
-  // Only when the form first opens: back from the address check, focus goes to the address.
+  // Only when the form first opens: back from the address check, focus goes to the address. On touch the form takes
+  // focus instead of the name, so a screen reader lands on it without the keyboard being thrown up over it.
+  const form = useRef<HTMLFormElement>(null);
   const first = draft === null;
   useEffect(() => {
-    if (first) name.current?.focus();
+    if (!first) return;
+    if (matchMedia('(pointer: fine)').matches) name.current?.focus();
+    else form.current?.focus({ preventScroll: true });
   }, [first]);
   const onEmail = failure?.field === 'email';
   return (
     <form
+      ref={form}
       className="rv-invite"
       aria-label="Add a person"
+      tabIndex={-1}
       onSubmit={onSubmit}
       onKeyDown={escapeTo(onCancel)}
       onInput={failure ? onClear : undefined}
@@ -563,22 +569,30 @@ function AddPerson({
     back.current = true;
     setStage('closed');
   };
+  // One box holds every step, from the form to the new link, so a page can draw it once and it stays put between steps.
   if (stage === 'form')
     return (
-      <AddForm
-        store={store}
-        clientDefault={clientDefault}
-        mail={mail}
-        only={only}
-        onCancel={close}
-        onLink={(made) => {
-          if (made.kind) onAdded(made.kind);
-          setLink(made);
-          setStage('link');
-        }}
-      />
+      <div className="rv-add">
+        <AddForm
+          store={store}
+          clientDefault={clientDefault}
+          mail={mail}
+          only={only}
+          onCancel={close}
+          onLink={(made) => {
+            if (made.kind) onAdded(made.kind);
+            setLink(made);
+            setStage('link');
+          }}
+        />
+      </div>
     );
-  if (stage === 'link' && link) return <ShareLink key={link.href} link={link} onDone={close} />;
+  if (stage === 'link' && link)
+    return (
+      <div className="rv-add">
+        <ShareLink key={link.href} link={link} onDone={close} />
+      </div>
+    );
   return (
     <Button
       ref={button}
