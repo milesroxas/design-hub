@@ -1,6 +1,6 @@
 # Studio members: join a studio and start contributing
 
-Status: design agreed with Miles, every question answered (section 7), then reviewed against the code and hardened (section 9 lists what changed). No code yet. Next: slice 1.
+Status: slice 1 shipped: the four learning tests passed on free plans, recorded in `studio-members-findings.md`. No product code yet. Next: slice 2.
 
 Read before building: `AGENTS.md` (root and `packages/design-hub/`), and the code that holds what a studio, a client and a project are and how the studio site serves them: `core/review/` (model, policy, store, service), `server/session.ts`, `server/gate.ts`, `server/api.ts`, `scripts/lib/builds.ts`, `scripts/lib/linked.ts`. This plan changes how a person's Mac talks to the studio; it does not repeat those. Earlier plans are shipped and deleted; `README.md` here says how to read one.
 
@@ -140,6 +140,19 @@ Five slices. Each leaves `pnpm check`, `pnpm test` and `pnpm quality` green and 
 | 3 | One path. The HTTP `Review` and every project command moved to it, share included: permits, `builds.finish` with the claim, pruning on the site, the checks of M18, `--replace`, "Shared by" on the project, the month's file count; names on every change; the owner's one-time `join`. | No project command opens the store or reads the studio folder. Comments and shares record the person. Share tests for each row of M10, M17, M18 and section 4 about shares. Both API mismatches stop cleanly. |
 | 4 | GitHub: repo on the project, home detection, **Work on this** as a prompt and its steps (find, pull or clone, access check, invite accept), **New project** both ways, pending changes, the hook's ask and `design-hub github run`, GitHub access queued by **Remove from studio**. | Tests with a fake GitHub for each home in section 3. A pending change with a bad name is refused at both ends. The walkthrough with Max on Miles's real studio, from prompts pasted by hand. |
 | 5 | The studio page (Work on this, New project, Shared by, Macs, Remove from studio, GitHub pending) and the connect page's final look, designed with Miles in his own session: the orchestrator stops after slice 4 and starts again when he says the design is on main; the setup app's **Join my studio**; the guide; `miles-design-hub` and `miles-deploy`; the version; `release-check`; publish. | One reviewer on the UI with `emil-ui-review`; the walkthrough in section 1. |
+
+Shipped: slice 1. Findings in `studio-members-findings.md`; section 5 there is what the build uses. Decided beyond this plan:
+- A permit is a Blob client token, one per file, made on the site at no cost. Not a presigned URL: it refused `text/javascript`.
+- The file budget is 1,800 files over 32 day counts, not a count per calendar month (section 5's `usage` key is a day).
+- The Keychain write goes over stdin from Node with no shell, every value checked first; the label never holds the studio's name.
+- `/api/mac` reads the caller's address itself (`ipAddress`); nothing private goes in the gate's `next({ headers })`, which returns to the caller.
+- An existing studio folder never gets new template files: `studio deploy` must write `api/mac.ts` and its `vercel.json` entry.
+- On an org home, the team does not fence a member in: the org's base permission does, and removal means removal from the org, which needs `admin:org` on the owner's Mac.
+
+For slice 2: findings section 2 (the two header forms, the round trip) and section 4 with section 5's Keychain paragraph; `studio.json` already holds `owner`; the Mac's name from `scutil --get ComputerName`; count the store reads a Mac call makes in the real run; the real run uses a `dh-test-` studio in sas-team.
+For slice 3: findings section 1 and section 5's budget and permit paragraphs; the permit carries `typeOf(path)` and the Mac sends it back to the letter; how the site knows a studio is free is still to decide, with Miles if it asks him anything.
+For slice 4: findings section 3; ask Miles how org members should be fenced (base permission `none`, or say so on the confirmation) and whether **Remove from studio** on an org home removes from the org; `npx -y --package=file:<tgz> design-hub join` for the walkthrough before the publish.
+For slice 5: nothing new from slice 1.
 
 Why five. The model had no check of its own until a Mac used it, so it joins the slice that does. Moving "every project command" to one path while share stayed on the keys could never pass its own check, so share moves with the rest; step 0 of section 8 still cuts a slice over 3,000 lines into parts. The learning test stays alone: it writes no product code and can stop the plan. The page stays alone: it waits on Miles's design session.
 
