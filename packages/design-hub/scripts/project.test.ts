@@ -27,7 +27,7 @@ import { run as client, spec as clientSpec } from './client.ts';
 import { run as comments } from './comments.ts';
 import { newBuildId } from './lib/builds.ts';
 import type { Args } from './lib/cli.ts';
-import { fakeDeps } from './lib/fake-host.ts';
+import { fakeDeps, fakeMac } from './lib/fake-host.ts';
 import { LINK_FILE, readLink, writeLink } from './lib/linked.ts';
 import { readStudio } from './lib/studios.ts';
 import { run as people, spec as peopleSpec } from './people.ts';
@@ -82,9 +82,16 @@ async function aProject() {
   f.fake.calls.length = 0;
   const root = tmp('project');
   const bases: string[] = [];
+  // The owner's Mac joined the studio: project link, people and comments go through its Mac door.
+  const door = fakeMac(f.review);
+  const id = String(readStudio(dir).id);
+  const owner = await f.review.person({ client: 'acme' }, String(readStudio(dir).owner));
+  assert.ok(owner);
+  await door.join(f.deps.home, id, owner, STUDIO_HOST);
   const deps: ShareDeps = {
     ...f.deps,
     root,
+    mac: door.mac,
     async build(base, out) {
       bases.push(base);
       mkdirSync(join(out, 'assets'), { recursive: true });
@@ -137,9 +144,16 @@ async function aProject() {
     share: shareNow,
     addClient,
     archiveClient,
-    id: String(readStudio(dir).id),
+    id,
+    door,
+    owner,
   };
 }
+
+/** The address the owner's Mac joined the fake studio at: its own host. */
+const STUDIO_HOST = 'studio.example.com';
+/** What the Mac door says to any change to a Studio person (M15). */
+const STUDIO_PEOPLE = /^Error: A Mac cannot add or change the studio’s own people\./;
 
 const scope = { client: 'acme', project: 'rebrand' };
 const builds = async (files: Files) => [
@@ -211,6 +225,18 @@ test('share needs a link, and stops before any build when the studio disagrees w
   await assert.rejects(p.share(), code('database_not_marked'));
   assert.deepEqual(p.bases, []);
   assert.deepEqual(await p.files.list('c/'), []);
+});
+
+test('a project linked by the studio’s address shares from the owner’s Mac: the keys are found by the link’s id, its slug a label only', async () => {
+  const p = await aProject();
+  // The apex's first label (example) is not the studio's slug (north).
+  await p.link({ studio: STUDIO_HOST });
+  assert.equal(readLink(p.root)?.studio, 'north');
+  assert.match(String((await p.share()).build), /^[a-z0-9]{16,64}$/);
+  // A link whose slug names no folder here, written elsewhere: the id still finds the studio.
+  writeLink(p.root, { studio: 'example', id: p.id, client: 'acme', project: 'rebrand' });
+  assert.match(String((await p.share()).build), /^[a-z0-9]{16,64}$/);
+  assert.deepEqual(p.bases, ['/rebrand/', '/rebrand/']);
 });
 
 test('share refuses a file store another studio marked, before any build, and marks one that has no mark', async () => {
@@ -597,11 +623,12 @@ test('people in a linked project are its client’s, and each link is on the cli
   await p.link();
   const added = await people({ positionals: ['add'], flags: peopleFlags() }, p.deps);
   assert.equal(added.store, 'studio');
-  assert.deepEqual(added.studio, {
-    studio: 'north',
-    client: 'acme',
-    host: 'acme.example.com',
-    project: 'rebrand',
+  assert.deepEqual(added.studio, { address: STUDIO_HOST, client: 'acme', project: 'rebrand' });
+  // Added by the owner, through the door: their name on the record, never the CLI's.
+  assert.deepEqual((added.person as Person).addedBy, {
+    id: p.owner.id,
+    name: p.owner.name,
+    team: p.owner.team,
   });
   const link = String(added.link);
   assert.match(link, /^https:\/\/acme\.example\.com\/invite\/[\w-]{43}$/);
@@ -639,10 +666,12 @@ test('people add mails a person with an address their link and their own client�
   await p.link();
   const add = (given: Record<string, unknown>) =>
     people({ positionals: ['add'], flags: peopleFlags(given) }, p.deps);
-  // The studio's .env has no mail key: added as today, mailed off.
+  // The studio site sends no mail: added as today, mailed off.
   const plain = await add({ email: 'bo@acme.example' });
   assert.equal(plain.mailed, 'off');
+  // In a linked project the site mails, as the studio hub does; with --studio the studio folder's .env does.
   const mailer = fakeMailer('North Studio');
+  p.door.door.mailer = mailer;
   p.deps.mailer = () => mailer;
   const rae = await add({ name: 'Rae Example', email: 'rae@acme.example' });
   assert.equal(rae.mailed, 'sent');
@@ -683,11 +712,8 @@ test('people add mails a person with an address their link and their own client�
     [...new Set(mailer.sent.at(-1)?.text.match(/https:\/\/[^/\s]+/g))],
     ['https://studio.example.com'],
   );
-  // A Studio person added in the project before the studio's host answers: their link on acme's, and no mail.
-  await p.kv.hdel(keyOf('studio', 'settings'), 'hostProvenAt');
-  const early = await add({ kind: 'studio', name: 'Al Example', email: 'al@north.example' });
-  assert.match(String(early.link), /^https:\/\/acme\.example\.com\/invite\//);
-  assert.equal(early.mailed, 'off');
+  // A Studio person is never added from a project, so never mailed from one.
+  await assert.rejects(add({ kind: 'studio', name: 'Al Example', email: 'al@north.example' }), STUDIO_PEOPLE);
   assert.equal(mailer.sent.length, 3);
 });
 
@@ -730,7 +756,8 @@ test('a client still waiting for its host’s proof gets no project, build or si
   });
   const before = await links();
   assert.equal(before.carol, 0);
-  const waiting = code('client_not_added');
+  // Through the Mac door a client still being added is no client to work in; share, on the keys still, says why.
+  const waiting = code('client_unknown');
   await assert.rejects(p.link({ client: 'carol' }), waiting);
   assert.equal(await p.review.projectOf({ client: 'carol', project: 'rebrand' }), null);
   assert.equal(existsSync(join(p.root, LINK_FILE)), false);
@@ -745,7 +772,7 @@ test('a client still waiting for its host’s proof gets no project, build or si
     comments({ positionals: ['summary'], flags: { all: false, local: false } }, p.deps),
     waiting,
   );
-  await assert.rejects(p.share(), waiting);
+  await assert.rejects(p.share(), code('client_not_added'));
   const gate = await studioGate(p.deps);
   assert.equal(gate?.ok, false);
   assert.match(String(gate?.fix), /design-hub client add carol --studio north --name "Carol"/);
@@ -759,9 +786,8 @@ test('a client still waiting for its host’s proof gets no project, build or si
   assert.equal((await p.link({ client: 'carol' })).record, 'created');
   const added = await people({ positionals: ['add'], flags: peopleFlags() }, p.deps);
   assert.match(String(added.link), /^https:\/\/carol\.example\.com\/invite\//);
-  const studioLink = await people({ positionals: ['link', owner], flags: peopleFlags() }, p.deps);
-  // The owner is Studio: their link is on the studio's own host, which answers.
-  assert.match(String(studioLink.link), /^https:\/\/studio\.example\.com\/invite\//);
+  // The owner is Studio: a new link for them comes from the studio folder (--studio), never a project's door.
+  await assert.rejects(people({ positionals: ['link', owner], flags: peopleFlags() }, p.deps), STUDIO_PEOPLE);
   assert.equal((await p.share()).address, 'https://carol.example.com/rebrand/');
   assert.equal((await studioGate(p.deps))?.ok, true);
 });
@@ -774,12 +800,12 @@ test('a client whose add stopped before its proof began is still being added, an
     host: 'carol.example.com',
     name: 'Carol',
   });
-  await assert.rejects(p.link({ client: 'carol' }), code('client_not_added'));
+  await assert.rejects(p.link({ client: 'carol' }), code('client_unknown'));
   assert.equal(existsSync(join(p.root, LINK_FILE)), false);
   writeLink(p.root, { studio: 'north', id: p.id, client: 'carol', project: 'rebrand' });
   await assert.rejects(
     people({ positionals: ['add'], flags: peopleFlags() }, p.deps),
-    code('client_not_added'),
+    code('client_unknown'),
   );
   rmSync(join(p.root, LINK_FILE));
   const added = (await p.addClient('carol', 'Carol')) as Record<string, any>;
@@ -789,29 +815,29 @@ test('a client whose add stopped before its proof began is still being added, an
   await assert.rejects(p.addClient('carol', 'Carol'), /Client carol exists/);
 });
 
-test('people add --kind studio in a linked project makes a Studio person, links them on the studio’s host once it answers, else the client’s, and says they see every client', async () => {
+test('people in a linked project never add or change a Studio person, the owner’s Mac included (M15)', async () => {
   const p = await aProject();
   await p.link();
   const sam = { kind: 'studio', name: 'Sam Example', team: 'North' };
-  const added = await people({ positionals: ['add'], flags: peopleFlags(sam) }, p.deps);
-  assert.match(String(added.link), /^https:\/\/studio\.example\.com\/invite\/[\w-]{43}$/);
-  assert.equal((added.person as { client: string | null }).client, null);
-  assert.match(String(added.notice), /A Studio person sees every client of studio north, not only acme/);
-  assert.match(String(added.notice), /signs them in on studio\.example\.com\./);
-  const token = String(added.link).split('/invite/')[1];
-  assert.equal((await p.review.peekLink('studio', token))?.name, 'Sam Example');
-  // A Client person gets no such word, and their link stays on their client's host.
+  await assert.rejects(people({ positionals: ['add'], flags: peopleFlags(sam) }, p.deps), STUDIO_PEOPLE);
+  const owner = p.owner.id;
+  for (const [action, flags] of [
+    ['link', {}],
+    ['sign-out', {}],
+    ['revoke', {}],
+    ['access', { access: '6m' }],
+    ['email', { email: 'ed@north.example' }],
+  ] as const)
+    await assert.rejects(
+      people({ positionals: [action, owner], flags: peopleFlags(flags) }, p.deps),
+      STUDIO_PEOPLE,
+      action,
+    );
+  assert.equal((await p.review.listPeople('studio', p.owner)).length, 1);
+  // A Client person is theirs to add, and their link stays on their client's host.
   const rae = await people({ positionals: ['add'], flags: peopleFlags() }, p.deps);
   assert.equal(rae.notice, undefined);
   assert.match(String(rae.link), /^https:\/\/acme\.example\.com\/invite\//);
-  // Before the studio's host answers, a Studio person's link is on the client's host, as before it had one.
-  await p.kv.hdel(keyOf('studio', 'settings'), 'hostProvenAt');
-  const early = await people({ positionals: ['add'], flags: peopleFlags(sam) }, p.deps);
-  assert.match(String(early.link), /^https:\/\/acme\.example\.com\/invite\//);
-  assert.match(String(early.notice), /signs them in on acme\.example\.com\./);
-  const { id } = early.person as { id: string };
-  const again = await people({ positionals: ['link', id], flags: peopleFlags() }, p.deps);
-  assert.match(String(again.link), /^https:\/\/acme\.example\.com\/invite\//);
 });
 
 test('people --studio, from anywhere on this machine, are the studio’s own people, each link on the studio’s host', async () => {

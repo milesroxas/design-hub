@@ -8,15 +8,19 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { memoryFiles } from '../../core/files.ts';
 import { LINK_PATH, PROOF_PATH } from '../../core/prototype.ts';
-import { STUDIO_SITE } from '../../core/review/model.ts';
+import { type Person, STUDIO_SITE } from '../../core/review/model.ts';
 import { createReview, type Review } from '../../core/review/service.ts';
 import { memoryKV } from '../../core/review/store.ts';
 import { hostCache } from '../../server/hosts.ts';
+import { macDoor } from '../../server/mac.ts';
+import type { Mailer } from '../../server/mailer.ts';
 import { type Dns, type DnsRecord, manualDns, type Recorded, wildcardDns } from './dns.ts';
 import type { Deployment, DomainState, Host } from './host.ts';
+import { type Security, writeItem } from './keychain.ts';
+import type { MacDeps } from './linked.ts';
 import type { Names } from './names.ts';
 import type { StudioDeps } from './studio-deps.ts';
-import { hasStore, STORE_NAMES } from './studios.ts';
+import { hasStore, recordJoined, STORE_NAMES } from './studios.ts';
 
 /** What a new or connected database of each kind puts on the fake team's Production env. */
 const DATABASES = {
@@ -329,4 +333,75 @@ function installHub(dir: string, macDoor: boolean): void {
     join(at, 'dist', 'vercel', 'index.js'),
     `export function reviewFunction() {}\n${macDoor ? 'export function macFunction(now = () => new Date()) {}\n' : ''}`,
   );
+}
+
+/**
+ * A Keychain in memory, as /usr/bin/security answers: an item added over
+ * stdin (`-i`), read back with `find-generic-password` (44 when it is not
+ * there), and deleted. Every argv is kept, so a test can show no secret was
+ * in one.
+ */
+function memoryKeychain() {
+  const items = new Map<string, string>();
+  const argvs: string[][] = [];
+  const security: Security = (args, input) => {
+    argvs.push(args);
+    if (args[0] === '-i') {
+      const m = input?.match(/^add-generic-password -U -a (\S+) -s (\S+) -l "[^"]*" -w (\S+)\n$/);
+      if (!m) return { status: 1, stdout: '' };
+      items.set(`${m[2]}/${m[1]}`, m[3]);
+      return { status: 0, stdout: '' };
+    }
+    const at = (flag: string) => args[args.indexOf(flag) + 1];
+    const key = `${at('-s')}/${at('-a')}`;
+    if (args[0] === 'find-generic-password')
+      return items.has(key) ? { status: 0, stdout: `${items.get(key)}\n` } : { status: 44, stdout: '' };
+    items.delete(key);
+    return { status: 0, stdout: '' };
+  };
+  return { items, argvs, security };
+}
+
+/** A Mac with no studio to reach, for a test of a command that must not reach one: any call fails it. */
+export const noMac = (): MacDeps => ({
+  fetch: async () => {
+    throw new Error('A Mac call in a test that has no Mac door.');
+  },
+  security: memoryKeychain().security,
+});
+
+/**
+ * The studio's Mac door in this process, over the commands' own store
+ * (server/mac.ts, the handler the site runs once its store is open), and a
+ * Keychain in memory: the Mac side a project command is given. `mailer` is
+ * the site's, which a test may set; `seen` every request the door was sent,
+ * by host and op, with its headers. `join` lets this Mac in as `person`, as
+ * `design-hub join` does, recording the studio at `address` in `home`.
+ */
+export function fakeMac(review: Review) {
+  const keychain = memoryKeychain();
+  const door = { mailer: null as Mailer | null };
+  const seen: { host: string; op: string; authorization: string | null }[] = [];
+  const hosts = hostCache();
+  const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+    const request = new Request(input, init);
+    const body = (await request.clone().json()) as { op?: string };
+    seen.push({
+      host: new URL(request.url).host,
+      op: String(body.op),
+      authorization: request.headers.get('authorization'),
+    });
+    return macDoor(request, review, hosts, {}, door.mailer);
+  }) as typeof fetch;
+  async function join(home: string, studio: string, person: Person, address: string): Promise<string> {
+    const started = await review.startDevice('Test Mac');
+    await review.approveDevice(person, started.code);
+    const done = await review.collectDevice(started.secret);
+    if (done?.state !== 'done') throw new Error('The test Mac did not join.');
+    writeItem(keychain.security, 'token', studio, done.token);
+    recordJoined(home, studio, { address, owner: done.owner });
+    return done.token;
+  }
+  const mac: MacDeps = { fetch: fetcher, security: keychain.security };
+  return { mac, door, seen, keychain, join };
 }

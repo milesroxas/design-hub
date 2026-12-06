@@ -1,12 +1,13 @@
 /// <reference types="node" />
 // Where a project sits in a studio. `.design-hub/studio.json`, written by
-// `design-hub project link` and committed, names the studio (its slug and the
-// id its database is marked with), the client and the project. It holds no
-// secret: the studio's credentials stay in the studio's folder, which this
-// machine finds by slug in its studio list (`~/.design-hub/studios.json`).
-// A command run in a linked project acts on that studio only, and only once
-// the studio agrees with the link: the folder listed under the slug is the
-// studio of that id, its database is marked as its own (openReview), the
+// `design-hub project link` and committed, names the studio (its slug, a name
+// for people, and its id), the client and the project. It holds no secret
+// and no address: `comments`, `people` and `project link` reach the studio
+// of that id through the Mac door, at the address this Mac joined it at
+// (scripts/lib/review.ts, M16). `share` still opens the studio's store with
+// the keys in the studio's folder, which this machine finds by the link's id in
+// its studio list (`~/.design-hub/studios.json`; the link's slug is a label
+// only), once the studio agrees with the link (openLinked): its database is marked as its own (openReview), the
 // client is live there and the project is one of the client's. Otherwise it
 // stops with a named error before it changes anything.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -17,18 +18,34 @@ import { type Client, isAdded, isStudioClient, type Project } from '../../core/r
 import type { Review } from '../../core/review/service.ts';
 import { ROOT } from '../../server/paths.ts';
 import { CliError } from './cli.ts';
+import { type Security, security } from './keychain.ts';
 import { openReview, realDeps, recordOf, type StudioDeps } from './studio-deps.ts';
-import { findStudio, type Studio } from './studios.ts';
+import { listedById, type Studio } from './studios.ts';
 
 /** The link's place in the project, relative to its root. */
 export const LINK_FILE = '.design-hub/studio.json';
 
 export type ProjectLink = { studio: string; id: string; client: string; project: string };
 
-/** What a project command runs against: the studio commands' dependencies, and the project's folder. */
-export type ProjectDeps = StudioDeps & { root: string };
+/**
+ * How a Mac reaches a studio it joined: the network, and the Keychain that
+ * holds its token. Tests give the real Mac door in process and a Keychain in
+ * memory.
+ */
+export type MacDeps = { fetch: typeof fetch; security: Security };
 
-export const realProjectDeps = (): ProjectDeps => ({ ...realDeps(), root: ROOT });
+/**
+ * What a project command runs against: the studio commands' dependencies
+ * (for `share` and `people --studio`, which still hold the keys), the
+ * project's folder, and the Mac door.
+ */
+export type ProjectDeps = StudioDeps & { root: string; mac: MacDeps };
+
+export const realProjectDeps = (): ProjectDeps => ({
+  ...realDeps(),
+  root: ROOT,
+  mac: { fetch: (input, init) => fetch(input, init), security },
+});
 
 const RELINK = 'design-hub project link --studio <slug> --client <slug> --project <slug> writes it again.';
 
@@ -89,34 +106,29 @@ function mustBeAdded(studio: Studio, client: Client): void {
 }
 
 /**
- * The studio this machine lists under `slug`, its store once its mark says
- * it is the studio's own, and the client's live record there, once its host
- * has proved it is the studio site (mustBeAdded). With an `id`, the listed
- * studio must be that one: a slug can repeat across machines and teams, an
+ * The studio folder this machine lists with the link's id, its store once
+ * its mark says it is the studio's own, and the client's live record there,
+ * once its host has proved it is the studio site (mustBeAdded). The slug in
+ * the link is a label only: a slug can repeat across machines and teams, an
  * id cannot. Nothing is written.
  */
-export async function inStudio(
-  deps: StudioDeps,
-  slug: string,
-  id: string | null,
-  client: string,
-): Promise<InStudio> {
-  const studio = findStudio(deps.home, slug, deps.cwd);
-  if (id !== null && studio.config.id !== id)
+async function inStudio(deps: StudioDeps, link: ProjectLink): Promise<InStudio> {
+  const studio = listedById(deps.home, link.id);
+  if (!studio)
     throw new CliError(
-      `The studio this machine lists as ${slug} is not the studio this project is linked to; nothing was changed.`,
+      `No studio folder on this machine is the studio this project is linked to; nothing was changed.`,
       {
         code: 'studio_not_linked',
-        dir: studio.dir,
-        fix: `design-hub studio link --dir <the folder of studio ${slug} whose id is ${id}> lists the right one.`,
+        fix: `design-hub studio link --dir <the folder of studio ${link.studio}, whose id is ${link.id}> lists it. Only a Mac that holds the studio's folder can share until share moves to the Mac door.`,
       },
     );
+  const slug = studio.config.slug;
   const review = await openReview(deps, studio);
-  const record = await recordOf(review, client);
+  const record = await recordOf(review, link.client);
   if (!record || record.archivedAt !== null)
-    throw new CliError(`Studio ${slug} has no client ${client}; nothing was changed.`, {
+    throw new CliError(`Studio ${slug} has no client ${link.client}; nothing was changed.`, {
       code: 'client_unknown',
-      fix: `design-hub client add ${client} --studio ${slug} adds it, or link the project to a client the studio has.`,
+      fix: `design-hub client add ${link.client} --studio ${slug} adds it, or link the project to a client the studio has.`,
     });
   mustBeAdded(studio, record);
   return { studio, review, client: record };
@@ -135,15 +147,16 @@ export type Linked = InStudio & {
  * Nothing is written.
  */
 export async function openLinked(deps: StudioDeps, link: ProjectLink): Promise<Linked> {
-  const found = await inStudio(deps, link.studio, link.id, link.client);
+  const found = await inStudio(deps, link);
+  const slug = found.studio.config.slug;
   const scope = { client: link.client, project: link.project };
   const project = await found.review.projectOf(scope);
   if (!project)
     throw new CliError(
-      `Studio ${link.studio} has no project ${link.project} for client ${link.client}; nothing was changed.`,
+      `Studio ${slug} has no project ${link.project} for client ${link.client}; nothing was changed.`,
       {
         code: 'project_unknown',
-        fix: `design-hub project link --studio ${link.studio} --client ${link.client} --project ${link.project} makes it.`,
+        fix: `design-hub project link --studio ${slug} --client ${link.client} --project ${link.project} makes it.`,
       },
     );
   return { ...found, link, project, scope };

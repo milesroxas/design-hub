@@ -201,6 +201,14 @@ export function joinedOf(home: string, id: string): Joined | null {
   return Object.hasOwn(joined, id) ? joined[id] : null;
 }
 
+/** The id of the studio this Mac joined at `address`, or null; the newest when a studio was made again there. */
+export function joinedAt(home: string, address: string): string | null {
+  const ids = Object.entries(joinedList(readList(home)))
+    .filter(([, j]) => j.address === address)
+    .map(([id]) => id);
+  return ids.at(-1) ?? null;
+}
+
 const writeList = (home: string, list: List) => {
   mkdirSync(home, { recursive: true });
   writeFileSync(listFile(home), `${JSON.stringify(list, null, 2)}\n`);
@@ -296,6 +304,24 @@ export function findStudio(home: string, named: string | undefined, cwd: string)
       fix: 'design-hub studio link --dir <the right folder>.',
     });
   return { dir: listed.dir, config };
+}
+
+/**
+ * The studio folder this machine lists whose studio.json has the id `id`,
+ * under its own slug, or null. A linked project's keys are found this way:
+ * the slug in its link is a label, the id is the studio.
+ */
+export function listedById(home: string, id: string): Studio | null {
+  for (const [slug, { dir }] of Object.entries(readList(home).studios)) {
+    let config: StudioConfig;
+    try {
+      config = readStudio(dir);
+    } catch {
+      continue;
+    }
+    if (config.id === id && config.slug === slug) return { dir, config };
+  }
+  return null;
 }
 
 /** The studio's own host, where Studio signs in and sees every client: `studio.<apex>`. */

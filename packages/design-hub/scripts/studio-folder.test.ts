@@ -33,7 +33,7 @@ const { localStudio } = await import('../server/local.ts');
 const { claimDatabase } = await import('../server/mark.ts');
 const { storeConfig, upstashKV } = await import('../server/stores/upstash.ts');
 const { createReview } = await import('../core/review/service.ts');
-const { fakeDeps } = await import('./lib/fake-host.ts');
+const { fakeDeps, noMac } = await import('./lib/fake-host.ts');
 const { readStudio } = await import('./lib/studios.ts');
 const people = await import('./people.ts');
 const comments = await import('./comments.ts');
@@ -99,7 +99,7 @@ const addStudioPerson = (deps: ReturnType<typeof south>['deps']) =>
         local: false,
       },
     },
-    { ...deps, root: dir },
+    { ...deps, root: dir, mac: noMac() },
   );
 const summary = () => comments.main({ positionals: ['summary'], flags: { all: false, local: false } });
 const notSouths = (e: Error & { detail?: Record<string, unknown> }) => {

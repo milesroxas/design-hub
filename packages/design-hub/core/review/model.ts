@@ -113,6 +113,8 @@ export type Person = {
   clients: 'all' | null;
   /** Their GitHub username (isGithub), or null. A profile stored before this reads as null. */
   github: string | null;
+  /** Who added them, as they were then; absent on a profile stored before it was kept. */
+  addedBy?: Author;
 };
 
 /**
@@ -189,7 +191,15 @@ export type Client = {
 export const isAdded = (client: Client): boolean => client.provenAt !== null;
 
 /** A project of one client, served at `/<slug>/` on its host from the build `build` points at, or not at all while it is null. */
-export type Project = { slug: string; client: string; name: string; build: string | null; createdAt: string };
+export type Project = {
+  slug: string;
+  client: string;
+  name: string;
+  build: string | null;
+  createdAt: string;
+  /** Who started it, as they were then; absent on a project stored before it was kept. */
+  createdBy?: Author;
+};
 
 /** A one-time sign-in link, stored under the hash of its token and deleted when used. */
 export type Link = { person: string; expiresAt: string };
@@ -237,6 +247,13 @@ export const MAC = {
  */
 export const MAC_API = 1;
 export const MAC_APIS = { min: 1, max: 1 } as const;
+/**
+ * The door's words for an op it does not have. A site on this API number
+ * that says it is older than this CLI: ops are added without raising it.
+ */
+export const UNKNOWN_OP = 'Unknown op.';
+/** The door's words when the host the call reached is not the studio's own. */
+export const NOT_THE_STUDIO = 'Not found.';
 
 /** A code as a person reads it: two groups of four, `BCDF-GHJK`. */
 export const showCode = (code: string): string => `${code.slice(0, 4)}-${code.slice(4)}`;
@@ -300,6 +317,8 @@ export type Triage = {
   state: string | null;
   by: 'jev' | 'person';
   confidence: number | null;
+  /** Who sorted it, when a person did; absent for Jev, and on a triage stored before it was kept. */
+  person?: Author;
 };
 
 export type Comment = {
@@ -314,6 +333,8 @@ export type Comment = {
   anchor: Anchor | null;
   status: 'open' | 'resolved';
   resolvedBy: Author | null;
+  /** Who last reopened it, when anyone has since it was kept. */
+  reopenedBy?: Author;
   triage: Triage | null;
   /** The thread's audience. Set on the root when it is made and copied onto every reply; never changed. */
   audience: Audience;

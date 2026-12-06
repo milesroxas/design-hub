@@ -135,6 +135,51 @@ async function joinAs(s: Site, who: { cookie: string }, name = 'Max’s MacBook 
 const whoami = (s: Site, token: string) =>
   call(s, macRequest({ op: 'whoami' }, { authorization: `Bearer ${token}` }));
 
+/** Every op of a linked project's commands, which each take a token. */
+const PROJECT_OPS = [
+  'comments.list',
+  'comments.locate',
+  'comment.resolve',
+  'comment.triage',
+  'people.list',
+  'people.add',
+  'people.link',
+  'people.signOut',
+  'people.revoke',
+  'people.access',
+  'people.email',
+  'access.get',
+  'access.set',
+  'projects.create',
+];
+const ACME_REBRAND = { client: 'acme', project: 'rebrand' };
+
+/** One project op with a Mac's token, its answer read. */
+async function macOp(s: Site, token: string, op: string, fields: Record<string, unknown> = {}) {
+  const r = await call(
+    s,
+    macRequest({ op, ...ACME_REBRAND, ...fields }, { authorization: `Bearer ${token}` }),
+  );
+  return { status: r.status, body: await r.json() };
+}
+
+const anchor = {
+  prototype: 'sample-list',
+  feature: 'sample',
+  url: '/rebrand/sample-list/',
+  dials: {},
+  target: 'main',
+  offset: null,
+  viewport: { width: 1440, height: 900 },
+};
+
+/** acme's project rebrand, with one internal thread on sample-list, written by the keys. */
+async function aThread() {
+  const r = review();
+  await r.addProject({ client: 'acme' }, cli, { slug: 'rebrand', name: 'Rebrand' });
+  return r.add(ACME_REBRAND, cli, { body: 'Spacing off', anchor });
+}
+
 test('the gate passes a POST to /api/mac on the studio’s host with no session and no headers; any other method is 405', async () => {
   const s = await site();
   for (const cookie of [undefined, s.max.cookie]) {
@@ -385,18 +430,21 @@ test('only a /connect page the person opened themselves keeps the code: not a li
   }
 });
 
-test('a cookie does nothing on /api/mac, and the Mac door has no approve and no people op', async () => {
+test('a cookie does nothing on /api/mac, and the Mac door has no approve, no Macs and no studio access op', async () => {
   const s = await site();
   const started = await (await call(s, macRequest({ op: 'devices.start' }))).json();
   const code = started.code.replace('-', '');
-  const asCookie = await call(s, macRequest({ op: 'whoami' }, { cookie: s.max.cookie }));
-  assert.equal(asCookie.status, 401);
+  // A cookie alone, the owner's, reaches no op that takes a token.
+  for (const op of ['whoami', ...PROJECT_OPS]) {
+    const r = await call(s, macRequest({ op, ...ACME_REBRAND }, { cookie: s.miles.cookie }));
+    assert.equal(r.status, 401, op);
+  }
   const token = await joinAs(s, s.max);
-  for (const op of ['devices.approve', 'people.add', 'people.revoke', 'devices.revoke', 'devices.list']) {
+  for (const op of ['devices.approve', 'devices.revoke', 'devices.list', 'studio.access', 'people.studio']) {
     const r = await call(
       s,
       macRequest(
-        { op, code, name: 'Oz', team: 'Studio', kind: 'studio', id: s.miles.person.id },
+        { op, code, name: 'Oz', team: 'Studio', kind: 'studio', id: s.miles.person.id, access: 'open' },
         {
           authorization: `Bearer ${token}`,
           cookie: s.miles.cookie,
@@ -405,6 +453,13 @@ test('a cookie does nothing on /api/mac, and the Mac door has no approve and no 
     );
     assert.equal(r.status, 400, op);
   }
+  // A people op that names no client is the studio's own people: no client, so none.
+  const own = await call(
+    s,
+    macRequest({ op: 'people.add', name: 'Oz', kind: 'studio' }, { authorization: `Bearer ${token}` }),
+  );
+  assert.equal(own.status, 404);
+  assert.equal(await review().studioAccess(cli), '3m');
 });
 
 test('a Mac token is refused on /api/review, on a client’s host, and for approving a Mac', async () => {
@@ -597,4 +652,202 @@ test('Allow shows it is sending, ignores a second press, and shows Allow again w
   assert.equal(button.getAttribute('aria-busy'), null);
   press();
   assert.equal(stopped, 1);
+});
+
+const by = (p: Person) => ({ id: p.id, name: p.name, team: p.team });
+
+test('a Mac’s project ops run as its person, in the client and project named, and every change records them', async () => {
+  const s = await site();
+  const thread = await aThread();
+  const token = await joinAs(s, s.max);
+  const max = by(s.max.person);
+  const listed = await macOp(s, token, 'comments.list');
+  assert.equal(listed.status, 200);
+  assert.deepEqual(
+    listed.body.comments.map((c: { id: string }) => c.id),
+    [thread.id],
+  );
+  const found = await macOp(s, token, 'comments.locate', { id: thread.id });
+  assert.equal(found.body.found.prototype, 'sample-list');
+  assert.equal((await macOp(s, token, 'comments.locate', { id: 'nope' })).body.found, null);
+  const at = { prototype: 'sample-list', id: thread.id };
+  const resolved = await macOp(s, token, 'comment.resolve', { ...at, resolved: true });
+  assert.deepEqual(resolved.body.comment.resolvedBy, max);
+  const reopened = await macOp(s, token, 'comment.resolve', { ...at, resolved: false });
+  assert.deepEqual([reopened.body.comment.status, reopened.body.comment.reopenedBy], ['open', max]);
+  const sorted = await macOp(s, token, 'comment.triage', { ...at, triage: { kind: 'bug' } });
+  assert.deepEqual(sorted.body.comment.triage.person, max);
+  // A Client added by Max: their link whole on acme's host, Max on the record; revoked by Max too.
+  const added = await macOp(s, token, 'people.add', { name: 'Rae', team: 'Acme', mail: false });
+  assert.equal(added.status, 200);
+  assert.match(added.body.link, new RegExp(`^https://${ACME}/invite/[\\w-]{43}$`));
+  assert.deepEqual(added.body.person.addedBy, max);
+  assert.equal(added.body.person.epoch, undefined);
+  assert.equal(added.body.mailed, 'off');
+  const rae = added.body.person.id;
+  assert.equal((await macOp(s, token, 'people.revoke', { id: rae })).status, 200);
+  const store = chooseStore(process.env);
+  assert.ok(store && !('error' in store));
+  const revoker = await store.open().hget(keyOf({ client: 'acme' }, 'revoked'), `${rae}:by`);
+  assert.deepEqual(JSON.parse(String(revoker)), max);
+  // A project started by Max: his name on it; the same slug again keeps it.
+  const made = await macOp(s, token, 'projects.create', { project: 'atlas', name: 'Atlas' });
+  assert.deepEqual(made.body, {
+    project: { slug: 'atlas', name: 'Atlas' },
+    record: 'created',
+    host: ACME,
+    api: MAC_APIS,
+  });
+  assert.deepEqual((await review().projectOf({ client: 'acme', project: 'atlas' }))?.createdBy, max);
+  assert.equal((await macOp(s, token, 'projects.create', { project: 'atlas' })).body.record, 'kept');
+  // The client's default, not the studio's.
+  assert.equal((await macOp(s, token, 'access.set', { access: '6m' })).body.access, '6m');
+  assert.equal((await macOp(s, token, 'access.get')).body.access, '6m');
+  assert.equal(await review().studioAccess(cli), '3m');
+});
+
+test('no Mac adds or changes a Studio person, the owner’s included, and none reaches an owner-only op', async () => {
+  const s = await site();
+  await aThread();
+  for (const who of [s.max, s.miles]) {
+    const token = await joinAs(s, who, `${who.person.name}’s Mac`);
+    const target = who === s.max ? s.miles.person.id : s.max.person.id;
+    const asks: [string, Record<string, unknown>][] = [
+      ['people.add', { name: 'Oz', kind: 'studio' }],
+      ['people.link', { id: target }],
+      ['people.signOut', { id: target }],
+      ['people.revoke', { id: target }],
+      ['people.access', { id: target, access: '6m' }],
+      ['people.email', { id: target, email: 'oz@studio.test' }],
+      // Their own row too: a Mac never gives its own person a new link.
+      ['people.link', { id: who.person.id }],
+    ];
+    for (const [op, fields] of asks) {
+      const r = await macOp(s, token, op, fields);
+      assert.equal(r.status, 403, `${who.person.name} ${op}`);
+      assert.match(
+        r.body.error,
+        /^A Mac cannot add or change the studio’s own people\. The owner does that under Studio people on studio\.studio\.test\.$/,
+      );
+    }
+  }
+  const studioPeople = await review().listPeople('studio', cli);
+  assert.deepEqual(studioPeople.map((p) => p.name).sort(), ['Max', 'Miles']);
+  assert.ok(studioPeople.every((p) => p.revokedAt === null && p.epoch === 0));
+});
+
+test('a removed Mac, or one whose person is revoked, is refused on its next call of every op', async () => {
+  const s = await site();
+  const thread = await aThread();
+  const token = await joinAs(s, s.max);
+  const other = await joinAs(s, s.max, 'Max’s iMac');
+  const bodies: Record<string, Record<string, unknown>> = {
+    'comments.locate': { id: thread.id },
+    'comment.resolve': { prototype: 'sample-list', id: thread.id, resolved: true },
+    'comment.triage': { prototype: 'sample-list', id: thread.id, triage: { kind: 'bug' } },
+    'people.add': { name: 'Rae' },
+    'people.access': { access: '6m' },
+    'access.set': { access: '6m' },
+    'projects.create': { project: 'atlas' },
+  };
+  assert.equal((await macOp(s, token, 'comments.list')).status, 200);
+  const mine = (await (await whoami(s, token)).json()).mac.id;
+  await review().revokeDevice(s.max.person, mine);
+  for (const op of PROJECT_OPS) assert.equal((await macOp(s, token, op, bodies[op])).status, 401, op);
+  assert.equal((await macOp(s, other, 'comments.list')).status, 200);
+  await review().revoke('studio', cli, s.max.person.id);
+  for (const op of PROJECT_OPS) {
+    const r = await macOp(s, other, op, bodies[op]);
+    assert.equal(r.status, 401, op);
+    assert.match(r.body.error, /Run design-hub join again/);
+  }
+  assert.equal((await review().allComments(ACME_REBRAND, cli))[0].status, 'open');
+});
+
+test('a client or project the store does not have, an archived client and one still being added are not found, for every op', async () => {
+  const s = await site();
+  await aThread();
+  const r = review();
+  await r.addClient(cli, { slug: 'bravo', host: 'bravo.studio.test', name: 'Bravo' });
+  await r.endProof({ client: 'bravo' }, cli);
+  await r.addProject({ client: 'bravo' }, cli, { slug: 'rebrand', name: 'Rebrand' });
+  await r.archiveClient({ client: 'bravo' }, cli);
+  // carol: its record is in, its host never proved: still being added.
+  await r.addClient(cli, { slug: 'carol', host: 'carol.studio.test', name: 'Carol' });
+  const token = await joinAs(s, s.max);
+  const places: [Record<string, unknown>, string][] = [
+    [{ client: 'zed' }, 'No such client.'],
+    [{ client: 'site' }, 'No such client.'],
+    [{ client: 'bravo' }, 'No such client.'],
+    [{ client: 'carol' }, 'No such client.'],
+    [{ client: 'acme', project: 'nope' }, 'No such project.'],
+    [{ client: 'acme', project: '../x' }, 'No such project.'],
+  ];
+  for (const [place, error] of places)
+    for (const op of PROJECT_OPS) {
+      // projects.create makes the project, so only the client can be missing for it.
+      if (op === 'projects.create' && place.client === 'acme') continue;
+      const answer = await macOp(s, token, op, {
+        name: 'Rae',
+        ...place,
+        project: place.project ?? 'rebrand',
+      });
+      assert.equal(answer.status, 404, `${op} ${JSON.stringify(place)}`);
+      assert.equal(answer.body.error, error);
+    }
+  assert.equal(await r.projectOf({ client: 'carol', project: 'rebrand' }), null);
+  assert.deepEqual(
+    (await r.listPeople({ client: 'carol' }, cli)).filter((p) => p.client),
+    [],
+  );
+});
+
+test('a new op stops cleanly when the Mac is too old for the site, or too new', async () => {
+  const s = await site();
+  await aThread();
+  const token = await joinAs(s, s.max);
+  const ask = (api: number) =>
+    call(s, macRequest({ op: 'comments.list', ...ACME_REBRAND, api }, { authorization: `Bearer ${token}` }));
+  const old = await ask(MAC_APIS.min - 1);
+  assert.equal(old.status, 409);
+  assert.deepEqual(await old.json(), {
+    error: 'Update Design Hub first.',
+    fix: 'Run design-hub upgrade, then try again.',
+    api: MAC_APIS,
+  });
+  const ahead = await ask(MAC_APIS.max + 1);
+  assert.equal(ahead.status, 409);
+  assert.deepEqual(await ahead.json(), { error: 'The studio needs updating.', api: MAC_APIS });
+});
+
+test('devices.collect and whoami are capped per network address; join’s pace and a normal day never reach it', async () => {
+  const s = await site();
+  clock = Math.floor(clock / 60_000) * 60_000;
+  const token = await joinAs(s, s.max);
+  const ask = (address: string) =>
+    s.mac.fetch(macRequest({ op: 'whoami' }, { authorization: `Bearer ${token}`, 'x-real-ip': address }));
+  const collect = (address: string) =>
+    s.mac.fetch(macRequest({ op: 'devices.collect', secret: 's'.repeat(43) }, { 'x-real-ip': address }));
+  // join --wait asks every 2 seconds: 30 a minute, with room for four Macs joining from one office at once.
+  for (let i = 0; i < 60; i++) assert.equal((await collect('192.0.2.7')).status, 404, String(i));
+  for (let i = 0; i < 60; i++) assert.equal((await ask('192.0.2.7')).status, 200, String(i));
+  const over = await ask('192.0.2.7');
+  assert.equal(over.status, 429);
+  assert.equal(over.headers.get('retry-after'), '60');
+  assert.equal((await collect('192.0.2.7')).status, 429);
+  assert.equal((await ask('192.0.2.8')).status, 200);
+  // A project op is not counted: the token is checked on every call instead.
+  assert.equal(
+    (
+      await s.mac.fetch(
+        macRequest(
+          { op: 'people.list', client: 'acme', project: 'rebrand' },
+          { authorization: `Bearer ${token}`, 'x-real-ip': '192.0.2.7' },
+        ),
+      )
+    ).status,
+    404,
+  );
+  clock += 60_000;
+  assert.equal((await ask('192.0.2.7')).status, 200);
 });

@@ -87,6 +87,7 @@ export async function run({ flags }: Args<typeof spec>, deps: ShareDeps) {
       code: 'not_linked',
       fix: 'design-hub project link --studio <slug> --client <slug> --project <slug>, then share again.',
     });
+  // Still the keys in the studio folder, as the local actor: share moves to the Mac door in slice 3, part 2.
   // The studio must agree with the link before anything is built, and its file store must be its own (its mark).
   const { review, scope, client, studio } = await openLinked(deps, link);
   const files = await openFiles(deps, studio);
@@ -113,7 +114,7 @@ export async function run({ flags }: Args<typeof spec>, deps: ShareDeps) {
     const published = await publishBuild(store, scope, out);
     const address = addressOf(client, link.project);
     return {
-      studio: link.studio,
+      studio: studio.config.slug,
       client: client.slug,
       project: link.project,
       ...published,

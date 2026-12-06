@@ -1,21 +1,21 @@
 #!/usr/bin/env node
 /// <reference types="node" />
 // A project's place in a studio. `project link` names the studio, the client
-// and the project's slug, makes the project's record in the studio's store
-// under that client, and writes `.design-hub/studio.json` (no secrets) to be
-// committed, so `share`, `people` and `comments` act there from any machine
-// that lists the studio. A project is served at `/<project>/` on its client's
-// own host; it has no deployment of its own.
+// and the project's slug, makes the project's record under that client
+// through the studio's Mac door (`projects.create`, as the person this Mac
+// works as, who is recorded as starting it), and writes
+// `.design-hub/studio.json` (no secret, no address) to be committed, so
+// `share`, `people` and `comments` act there from any Mac that joined the
+// studio. A project is served at `/<project>/` on its client's own host; it
+// has no deployment of its own.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { SLUG } from '../core/feature.ts';
 import { isProjectSlug, RESERVED } from '../core/prototype.ts';
 import { isStudioClient, STUDIO_CLIENT_SLUG } from '../core/review/model.ts';
-import { localStudio } from '../server/local.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
 import {
-  addressOf,
-  inStudio,
   LINK_FILE,
   type ProjectDeps,
   type ProjectLink,
@@ -23,6 +23,9 @@ import {
   realProjectDeps,
   writeLink,
 } from './lib/linked.ts';
+import { studioAddress } from './lib/mac.ts';
+import { openDoor } from './lib/review.ts';
+import { findStudio, joinedAt, listedById } from './lib/studios.ts';
 
 export const spec = {
   name: 'project',
@@ -33,7 +36,7 @@ export const spec = {
       name: 'action',
       required: true,
       description:
-        'link: the project in the studio under --client, and .design-hub/studio.json naming it. Run again with the same flags, on any machine that lists the studio, it keeps both.',
+        'link: the project in the studio under --client, and .design-hub/studio.json naming it. Run again with the same flags, on any Mac that joined the studio, it keeps both.',
     },
   ],
   flags: {
@@ -41,7 +44,7 @@ export const spec = {
       type: 'string',
       required: true,
       description:
-        'The studio’s slug, as this machine lists it (design-hub studio link lists a studio folder).',
+        'The studio: its address, as join was given it (studio.example.com), or its slug when this project’s link or this machine’s studio list has it. Either way this Mac must have joined it (design-hub join).',
     },
     client: { type: 'string', required: true, description: 'The client the project is for, by slug.' },
     project: {
@@ -52,7 +55,7 @@ export const spec = {
     name: { type: 'string', description: 'The project’s name in the client’s hub. Absent, the slug.' },
   },
   output:
-    '{ ok, studio, client, project: { slug, name }, record: created | kept, file, gitignore: added | kept | unknown | ignored, fix? (with ignored: the .gitignore rule to change), address, next }',
+    '{ ok, studio, client, project: { slug, name }, record: created | kept, file, gitignore: added | kept | unknown | ignored, fix? (with ignored: the .gitignore rule to change), address, next }; studio is the slug the link names. On a Mac that has not joined the studio: { ok: false, code: not_joined, join?, fix }.',
 } as const satisfies CommandSpec;
 
 const PROJECT_SLUG = `project: kebab-case, and not ${RESERVED.join(', ')}`;
@@ -114,8 +117,56 @@ function keepCommitted(root: string): Kept {
 
 type Flags = Args<typeof spec>['flags'];
 
-const sameSlugs = (l: ProjectLink, flags: Flags) =>
-  l.studio === flags.studio && l.client === flags.client && l.project === flags.project;
+/** The studio a run names, by its id, and the slug the link calls it. */
+type Named = { id: string; slug: string };
+
+/**
+ * A slug for people to read when only the address is known, the project has
+ * no link yet and no studio folder here has the id: the first label of the apex (`studio.north.example` is
+ * `north`). Commands find the studio by its id, never by this.
+ */
+function slugOfAddress(address: string): string {
+  const label = address.replace(/^studio\./, '').split('.')[0];
+  return SLUG.test(label) ? label : 'studio';
+}
+
+/**
+ * The studio `--studio` names, by id. An address is a studio this Mac
+ * joined there. A slug is the one this project's link already names, else
+ * the one this machine's studio list has (its studio.json gives the id;
+ * its .env is never opened). Either way the Mac door then needs this Mac to
+ * have joined it.
+ */
+function named(given: string, before: ProjectLink | null, deps: ProjectDeps): Named {
+  if (SLUG.test(given)) {
+    if (before?.studio === given) return { id: before.id, slug: given };
+    let config: ReturnType<typeof findStudio>['config'];
+    try {
+      config = findStudio(deps.home, given, deps.cwd).config;
+    } catch (error) {
+      if (!(error instanceof CliError)) throw error;
+      throw new CliError(error.message, {
+        ...error.detail,
+        fix: 'Give the studio’s address instead, the one join was given, such as --studio studio.example.com.',
+      });
+    }
+    if (!config.id)
+      throw new CliError(`Studio ${given} has no id yet, so no Mac can join it.`, {
+        fix: `Run design-hub studio create again in its folder, with the flags it was made with, then design-hub join.`,
+      });
+    return { id: config.id, slug: given };
+  }
+  const address = studioAddress(given);
+  const id = joinedAt(deps.home, address);
+  if (!id)
+    throw new CliError(`This Mac has not joined the studio at ${address}.`, {
+      code: 'not_joined',
+      fix: `Run design-hub join --studio ${address}, show the user the code it prints, and once they press Allow run it again with --wait 100. Then run this again.`,
+    });
+  const slug =
+    before?.id === id ? before.studio : (listedById(deps.home, id)?.config.slug ?? slugOfAddress(address));
+  return { id, slug };
+}
 
 async function link(flags: Flags, deps: ProjectDeps) {
   if (!isStudioClient(flags.client))
@@ -123,7 +174,11 @@ async function link(flags: Flags, deps: ProjectDeps) {
   if (!isProjectSlug(flags.project))
     throw new CliError(`${flags.project} cannot be a project.`, { problems: [PROJECT_SLUG] });
   const before = readLink(deps.root);
-  if (before && !sameSlugs(before, flags))
+  const studio = named(flags.studio, before, deps);
+  if (
+    before &&
+    !(before.id === studio.id && before.client === flags.client && before.project === flags.project)
+  )
     throw new CliError(
       `This project is linked to studio ${before.studio}, client ${before.client}, project ${before.project}; nothing was changed.`,
       {
@@ -131,33 +186,23 @@ async function link(flags: Flags, deps: ProjectDeps) {
         fix: `To move it, delete ${LINK_FILE} and run this again. What it shared there stays until that client is archived.`,
       },
     );
-  // Linked before, the studio listed under the slug must be the one of the link's id.
-  const { studio, review, client } = await inStudio(deps, flags.studio, before?.id ?? null, flags.client);
-  // Its database's mark was checked against the studio's id, so the id is there.
-  const linked: ProjectLink = {
-    studio: studio.config.slug,
-    id: String(studio.config.id),
-    client: client.slug,
+  // The studio checks the client is live and added, and makes the project, or keeps the one it has.
+  const door = openDoor(deps, studio.id, { client: flags.client });
+  const made = await door.call('projects.create', {
     project: flags.project,
-  };
-  const scope = { client: client.slug, project: flags.project };
-  const kept = await review.projectOf(scope);
-  const made =
-    kept ??
-    (await review.addProject({ client: client.slug }, localStudio('cli', 'CLI'), {
-      slug: flags.project,
-      name: flags.name ?? flags.project,
-    }));
-  writeLink(deps.root, linked);
+    name: flags.name ?? flags.project,
+  });
+  const project = made.project as { slug: string; name: string };
+  writeLink(deps.root, { studio: studio.slug, id: studio.id, client: flags.client, project: project.slug });
   const committed = keepCommitted(deps.root);
   return {
-    studio: studio.config.slug,
-    client: client.slug,
-    project: { slug: made.slug, name: made.name },
-    record: kept ? 'kept' : 'created',
+    studio: studio.slug,
+    client: flags.client,
+    project,
+    record: made.record,
     file: LINK_FILE,
     ...committed,
-    address: addressOf(client, made.slug),
+    address: `https://${made.host}/${project.slug}/`,
     next: `${committed.gitignore === 'ignored' ? 'Change that .gitignore rule (fix), then commit' : 'Commit'} ${LINK_FILE}. Then design-hub share builds the project and uploads it to the address, which opens once it has.`,
   };
 }

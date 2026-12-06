@@ -21,6 +21,8 @@ A studio runs on its owner's hosting account. Ask the owner, in one plain questi
 
 `project link`, `share`, `people` and `comments` act only inside the studio's own store, for the linked project and its client, and `people --studio` for the studio's own people. Run them when the user asks.
 
+`project link`, `people` and `comments` in a linked project reach the studio as the person this Mac joined as, never with the studio folder's keys, so each change carries their name. A Mac that has not joined the studio stops with `code: not_joined` and "This Mac needs to join your studio once": run the `join` command its `fix` names (`pnpm exec design-hub join --studio <address>`), show the user the code it prints, then run it again with `--wait 100` once they press Allow, and run the first command again. The owner joins once too. If `join` says the studio needs updating, the studio's Mac door is not deployed yet: with the owner's word, move the studio folder to the latest Design Hub and run `pnpm studio deploy --studio <slug>` first (New studio, below).
+
 ## Signing in to Vercel
 
 The studio commands need the Vercel CLI signed in:
@@ -78,11 +80,13 @@ It adds the address, its DNS record (or prints it, `dns.record`, for the owner t
 
 ## Link the project
 
-Once per project, on any machine that lists the studio:
+Once per project, on any Mac that joined the studio:
 
 ```bash
-pnpm project link --studio <studio> --client <client> --project <project>
+pnpm project link --studio <address or slug> --client <client> --project <project>
 ```
+
+`--studio` here takes the studio's address, as `join` was given it (`studio.<apex>`), or its slug when this machine lists the studio folder. A member with no studio folder gives the address.
 
 `<project>` is the project's path on the client's address, so pick a slug that does not name anything the client should not see. It writes `.design-hub/studio.json`. Commit that file: it holds no secret, and every machine reads it to know where the project goes.
 
@@ -131,12 +135,14 @@ A Client is the default kind. Their team, shown beside their name, is the client
 The studio's own people sign in at `studio.<apex>` and see every client. From any project on this machine, linked or not:
 
 ```bash
-pnpm people add --name "<name>" --studio <studio>      # a Studio person, their link on studio.<apex>
-pnpm people --studio <studio>                         # the studio's people, with their ids
-pnpm people link <id> --studio <studio>               # a new link for one of them, the owner too
+pnpm people add --name "<name>" --studio <slug>      # a Studio person, their link on studio.<apex>
+pnpm people --studio <slug>                         # the studio's people, with their ids
+pnpm people link <id> --studio <slug>               # a new link for one of them, the owner too
 ```
 
-`owner` in the studio folder's `studio.json` is the owner's id. A Studio person's link is on `studio.<apex>` once it answers; before then `--studio` refuses `add`, `link` and `sign-out`, changes nothing and says why (`studio_host_waiting`). In a linked project, `--kind studio`, or `add --studio` for the project's own studio, prints a `notice` that they see every client. On `studio.<apex>`, **Studio people** in the sidebar adds Studio people and gives another Studio person a new link; a person's own row there has no actions, so a user's own new link comes from `pnpm people link <their id> --studio <studio>` or from someone else in the studio. Use the command when the owner lost their link or wants a second device.
+`people --studio` takes the studio's slug only, never its address: it runs with the studio folder's keys, so only a Mac that lists the folder has it.
+
+`owner` in the studio folder's `studio.json` is the owner's id. A Studio person's link is on `studio.<apex>` once it answers; before then `--studio` refuses `add`, `link` and `sign-out`, changes nothing and says why (`studio_host_waiting`). In a linked project `people` adds and changes the client's people only: `--kind studio`, and `link`, `sign-out`, `revoke`, `access` or `email` on a Studio person, are refused there, the owner's included. `add --studio` for the project's own studio prints a `notice` that they see every client. On `studio.<apex>`, **Studio people** in the sidebar adds Studio people and gives another Studio person a new link; a person's own row there has no actions, so a user's own new link comes from `pnpm people link <their id> --studio <slug>` or from someone else in the studio. Use the command when the owner lost their link or wants a second device.
 
 - **A link signs in one device, then stops working.** Opening it shows who it is for and a Continue button; Continue uses it up. Why: a mail or chat preview opens links too, and must not use one up. An unused link lasts 14 days.
 - **Another device, or a link that stopped working:** `pnpm people link <id>` gives one more link. Their other devices stay signed in.

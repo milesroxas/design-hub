@@ -100,7 +100,8 @@ const DIRECTORY: readonly string[] = ['clients', 'hosts', 'claims', 'held'];
 /**
  * A client's people, in four records. `people`: a profile, everything but
  * revocation and epoch, which nothing here can overwrite. `revoked`: when a
- * person was revoked, written once by revoke, never cleared. `epochs`: a
+ * person was revoked, written once by revoke, never cleared; and beside it,
+ * field `<id>:by`, who revoked them (an Author), written once too. `epochs`: a
  * person's session epoch, only ever raised, by HINCRBY; absent is 0.
  * `links`: one-time sign-in links, hex(sha256(token)) to a Link. And
  * `projects`: the client's projects, a slug to its Project. `proof`: while

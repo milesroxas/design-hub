@@ -57,11 +57,11 @@ const json = (status: number, body: unknown, extra: Record<string, string> = {})
     headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...extra },
   });
 
-/** What the browser may see of a person: everything but the session epoch. */
-const visible = ({ epoch: _epoch, ...p }: Person) => p;
+/** What the browser, or a Mac, may see of a person: everything but the session epoch. */
+export const visible = ({ epoch: _epoch, ...p }: Person) => p;
 
-const str = (v: unknown) => (typeof v === 'string' ? v : '');
-function prototypeOf(v: unknown): string {
+export const str = (v: unknown) => (typeof v === 'string' ? v : '');
+export function prototypeOf(v: unknown): string {
   const s = str(v);
   if (!SLUG.test(s)) throw new ReviewError('invalid', 'Name the prototype.', ['prototype: a prototype slug']);
   return s;
@@ -144,7 +144,7 @@ async function mailState(review: Review, mailer: Mailer | null): Promise<'off' |
 }
 
 /** A person and a new link's token, as the service issues them. */
-type Issued = { person: Person; token: string };
+export type Issued = { person: Person; token: string };
 
 /** A link as a client's host answers it: at its own root, where its gate answers it. */
 const link = (r: Issued) => ({ person: visible(r.person), link: `/invite/${r.token}` });
@@ -154,7 +154,7 @@ const link = (r: Issued) => ({ person: visible(r.person), link: `/invite/${r.tok
  * the host the person signs in on by email, named in the mail and holding its
  * link, or null where none is mailed.
  */
-type Invites = { mailer: Mailer | null; homeOf: (person: Person) => string | null };
+export type Invites = { mailer: Mailer | null; homeOf: (person: Person) => string | null };
 
 /**
  * Mails a new person their invite (email.md, E10), unless Studio said not to
@@ -178,7 +178,7 @@ async function invite(
  * the link at the host's root, or, on the studio's own host, for one client
  * or the studio's own people, with the link whole on the host it signs in on.
  */
-type PeopleContext = {
+export type PeopleContext = {
   review: Review;
   actor: Person | null;
   at: HostScope;
@@ -186,8 +186,8 @@ type PeopleContext = {
   invites: Invites;
 };
 
-/** Studio's commands over people, their links and how long they keep access. */
-async function peopleCommand(
+/** Studio's commands over people, their links and how long they keep access; the Mac door's too (server/mac.ts). */
+export async function peopleCommand(
   op: string,
   b: Record<string, unknown>,
   { review, actor, at, link, invites }: PeopleContext,

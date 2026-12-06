@@ -3,13 +3,21 @@
 // Review comments on a project's prototypes, brought into the repo where
 // Claude works from them. `pull` writes a generated file per feature; the
 // panel or `resolve` is where a comment is closed, never the file. In a
-// project linked to a studio they are that project's comments in the studio;
-// otherwise, and with --local, the dev server's.
+// project linked to a studio they are that project's comments in the studio,
+// reached through the Mac door as the person this Mac works as, whose name
+// goes on what they resolve, reopen or sort; otherwise, and with --local, the
+// dev server's, as the local actor.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { featureTitle } from '../core/feature.ts';
-import { type Anchor, type Comment, KINDS, type Scope, threadLabel } from '../core/review/model.ts';
-import type { Review } from '../core/review/service.ts';
+import {
+  type Anchor,
+  type Comment,
+  KINDS,
+  type Person,
+  type Scope,
+  threadLabel,
+} from '../core/review/model.ts';
 import { jevTriager } from '../core/review/triage.ts';
 import { checks } from '../server/checks.ts';
 import { readEnv } from '../server/env.ts';
@@ -17,7 +25,7 @@ import { DOCS, ROOT } from '../server/paths.ts';
 import { prototypes } from './lib/catalog.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
 import { type ProjectDeps, realProjectDeps } from './lib/linked.ts';
-import { type CliReview, cliActor, cliReview } from './lib/review.ts';
+import { type CliReview, cliReview, type ProjectReview } from './lib/review.ts';
 
 export const spec = {
   name: 'comments',
@@ -38,7 +46,7 @@ export const spec = {
     },
   },
   output:
-    '{ ok, store, studio?, ... } per action; store is studio in a linked project, with studio: { studio, client, host, project }, and local otherwise',
+    '{ ok, store, studio?, ... } per action; store is studio in a linked project, with studio: { address, client, project } (address: the studio this Mac joined), and local otherwise. A linked project on a Mac that has not joined its studio: { ok: false, code: not_joined, join?, fix }.',
 } as const satisfies CommandSpec;
 
 const NO_STATE = 'No state';
@@ -104,9 +112,11 @@ export function renderComments(feature: string, comments: Comment[], stateOrder:
 }
 
 type Context = {
-  review: Review;
+  review: ProjectReview;
   store: CliReview['store'];
   scope: Scope;
+  /** Who acts: the local actor on this machine's store; null over the door, where the token's person does. */
+  actor: Person | null;
   all: Comment[];
   roots: Comment[];
 };
@@ -145,19 +155,23 @@ function pull({ store, all, roots }: Context, includeResolved: boolean) {
   return { store, threads: keep.size, written };
 }
 
-async function setStatus({ review, store, scope }: Context, id: string | undefined, resolved: boolean) {
+async function setStatus(
+  { review, store, scope, actor }: Context,
+  id: string | undefined,
+  resolved: boolean,
+) {
   const action = resolved ? 'resolve' : 'reopen';
   if (!id)
     throw new CliError(`Name the comment: pnpm comments ${action} <id>.`, {
       fix: 'pnpm comments pull lists ids.',
     });
-  const found = await review.locate(scope, cliActor(), id);
+  const found = await review.locate(scope, actor, id);
   if (!found) throw new CliError('No comment has that id.', { id });
-  const comment = await review.resolve(scope, cliActor(), { prototype: found.prototype, id, resolved });
+  const comment = await review.resolve(scope, actor, { prototype: found.prototype, id, resolved });
   return { store, comment: { id: comment.id, status: comment.status } };
 }
 
-async function triage({ review, store, scope, roots }: Context) {
+async function triage({ review, store, scope, actor, roots }: Context) {
   const triager = jevTriager(readEnv(ROOT).TYPESAFE_API_KEY ?? '', checks);
   if (!triager)
     throw new CliError('TypeSafe is off.', {
@@ -170,7 +184,7 @@ async function triage({ review, store, scope, roots }: Context) {
     const states = statesOf.get(c.anchor.prototype) ?? [];
     const t = await triager({ body: c.body, prototype: c.anchor.prototype, url: c.anchor.url, states });
     if (!t) continue;
-    await review.retriage(scope, cliActor(), {
+    await review.retriage(scope, actor, {
       prototype: c.anchor.prototype,
       id: c.id,
       triage: t,
@@ -202,9 +216,14 @@ export async function run(
   deps: ProjectDeps,
 ): Promise<Record<string, unknown>> {
   const found = await cliReview(flags.local, deps);
-  const { review, store, scope } = found;
-  const all = await review.allComments(scope, cliActor());
-  const done = await act({ review, store, scope, all, roots: all.filter(isRoot) }, action, id, flags.all);
+  const { review, store, scope, actor } = found;
+  const all = await review.allComments(scope, actor);
+  const done = await act(
+    { review, store, scope, actor, all, roots: all.filter(isRoot) },
+    action,
+    id,
+    flags.all,
+  );
   return found.studio ? { ...done, studio: found.studio } : done;
 }
 

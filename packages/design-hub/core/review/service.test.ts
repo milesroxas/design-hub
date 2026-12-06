@@ -219,6 +219,12 @@ test('a revoke writes revocation and epoch, never the profile, before it drops t
   const { person } = await r.addPerson(A, root, { name: 'Rae', team: 'Acme' });
   writes.length = 0;
   await r.revoke(A, root, person.id);
+  // Who revoked them goes beside the revocation, once (HSETNX), never in the profile.
+  assert.deepEqual(JSON.parse(String(await kv.hget(keyOf(A, 'revoked'), `${person.id}:by`))), {
+    id: 'cli',
+    name: root.name,
+    team: root.team,
+  });
   assert.deepEqual(writes, [
     `set ${keyOf(A, 'revoked')}`,
     `incr ${keyOf(A, 'epochs')}`,
@@ -596,7 +602,13 @@ test('people edit only their own words; Studio triages anything', async () => {
     triage: { kind: 'copy', state: 'Empty' },
     states: ['Real list', 'Empty'],
   });
-  assert.deepEqual(t.triage, { kind: 'copy', state: 'Empty', by: 'person', confidence: null });
+  assert.deepEqual(t.triage, {
+    kind: 'copy',
+    state: 'Empty',
+    by: 'person',
+    confidence: null,
+    person: { id: studio.id, name: studio.name, team: studio.team },
+  });
   await rejects(
     review.retriage(A, studio, {
       prototype: 'sample-list',
@@ -1678,6 +1690,7 @@ test('a project is its client’s: listed with a build, opened only from its own
     name: 'Rebrand',
     build: null,
     createdAt: made.createdAt,
+    createdBy: { id: studio.id, name: studio.name, team: studio.team },
   });
   await review.addProject(acme, studio, { slug: 'atlas', name: 'Atlas' });
   await rejects(review.addProject(acme, studio, { slug: 'rebrand', name: 'Again' }), 'invalid');

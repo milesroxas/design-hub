@@ -195,9 +195,12 @@ const browserOf = async (value: string | null | undefined) =>
 /**
  * The gate's cap per network address, per clock minute (email.md, section 3):
  * sign-in POSTs (a link's Continue, asking for a code, using one), views of
- * a link's page, and Macs asking to join (`devices.start`), each counted apart.
+ * a link's page, Macs asking to join (`devices.start`), and a Mac collecting
+ * its token or asking who it is (`devices.collect`, `whoami`), each counted
+ * apart. `join --wait` asks every 2 seconds, 30 a minute, so `mac` leaves
+ * room for a few people joining from one office at once.
  */
-const CAP = { post: 10, view: 60, join: 10 } as const;
+const CAP = { post: 10, view: 60, join: 10, mac: 120 } as const;
 export type CapKind = keyof typeof CAP;
 
 /** What a mail provider answered a send: taken, refused, or no answer at all (server/mailer.ts). */
@@ -241,7 +244,7 @@ const tooSoon = (seconds: number) =>
 const NO_COMMENT = 'No such comment.';
 const NO_PERSON = 'No such person.';
 const NO_PROTOTYPE = 'No such prototype.';
-const NO_CLIENT = 'No such client.';
+export const NO_CLIENT = 'No such client.';
 export const NO_PROJECT = 'No such project.';
 
 /**
@@ -261,6 +264,9 @@ const reaches = (p: Person, at: HostScope) => (at === STUDIO_SITE ? isStudioWide
 
 /** A person and a new one-time link's token for them. */
 type Issued = { person: Person; token: string };
+
+/** The field of `revoked` that holds who revoked a person, beside the time under their id (store.ts). */
+const revokerField = (id: string) => `${id}:by`;
 
 export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
   const deps = { ...defaults, ...overrides };
@@ -1299,13 +1305,19 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       await release(`client:${client}`);
     },
 
-    /** A new project of the scope's client, with no build yet. Studio only. */
+    /** A new project of the scope's client, with no build yet, and who started it. Studio only. */
     async addProject(scope: Scope, actor: Person | null, input: unknown): Promise<Project> {
-      await allow(scope, actor, 'setup', NO_CLIENT);
+      const by = await allow(scope, actor, 'setup', NO_CLIENT);
       const fields = valid(checkProjectInput(input));
       if (await projectAt({ client: scope.client, project: fields.slug }))
         throw new ReviewError('invalid', 'That project exists.');
-      const p: Project = { ...fields, client: scope.client, build: null, createdAt: now() };
+      const p: Project = {
+        ...fields,
+        client: scope.client,
+        build: null,
+        createdAt: now(),
+        createdBy: authorOf(by),
+      };
       // A new project starts clean too: whatever a write left under its slug, outside any record, goes first.
       await sweep({ client: p.client, project: p.slug });
       await saveProject(p);
@@ -1427,6 +1439,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
         clients: scope ? null : 'all',
         accessEndsAt: accessEnd(length, deps.now()),
         createdAt: now(),
+        addedBy: authorOf(by),
         revokedAt: null,
         epoch: 0,
       };
@@ -1465,6 +1478,9 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       // person; a leftover link opens nothing for someone revoked.
       if (!p.revokedAt) await kv.hset(keyOf(homeOf(p), 'revoked'), id, revokedAt);
       const epoch = await kv.hincrby(keyOf(homeOf(p), 'epochs'), id, 1);
+      // Who revoked them, beside the revocation and never in the profile, which a stale write could
+      // carry back: written once, so a revoke run again keeps the first.
+      await kv.hsetnx(keyOf(homeOf(p), 'revoked'), revokerField(id), JSON.stringify(authorOf(by)));
       // Revoked, they hold their address no more: someone added again may have it (E5). Their code
       // signs nobody in, since useCode reads them again.
       await releaseEmail(p, p.email);
@@ -1893,7 +1909,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       permit(scope, by, 'resolve', c);
       const next: Comment = input.resolved
         ? { ...c, status: 'resolved', resolvedBy: authorOf(by) }
-        : { ...c, status: 'open', resolvedBy: null };
+        : { ...c, status: 'open', resolvedBy: null, reopenedBy: authorOf(by) };
       await saveComment(scope, input.prototype, next);
       return next;
     },
@@ -1903,11 +1919,12 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       actor: Person | null,
       input: { prototype: string; id: string; triage?: unknown; states?: unknown },
     ): Promise<Comment> {
-      await allow(scope, actor, 'triage', NO_COMMENT);
+      const by = await allow(scope, actor, 'triage', NO_COMMENT);
       const { root: c } = await needRoot(scope, actor, input.prototype, input.id);
       const states = checkStates(input.states);
       const { kind, state } = valid(checkTriage(input.triage, states.length ? states : null));
-      const next: Comment = { ...c, triage: { kind, state, by: 'person', confidence: null } };
+      const triage: Triage = { kind, state, by: 'person', confidence: null, person: authorOf(by) };
+      const next: Comment = { ...c, triage };
       await saveComment(scope, input.prototype, next);
       return next;
     },

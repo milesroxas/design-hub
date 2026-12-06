@@ -4,7 +4,7 @@
 // the token for a studio this Mac joined, read from the Keychain and sent
 // only to the address `join` recorded for it (M16).
 import { hostName } from '../../core/prototype.ts';
-import { MAC_API } from '../../core/review/model.ts';
+import { MAC_API, UNKNOWN_OP } from '../../core/review/model.ts';
 import { CliError } from './cli.ts';
 import { readItem, type Security } from './keychain.ts';
 import { joinedOf } from './studios.ts';
@@ -36,6 +36,15 @@ const siteTooOld = (owner: string | null) =>
     fix: 'Pass this on: in the studio folder, run pnpm add @milesroxas/design-hub@latest, then design-hub studio deploy. Once it is deployed, try again.',
   });
 
+/** How long a call waits for the studio before it stops. */
+const ANSWER_WITHIN = 20_000;
+
+/** The stop for a studio that did not answer in time, could not be reached, or failed (section 4: the site is down). */
+const notAnswered = (host: string) =>
+  new CliError(`The studio at ${host} did not answer.`, {
+    fix: 'Check the address, then try again in a minute.',
+  });
+
 /**
  * One call to the studio at `host`: the op, this CLI's API number and the
  * fields, and the token when there is one. Stops when either side is too
@@ -61,11 +70,10 @@ export async function macCall(
       },
       body: JSON.stringify({ ...fields, op, api: MAC_API }),
       redirect: 'manual',
+      signal: AbortSignal.timeout(ANSWER_WITHIN),
     });
   } catch {
-    throw new CliError(`The studio at ${host} did not answer.`, {
-      fix: 'Check the address, then try again.',
-    });
+    throw notAnswered(host);
   }
   if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400))
     throw new CliError(`The studio at ${host} sent this Mac to another address; nothing was sent there.`, {
@@ -75,12 +83,15 @@ export async function macCall(
   const range = body?.api as { min?: unknown; max?: unknown } | undefined;
   if (!body || typeof range?.min !== 'number' || typeof range.max !== 'number') {
     if (response.status === 404) throw siteTooOld(owner);
+    if (response.status >= 500) throw notAnswered(host);
     throw new CliError(`${host} is not a Design Hub studio.`, {
       fix: 'Check the address, then try again.',
     });
   }
   if (MAC_API < range.min) throw new CliError('Update Design Hub first.', { fix: 'Run design-hub upgrade.' });
   if (MAC_API > range.max) throw siteTooOld(owner);
+  // A door on this API number that lacks an op is older than this CLI: ops are added without raising the number.
+  if (response.status === 400 && body.error === UNKNOWN_OP) throw siteTooOld(owner);
   return { status: response.status, body };
 }
 
