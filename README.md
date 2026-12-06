@@ -23,6 +23,18 @@ The skill asks every setup question before it creates anything.
 
 Working on Design Hub itself? Run `pnpm skill:link` once in your clone instead. It replaces the global copy with a link to `packages/design-hub/skills/miles-design-hub`, so every edit and every `git pull` reaches Claude with no reinstall. Do not run `npx skills add` or `npx skills update` for this skill afterwards: either one replaces the link with a fixed copy.
 
+**A new studio.** You set one up once, before your first client. Open Claude Code in any Design Hub project (the studio's own folder is made outside it) and paste this, with your domain:
+
+```text
+Set up my Design Hub studio at studio.<apex>, on my Vercel account.
+
+Use the miles-deploy skill.
+
+Ask me every question with the question tool, with choices wherever there are any, before you create anything.
+```
+
+Claude asks for the studio's name, the Vercel team and who serves the domain's DNS, then makes the studio's site and gives you your own sign-in link for `studio.<apex>`. See [Share a link](docs/guide/sharing.md) for what it needs from you.
+
 **A new client, with a studio you already have.** On `studio.<apex>`, press **New client** at the top of the Clients page. It copies a prompt. Start Claude Code anywhere, in no folder, and paste it. The prompt is this, with your studio's address:
 
 ```text
@@ -66,6 +78,8 @@ Nothing to set up. Each folder claims its own port on its first `pnpm dev`, in a
 prototypes/<slug>/        README.md, index.tsx, styles.css, fixtures.json
 kit/                      tokens.css, shell.ts, icons.ts, AppShell, SiteShell
 docs/sprints/<feature>/   design-doc.md, guide.md, comments.md, port.md
+plans/                    animation plans from improve-animations
+sketches/paper/           Paper exports a prototype or design doc cites
 DESIGN.md  PRODUCT.md  AGENTS.md
 .design-hub/              project.json (tracks), checks.json (Jev thresholds), studio.json (where it is shared)
 .claude/                  hooks and the miles-* skills, copied from the package
@@ -75,7 +89,7 @@ DESIGN.md  PRODUCT.md  AGENTS.md
 
 ## What the package does
 
-- **Hub.** Lists prototypes by feature and track; serves each at `/<slug>/` and its walkthrough at `/guide/<feature>/`.
+- **Hub.** Lists prototypes by milestone, filtered by track and status; serves each at `/<slug>/` and its walkthrough at `/guide/<feature>/`.
 - **States on dials.** DialKit through `@kit/dials`; `longest`, `empty`, `max` and `missing` fixture sets from `@kit/fixtures`.
 - **Kit.** `@kit/ui`, `@kit/Space`, `@kit/Artboard` and more. A project's `kit/<name>` overrides the package's.
 - **Real content.** `fixtures-pull` reads Webflow, Payload, WordPress, or a JSON file (EmDash, anything else).
@@ -84,7 +98,7 @@ DESIGN.md  PRODUCT.md  AGENTS.md
 - **Guardrails.** The fidelity guard on every write, axe in dev, `check` (TypeScript, Biome), `preflight` before sharing.
 - **CLI and skills.** `design-hub <command>`: flags only, one JSON object out, `--help` for the schema. The `miles-*` skills ship with it.
 
-Projects upgrade themselves. Each new Claude Code session in a project checks npm (cached for an hour) and, when a newer version is out, runs `pnpm add @milesroxas/design-hub@latest && pnpm skills` before the session loads, so the skills are current; Claude says so in one line and commits the change with the next commit. The upgrade touches only `package.json`, the lockfile, `.claude/skills/` and `.claude/settings.json` (where `skills` adds any script or hook a newer version needs). Offline or failed, the session starts as it was. `DESIGN_HUB_AUTO_UPDATE=0` in a project's `.env` turns it off; `design-hub upgrade` runs it by hand. A project made before 0.5.0 needs that command once to get the hook. Inspect tools for the port to production will arrive the same way.
+Projects upgrade themselves. Each new Claude Code session in a project checks npm (cached for an hour) and, when a newer version is out, runs `pnpm add @milesroxas/design-hub@latest && pnpm skills` before the session loads, so the skills are current; Claude says so in one line and commits the change with the next commit. The upgrade touches only `package.json`, the lockfile, `.claude/skills/` and `.claude/settings.json` (where `skills` adds any script or hook a newer version needs). Offline or failed, the session starts as it was. `DESIGN_HUB_AUTO_UPDATE=0` in a project's `.env` turns it off; `design-hub upgrade` runs it by hand. A project made before 0.5.0 needs that command once to get the hook.
 
 ## Studios and review
 
@@ -92,6 +106,7 @@ A project has no deployment of its own. It is shared through a **studio**: one s
 
 - `design-hub studio create` makes the studio's folder and its site; `studio deploy` puts a newer package on it; `studio link` lists a studio folder on another machine; `studio email` turns on sign-in by a code sent by email, beside the links.
 - `design-hub client add` gives a client its address and first sign-in links; `client access` sets how long its people keep access; `client archive` removes it and everything of it.
+- `design-hub join` connects a Mac to a studio once: it shows a code, and a Studio person signed in on `studio.<apex>` checks it and presses **Allow**. In a linked project, `project link`, `people` and `comments` then act as that person, never with the studio folder's keys, so every change carries their name.
 - In a project, `pnpm project link` puts it under a client once, `pnpm share` runs the pre-flight, builds it for its path and uploads it into the studio, and `pnpm people add` gives each person a link that signs in one device, then stops working.
 
 Nothing to type: `design-hub signin` turns the Vercel sign-in into a link to click, and the `miles-deploy` skill runs the rest, asking the studio's owner before anything that spends, creates or deletes on the account, or touches DNS. Opening a comment reopens the exact URL, dial values and kept state the reviewer saw. Details: [packages/design-hub/README.md](packages/design-hub/README.md).

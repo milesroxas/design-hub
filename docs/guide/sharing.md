@@ -18,6 +18,18 @@ You set up a studio once. Claude needs from you:
 
 Claude asks before anything that creates or deletes something on your account, or changes your DNS.
 
+To start, open Claude Code in any of your Design Hub projects and paste this, with your domain:
+
+```text
+Set up my Design Hub studio at studio.example.com, on my Vercel account.
+
+Use the miles-deploy skill.
+
+Ask me every question with the question tool, with choices wherever there are any, before you create anything.
+```
+
+When it is done, Claude gives you your own sign-in link for `studio.example.com`. Open it on your computer: it is your way into the studio.
+
 ## A new client
 
 > Add Acme as a client. Their first person is Dana.
