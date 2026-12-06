@@ -50,7 +50,9 @@ test('signed in to an account outside the team: one link, the account it is now 
   assert.equal(out.account, 'sas');
   assert.equal(out.team, 'roxas');
   assert.match(String(out.say), /account in the roxas team/);
-  assert.match(String(out.say), /signed in as sas/);
+  assert.match(String(out.say), /keep roxas ticked under "Grant access to"/);
+  assert.match(String(out.say), /signed in as sas, which cannot reach that team/);
+  assert.match(String(out.say), /If the page shows sas, switch account first/);
   assert.match(String(out.next), /signin --team roxas --wait 300/);
   // Without --team the same sign-in is fine as it is.
   assert.deepEqual(await run(cli.deps, {}), { signedIn: true, user: 'sas' });
@@ -80,7 +82,10 @@ test('signed out: the link, and with --team the team to pick in the browser', as
   const out = await run(cli.deps, { team: 'roxas' });
   assert.equal(out.url, URL);
   assert.equal(out.account, null);
-  assert.equal(out.say, 'Sign in to Vercel with an account in the roxas team.');
+  assert.equal(
+    out.say,
+    'Sign in to Vercel with an account in the roxas team, and keep roxas ticked under "Grant access to".',
+  );
   const plain = await run(vercelCli(null, []).deps, { wait: 0 });
   assert.equal(plain.ok, false);
   assert.match(String(plain.error), /Not approved within 0s/);
