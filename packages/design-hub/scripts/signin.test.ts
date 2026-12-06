@@ -16,6 +16,7 @@ function vercelCli(user: string | null, teams: string[]) {
   const state = { user, teams, started: 0 };
   const deps: SigninDeps = {
     user: () => state.user,
+    email: () => (state.user ? `${state.user}@example.com` : null),
     reaches: (team) => !!state.user && state.teams.includes(team),
     start: async (): Promise<Pending> => {
       state.started++;
@@ -49,10 +50,11 @@ test('signed in to an account outside the team: one link, the account it is now 
   assert.equal(out.url, URL);
   assert.equal(out.account, 'sas');
   assert.equal(out.team, 'roxas');
-  assert.match(String(out.say), /account in the roxas team/);
-  assert.match(String(out.say), /keep roxas ticked under "Grant access to"/);
-  assert.match(String(out.say), /signed in as sas, which cannot reach that team/);
-  assert.match(String(out.say), /If the page shows sas, switch account first/);
+  assert.match(String(out.say), /account in the team at vercel\.com\/roxas/);
+  assert.match(String(out.say), /lists teams by name, so it may not say roxas/);
+  assert.match(String(out.say), /keep that team ticked under "Grant access to"/);
+  assert.match(String(out.say), /signed in as sas, sas@example\.com, which cannot reach that team/);
+  assert.match(String(out.say), /If the page shows that account, switch account first/);
   assert.match(String(out.next), /signin --team roxas --wait 300/);
   // Without --team the same sign-in is fine as it is.
   assert.deepEqual(await run(cli.deps, {}), { signedIn: true, user: 'sas' });
@@ -84,7 +86,7 @@ test('signed out: the link, and with --team the team to pick in the browser', as
   assert.equal(out.account, null);
   assert.equal(
     out.say,
-    'Sign in to Vercel with an account in the roxas team, and keep roxas ticked under "Grant access to".',
+    'Sign in to Vercel with an account in the team at vercel.com/roxas, and keep that team ticked under "Grant access to". The page lists teams by name, so it may not say roxas.',
   );
   const plain = await run(vercelCli(null, []).deps, { wait: 0 });
   assert.equal(plain.ok, false);
