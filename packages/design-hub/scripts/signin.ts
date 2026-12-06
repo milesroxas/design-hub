@@ -72,7 +72,9 @@ async function start(): Promise<Pending> {
   mkdirSync(dir, { recursive: true });
   const log = join(dir, 'vercel-login.log');
   const fd = openSync(log, 'w');
-  const child = spawn('vercel', ['login'], { cwd: ROOT, detached: true, stdio: ['ignore', fd, fd] });
+  // CI keeps `vercel login` from opening the browser on its own: the button the user clicks opens it.
+  const env = { ...process.env, CI: '1' };
+  const child = spawn('vercel', ['login'], { cwd: ROOT, env, detached: true, stdio: ['ignore', fd, fd] });
   closeSync(fd);
   const failed = new Promise<Error>((resolve) => child.once('error', resolve));
   child.unref();
@@ -121,10 +123,11 @@ function ready(deps: SigninDeps, team: string | undefined): string | null {
   return user && (!team || deps.reaches(team)) ? user : null;
 }
 
-/** The line shown beside the sign-in button: which account to choose in the browser. */
+/** The line shown beside the sign-in button: which account to choose in the browser, and the team to keep ticked on Vercel's page. */
 function say(team: string, account: string | null): string {
-  const now = account ? ` This Mac is signed in as ${account}, which is not in that team.` : '';
-  return `Sign in to Vercel with an account in the ${team} team.${now}`;
+  const pick = `Sign in to Vercel with an account in the ${team} team, and keep ${team} ticked under "Grant access to".`;
+  if (!account) return pick;
+  return `${pick} This Mac is signed in as ${account}, which cannot reach that team. If the page shows ${account}, switch account first.`;
 }
 
 /** The team, the account signed in now and the say line, when a team was asked for. */
