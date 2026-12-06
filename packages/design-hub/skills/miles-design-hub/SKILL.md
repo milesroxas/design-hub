@@ -123,4 +123,24 @@ Write the shell of each track under `DESIGN.md`, Shell: product is `AppShell`, w
 
   The next step is `miles-new-feature`.
 
-Close with the path, the port, the repo URL when there is one, the share link and the user's own sign-in link when Share was a yes, the tracks and the website platform, whether TypeSafe is on, and the one command that starts the server. Nothing is committed unless the user asks.
+## 7. Close
+
+The user came to make something, so the closing message gets them making it. One short message, three parts, in this order:
+
+1. **What's ready.** The project's name and where it runs (`http://localhost:<port>`), and the repo link when there is one. With Share a yes, the client's address and the user's own link, as 4b says.
+2. **What to make first.** The message's one question. Give examples from the tracks they picked: product, a screen or a flow; website, a page or a section; brand, a post or a slide. Say they can describe it, paste a screenshot or send a Paper link. With a Paper start, say which frame you are starting from instead, and ask only if it is the wrong one.
+3. **Sharing, only when Share was Later.** One sentence: when they want a client to see it, they say "share this", and the first time Claude sets up their private review site.
+
+Leave out the path, the tracks, the platform, TypeSafe and every command. Why: Claude reads those from the project when it needs them, a list of settings reads as homework, and a command asks the user to do what Claude does. Say "private review site", not "studio", until they have one.
+
+For a product track, Share Later, sample start:
+
+```text
+Northwind is set up and running at http://localhost:5174. Its repo is github.com/acme/northwind.
+
+What should we make first? Describe a screen or a flow, paste a screenshot, or send a Paper link, and I'll start building it.
+
+When you want a client to see it, say "share this". The first time, I'll set up your private review site.
+```
+
+Nothing is committed unless the user asks.
