@@ -363,7 +363,13 @@ const studioListed = ({ client, projects }: { client: Client; projects: Project[
   name: client.name,
   host: client.host,
   waiting: !isAdded(client),
-  projects: projects.map((p) => ({ slug: p.slug, name: p.name, built: p.build !== null })),
+  projects: projects.map((p) => ({
+    slug: p.slug,
+    name: p.name,
+    built: p.build !== null,
+    // Who shared the live build and when (M10), once a share has recorded it: the name and the time, no more.
+    ...(p.build !== null && p.shared ? { shared: { by: p.shared.by.name, at: p.shared.at } } : {}),
+  })),
 });
 
 /** The ops on people the studio's own host answers, the review panel's People ops. */

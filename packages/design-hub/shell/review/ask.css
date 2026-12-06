@@ -16,3 +16,5 @@
 }
 /* A thumb's size wherever the pointer is a finger. */
 @media (max-width: 640px), (pointer: coarse) { .rv-ask .dialog-actions .btn { min-height: 44px; } }
+/* What an answer ends, a line each, the last what it leaves: plain lines, no marks. */
+.rv-ask-list { padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }

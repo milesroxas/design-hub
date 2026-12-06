@@ -8,16 +8,33 @@ import { AgentPrompt } from '../AgentPrompt';
 import { CenterPeek, HomeLink, useHome } from '../Peek';
 import { createReviewStore, type MailState, type Me, useReviewState } from '../review/client';
 import { type Macs, People } from '../review/People';
-import { headActionOf, macsAsked, managesStudio } from '../review/view';
+import { agoText, headActionOf, macsAsked, managesStudio, sharedText } from '../review/view';
 import { Sidebar } from '../Sidebar';
 import '../index.css';
 import { type HubLoaded, HubPage, hit, NoMatch, useHubData } from './page';
+import {
+  CLAUDE_CODE,
+  createProjectPrompt,
+  firstVisit,
+  newProjectPrompt,
+  previewRole,
+  type Request,
+  requestsOf,
+  SOON,
+  waitingOf,
+  workPrompt,
+} from './soon';
 
-/** What the studio hub shows of a project and a client: the server sends no more. */
-type ListedProject = { slug: string; name: string; built: boolean };
+/** What the studio hub shows of a project and a client: the server sends no more. `shared` once a share recorded it. */
+type ListedProject = { slug: string; name: string; built: boolean; shared?: { by: string; at: string } };
 type ListedClient = { slug: string; name: string; host: string; waiting: boolean; projects: ListedProject[] };
 /** A client as the list holds it: its slug is its id, which is what its home's address names. */
 type Client = ListedClient & { id: string };
+/** A project as its own home holds it: its id is `<client>/<project>`, as its home's address names it. */
+type ProjectAt = { id: string; client: Client; project: ListedProject };
+type HomeOf = Client | ProjectAt;
+const isProject = (h: HomeOf): h is ProjectAt => 'project' in h;
+const projectId = (client: string, project: string) => `${client}/${project}`;
 
 type Loaded = HubLoaded<{ clients: ListedClient[] }>;
 
@@ -59,7 +76,11 @@ function useRoute(): { view: View; home: string | null } {
 }
 
 export function StudioHub() {
-  const loaded = useHubData<{ clients: ListedClient[] }>('clients');
+  const fetched = useHubData<{ clients: ListedClient[] }>('clients');
+  const loaded = useMemo<Loaded>(
+    () => (fetched.status === 'ready' ? { ...fetched, role: previewRole(fetched.role) } : fetched),
+    [fetched],
+  );
   const route = useRoute();
   const { view } = route;
   const [query, setQuery] = useState('');
@@ -69,7 +90,17 @@ export function StudioHub() {
     [loaded],
   );
   const shown = clients.map((c) => shownOf(c, q)).filter((c) => c !== null);
-  const home = useHome(route.home, clients, HOME_AT);
+  // Each project has a home of its own, beside its client's.
+  const homes = useMemo<HomeOf[]>(
+    () =>
+      clients.flatMap((c) => [
+        c,
+        ...c.projects.map((p) => ({ id: projectId(c.slug, p.slug), client: c, project: p })),
+      ]),
+    [clients],
+  );
+  const home = useHome(route.home, homes, HOME_AT);
+  const order = shown.flatMap((c) => [c.id, ...c.projects.map((p) => projectId(c.slug, p.slug))]);
   // The studio's people, held here so the page's head knows how sign-in mail stands.
   const people = useMemo(() => createReviewStore(''), []);
   const { mail } = useReviewState(people);
@@ -77,28 +108,17 @@ export function StudioHub() {
   const onType = () => {
     if (view !== 'clients') location.hash = VIEWS.clients.href;
   };
+  const { me, creates } = whoOf(loaded);
   const sidebar = (
     <Sidebar
       label="Search clients and projects"
       search={loaded.status === 'ready' ? { query, setQuery, onType } : undefined}
-      who={loaded.status === 'ready' ? loaded.me : null}
-      views={(Object.keys(VIEWS) as View[]).map((v) => ({
-        key: v,
-        label: VIEWS[v].title,
-        href: VIEWS[v].href,
-        icon: VIEWS[v].icon,
-        current: v === view,
-        empty: Boolean(q) && (v === 'people' || !shown.length),
-        jumps:
-          v === 'clients'
-            ? clients.map((c) => ({ key: c.slug, label: c.name, hits: Boolean(shownOf(c, q)) }))
-            : undefined,
-      }))}
+      who={me}
+      views={viewsOf(view, q, clients, !shown.length)}
       jumpsLabel="Open a client"
       onJump={(slug) => home.show(slug, true)}
     />
   );
-  const me = loaded.status === 'ready' ? loaded.me : null;
   return (
     <>
       <div inert={home.open || undefined}>
@@ -106,25 +126,88 @@ export function StudioHub() {
           <Body loaded={loaded} view={view} query={query} shown={shown} home={home} people={people} />
         </HubPage>
       </div>
-      <CenterPeek
-        noun="Client"
-        open={home.open}
-        instant={home.instant}
-        order={shown.map((c) => c.id)}
-        id={home.current?.id}
-        full={home.full}
-        onFull={home.toggleFull}
-        onStep={(id) => home.show(id, true)}
-        onPrimary={() => document.querySelector<HTMLFormElement>('.ix-modal-foot form')?.requestSubmit()}
-        onClose={home.close}
-      >
-        {home.current ? <ClientHome key={home.current.id} client={home.current} me={me} /> : null}
-      </CenterPeek>
+      <HomePeek home={home} order={order}>
+        {(at) => (
+          <HomeBody
+            key={at.id}
+            at={at}
+            me={me}
+            first={clients.find((c) => c.projects.length)?.slug}
+            creates={creates}
+          />
+        )}
+      </HomePeek>
     </>
   );
 }
 
-type Home = ReturnType<typeof useHome<Client>>;
+/** The sidebar's views: Clients with a jump to each client, and Studio people. A search with no match there dims the view. */
+const viewsOf = (view: View, q: string, clients: Client[], none: boolean) =>
+  (Object.keys(VIEWS) as View[]).map((v) => ({
+    key: v,
+    label: VIEWS[v].title,
+    href: VIEWS[v].href,
+    icon: VIEWS[v].icon,
+    current: v === view,
+    empty: Boolean(q) && (v === 'people' || none),
+    jumps:
+      v === 'clients'
+        ? clients.map((c) => ({ key: c.slug, label: c.name, hits: Boolean(shownOf(c, q)) }))
+        : undefined,
+  }));
+
+type Home = ReturnType<typeof useHome<HomeOf>>;
+
+/** Who reads the page once it has loaded, and whether they are the one who makes the studio's projects. */
+const whoOf = (loaded: Loaded): { me: Me | null; creates: boolean } =>
+  loaded.status === 'ready'
+    ? { me: loaded.me, creates: managesStudio(loaded.role) }
+    : { me: null, creates: false };
+
+/** The home that is open, a client's or a project's, over the list (../Peek.tsx). */
+function HomePeek({
+  home,
+  order,
+  children,
+}: {
+  home: Home;
+  order: string[];
+  children: (at: HomeOf) => ReactNode;
+}) {
+  const at = home.current;
+  return (
+    <CenterPeek
+      noun={at && isProject(at) ? 'Project' : 'Client'}
+      open={home.open}
+      instant={home.instant}
+      order={order}
+      id={at?.id}
+      full={home.full}
+      onFull={home.toggleFull}
+      onStep={(id) => home.show(id, true)}
+      onPrimary={() => document.querySelector<HTMLButtonElement>('.ix-modal-foot .btn-primary')?.click()}
+      onClose={home.close}
+    >
+      {at ? children(at) : null}
+    </CenterPeek>
+  );
+}
+
+/** A home's contents: a project's (direction 2) or a client's. */
+function HomeBody({
+  at,
+  me,
+  first,
+  creates,
+}: {
+  at: HomeOf;
+  me: Me | null;
+  first?: string;
+  creates: boolean;
+}) {
+  if (isProject(at)) return <ProjectHome at={at} />;
+  return <ClientHome client={at} me={me} requests={requestsOf(at, first)} creates={creates} />;
+}
 
 function Body({
   loaded,
@@ -154,12 +237,16 @@ function Body({
       </section>
     );
   if (!shown.length) return <NoMatch query={query} />;
+  const first = loaded.clients.find((c) => c.projects.length)?.slug;
   return (
     <div className="ix-scope studio-clients">
       {shown.map((c) => (
         <ClientGroup
           key={c.slug}
           client={c}
+          requests={query.trim() ? [] : requestsOf(c, first)}
+          currentId={home.open ? home.current?.id : undefined}
+          onProject={(slug, byKeyboard) => home.show(projectId(c.slug, slug), byKeyboard)}
           // A search shows why a client matched: its projects stay in view.
           folded={!query.trim() && Boolean(folds[c.slug])}
           current={home.open && home.current?.id === c.slug}
@@ -261,7 +348,14 @@ function StudioPeople({ store, me, role }: { store: PeopleStore; me: Me | null; 
     void load();
     void store.loadDevices(everyone);
   }, [load, store, everyone]);
-  const macs = useMemo<Macs>(() => ({ devices, remove: store.removeDevice }), [devices, store]);
+  const macs = useMemo<Macs>(
+    () => ({
+      devices,
+      remove: store.removeDevice,
+      waiting: SOON ? (p: Me) => waitingOf(p, me) : undefined,
+    }),
+    [devices, store, me],
+  );
   return (
     <div className="studio-people is-page">
       <PeopleBody
@@ -319,19 +413,83 @@ function Opener({ client, project, children }: { client: string; project?: strin
   );
 }
 
-/** A client is the one row with a home: it opens it. The rows under it are its projects, and each opens that project. */
+/** Work on this (M8), a project's primary: copies the prompt that gets the project onto this Mac, or back to it. Dev only until slice 4. */
+function WorkOn({ client, project, name }: { client: string; project: string; name: string }) {
+  return (
+    <AgentPrompt
+      prompt={workPrompt(location.host, client, project)}
+      kind="primary"
+      label="Work on this"
+      copiedLabel="Copied"
+      about={name}
+      hint="Copies a prompt to paste into Claude Code"
+      buttonClassName="studio-work"
+    />
+  );
+}
+
+/** New project, for a client the studio already has (M1): the prompt that starts it. Dev only until slice 4. */
+function NewProject({ client }: { client: string }) {
+  return (
+    <AgentPrompt
+      prompt={newProjectPrompt(location.host, client)}
+      kind="tertiary"
+      icon="plus"
+      label="New project"
+      hint="Copies a prompt to paste into a new Claude session"
+      buttonClassName="studio-new"
+    />
+  );
+}
+
+/** The owner's answer to a project someone asked for: the prompt that makes it. */
+function CreateIt({ client, name }: { client: string; name: string }) {
+  return (
+    <AgentPrompt
+      prompt={createProjectPrompt(location.host, client, name)}
+      kind="tertiary"
+      label="Create it"
+      copiedLabel="Copied"
+      about={name}
+      hint="Copies a prompt to paste into a new Claude session"
+      buttonClassName="studio-work"
+    />
+  );
+}
+
+/** What a row's press does, said in the note's place under the pointer and on focus. */
+const CUE = (
+  <span className="ix-cue" aria-hidden="true">
+    Open
+    <Icon name="arrow-right" size={14} />
+  </span>
+);
+
+/**
+ * A client and its projects: each is one row with a home, which it opens
+ * (../Peek.tsx). A row holds no other control: what can be done to a client
+ * or a project is in its home.
+ */
 function ClientGroup({
   client,
+  requests,
   folded,
   current,
+  currentId,
   onFold,
   onPeek,
+  onProject,
 }: {
   client: Client;
+  /** Projects someone asked for (M5): each a still row, until the owner makes it from the client's home. */
+  requests: Request[];
   folded: boolean;
   current: boolean;
+  /** The home that is open, a project's among them. */
+  currentId?: string;
   onFold?: () => void;
   onPeek: (byKeyboard: boolean) => void;
+  onProject: (slug: string, byKeyboard: boolean) => void;
 }) {
   return (
     <ul className="ix-rows studio-rows" aria-label={client.name}>
@@ -351,25 +509,63 @@ function ClientGroup({
         <HomeLink id={rowId(client.slug)} href={homeHash(client.slug)} onPeek={onPeek}>
           <span className="ix-title">{client.name}</span>
           <ClientState client={client} />
-          <span className="ix-cue" aria-hidden="true">
-            Open
-            <Icon name="arrow-right" size={14} />
-          </span>
+          {CUE}
         </HomeLink>
       </li>
-      {folded
-        ? null
-        : client.projects.map((p) => (
-            <li key={p.slug} className="ix-item" data-child>
-              <ProjectRow client={client} project={p} className="ix-row ix-link">
+      {folded ? null : (
+        <>
+          {client.projects.map((p) => {
+            const id = projectId(client.slug, p.slug);
+            return (
+              <li
+                key={p.slug}
+                className="ix-item studio-homed"
+                data-child
+                data-current={currentId === id || undefined}
+              >
+                <HomeLink
+                  id={rowId(id)}
+                  href={homeHash(id)}
+                  className="ix-row ix-link"
+                  onPeek={(byKeyboard) => onProject(p.slug, byKeyboard)}
+                >
+                  <span className="ix-lead">
+                    <span className="ix-title">{p.name}</span>
+                  </span>
+                  <span className="ix-note">{noteOf(client, p)}</span>
+                  {CUE}
+                </HomeLink>
+              </li>
+            );
+          })}
+          {requests.map((r) => (
+            <li key={r.name} className="ix-item" data-child>
+              <div className="ix-row ix-link is-static">
                 <span className="ix-lead">
-                  <span className="ix-title">{p.name}</span>
+                  <span className="ix-title">{r.name}</span>
                 </span>
-              </ProjectRow>
+                <span className="ix-note">{r.by} asked for this</span>
+              </div>
             </li>
           ))}
+        </>
+      )}
     </ul>
   );
+}
+
+/** Whether a project has anywhere to open: shared, on a client whose address is proven. */
+const opens = (client: Client, project: ListedProject) => project.built && !client.waiting;
+
+/**
+ * What a project's row says at its end: who shared it and when (M10), or that
+ * it is not shared yet. Nothing for a share from before shares were recorded.
+ * `brief` leaves the name out, where the row is narrow.
+ */
+function noteOf(client: Client, project: ListedProject, brief = false): string {
+  if (!opens(client, project)) return 'Not shared yet';
+  if (!project.shared) return '';
+  return brief ? `Shared ${agoText(project.shared.at, new Date())}` : sharedText(project.shared, new Date());
 }
 
 /** Where a client stands, in the list: its address, or that it still waits for one. */
@@ -380,39 +576,6 @@ function ClientState({ client }: { client: Client }) {
     </span>
   ) : (
     <span className="ix-note studio-host">{client.host}</span>
-  );
-}
-
-/**
- * One project, as a row that opens it: on the list and in the client's home.
- * A project not shared yet, or a client still waiting for its address, has
- * nowhere to open, so its row says so and is no control.
- */
-function ProjectRow({
-  client,
-  project,
-  className,
-  children,
-}: {
-  client: Client;
-  project: ListedProject;
-  className: string;
-  children: ReactNode;
-}) {
-  if (!project.built || client.waiting)
-    return (
-      <div className={`${className} is-static`}>
-        {children}
-        <span className="ix-note">Not shared yet</span>
-      </div>
-    );
-  return (
-    <Opener client={client.slug} project={project.slug}>
-      <button type="submit" className={className} aria-label={`Open ${project.name}`}>
-        {children}
-        <span className="ix-note studio-slug">/{project.slug}/</span>
-      </button>
-    </Opener>
   );
 }
 
@@ -479,7 +642,17 @@ const finishClientPrompt = (client: Client) =>
  * The list shows only the projects; the people are here. The one primary
  * opens the client's hub.
  */
-function ClientHome({ client, me }: { client: Client; me: Me | null }) {
+function ClientHome({
+  client,
+  me,
+  requests,
+  creates,
+}: {
+  client: Client;
+  me: Me | null;
+  requests: Request[];
+  creates: boolean;
+}) {
   return (
     <>
       <div className="ix-modal-body">
@@ -495,7 +668,7 @@ function ClientHome({ client, me }: { client: Client; me: Me | null }) {
           ) : null}
           <section className="ix-home-group" aria-labelledby="studio-home-projects">
             <h3 id="studio-home-projects">Projects</h3>
-            <HomeProjects client={client} />
+            <HomeProjects client={client} requests={requests} creates={creates} />
           </section>
           {/* A client still waiting for its address has no people op to run: its host is not proven yet. */}
           {client.waiting ? null : (
@@ -538,18 +711,128 @@ function ClientHome({ client, me }: { client: Client; me: Me | null }) {
   );
 }
 
-function HomeProjects({ client }: { client: Client }) {
-  if (!client.projects.length) return <p className="studio-none">No projects yet.</p>;
+function HomeProjects({
+  client,
+  requests,
+  creates,
+}: {
+  client: Client;
+  requests: Request[];
+  creates: boolean;
+}) {
   return (
-    <ul>
-      {client.projects.map((p) => (
-        <li key={p.slug} className="ix-home-row">
-          <ProjectRow client={client} project={p} className="ix-home-link">
-            <span className="ix-home-title">{p.name}</span>
-          </ProjectRow>
-        </li>
-      ))}
-    </ul>
+    <>
+      {client.projects.length || requests.length ? (
+        <ul>
+          {client.projects.map((p) => (
+            <li key={p.slug} className="ix-home-row">
+              <a className="ix-home-link" href={homeHash(projectId(client.slug, p.slug))}>
+                <span className="ix-home-title">{p.name}</span>
+                <span className="ix-note">{noteOf(client, p, true)}</span>
+              </a>
+            </li>
+          ))}
+          {requests.map((q) => (
+            <li key={q.name} className="ix-home-row">
+              <div className="ix-home-link is-static">
+                <span className="ix-home-title">{q.name}</span>
+                <span className="ix-note">{q.by} asked for this</span>
+              </div>
+              {creates ? <CreateIt client={client.slug} name={q.name} /> : null}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="studio-none">No projects yet.</p>
+      )}
+      {SOON && !client.waiting ? (
+        <div className="studio-home-new">
+          <NewProject client={client.slug} />
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * A project's home, over the list: what it takes to work on
+ * it, who shared it and where it lives. Work on this is its primary once
+ * slice 4 builds it; until then, and on a built studio, Open is.
+ */
+function ProjectHome({ at: { client, project } }: { at: ProjectAt }) {
+  const open = opens(client, project);
+  return (
+    <>
+      <div className="ix-modal-body">
+        <article className="ix-read" aria-labelledby="ix-peek-title">
+          <h2 id="ix-peek-title" className="ix-read-title">
+            {project.name}
+          </h2>
+          {open ? null : <p className="ix-read-summary">Not shared yet, so the client cannot open it.</p>}
+          <FirstVisit />
+        </article>
+        <dl className="ix-facts" aria-label="Details">
+          <div>
+            <dt>Client</dt>
+            <dd>{client.name}</dd>
+          </div>
+          {open && project.shared ? (
+            <div>
+              <dt>Shared by</dt>
+              <dd>
+                {project.shared.by}, {agoText(project.shared.at, new Date())}
+              </dd>
+            </div>
+          ) : null}
+          <div>
+            <dt>Address</dt>
+            <dd className="studio-host">
+              {client.host}/{project.slug}/
+            </dd>
+          </div>
+        </dl>
+      </div>
+      <footer className="ix-modal-foot">
+        {open ? (
+          <Opener client={client.slug} project={project.slug}>
+            <OpenButton />
+          </Opener>
+        ) : SOON ? null : (
+          <p className="ix-foot-note">Nothing to open until it is shared</p>
+        )}
+        {SOON ? <WorkOn client={client.slug} project={project.slug} name={project.name} /> : null}
+      </footer>
+    </>
+  );
+}
+
+/** Someone new to the studio, in a project's home: what Work on this does and what it needs (M8). Dev only until slice 4. */
+function FirstVisit() {
+  if (!SOON || !firstVisit()) return null;
+  return (
+    <p className="ix-read-summary">
+      Work on this copies a prompt. Paste it into Claude Code.{' '}
+      <a href={CLAUDE_CODE} target="_blank" rel="noopener">
+        Get Claude Code
+        <Icon name="arrow-up-right" size={14} />
+      </a>
+    </p>
+  );
+}
+
+/** Open, in a project's home: its primary, with Return, until Work on this is (slice 4). */
+function OpenButton() {
+  return SOON ? (
+    <button type="submit" className="btn btn-secondary btn-sm">
+      Open
+    </button>
+  ) : (
+    <button type="submit" className="btn btn-primary btn-sm ix-open">
+      Open
+      <span className="ix-kbd-on" aria-hidden="true">
+        ↵
+      </span>
+    </button>
   );
 }
 

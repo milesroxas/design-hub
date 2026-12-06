@@ -148,18 +148,20 @@ function useVisibleOverlay(open: boolean) {
 export function HomeLink({
   id,
   href,
+  className = 'ix-row',
   onPeek,
   children,
 }: {
   id: string;
   href: string;
+  className?: string;
   onPeek: (byKeyboard: boolean) => void;
   children: ReactNode;
 }) {
   return (
     <a
       id={id}
-      className="ix-row"
+      className={className}
       href={href}
       aria-haspopup="dialog"
       onClick={(e) => {

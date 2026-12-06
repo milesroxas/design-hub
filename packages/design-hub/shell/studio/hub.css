@@ -276,3 +276,26 @@ body.has-page { overflow: hidden; }
 .studio-people.is-page { margin-inline: 0; padding: 16px 12px 0; border: 0; border-radius: 0; }
 /* In a client's home its heading names them, and the reading column is their frame. */
 .studio-people.is-home { margin: 8px 0 0; padding: 0; border: 0; border-radius: 0; }
+
+/* New project and the prompts in a home. Shown in `design-hub dev` only until slice 4 (soon.ts). */
+.btn.btn-tertiary.studio-new { color: var(--text-tertiary); font-weight: 500; }
+@media (hover: hover) and (pointer: fine) { .btn.btn-tertiary.studio-new:hover, .btn.btn-tertiary.studio-work:hover { color: var(--text-primary); } }
+/* A focused field says so with its edge, as the people's fields do: no ring, except when more contrast is asked for. */
+.hub .agent-prompt-field:focus-visible { box-shadow: var(--shadow-xs); border-color: var(--border-brand); }
+@media (prefers-contrast: more) { .hub .agent-prompt-field:focus-visible { box-shadow: var(--focus-ring), var(--shadow-xs); } }
+/* On a phone a row with an action in a client's home gives its note way to it. */
+@media (max-width: 640px) { .ix-home-row:has(> .agent-prompt) .studio-open .ix-note { display: none; } }
+/* A project has a home of its own: its row opens it, as a client's does, the cue in the note's place. */
+.studio-rows .studio-homed > .ix-row:focus-visible .ix-note { opacity: 0; }
+.studio-rows .studio-homed > .ix-row:focus-visible .ix-cue { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .studio-rows .studio-homed > .ix-row:hover .ix-note { opacity: 0; }
+  .studio-rows .studio-homed > .ix-row:hover .ix-cue { opacity: 1; }
+}
+.ix-read-summary a { display: inline-flex; align-items: center; gap: 2px; color: var(--text-primary); text-decoration: underline; text-decoration-color: var(--border-primary); text-underline-offset: 3px; white-space: nowrap; }
+/* In a home: the steps to work on a project, and New project under a client's projects, its plus on their names' edge. */
+.studio-home-new { margin: 4px 0 0 -12px; }
+.ix-read .ix-home-row > .agent-prompt, .ix-read .studio-home-new > .agent-prompt { flex: none; align-self: center; margin-top: 0; }
+.ix-home-row .btn.btn-tertiary.studio-work { min-width: 110px; padding: 0 10px; justify-content: flex-end; color: var(--text-secondary); font-weight: 500; }
+/* To a finger an action in a home is 44px tall. */
+@media (pointer: coarse) { .ix-home-row .btn, .studio-home-new .btn { min-height: 44px; } }

@@ -118,9 +118,17 @@ export function AskDialog<T>({
           <h2 id={title} className="dialog-title">
             {words.title}
           </h2>
-          <p id={`${title}-body`} className="dialog-text">
-            {words.body}
-          </p>
+          {typeof words.body === 'string' ? (
+            <p id={`${title}-body`} className="dialog-text">
+              {words.body}
+            </p>
+          ) : (
+            <ul id={`${title}-body`} className="dialog-text rv-ask-list">
+              {words.body.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          )}
         </div>
         <div className="dialog-actions">
           <Button ref={keep} kind="secondary" label={words.dismiss} disabled={busy} onClick={close} />

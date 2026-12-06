@@ -145,6 +145,10 @@ input[inputmode=numeric]{font-variant-numeric:tabular-nums}
 .alt{width:auto;margin-top:4px;background:transparent;color:var(--ink);box-shadow:none;text-align:left}
 .help{margin-top:32px;color:var(--ink-3)}
 .code{margin-top:8px;font-size:28px;line-height:1.15;font-weight:600;letter-spacing:.08em;font-variant-numeric:tabular-nums}
+.tile{margin-top:24px;padding:20px 16px;border:1px solid var(--line);border-radius:6px;background:var(--surface);font-size:32px;text-align:center;overflow-wrap:anywhere}
+.facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 16px;margin:20px 0 0}
+.facts dt{color:var(--ink-3)}
+.facts dd{margin:0;overflow-wrap:anywhere}
 .go[aria-busy=true]{background:var(--brand-hover);cursor:progress}
 .alt+.help,form+form+.help{margin-top:12px}
 @media(hover:hover) and (pointer:fine){.go:hover{background:var(--brand-hover)}.alt:hover{background:transparent;color:var(--ink-3)}}
@@ -338,17 +342,19 @@ type Asked = { code: string; mac: string; as: string };
 /**
  * /connect, for a Studio person signed in on the studio's own host: Allow
  * lets the Mac whose code this is work as them (M3). The code is what they
- * check; the Mac's name is the asker's to choose, so the page shows it
- * quietly and never rests on it. `busy` shows the sending state, for the
- * preview; in a browser the script sets it.
+ * check, so it is the one framed thing; the Mac's name is the asker's to
+ * choose, so it is a fact under the code and the page never rests on it.
+ * `busy` shows the sending state, for the preview; in a browser the script
+ * sets it.
  */
 const connectPage = (face: Face, { code, mac, as }: Asked, busy = false) =>
   shell(face, 'connect', {
-    title: `Allow this Mac to work as ${escapeHtml(as)}?`,
-    lead: 'Only if Claude on this Mac shows this code now.',
-    body: `<div class="field"><p class="code">${escapeHtml(showCode(code))}</p>
-<p class="hint">This Mac says it is <strong>${escapeHtml(mac)}</strong>.</p></div>
+    title: 'Allow this Mac?',
+    lead: 'Only if Claude on it shows this code now.',
+    body: `<p class="code tile">${escapeHtml(showCode(code))}</p>
+<dl class="facts"><dt>Mac</dt><dd>${escapeHtml(mac)}</dd><dt>Works as</dt><dd>${escapeHtml(as)}</dd></dl>
 <form method="post" action="${CONNECT_PATH}" data-once>${hidden({ code })}<button class="go" type="submit"${busy ? ' aria-busy="true">Allowing…' : '>Allow'}</button></form>`,
+    help: 'A different code? Close this page.',
     script: true,
   });
 
@@ -378,6 +384,11 @@ const OPEN_IN_BROWSER = 'Open this link in a browser to sign in.';
 
 const SAMPLE = { email: 'rae@acme.example', next: '/', sent: 0, tries: 0 };
 const SAMPLE_MAC: Asked = { code: 'BCDFGHJK', mac: 'Rae’s MacBook Pro', as: 'Rae Chen' };
+const LONG_MAC: Asked = {
+  ...SAMPLE_MAC,
+  mac: 'Rae Chen-Montgomery’s MacBook Pro (16-inch, Nov 2024) in the Design Review Room',
+  as: 'Rae Chen-Montgomery of the Product Studio',
+};
 const LONG_EMAIL = 'rae.chen-montgomery.design-review@product-studio.acme-international.example';
 const sampleCode = (face: Face, problem: CodeProblem, email = SAMPLE.email) =>
   codePage(face, { ...SAMPLE, email, problem });
@@ -401,12 +412,7 @@ const PREVIEWS: Record<string, (face: Face) => string> = {
   slow: slowPage,
   connect: (face) => connectPage(face, SAMPLE_MAC),
   'connect-sending': (face) => connectPage(face, SAMPLE_MAC, true),
-  'connect-long': (face) =>
-    connectPage(face, {
-      ...SAMPLE_MAC,
-      mac: 'Rae Chen-Montgomery’s MacBook Pro (16-inch, Nov 2024) in the Design Review Room',
-      as: 'Rae Chen-Montgomery of the Product Studio',
-    }),
+  'connect-long': (face) => connectPage(face, LONG_MAC),
   connected: (face) => connectedPage(face, SAMPLE_MAC.as),
   'connect-gone': connectGonePage,
   'connect-refused': connectRefusedPage,

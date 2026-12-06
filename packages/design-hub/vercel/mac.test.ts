@@ -247,8 +247,8 @@ test('a Mac joins: start, the connect page, Allow, collect once, whoami', async 
   assert.match(html, /data-gate="connect"/);
   assert.ok(html.includes(started.code));
   assert.match(html, /Max’s MacBook Pro/);
-  assert.match(html, /Allow this Mac to work as Max\?/);
-  assert.match(html, /Only if Claude on this Mac shows this code now\./);
+  assert.match(html, /Allow this Mac\?[\s\S]*Works as<\/dt><dd>Max</);
+  assert.match(html, /Only if Claude on it shows this code now\./);
   const csp = shown.headers.get('content-security-policy') ?? '';
   assert.match(csp, /script-src 'sha256-[\w+/=]+'/);
   assert.match(csp, /frame-ancestors 'none'/);
@@ -347,7 +347,7 @@ test('signed out on /connect, the code alone is kept in a cookie, and the sign-i
   assert.equal(back.headers.get('location'), `/connect?code=${code}`);
   assert.ok(back.headers.getSetCookie().some((c) => /^__Host-hub_connect=; Path=\/; Max-Age=0/.test(c)));
   const shown = await s.gate(connectPage(cookieOf(back), code));
-  assert.match(await shown.text(), /data-gate="connect"[\s\S]*Allow this Mac to work as Oz/);
+  assert.match(await shown.text(), /data-gate="connect"[\s\S]*Works as<\/dt><dd>Oz</);
   // Without it, or with one that is not a code, the link goes to / as before.
   for (const cookie of ['', '__Host-hub_connect=%2F%2Fevil.test', '__Host-hub_connect=https://evil.test'])
     assert.equal((await linkFor(`P${cookie.length}`, cookie)).headers.get('location'), '/', cookie);

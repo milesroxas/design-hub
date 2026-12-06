@@ -338,14 +338,55 @@ export function macRemoves<T extends MacOf>(macs: T[]): { mac: T; label: string 
  * yesterday, or so many days ago. A listed Mac is under MAC.idleDays old.
  */
 export function usedText(lastUsedAt: string, now: Date): string {
-  const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
-  const days = Math.max(0, Math.round((day(now) - day(new Date(lastUsedAt))) / 86_400_000));
-  if (days === 0) return 'Used today';
-  return days === 1 ? 'Used yesterday' : `Used ${days} days ago`;
+  const ago = agoText(lastUsedAt, now);
+  return `Used ${ago}`;
 }
 
+/** How long ago, in calendar days where the page is: today, yesterday, or so many days ago. */
+export function agoText(at: string, now: Date): string {
+  const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  const days = Math.max(0, Math.round((day(now) - day(new Date(at))) / 86_400_000));
+  if (days === 0) return 'today';
+  return days === 1 ? 'yesterday' : `${days} days ago`;
+}
+
+/** Who shared a project's live build and when, as one phrase (M10). */
+export const sharedText = (shared: { by: string; at: string }, now: Date): string =>
+  `Shared by ${shared.by}, ${agoText(shared.at, now)}`;
+
 /** A question a person's row asks before it acts, in a dialog: removing a Mac, revoking them, signing them out. */
-export type Ask = { kind: 'mac' | 'revoke' | 'signOut'; name: string };
+export type Ask = {
+  kind: 'mac' | 'revoke' | 'signOut';
+  name: string;
+  /**
+   * Revoking one of the studio's own people is Remove from studio (M11): how
+   * many Macs it ends, and whether their GitHub access is queued for removal
+   * too (slice 4; until then the dialog does not say so).
+   */
+  studio?: { macs: number; github: boolean };
+};
+
+/** What Remove from studio ends, a line each, and what it leaves (M11). */
+function removeWords(name: string, { macs, github }: { macs: number; github: boolean }) {
+  return {
+    title: `Remove ${name} from the studio?`,
+    body: [
+      'They are signed out of every browser.',
+      ...(macs
+        ? [
+            macs === 1
+              ? 'Their Mac stops working with the studio.'
+              : `Their ${macs} Macs stop working with the studio.`,
+          ]
+        : []),
+      ...(github ? ['Their access to the studio’s GitHub repos goes the next time you open Claude.'] : []),
+      macs === 1 ? 'Copies already on their Mac stay there.' : 'Copies already on their Macs stay there.',
+    ],
+    confirm: 'Remove',
+    dismiss: 'Keep',
+    fallback: 'They were not removed. Try again in a minute.',
+  };
+}
 
 /**
  * A row's question, in its dialog's words: the title is the question, the
@@ -353,8 +394,15 @@ export type Ask = { kind: 'mac' | 'revoke' | 'signOut'; name: string };
  * keeps. Every one is destructive, so Keep takes focus. `fallback` is what
  * a failure says when the site gave no sentence of its own.
  */
-export function askWords({ kind, name }: Ask) {
+export function askWords({ kind, name, studio }: Ask): {
+  title: string;
+  body: string | string[];
+  confirm: string;
+  dismiss: string;
+  fallback: string;
+} {
   const dismiss = 'Keep';
+  if (kind === 'revoke' && studio) return removeWords(name, studio);
   if (kind === 'mac')
     return {
       title: `Remove ${name}?`,

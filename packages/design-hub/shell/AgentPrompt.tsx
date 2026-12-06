@@ -11,16 +11,20 @@ import { useEffect, useRef, useState } from 'react';
 export function AgentPrompt({
   prompt,
   label = 'Copy a prompt for Claude',
+  copiedLabel = 'Copied. Paste it to Claude.',
   kind = 'secondary',
   size = 'sm',
   icon,
   iconSize,
   hint,
+  about,
   buttonClassName,
   fieldClassName,
 }: {
   prompt: string;
   label?: string;
+  /** What the button says once copied: shorter where the button must keep its width, as in a row. */
+  copiedLabel?: string;
   kind?: 'primary' | 'secondary' | 'tertiary';
   size?: 'sm' | null;
   /** Leads the label; a check replaces it once copied. */
@@ -28,16 +32,13 @@ export function AgentPrompt({
   iconSize?: number;
   /** What pressing does, read after the label, for a label that names the goal rather than the copy. */
   hint?: string;
+  /** What a label shared by many buttons is about, for its accessible name: a project's name on its Work on this. */
+  about?: string;
   buttonClassName?: string;
   fieldClassName?: string;
 }) {
   const [copied, setCopied] = useState<'no' | 'yes' | 'by hand'>('no');
-  const field = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    if (copied !== 'by hand') return;
-    field.current?.focus();
-    field.current?.select();
-  }, [copied]);
+  const done = copied === 'yes';
   // Through a promise, so a missing clipboard API lands in the same fallback as a refusal.
   const copy = () =>
     Promise.resolve()
@@ -46,34 +47,54 @@ export function AgentPrompt({
         () => setCopied('yes'),
         () => setCopied('by hand'),
       );
+  if (copied === 'by hand')
+    return (
+      <div className="agent-prompt" aria-live="polite">
+        <ByHand prompt={prompt} className={fieldClassName} />
+      </div>
+    );
+  const said = done ? { label: copiedLabel, icon: icon && ('check' as const) } : { label, icon };
   return (
     <div className="agent-prompt" aria-live="polite">
-      {copied === 'by hand' ? (
-        <>
-          <p className="agent-prompt-note">Copy it from here, then paste it to Claude.</p>
-          <textarea
-            ref={field}
-            className={['textarea agent-prompt-field', fieldClassName].filter(Boolean).join(' ')}
-            readOnly
-            rows={3}
-            value={prompt}
-            aria-label="Prompt for Claude"
-            onFocus={(e) => e.currentTarget.select()}
-          />
-        </>
-      ) : (
-        <Button
-          kind={kind}
-          size={size}
-          icon={icon && (copied === 'yes' ? 'check' : icon)}
-          iconSize={iconSize}
-          title={hint}
-          aria-description={hint}
-          className={buttonClassName}
-          label={copied === 'yes' ? 'Copied. Paste it to Claude.' : label}
-          onClick={copy}
-        />
-      )}
+      <Button
+        kind={kind}
+        size={size}
+        icon={said.icon}
+        iconSize={iconSize}
+        title={hint}
+        aria-label={nameOf(label, about, done)}
+        aria-description={hint}
+        className={buttonClassName}
+        label={said.label}
+        onClick={copy}
+      />
     </div>
+  );
+}
+
+/** The button's accessible name where its label is shared by many: the label and what it is about, until it says Copied. */
+const nameOf = (label: string, about: string | undefined, done: boolean) =>
+  about && !done ? `${label}: ${about}` : undefined;
+
+/** The prompt whole, in a field that takes focus with its text selected, to copy by hand. */
+function ByHand({ prompt, className }: { prompt: string; className?: string }) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    field.current?.focus();
+    field.current?.select();
+  }, []);
+  return (
+    <>
+      <p className="agent-prompt-note">Copy it from here, then paste it to Claude.</p>
+      <textarea
+        ref={field}
+        className={['textarea agent-prompt-field', className].filter(Boolean).join(' ')}
+        readOnly
+        rows={3}
+        value={prompt}
+        aria-label="Prompt for Claude"
+        onFocus={(e) => e.currentTarget.select()}
+      />
+    </>
   );
 }

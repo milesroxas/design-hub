@@ -804,8 +804,11 @@ const ACTION_LABEL: Record<Exclude<RowAction, 'email'>, string> = {
   signOut: 'Sign out everywhere',
   revoke: 'Revoke',
 };
-const labelOf = (a: RowAction, person: Me) =>
-  a === 'email' ? (person.email ? 'Change email' : 'Add email') : ACTION_LABEL[a];
+const labelOf = (a: RowAction, person: Me) => {
+  if (a === 'email') return person.email ? 'Change email' : 'Add email';
+  // One of the studio's own people is removed from the studio (M11); a Client's access is revoked.
+  return a === 'revoke' && person.kind === 'studio' ? 'Remove from studio' : ACTION_LABEL[a];
+};
 
 /** One line of a row's menu: a person's action, or Remove for one of their Macs (`mac:<id>`). */
 type Entry = { value: string; label: string; danger: boolean };
@@ -893,13 +896,35 @@ function RowMenu({
 type Mode = 'idle' | 'email' | 'access' | 'link';
 
 /** The studio hub's Macs, for its people's rows: those loaded (null until then), and how one is removed. */
-export type Macs = { devices: Device[] | null; remove: (id: string) => Promise<void> };
+export type Macs = {
+  devices: Device[] | null;
+  remove: (id: string) => Promise<void>;
+  /**
+   * How many repos a person still waits for GitHub access to (M6). Nothing
+   * records it before slice 4: the studio hub passes it in `design-hub dev`
+   * only, from samples.
+   */
+  waiting?: (person: Me) => number;
+};
 
-/** A person's Macs, under their name: each Mac's name and when it was last used. */
-function MacList({ person, macs }: { person: Me; macs: Device[] }) {
+/** A person's Macs, under their name: each Mac's name and when it was last used; then what they wait for on GitHub. Nothing for a person with neither. */
+function MacList({ person, macs, macsOf }: { person: Me; macs: Device[]; macsOf?: Macs }) {
   const now = new Date();
+  const waiting = macsOf?.waiting?.(person) ?? 0;
+  if (!macs.length && !waiting) return null;
   return (
     <ul className="rv-macs" aria-label={`${person.name}’s Macs`}>
+      {waiting ? (
+        <li className="rv-mac">
+          <span className="rv-mac-name">
+            <Icon name="clock" size={16} />
+            <span>GitHub</span>
+          </span>
+          <span className="rv-mac-used" title="Given the next time the owner opens Claude in a project">
+            Waiting for access to {waiting === 1 ? '1 repo' : `${waiting} repos`}
+          </span>
+        </li>
+      ) : null}
       {macs.map((m) => (
         <li key={m.id} className="rv-mac">
           <span className="rv-mac-name">
@@ -1054,7 +1079,7 @@ function PersonRow({
       {mode === 'idle' ? (
         <RowMenu person={person} entries={entries} busy={busy} run={run} buttonRef={button} />
       ) : null}
-      {live && macs.length ? <MacList person={person} macs={macs} /> : null}
+      {live ? <MacList person={person} macs={macs} macsOf={macsOf} /> : null}
       {mode === 'idle' ? null : (
         <RowOpened mode={mode} person={person} store={store} link={link} idle={idle} />
       )}
@@ -1111,6 +1136,12 @@ function useRowAsk({
   const open = (value: string) => {
     const picked = macs.find((m) => `mac:${m.id}` === value);
     if (picked) setAsk({ kind: 'mac', name: picked.name, mac: picked.id });
+    else if (value === 'revoke' && person.kind === 'studio' && macsOf)
+      setAsk({
+        kind: value,
+        name: person.name,
+        studio: { macs: macs.length, github: Boolean(macsOf.waiting) },
+      });
     else if (value === 'revoke' || value === 'signOut') setAsk({ kind: value, name: person.name });
     else return false;
     return true;

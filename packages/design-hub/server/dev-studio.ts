@@ -16,9 +16,10 @@ import { existsSync, readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Plugin } from 'vite';
 import { HANDOFF_START } from '../core/prototype.ts';
+import { EVERYONE } from '../core/review/devices.ts';
 import type { Person } from '../core/review/model.ts';
 import { createReview, type Review } from '../core/review/service.ts';
-import { keyOf } from '../core/review/store.ts';
+import { type KV, keyOf } from '../core/review/store.ts';
 import { API_PATH, handleReview, handleStudioReview } from './api.ts';
 import { devMailer, mailUnknown, send, toRequest } from './dev.ts';
 import { fileKV } from './file-kv.ts';
@@ -112,6 +113,51 @@ export async function seedDevStudio(review: Review, actor: Person): Promise<void
   for (const c of SAMPLE_CLIENTS) await seedClient(review, actor, c);
   for (const person of SAMPLE_STUDIO_PEOPLE)
     await review.addStudioPerson(actor, { ...person, kind: 'studio', team: actor.team });
+}
+
+const DAY = 86_400_000;
+/** When each sample project was last shared, in days before now, and by which of the studio's people (0 is whoever runs dev). */
+const SAMPLE_SHARES: Record<string, { days: number; by: number }> = {
+  'northwind/portal': { days: 2, by: 1 },
+  'northwind/site': { days: 0, by: 0 },
+  'acme/driver-app': { days: 19, by: 1 },
+};
+/** The Macs the sample people work from, by the same index. */
+const SAMPLE_MACS: { name: string; of: number }[] = [
+  { name: 'MacBook Pro', of: 0 },
+  { name: 'Studio Mac mini', of: 0 },
+  { name: 'Dana’s MacBook Air', of: 1 },
+];
+
+/**
+ * What a studio in use shows and a fresh sample lacks: who shared each
+ * project and when, and a Mac or two under each person. Written once, on a
+ * store that has neither, so a store seeded by an earlier version gains them.
+ */
+async function seedDevWork(kv: KV, review: Review, actor: Person): Promise<void> {
+  const others = (await review.listPeople('studio', actor)).filter((p) => p.id !== actor.id && !p.revokedAt);
+  const people = [actor, ...others];
+  const who = (i: number) => people[i] ?? actor;
+  for (const [at, { days, by }] of Object.entries(SAMPLE_SHARES)) {
+    const [client, slug] = at.split('/');
+    const key = keyOf({ client }, 'projects');
+    const stored = await kv.hget(key, slug);
+    const project = stored ? (JSON.parse(stored) as { build: string | null; shared?: unknown }) : null;
+    if (!project?.build || project.shared) continue;
+    const { id, name, team } = who(by);
+    const shared = {
+      by: { id, name, team },
+      commit: null,
+      at: new Date(Date.now() - days * DAY).toISOString(),
+    };
+    await kv.hset(key, slug, JSON.stringify({ ...project, shared }));
+  }
+  if ((await review.listDevices(actor, EVERYONE)).length) return;
+  for (const mac of SAMPLE_MACS) {
+    const { code, secret } = await review.startDevice(mac.name);
+    await review.approveDevice(who(mac.of), code);
+    await review.collectDevice(secret);
+  }
 }
 
 /** Which dev site a page is: the studio's host, a client's (by slug), or neither (the project's own pages). */
@@ -210,6 +256,7 @@ export function devStudio(): Plugin {
       const ready = kv
         .hset(keyOf('studio', 'people'), actor.id, JSON.stringify(actor))
         .then(() => seedDevStudio(review, actor))
+        .then(() => seedDevWork(kv, review, actor))
         // A sample that does not go in leaves the pages emptier, never the dev server down.
         .catch((error: unknown) => console.error('design-hub: the dev studio samples did not load:', error));
 
