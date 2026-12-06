@@ -4,12 +4,15 @@ import { memoryFiles } from '../files.ts';
 import {
   type Anchor,
   accessEnd,
+  authorOf,
   CODE,
   type Comment,
   KEY_HOLDER,
   LIMITS,
   LOCAL_CLIENT,
   type Person,
+  readProject,
+  repoOf,
   type Scope,
   STUDIO_SITE,
   threadLabel,
@@ -17,6 +20,14 @@ import {
 import { createReview, REUSE_SECONDS, type Review, ReviewError } from './service.ts';
 import { type KV, keyOf, type Snapshot } from './store.ts';
 import { suiteKV } from './suite-kv.ts';
+
+/** startShare as a Mac sends it: with the build live now, which builds.ready answered. */
+const startAt = async (
+  r: { startShare: Review['startShare']; readyShare: Review['readyShare'] },
+  scope: Scope,
+  who: Person,
+  files: unknown,
+) => r.startShare(scope, who, files, (await r.readyShare(scope, who).catch(() => null))?.build ?? null);
 
 const anchor: Anchor = {
   prototype: 'sample-list',
@@ -1269,11 +1280,13 @@ const OPS: [string, (s: Scope, actor: Person, ids: Ids) => Promise<unknown>][] =
   ['locate', (s, a, ids) => review.locate(s, a, ids.thread)],
   ['listProjects', (s, a) => review.listProjects(s, a)],
   ['addProject', (s, a) => review.addProject(s, a, { slug: 'next', name: 'Next' })],
+  ['setRepo', (s, a) => review.setRepo(s, a, 'acme/next')],
+  ['readyShare', (s, a) => review.readyShare(s, a)],
   ['startBuild', (s, a) => review.startBuild(s, a, 'c'.repeat(16))],
   ['setBuild', (s, a) => review.setBuild(s, a, 'c'.repeat(16))],
   ['buildsOf', (s, a) => review.buildsOf(s, a)],
   ['forgetBuilds', (s, a) => review.forgetBuilds(s, a, ['c'.repeat(16)])],
-  ['startShare', (s, a) => review.startShare(s, a, [{ path: 'index.html', size: 1 }])],
+  ['startShare', (s, a) => startAt(review, s, a, [{ path: 'index.html', size: 1 }])],
   [
     'finishShare',
     (s, a) =>
@@ -1704,6 +1717,7 @@ test('a project is its client’s: listed with a build, opened only from its own
     build: null,
     createdAt: made.createdAt,
     createdBy: { id: studio.id, name: studio.name, team: studio.team },
+    repo: null,
   });
   await review.addProject(acme, studio, { slug: 'atlas', name: 'Atlas' });
   await rejects(review.addProject(acme, studio, { slug: 'rebrand', name: 'Again' }), 'invalid');
@@ -2308,7 +2322,7 @@ test('the file budget at the edge: 1,800 files over today and the 31 days before
   await s.kv.hincrby(s.usage, s.day(31), 1_000);
   await s.kv.hincrby(s.usage, s.day(32), 500);
   await s.kv.hincrby(s.usage, s.day(0), 798);
-  const started = await s.r.startShare(A, s.ed, listed(2));
+  const started = await startAt(s.r, A, s.ed, listed(2));
   assert.equal(started.files.length, 2);
   assert.equal(started.files[0].type, 'text/javascript; charset=utf-8');
   // A permit lasts an hour: a large build on a slow uplink still goes up.
@@ -2316,7 +2330,7 @@ test('the file budget at the edge: 1,800 files over today and the 31 days before
   assert.equal(await s.count(0), 800);
   // The day that left the window is dropped.
   assert.equal(await s.kv.hget(s.usage, s.day(32)), null);
-  const refused = await s.r.startShare(A, s.ed, listed(1)).catch((e) => e);
+  const refused = await startAt(s.r, A, s.ed, listed(1)).catch((e) => e);
   assert.ok(BUDGET_ERROR(refused));
   assert.equal(refused.said.reason, 'file_budget');
   assert.match(refused.said.fix, new RegExp(`on or after ${s.day(-1)}`));
@@ -2327,15 +2341,15 @@ test('the file budget at the edge: 1,800 files over today and the 31 days before
   assert.equal(await s.count(0), 800);
   // A day later the oldest day has left the window: the same share passes.
   s.clock.at += DAY;
-  assert.equal((await s.r.startShare(A, s.ed, listed(1))).files.length, 1);
+  assert.equal((await startAt(s.r, A, s.ed, listed(1))).files.length, 1);
 });
 
 test('two shares starting together never both pass the file budget, and both pass when both fit', async () => {
   const s = await shareStudio();
   await s.kv.hincrby(s.usage, s.day(0), 1_000);
   const pair = await Promise.allSettled([
-    s.r.startShare(A, s.ed, listed(500)),
-    s.r.startShare(A, s.ed, listed(500)),
+    startAt(s.r, A, s.ed, listed(500)),
+    startAt(s.r, A, s.ed, listed(500)),
   ]);
   const passed = pair.filter((x) => x.status === 'fulfilled').length;
   assert.ok(passed <= 1, 'both passed the budget');
@@ -2343,14 +2357,14 @@ test('two shares starting together never both pass the file budget, and both pas
   assert.equal(await s.count(0), 1_000 + 500 * passed);
   // Two that fit together both pass, and both are counted.
   await s.kv.hset(s.usage, s.day(0), '1000');
-  const fit = await Promise.all([s.r.startShare(A, s.ed, listed(400)), s.r.startShare(A, s.ed, listed(400))]);
+  const fit = await Promise.all([startAt(s.r, A, s.ed, listed(400)), startAt(s.r, A, s.ed, listed(400))]);
   assert.notEqual(fit[0].build, fit[1].build);
   assert.equal(await s.count(0), 1_800);
 });
 
 test('a share bigger than the whole file budget says so and counts nothing; a paid studio has no budget', async () => {
   const s = await shareStudio();
-  const big = await s.r.startShare(A, s.ed, listed(1_801)).catch((e) => e);
+  const big = await startAt(s.r, A, s.ed, listed(1_801)).catch((e) => e);
   assert.ok(BUDGET_ERROR(big));
   assert.equal(big.said.reason, 'file_budget');
   assert.match(
@@ -2361,7 +2375,7 @@ test('a share bigger than the whole file budget says so and counts nothing; a pa
   // Paid, recorded by the owner's studio deploy: no budget, and nothing counted.
   await s.kv.hincrby(s.usage, s.day(0), 1_800);
   assert.equal(await s.r.setPlan(s.keys, 'paid'), 'paid');
-  assert.equal((await s.r.startShare(A, s.ed, listed(1_900))).files.length, 1_900);
+  assert.equal((await startAt(s.r, A, s.ed, listed(1_900))).files.length, 1_900);
   assert.equal(await s.count(0), 1_800);
   // The plan is the owner's to record: a member and a Client are refused.
   await s.r.setOwner(s.keys, (await s.r.addStudioPerson(s.keys, { name: 'Mo', team: 'Studio' })).id);
@@ -2376,7 +2390,7 @@ test('M17 on every store: two shares from the same live build finish at once, an
   const files = memoryFiles();
   const one = [{ path: 'index.html', size: 1 }];
   const start = async () => {
-    const started = await s.r.startShare(A, s.ed, one);
+    const started = await startAt(s.r, A, s.ed, one);
     await files.put(`c/acme/rebrand/${started.build}/index.html`, new Uint8Array(1), 'text/html');
     return started;
   };
@@ -2395,7 +2409,7 @@ test('M17 on every store: two shares from the same live build finish at once, an
   assert.equal(lost.reason.message, 'Ed shared while you were sharing.');
   assert.deepEqual(await files.list('c/acme/'), [`c/acme/rebrand/${won}/index.html`]);
   // A Client never starts a share; another project's build is none of this one's.
-  await rejects(s.r.startShare(A, s.rae, one), 'forbidden');
+  await rejects(startAt(s.r, A, s.rae, one), 'forbidden');
   await s.r.addProject({ client: 'acme' }, s.ed, { slug: 'atlas', name: 'Atlas' });
   await rejects(
     s.r.finishShare(
@@ -2414,7 +2428,7 @@ test('pruning forgets a build that lost its claim only once its permits have end
   const files = memoryFiles();
   const one = [{ path: 'index.html', size: 1 }];
   const go = async () => {
-    const started = await s.r.startShare(A, s.ed, one);
+    const started = await startAt(s.r, A, s.ed, one);
     await files.put(`c/acme/rebrand/${started.build}/index.html`, new Uint8Array(1), 'text/html');
     await s.r.finishShare(
       A,
@@ -2424,7 +2438,7 @@ test('pruning forgets a build that lost its claim only once its permits have end
     );
     return started.build;
   };
-  const slow = await s.r.startShare(A, s.ed, one);
+  const slow = await startAt(s.r, A, s.ed, one);
   await go();
   // 59 minutes on, its permits still work: a prune keeps its entry, so its finish is told who shared.
   s.clock.at += 59 * 60_000;
@@ -2449,7 +2463,7 @@ test('a share over a cap is refused by name: over 2,000 files, a file over 100 M
     ],
   ];
   for (const [files, said] of cases) {
-    const refused = await s.r.startShare(A, s.ed, files).catch((e) => e);
+    const refused = await startAt(s.r, A, s.ed, files).catch((e) => e);
     assert.ok(refused instanceof ReviewError && refused.code === 'invalid');
     assert.match(refused.message, said);
     assert.equal(refused.said.reason, 'share_too_big');
@@ -2461,7 +2475,7 @@ test('a finish must send the file list its start did: a list that differs is ref
   const s = await shareStudio();
   const files = memoryFiles();
   const one = [{ path: 'index.html', size: 1 }];
-  const started = await s.r.startShare(A, s.ed, one);
+  const started = await startAt(s.r, A, s.ed, one);
   await files.put(`c/acme/rebrand/${started.build}/index.html`, new Uint8Array(1), 'text/html');
   await files.put(`c/acme/rebrand/${started.build}/extra.js`, new Uint8Array(1), 'text/javascript');
   const other = [...one, { path: 'extra.js', size: 1 }];
@@ -2498,7 +2512,7 @@ test('M17: a call that read the project before two later shares went live never 
   const files = memoryFiles();
   const one = [{ path: 'index.html', size: 1 }];
   const share = async () => {
-    const started = await r.startShare(A, ed, one);
+    const started = await startAt(r, A, ed, one);
     await files.put(`c/acme/rebrand/${started.build}/index.html`, new Uint8Array(1), 'text/html');
     await r.finishShare(
       A,
@@ -2515,7 +2529,7 @@ test('M17: a call that read the project before two later shares went live never 
   // A call that read the project while `first` was live, and resumes now.
   stale = before;
   writes.length = 0;
-  await r.startShare(A, ed, one);
+  await startAt(r, A, ed, one);
   stale = null;
   assert.equal((await r.projectOf(A))?.build, third);
   assert.ok(
@@ -3476,4 +3490,83 @@ test('M12, once: a Studio person whose access has already ended stays ended, and
   assert.equal((await r.person(A, mo.id))?.accessEndsAt, ended);
   assert.equal(await r.sessionPerson(STUDIO_SITE, mo.id, 0), null);
   assert.equal((await r.person(A, sam.id))?.accessEndsAt, null);
+});
+
+test('a project’s repo: none on a record stored before it, set by GitHub’s rules, kept when the same, never by a Client', async () => {
+  await review.addProject({ client: 'acme' }, studio, { slug: 'atlas', name: 'Atlas' });
+  const at = { client: 'acme', project: 'atlas' };
+  assert.equal((await review.projectOf(at))?.repo, null);
+  // A record stored before the repo was kept, or holding a malformed one, reads as none.
+  const stored = readProject(
+    JSON.stringify({
+      slug: 'atlas',
+      client: 'acme',
+      name: 'Atlas',
+      build: null,
+      createdAt: '2030-01-01T00:00:00Z',
+    }),
+  );
+  assert.equal(stored?.repo, null);
+  assert.equal(
+    readProject(JSON.stringify({ ...stored, repo: { host: 'github', owner: '-x', name: 'y' } }))?.repo,
+    null,
+  );
+  for (const bad of [
+    'atlas',
+    'acme/atlas/x',
+    'acme/.git',
+    'acme/a.git',
+    'acme/..',
+    'acme/a..b',
+    'acme/-x',
+    'acme/.',
+    { owner: 'acme', name: 'atlas' },
+    undefined,
+  ])
+    await rejects(review.setRepo(at, studio, bad), 'invalid');
+  await rejects(review.setRepo(at, client, 'acme/atlas'), 'forbidden');
+  const set = await review.setRepo(at, studio, 'acme/atlas');
+  assert.deepEqual(
+    [set.record, set.project.repo],
+    ['set', { host: 'github', owner: 'acme', name: 'atlas', by: authorOf(studio), at: set.project.repo?.at }],
+  );
+  assert.match(String(set.project.repo?.at), /^2030-/);
+  assert.equal((await review.setRepo(at, studio, 'ACME/Atlas')).record, 'kept');
+  // Ed set it, so Ed may clear it.
+  assert.equal((await review.setRepo(at, studio, null)).project.repo, null);
+  const made = await review.addProject({ client: 'acme' }, studio, {
+    slug: 'beta',
+    name: 'Beta',
+    repo: 'acme/beta',
+  });
+  assert.equal(made.repo?.name, 'beta');
+  await rejects(
+    review.addProject({ client: 'acme' }, studio, { slug: 'gamma', name: 'Gamma', repo: 'x' }),
+    'invalid',
+  );
+  assert.deepEqual(repoOf('acme/x_y.z-1'), { host: 'github', owner: 'acme', name: 'x_y.z-1' });
+});
+
+test('a repo records who set it and when; they or the owner may change or clear it, anyone else is refused naming who can', async () => {
+  const keys = { ...studio, id: KEY_HOLDER, name: 'CLI' } as Person;
+  const mo = (await review.addPerson(A, studio, { name: 'Mo', kind: 'studio' })).person;
+  const ola = (await review.addPerson(A, studio, { name: 'Ola', kind: 'studio' })).person;
+  await review.setOwner(keys, ola.id);
+  await review.addProject({ client: 'acme' }, studio, { slug: 'atlas', name: 'Atlas', repo: 'acme/atlas' });
+  const at = { client: 'acme', project: 'atlas' };
+  assert.deepEqual((await review.projectOf(at))?.repo?.by, authorOf(studio));
+  // Mo did not set it and is not the owner: refused, by code, naming Ed and Ola.
+  const refused = await review.setRepo(at, mo, 'mo/atlas').catch((e) => e);
+  assert.equal(refused.code, 'forbidden');
+  assert.equal(refused.said.reason, 'repo_locked');
+  assert.equal(refused.message, 'Only Ed or Ola can change or clear this project’s repo, acme/atlas.');
+  assert.match(refused.said.fix, /Ed or Ola runs design-hub project link with --repo/);
+  await rejects(review.setRepo(at, mo, null), 'forbidden');
+  // Ed, who set it, may put it right; the record still names him.
+  const fixed = await review.setRepo(at, studio, 'acme/atlas-2');
+  assert.deepEqual([fixed.project.repo?.name, fixed.project.repo?.by?.name], ['atlas-2', 'Ed']);
+  // The owner may change or clear it, and is then who set it.
+  assert.equal((await review.setRepo(at, ola, 'acme/atlas')).project.repo?.by?.name, 'Ola');
+  await rejects(review.setRepo(at, studio, null), 'forbidden');
+  assert.equal((await review.setRepo(at, ola, null)).project.repo, null);
 });

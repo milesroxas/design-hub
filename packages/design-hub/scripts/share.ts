@@ -5,11 +5,14 @@
 // studio's Mac door as the person this Mac joined as (scripts/lib/builds.ts):
 // the site starts it, the Mac uploads each file with its permit, and the
 // site points the project at the new build only once its file store holds
-// every file, recording who shared it and from which commit. No store is
-// opened and no studio folder or .env is read here. The address is the
-// client's own host and the project's path: a project has no deployment of
-// its own.
-import { spawnSync } from 'node:child_process';
+// every file, recording who shared it and from which commit. Before anything
+// is built, a project whose repo the studio records is checked with git
+// (M18, scripts/lib/git.ts): a clone at the project's root, origin that repo,
+// HEAD the pushed tip of its default branch, nothing uncommitted, and the
+// live share's commit in this copy's history (M10), or `--replace` naming
+// it. A project with no repo shares with no git rule. No store is opened and
+// no studio folder or .env is read here. The address is the client's own
+// host and the project's path: a project has no deployment of its own.
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,25 +21,31 @@ import { KEEP_BUILDS } from '../core/review/shares.ts';
 import { blobUpload, type Upload } from '../server/blob.ts';
 import { DOCS, ROOT } from '../server/paths.ts';
 import { buildHub } from '../vite/plugin.ts';
-import { canShare, sendBuild } from './lib/builds.ts';
+import { type Ready, readyToShare, sendBuild } from './lib/builds.ts';
 import { prototypes } from './lib/catalog.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
+import { checkCopy, commitOf, isCommit } from './lib/git.ts';
 import { LINK_FILE, type ProjectDeps, readLink, realProjectDeps } from './lib/linked.ts';
 import { openDoor } from './lib/review.ts';
 import * as preflight from './preflight.ts';
 
 export const spec = {
   name: 'share',
-  summary: `Pre-flight, build the project for its studio, and share it through the studio as the person this Mac joined as: upload the build and point the project at it, keeping the last ${KEEP_BUILDS} builds. Returns the address to send. Needs ${LINK_FILE} (design-hub project link) and a Mac that joined the studio (design-hub join).`,
+  summary: `Pre-flight, build the project for its studio, and share it through the studio as the person this Mac joined as: upload the build and point the project at it, keeping the last ${KEEP_BUILDS} builds. Returns the address to send. Needs ${LINK_FILE} (design-hub project link) and a Mac that joined the studio (design-hub join). A project whose repo the studio records shares only from a clone of it whose HEAD is the pushed tip of its default branch, with nothing uncommitted, and with the live share's commit in its history.`,
   flags: {
     skip: {
       type: 'list',
       description:
         'A pre-flight step to skip, only with the user’s word (design-hub preflight --help lists them).',
     },
+    replace: {
+      type: 'string',
+      description:
+        'The live share’s commit, in full, to replace work this copy does not have (a newer_work stop names it). Only after the user says yes to losing that person’s work. Refused when the project has no repo, when that commit is already in this copy, or when it names any other commit.',
+    },
   },
   output:
-    '{ ok, studio, client, project, build, files, shared: { by, commit, at } (who shared, this copy’s git commit or null, when), address, open: [{ title, url, guide? }], removed, old?, next } or { ok: false, error, fix, stage? (preflight, build, upload), code? }. Codes: not_joined, mac_refused, client_unknown, project_unknown, shared_meanwhile (another person’s share went live first, named), file_budget, share_too_big, upload_too_slow, no_file_store, studio_outdated, studio_down.',
+    '{ ok, studio, client, project, build, files, shared: { by, commit, at } (who shared, this copy’s git commit or null, when), address, open: [{ title, url, guide? }], removed, old?, next } or { ok: false, error, fix, stage? (preflight, build, upload), code? }. Codes: not_joined, mac_refused, client_unknown, project_unknown, shared_meanwhile (another person’s share went live first, named), file_budget, share_too_big, upload_too_slow, no_file_store, studio_outdated, studio_down. With a repo recorded (fix says what to offer the user): no_git, not_a_clone, wrong_origin, fetch_failed, nothing_pushed, newer_work (shared: { by, commit, at }: get it first), not_default_branch, behind, not_pushed, diverged, uncommitted (files), replace_mismatch, replace_not_needed.',
 } as const satisfies CommandSpec;
 
 /** A prototype a reviewer is sent to open, by its path below the project. */
@@ -50,8 +59,6 @@ export type ShareDeps = ProjectDeps & {
   opens(): Open[];
   /** Uploads one file with its permit, straight to the studio's file store. */
   upload: Upload;
-  /** This copy's commit (`git rev-parse HEAD`), or null when the project is not a git repo. */
-  commit(): string | null;
 };
 
 /** Each open sprint (not archived, not a presented take) and its walkthrough, by its path below the project. */
@@ -67,18 +74,34 @@ function opens(): Open[] {
     }));
 }
 
-/** The commit HEAD names in `root`, or null outside a git repo (or one with no commit yet). */
-export function headOf(root: string): string | null {
-  const out = spawnSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
-  const head = out.status === 0 ? out.stdout.trim() : '';
-  return /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(head) ? head : null;
-}
-
 /** What a share that left older builds says: nothing is wrong, the next share removes them. */
 const OLD_LEFT = {
   error: 'Older builds were not removed.',
   fix: 'Nothing is wrong with this share. The next share removes them.',
 };
+
+/**
+ * The commit this share records, checked first when the project has a repo
+ * (M18, M10, `--replace`); with none, HEAD when the project's root is its
+ * own git work tree, else null, and `--replace` is refused as not needed.
+ */
+function copyCommit(root: string, ready: Ready, replace: string | undefined): string | null {
+  if (replace !== undefined && !isCommit(replace))
+    throw new CliError('--replace takes the live share’s commit, in full.', {
+      code: 'replace_mismatch',
+      fix: 'Run share again without --replace. If it stops with newer work, its stop names the commit.',
+    });
+  if (ready.repo) return checkCopy(root, { repo: ready.repo, by: ready.repoBy }, ready.shared, replace);
+  if (replace)
+    throw new CliError(
+      'There is nothing to replace. This project has no repo, so share never checks for newer work.',
+      {
+        code: 'replace_not_needed',
+        fix: 'Run share again without --replace.',
+      },
+    );
+  return commitOf(root);
+}
 
 export async function run({ flags }: Args<typeof spec>, deps: ShareDeps) {
   const link = readLink(deps.root);
@@ -90,7 +113,8 @@ export async function run({ flags }: Args<typeof spec>, deps: ShareDeps) {
   // A Mac that has not joined the studio stops here, and one the studio will not take a share from
   // (removed, a client or project it lacks, a site down or too old) at its one call, before anything is built.
   const { call } = openDoor(deps, link.id, { client: link.client, project: link.project });
-  await canShare(call);
+  const ready = await readyToShare(call);
+  const commit = copyCommit(deps.root, ready, flags.replace);
   const checked = await deps.preflight(flags.skip);
   if (!checked.ok)
     return {
@@ -110,9 +134,12 @@ export async function run({ flags }: Args<typeof spec>, deps: ShareDeps) {
         cause: error instanceof Error ? error.message : String(error),
       });
     }
-    const sent = await sendBuild(call, deps.upload, out, deps.commit(), () =>
-      (deps.now?.() ?? new Date()).getTime(),
-    );
+    const sent = await sendBuild(call, deps.upload, out, {
+      commit,
+      seen: ready.build,
+      replace: flags.replace ?? null,
+      now: () => (deps.now?.() ?? new Date()).getTime(),
+    });
     const address = `https://${sent.host}/${link.project}/`;
     return {
       studio: link.studio,
@@ -142,7 +169,6 @@ const realShareDeps = (): ShareDeps => ({
   preflight: (skip) => preflight.main({ flags: { skip, 'allow-contact': [] }, positionals: [] }),
   opens,
   upload: blobUpload,
-  commit: () => headOf(ROOT),
 });
 
 export const main = (args: Args<typeof spec>) => run(args, realShareDeps());

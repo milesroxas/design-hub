@@ -35,6 +35,7 @@ import {
   checkPersonInput,
   checkProjectInput,
   checkPrototypeAudience,
+  checkRepo,
   checkStates,
   checkTriage,
   checkViewAs,
@@ -59,13 +60,16 @@ import {
   type PersonKind,
   type Profile,
   type Project,
+  type RecordedRepo,
   type Role,
   readClient,
   readComment,
   readProject,
+  repoName,
   type Scope,
   type Site,
   STUDIO_SITE,
+  sameRepo,
   type Triage,
 } from './model.ts';
 import {
@@ -351,6 +355,34 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       active(p)
         ? `Only ${p.name} can ${task}. Ask ${p.name}.`
         : 'The studio has no owner right now. Ask whoever deploys the studio to set one.',
+    );
+  }
+
+  /**
+   * Refuses a change to a recorded repo by anyone but the owner, once the
+   * person who set it is ruled out: the refusal names who can, by `code`.
+   */
+  async function mayMoveRepo(actor: Person, repo: RecordedRepo): Promise<void> {
+    try {
+      await allowOwner(STUDIO_SITE, actor, 'change this repo');
+      return;
+    } catch (error) {
+      if (!(error instanceof ReviewError) || error.code !== 'forbidden') throw error;
+    }
+    const id = await ownerId();
+    const owner = id === null ? null : await personAt('studio', id);
+    const who = [repo.by?.name, active(owner) ? owner.name : null].filter(
+      (n, i, all): n is string => !!n && all.indexOf(n) === i,
+    );
+    const named = who.length ? who.join(' or ') : 'the studio’s owner';
+    throw new ReviewError(
+      'forbidden',
+      `Only ${named} can change or clear this project’s repo, ${repoName(repo)}.`,
+      [],
+      {
+        reason: 'repo_locked',
+        fix: `Tell the user. If ${repoName(repo)} is the wrong repo, ${named} runs design-hub project link with --repo <owner>/<name>, or --repo none to clear it.`,
+      },
     );
   }
 
@@ -1313,10 +1345,15 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       await release(`client:${client}`);
     },
 
-    /** A new project of the scope's client, with no build yet, and who started it. Studio only. */
+    /**
+     * A new project of the scope's client, with no build yet, who started it,
+     * and its repo (`repo`: `<owner>/<name>`, checked by GitHub's rules) or
+     * none. Studio only.
+     */
     async addProject(scope: Scope, actor: Person | null, input: unknown): Promise<Project> {
       const by = await allow(scope, actor, 'setup', NO_CLIENT);
       const fields = valid(checkProjectInput(input));
+      const repo = valid(checkRepo((input as { repo?: unknown } | null)?.repo ?? null));
       if (await projectAt({ client: scope.client, project: fields.slug }))
         throw new ReviewError('invalid', 'That project exists.');
       const p: Project = {
@@ -1325,12 +1362,47 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
         build: null,
         createdAt: now(),
         createdBy: authorOf(by),
+        repo: repo && { ...repo, by: authorOf(by), at: now() },
       };
       // A new project starts clean too: whatever a write left under its slug, outside any record, goes first.
       await sweep({ client: p.client, project: p.slug });
       await saveProject(p);
       return p;
     },
+
+    /**
+     * Records the scope's project's repo (`<owner>/<name>`, checked by
+     * GitHub's rules), as `project link --repo` sends it, with who set it and
+     * when. Whoever may start the project sets one where none is recorded;
+     * the same repo again keeps it. Changing a recorded repo, or clearing it
+     * (null), is for the person who set it and the owner (M13): the repo is
+     * what every Mac's share is checked against (M18), so a slip is theirs to
+     * put right and no one else moves it. Studio only.
+     */
+    async setRepo(
+      scope: Scope,
+      actor: Person | null,
+      input: unknown,
+    ): Promise<{ project: Project; record: 'set' | 'kept' }> {
+      const by = await allow(scope, actor, 'setup', NO_PROJECT);
+      const repo = valid(checkRepo(input));
+      const p = await projectAt(scope);
+      if (!p) throw new ReviewError('not_found', NO_PROJECT);
+      if (sameRepo(p.repo, repo)) return { project: p, record: 'kept' };
+      if (p.repo !== null && p.repo.by?.id !== by.id) await mayMoveRepo(by, p.repo);
+      const next: Project = { ...p, repo: repo && { ...repo, by: authorOf(by), at: now() } };
+      await saveProject(next);
+      return { project: next, record: 'set' };
+    },
+
+    /*
+     * startBuild and setBuild move the pointer with no claim (M17). They are
+     * kept for `design-hub dev`'s sample studio (server/dev-studio.ts) and for
+     * test setups only: nothing a Mac or a browser on a deployed site can call
+     * reaches them. The Mac door (server/mac.ts) and the review API
+     * (server/api.ts) never name them, and a share goes live through
+     * finishShare's claim alone. server/dev-studio.test.ts holds this.
+     */
 
     /**
      * Starts a build of the scope's project, before any of its files go up:

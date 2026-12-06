@@ -17,8 +17,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Files } from '../core/files.ts';
-import type { Person } from '../core/review/model.ts';
-import { REUSE_SECONDS } from '../core/review/service.ts';
+import type { Person, Scope } from '../core/review/model.ts';
+import { REUSE_SECONDS, type Review } from '../core/review/service.ts';
 import { keyOf } from '../core/review/store.ts';
 import { localStudio } from '../server/local.ts';
 import { fakeMailer } from '../server/mailers/fake.ts';
@@ -33,6 +33,14 @@ import { studioGate } from './preflight.ts';
 import { run as project } from './project.ts';
 import { type ShareDeps, run as share } from './share.ts';
 import { run as studio, spec as studioSpec } from './studio.ts';
+
+/** startShare as a Mac sends it: with the build live now, which builds.ready answered. */
+const startAt = async (
+  r: { startShare: Review['startShare']; readyShare: Review['readyShare'] },
+  scope: Scope,
+  who: Person,
+  files: unknown,
+) => r.startShare(scope, who, files, (await r.readyShare(scope, who).catch(() => null))?.build ?? null);
 
 const tmp = (name: string) => realpathSync(mkdtempSync(join(tmpdir(), `${name}-`)));
 const none = (spec: { flags: object }) =>
@@ -104,19 +112,25 @@ async function aProject() {
     preflight: async () => ({ ok: true, steps: [] }),
     opens: () => [sharp],
     upload: blob.upload,
-    commit: () => null,
   };
   const link = (given: Record<string, string> = {}) =>
     project(
       {
         positionals: ['link'],
-        flags: { studio: 'north', client: 'acme', project: 'rebrand', name: 'Rebrand', ...given },
+        flags: {
+          studio: 'north',
+          client: 'acme',
+          project: 'rebrand',
+          name: 'Rebrand',
+          repo: undefined,
+          ...given,
+        },
       },
       deps,
     );
   // Any share's answer, the pre-flight's refusal included, read by field.
   const shareNow = async (): Promise<Record<string, unknown>> =>
-    share({ positionals: [], flags: { skip: [] } }, deps);
+    share({ positionals: [], flags: { skip: [], replace: undefined } }, deps);
   /** client add of another client, as a person runs it, through the same fakes. */
   const addClient = (slug: string, name: string) =>
     client(
@@ -174,7 +188,7 @@ test('project link makes the project under its client and writes a committed lin
   const linked = await p.link();
   assert.equal(linked.record, 'created');
   assert.equal(linked.address, 'https://acme.example.com/rebrand/');
-  assert.deepEqual(linked.project, { slug: 'rebrand', name: 'Rebrand' });
+  assert.deepEqual(linked.project, { slug: 'rebrand', name: 'Rebrand', repo: null });
   assert.deepEqual(readLink(p.root), { studio: 'north', id: p.id, client: 'acme', project: 'rebrand' });
   const text = readFileSync(join(p.root, LINK_FILE), 'utf8');
   for (const secret of ['kv-token', 'vercel_blob', 'GATE_SECRET', 'KV_REST'])
@@ -301,7 +315,8 @@ test('share gives each build a new random id and keeps the live one and the two 
 
 /** A share started by the service as `who`, its files listed, as builds.start answers it. */
 const startAs = (p: Awaited<ReturnType<typeof aProject>>, who: Person) =>
-  p.review.startShare(
+  startAt(
+    p.review,
     scope,
     who,
     WHOLE.map((path) => ({ path, size: path.length })),

@@ -6,15 +6,26 @@
 // works as, who is recorded as starting it), and writes
 // `.design-hub/studio.json` (no secret, no address) to be committed, so
 // `share`, `people` and `comments` act there from any Mac that joined the
-// studio. A project is served at `/<project>/` on its client's own host; it
-// has no deployment of its own.
+// studio. `--repo <owner>/<name>` records the project's GitHub repo (M4),
+// checked by GitHub's rules here and again by the site; a share is then
+// checked against it (M18). A project is served at `/<project>/` on its
+// client's own host; it has no deployment of its own.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SLUG } from '../core/feature.ts';
 import { isProjectSlug, RESERVED } from '../core/prototype.ts';
-import { isStudioClient, STUDIO_CLIENT_SLUG } from '../core/review/model.ts';
+import {
+  isStudioClient,
+  REPO_PROBLEM,
+  type Repo,
+  repoName,
+  repoOf,
+  STUDIO_CLIENT_SLUG,
+  sameRepo,
+} from '../core/review/model.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
+import { mustLinkFrom } from './lib/git.ts';
 import {
   LINK_FILE,
   type ProjectDeps,
@@ -23,8 +34,8 @@ import {
   realProjectDeps,
   writeLink,
 } from './lib/linked.ts';
-import { studioAddress } from './lib/mac.ts';
-import { openDoor } from './lib/review.ts';
+import { siteTooOld, studioAddress } from './lib/mac.ts';
+import { type DoorCall, openDoor } from './lib/review.ts';
 import { findStudio, joinedAt, listedById } from './lib/studios.ts';
 
 export const spec = {
@@ -53,9 +64,14 @@ export const spec = {
       description: `The project’s slug, its path on the client’s host (/<project>/): kebab-case, never ${RESERVED.filter((r) => !r.includes('.')).join(', ')}.`,
     },
     name: { type: 'string', description: 'The project’s name in the client’s hub. Absent, the slug.' },
+    repo: {
+      type: 'string',
+      description:
+        'The project’s GitHub repo, as <owner>/<name> (acme/rebrand). Recorded on the project: a share then comes only from a pushed clone of it. Whoever may link the project sets it where none is recorded; changing a recorded one, or clearing it with none, is the studio owner’s alone. Absent, the recorded repo stays as it is.',
+    },
   },
   output:
-    '{ ok, studio, client, project: { slug, name }, record: created | kept, file, gitignore: added | kept | unknown | ignored, fix? (with ignored: the .gitignore rule to change), address, next }; studio is the slug the link names. On a Mac that has not joined the studio: { ok: false, code: not_joined, join?, fix }.',
+    '{ ok, studio, client, project: { slug, name, repo (<owner>/<name> or null) }, record: created | kept, repo?: set | kept (with --repo), file, gitignore: added | kept | unknown | ignored, fix? (with ignored: the .gitignore rule to change), address, next }; studio is the slug the link names. On a Mac that has not joined the studio: { ok: false, code: not_joined, join?, fix }. A --repo that is not <owner>/<name> by GitHub’s rules: { ok: false, code: repo_invalid, fix }, nothing sent.',
 } as const satisfies CommandSpec;
 
 const PROJECT_SLUG = `project: kebab-case, and not ${RESERVED.join(', ')}`;
@@ -168,31 +184,100 @@ function named(given: string, before: ProjectLink | null, deps: ProjectDeps): Na
   return { id, slug };
 }
 
+/**
+ * `--repo` checked by GitHub's rules before anything is sent: a repo, null
+ * for `none` (clear), undefined when absent. It takes what a person pastes:
+ * `<owner>/<name>`, with `.git` or not, or the repo's GitHub address.
+ */
+function repoFlag(given: string | undefined): Repo | null | undefined {
+  if (given === undefined) return undefined;
+  const plain = given
+    .trim()
+    .replace(/^(?:https:\/\/)?(?:www\.)?github\.com\//i, '')
+    .replace(/\/$/, '')
+    .replace(/\.git$/i, '');
+  if (plain === 'none') return null;
+  const repo = repoOf(plain);
+  if (repo) return repo;
+  throw new CliError(`${given} is not a GitHub repo.`, {
+    code: 'repo_invalid',
+    problems: [REPO_PROBLEM],
+    fix: 'Give it as <owner>/<name>, such as acme/rebrand. The owner is a GitHub username or organization, and the name has only letters, digits, dots, hyphens and underscores.',
+  });
+}
+
+type Shown = { slug: string; name: string; repo: string | null };
+
+/** The project the site answered, its repo the one asked for: a site that does not answer the repo needs updating. */
+function answered(project: unknown, repo: Repo | null): Shown {
+  const p = project as Partial<Shown> | null;
+  const holds = p?.repo === null ? repo === null : sameRepo(repoOf(p?.repo), repo);
+  if (!p || typeof p.slug !== 'string' || typeof p.name !== 'string' || !holds) throw siteTooOld(null);
+  return p as Shown;
+}
+
+/**
+ * The project's repo as `--repo` names it, when that differs from the one
+ * recorded: set through the door (`projects.repo`), which keeps changing or
+ * clearing a recorded repo to whoever set it and the studio's owner.
+ */
+async function withRepo(door: { call: DoorCall }, made: Shown, repo: Repo | null | undefined) {
+  if (repo === undefined) return { project: made };
+  const recorded = repoOf(made.repo);
+  if (sameRepo(recorded, repo)) return { project: made, repo: 'kept' };
+  const set = await door.call('projects.repo', { project: made.slug, repo: repo && repoName(repo) });
+  if (set.record !== 'set' && set.record !== 'kept') throw siteTooOld(null);
+  return { project: answered(set.project, repo), repo: set.record };
+}
+
+/** A new project as the site made it, with the repo it took: `set`, or `kept` for none. */
+function createdWith(project: unknown, repo: Repo | null | undefined) {
+  return {
+    project: answered(project, repo ?? null),
+    ...(repo === undefined ? {} : { repo: repo ? 'set' : 'kept' }),
+  };
+}
+
+/** Stops when this folder's link names another studio, client or project: nothing is changed. */
+function mustBeSameLink(before: ProjectLink | null, studio: Named, flags: Flags): void {
+  if (
+    !before ||
+    (before.id === studio.id && before.client === flags.client && before.project === flags.project)
+  )
+    return;
+  throw new CliError(
+    `This project is linked to studio ${before.studio}, client ${before.client}, project ${before.project}; nothing was changed.`,
+    {
+      code: 'linked_elsewhere',
+      fix: `To move it, delete ${LINK_FILE} and run this again. What it shared there stays until that client is archived.`,
+    },
+  );
+}
+
 async function link(flags: Flags, deps: ProjectDeps) {
   if (!isStudioClient(flags.client))
     throw new CliError(`${flags.client} cannot be a client.`, { problems: [STUDIO_CLIENT_SLUG] });
   if (!isProjectSlug(flags.project))
     throw new CliError(`${flags.project} cannot be a project.`, { problems: [PROJECT_SLUG] });
+  const repo = repoFlag(flags.repo);
+  // Recorded only from a copy of that repo, so a fork or a typo never becomes what every share is checked against.
+  if (repo) mustLinkFrom(deps.root, repo);
   const before = readLink(deps.root);
   const studio = named(flags.studio, before, deps);
-  if (
-    before &&
-    !(before.id === studio.id && before.client === flags.client && before.project === flags.project)
-  )
-    throw new CliError(
-      `This project is linked to studio ${before.studio}, client ${before.client}, project ${before.project}; nothing was changed.`,
-      {
-        code: 'linked_elsewhere',
-        fix: `To move it, delete ${LINK_FILE} and run this again. What it shared there stays until that client is archived.`,
-      },
-    );
+  mustBeSameLink(before, studio, flags);
   // The studio checks the client is live and added, and makes the project, or keeps the one it has.
   const door = openDoor(deps, studio.id, { client: flags.client });
   const made = await door.call('projects.create', {
     project: flags.project,
     name: flags.name ?? flags.project,
+    ...(repo ? { repo: repoName(repo) } : {}),
   });
-  const project = made.project as { slug: string; name: string };
+  // A new project took the repo with it; a kept one has it set now, or stops before anything is written here.
+  const repoed =
+    made.record === 'created'
+      ? createdWith(made.project, repo)
+      : await withRepo(door, made.project as Shown, repo);
+  const { project } = repoed;
   writeLink(deps.root, { studio: studio.slug, id: studio.id, client: flags.client, project: project.slug });
   const committed = keepCommitted(deps.root);
   return {
@@ -200,6 +285,7 @@ async function link(flags: Flags, deps: ProjectDeps) {
     client: flags.client,
     project,
     record: made.record,
+    ...(repoed.repo ? { repo: repoed.repo } : {}),
     file: LINK_FILE,
     ...committed,
     address: `https://${made.host}/${project.slug}/`,

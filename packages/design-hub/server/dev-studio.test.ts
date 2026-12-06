@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -104,4 +104,24 @@ test('the dev studio keeps its own store, never the project’s studio link', ()
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('the pointer moves without a claim only in dev and test setups: no file a deployed site or a Mac runs calls startBuild or setBuild', () => {
+  const here = join(import.meta.dirname, '..');
+  const sources = (dir: string): string[] =>
+    readdirSync(join(here, dir), { withFileTypes: true }).flatMap((entry) => {
+      const path = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) return sources(path);
+      return /\.tsx?$/.test(entry.name) && !/\.test\.ts$/.test(entry.name) ? [path] : [];
+    });
+  const all = ['core', 'server', 'vercel', 'scripts', 'vite', 'shell', 'templates'].flatMap(sources);
+  const calling = all.filter((path) =>
+    /\.(?:startBuild|setBuild)\(/.test(readFileSync(join(here, path), 'utf8')),
+  );
+  assert.deepEqual(calling, ['server/dev-studio.ts']);
+  // Only the Vite plugin, which runs `design-hub dev`, loads the dev studio.
+  const loading = all.filter((path) =>
+    /from '[./]*(?:server\/)?dev-studio\.ts'/.test(readFileSync(join(here, path), 'utf8')),
+  );
+  assert.deepEqual(loading, ['vite/plugin.ts']);
 });

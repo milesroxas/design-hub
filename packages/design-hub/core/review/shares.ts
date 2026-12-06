@@ -29,6 +29,7 @@ import {
   NOT_VALID,
   type Person,
   type Project,
+  type RecordedRepo,
   type Scope,
   type Shared,
 } from './model.ts';
@@ -328,6 +329,19 @@ export function shareOps(deps: ShareDeps) {
     return (await land(scope, found, newest)) ?? found;
   }
 
+  /** Who shared a build, from which commit and when, from its entry: a build with no person on it (dev's, or one from before) has none. */
+  async function sharedAt(scope: Scope, build: string | null): Promise<Shared | null> {
+    const entry = build ? readBuildEntry(await kv.hget(keyOf(scope, 'builds'), build)) : null;
+    return entry?.by ? sharedOf({ ...entry, by: entry.by }) : null;
+  }
+
+  /** The refusal of a share another went live ahead of, naming who shared, with what this one's files became. */
+  const overtaken = (by: Author | null | undefined, files: string) =>
+    refuse('conflict', `${by?.name || 'Someone else'} shared while you were sharing.`, [`files: ${files}`], {
+      reason: 'shared_meanwhile',
+      fix: 'Nothing from this share went live. Tell the user who shared. Ask before sharing again, because a new share replaces their work.',
+    });
+
   /** Removes a build that will never go live: its files, then its entry. False when the store did not answer. */
   async function drop(files: Files, scope: Scope, build: string): Promise<boolean> {
     try {
@@ -351,13 +365,34 @@ export function shareOps(deps: ShareDeps) {
       (isBuildId(winner) ? readBuildEntry(await kv.hget(keyOf(scope, 'builds'), winner))?.by : null) ??
       p.shared?.by;
     const removed = await drop(files, scope, build);
+    throw overtaken(by, removed ? 'removed' : 'left');
+  }
+
+  /**
+   * Refuses a `share --replace` that does not name the live build's commit
+   * in full, as the store has it now, just before the claim: a share that
+   * went live since the Mac checked is the claim's to stop, and this one
+   * never replaces work it did not name. Its files go.
+   */
+  async function mustReplace(
+    scope: Scope,
+    build: string,
+    expected: string | null,
+    replace: unknown,
+    files: Files,
+  ): Promise<void> {
+    const live = await sharedAt(scope, expected);
+    if (isCommit(replace) && live?.commit === replace) return;
+    const removed = await drop(files, scope, build);
     throw refuse(
-      'conflict',
-      `${by?.name || 'Someone else'} shared while you were sharing.`,
-      [`files: ${removed ? 'removed' : 'left'}`],
+      'invalid',
+      live?.commit
+        ? `--replace names a commit that is not live. The live share is ${live.by.name}’s, from commit ${live.commit}.`
+        : '--replace names a commit, but the live share records none, so there is nothing to replace.',
+      [`replace: the live share’s commit, in full`, `files: ${removed ? 'removed' : 'left'}`],
       {
-        reason: 'shared_meanwhile',
-        fix: 'Nothing from this share went live. Tell the user who shared. Ask before sharing again, because a new share replaces their work.',
+        reason: 'replace_mismatch',
+        fix: 'Run share again without --replace. If it stops with newer work, ask the user before replacing it.',
       },
     );
   }
@@ -462,6 +497,17 @@ export function shareOps(deps: ShareDeps) {
       throw refuse('invalid', NOT_VALID, ['expected: the build live when this share started']);
     if (input.commit !== null && !isCommit(input.commit))
       throw refuse('invalid', NOT_VALID, ['commit: a git commit (40 or 64 hex), or null']);
+    // A project with a repo shares a commit of it: its Mac checked the copy (M18), so none is a Mac that did not.
+    if (!isCommit(input.commit) && (await deps.projectAt(scope))?.repo)
+      throw refuse(
+        'invalid',
+        NOT_VALID,
+        ['commit: this project has a repo, so a share sends its git commit'],
+        {
+          reason: 'studio_outdated',
+          fix: 'Run design-hub upgrade, then share again: this Design Hub is older than the studio’s check of a project’s repo.',
+        },
+      );
     const listed = checkedFiles(input.files, refuse);
     if (entry.files !== (await digestOf(listed)))
       throw refuse('invalid', 'The file list differs from the one this share started with.', [
@@ -472,22 +518,47 @@ export function shareOps(deps: ShareDeps) {
 
   return {
     /**
+     * What a Mac reads before it builds a share (M18, M10): the live build,
+     * who shared it, from which commit and when (null for none, or one with
+     * no person on it), and the project's repo, which decides whether the
+     * Mac checks its copy with git. A pending claim is finished first, so
+     * the answer is the build anyone opening the project sees. Nothing else
+     * is written.
+     */
+    async readyShare(
+      scope: Scope,
+      actor: Person | null,
+    ): Promise<{ build: string | null; shared: Shared | null; repo: RecordedRepo | null }> {
+      await deps.allowSetup(scope, actor);
+      const p = await settle(scope);
+      return { build: p.build, shared: await sharedAt(scope, p.build), repo: p.repo };
+    },
+
+    /**
      * Starts a share of the scope's project, as the actor: the file list
      * checked (each path inside the build, once, with a size, within the
      * caps), the file budget spent on a free studio, then a new build id
      * started for the project with who started it and the build live now
      * (`expected`). Answers the id, `expected`, each file with the type the
      * site gives it from its path, and when its permits end. No file is
-     * written here; the adapter makes one permit per file.
+     * written here; the adapter makes one permit per file. `seen` is the
+     * build the Mac found live before it checked its copy (readyShare), or
+     * null for none, and is required: a share that went live since is refused
+     * here, before any budget is spent, so the Mac's check of newer work is
+     * never stale.
      */
     async startShare(
       scope: Scope,
       actor: Person | null,
       input: unknown,
+      seen: unknown,
     ): Promise<{ build: string; expected: string | null; files: Permitted[]; until: number }> {
       const by = await deps.allowSetup(scope, actor);
       const files = checkedFiles(input, refuse);
+      if (seen !== null && !isBuildId(seen))
+        throw refuse('invalid', NOT_VALID, ['expected: the build builds.ready answered as live, or null']);
       const p = await settle(scope);
+      if (seen !== p.build) throw overtaken((await sharedAt(scope, p.build))?.by, 'none');
       if ((await kv.hget(keyOf('studio', 'settings'), 'plan')) !== 'paid') await spend(files.length);
       const build = hex(deps.random(16));
       const key = keyOf(scope, 'builds');
@@ -517,12 +588,14 @@ export function shareOps(deps: ShareDeps) {
      * project (M10), then pruning. Refused for a build this person did not
      * start for this project. A share another went live ahead of stops, its
      * files removed, naming who shared. A finish whose claim already holds
-     * (a retry) finishes the pointer and answers the same.
+     * (a retry) finishes the pointer and answers the same. `replace`, sent
+     * by `share --replace <commit>`, must name the live build's commit in
+     * full at claim time (mustReplace); the Mac checked it first.
      */
     async finishShare(
       scope: Scope,
       actor: Person | null,
-      input: { build: unknown; expected: unknown; commit: unknown; files: unknown },
+      input: { build: unknown; expected: unknown; commit: unknown; files: unknown; replace?: unknown },
       files: Files,
     ): Promise<{ build: string; files: number; shared: Shared; removed: string[]; old?: 'left' }> {
       const by = await deps.allowSetup(scope, actor);
@@ -530,6 +603,8 @@ export function shareOps(deps: ShareDeps) {
       const { build, entry, expected, listed } = await finishing(scope, by, input);
       if ((await kv.hget(key, afterOf(expected))) !== build) {
         if ((await settle(scope)).build !== expected) return lose(scope, build, expected, files);
+        if (input.replace !== undefined && input.replace !== null)
+          await mustReplace(scope, build, expected, input.replace, files);
         await mustHold(files, scope, build, listed);
         await kv.hset(key, build, JSON.stringify({ ...entry, commit: input.commit, at: now() }));
         if (!(await kv.hsetnx(key, afterOf(expected), build))) return lose(scope, build, expected, files);

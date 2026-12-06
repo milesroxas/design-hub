@@ -145,6 +145,80 @@ const isGithub = (v: unknown): v is string =>
 const GITHUB_PROBLEM = 'github: a GitHub username, such as max-example';
 
 /**
+ * A GitHub repo's name by GitHub's own rule: 1 to 100 letters, digits, `.`,
+ * `-` and `_`. Never `.`, nothing with `..`, and no `-` first, so a name can
+ * never read as a path or as an option to a command. A name ending in `.git`
+ * is refused too: a clone address drops it, so it could never match the
+ * copy's origin (the CLI drops it from what a person pastes).
+ */
+const isRepoName = (v: unknown): v is string =>
+  typeof v === 'string' &&
+  /^(?!-)[\w.-]{1,100}$/.test(v) &&
+  v !== '.' &&
+  !v.includes('..') &&
+  !/\.git$/i.test(v);
+
+/**
+ * A project's source (M4): a repo on GitHub, its owner a GitHub username or
+ * organization (the same rule) and its name. The studio records it; the
+ * share rule of M18 checks the copy against it.
+ */
+export type Repo = { host: 'github'; owner: string; name: string };
+
+const isRepo = (v: unknown): v is Repo =>
+  isRecord(v) && v.host === 'github' && isGithub(v.owner) && isRepoName(v.name);
+
+/**
+ * A project's repo as the studio records it: the repo, who set it and when
+ * (setRepo). The person who set it, or the owner, may change or clear it. A
+ * repo recorded before this was kept reads with no one (null).
+ */
+export type RecordedRepo = Repo & { by: Author | null; at: string | null };
+
+const isAuthorRecord = (v: unknown): v is Author =>
+  isRecord(v) && typeof v.id === 'string' && typeof v.name === 'string' && typeof v.team === 'string';
+
+/** A stored repo record, well formed, or null. */
+function readRepo(v: unknown): RecordedRepo | null {
+  if (!isRepo(v)) return null;
+  const { by, at } = v as { by?: unknown; at?: unknown };
+  return {
+    host: v.host,
+    owner: v.owner,
+    name: v.name,
+    by: isAuthorRecord(by) ? { id: by.id, name: by.name, team: by.team } : null,
+    at: typeof at === 'string' ? at : null,
+  };
+}
+
+export const REPO_PROBLEM = 'repo: a GitHub repo as <owner>/<name>, such as acme/rebrand';
+
+/** A repo as `<owner>/<name>` names it, by GitHub's rules for both, or null for anything else. */
+export function repoOf(text: unknown): Repo | null {
+  const [owner, name, ...rest] = typeof text === 'string' ? text.split('/') : [];
+  const repo = { host: 'github' as const, owner, name };
+  return rest.length === 0 && isRepo(repo) ? repo : null;
+}
+
+/** The same repo: GitHub compares owner and name with no regard to case. */
+export const sameRepo = (a: Repo | null, b: Repo | null): boolean =>
+  a === b ||
+  (!!a &&
+    !!b &&
+    a.owner.toLowerCase() === b.owner.toLowerCase() &&
+    a.name.toLowerCase() === b.name.toLowerCase());
+
+/** `<owner>/<name>`, as a person reads it and the CLI takes it. */
+export const repoName = (r: Repo): string => `${r.owner}/${r.name}`;
+
+/** A repo the door is sent, as `<owner>/<name>`, or null to clear it: checked by GitHub's rules, nothing else passes. */
+export function checkRepo(input: unknown): Checked<Repo | null> {
+  if (input === null) return { ok: true, value: null };
+  const repo = repoOf(input);
+  return repo ? { ok: true, value: repo } : { ok: false, problems: [REPO_PROBLEM] };
+}
+
+/**
  * Where an op runs: one client, and one of its projects for anything about
  * prototypes and comments. Every service method takes one, every store key is
  * built from one (store.ts), and a Client acts only inside their own client.
@@ -205,6 +279,8 @@ export type Project = {
    * yet; absent on a build that went live before shares were recorded.
    */
   shared?: Shared;
+  /** The project's source on GitHub (M4), or null; a project stored before this reads as null (readProject). */
+  repo: RecordedRepo | null;
 };
 
 /** Who shared a project's live build, from which commit, and when (M10). */
@@ -564,7 +640,7 @@ export function readProject(json: string | null): Project | null {
   const p = safeJson(json);
   if (!isRecord(p) || !isProjectSlug(p.slug) || !isClientSlug(p.client) || !isText(p.name)) return null;
   if (!isText(p.createdAt) || !(p.build === null || isBuildId(p.build))) return null;
-  return p as Project;
+  return { ...(p as Project), repo: readRepo(p.repo) };
 }
 
 function safeJson(json: string | null): unknown {

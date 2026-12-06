@@ -1,6 +1,8 @@
 /// <reference types="node" />
 // A project's build sent to its studio through the Mac door (M17, section 3
-// "Sharing"). The Mac lists the built folder and asks the site to start a
+// "Sharing"). Before anything is built the Mac asks `builds.ready`, whose
+// answer its git check needs (scripts/lib/git.ts). Once built, the Mac lists
+// the built folder and asks the site to start a
 // share (`builds.start`): the site checks the list and the studio's file
 // budget, starts a build and answers one upload permit per file. The Mac
 // uploads each file straight to the studio's file store with its permit, a
@@ -16,10 +18,13 @@
 // files.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Permit } from '../../core/files.ts';
+import { isBuildId, type Permit } from '../../core/files.ts';
 import { isSegment } from '../../core/prototype.ts';
+import { type Repo, repoOf } from '../../core/review/model.ts';
 import type { Upload } from '../../server/blob.ts';
 import { CliError } from './cli.ts';
+import { isCommit } from './git.ts';
+import { siteTooOld } from './mac.ts';
 import type { DoorCall } from './review.ts';
 
 /** How many files go up at once. */
@@ -62,21 +67,51 @@ async function atMost<T>(items: T[], at: number, fn: (item: T) => Promise<void>)
   await Promise.all(Array.from({ length: Math.min(at, items.length) }, worker));
 }
 
+/** What the door answers before anything is built: the live build, who shared it and from which commit, and the project's repo and who recorded it. */
+export type Ready = {
+  build: string | null;
+  shared: { by: { name: string }; commit: string | null; at: string } | null;
+  /** The repo the studio records, or null for none. */
+  repo: Repo | null;
+  /** Who recorded the repo, or null when the record does not say. */
+  repoBy: string | null;
+};
+
+const isName = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 200;
+
+/** Who shared the live build as the door answered it, or undefined for an answer of the wrong shape. */
+function sharedOf(v: unknown): Ready['shared'] | undefined {
+  if (v === null || v === undefined) return null;
+  const s = v as { by?: { name?: unknown }; commit?: unknown; at?: unknown };
+  if (!isName(s.by?.name) || !(s.commit === null || isCommit(s.commit)) || typeof s.at !== 'string')
+    return undefined;
+  return { by: { name: s.by.name }, commit: s.commit, at: s.at };
+}
+
 /**
- * Asks the door once, before anything is built, whether this Mac can share
- * there: the token holds, the client and project are the studio's, the
- * person may share in them, and the site has its file store. It sends
- * `builds.finish` naming no build, which the site refuses as an unknown
- * build once every one of those checks passed, with nothing read or written.
- * Any other answer stops the share as the door said it.
+ * Asks the door once, before anything is built (`builds.ready`), whether
+ * this Mac can share there: the token holds, the client and project are the
+ * studio's, the person may share in them, and the site has its file store.
+ * The answer is what the Mac's git check needs (M18, M10): the live build,
+ * who shared it from which commit, the project's repo and who recorded it.
+ * Each is checked before use, since a commit and a repo become git's
+ * arguments: an answer of the wrong shape is a studio that needs updating.
+ * Any refusal stops the share as the door said it.
  */
-export async function canShare(call: DoorCall): Promise<void> {
-  try {
-    await call('builds.finish', { build: null });
-  } catch (error) {
-    if (error instanceof CliError && error.detail.code === 'build_unknown') return;
-    throw error;
-  }
+export async function readyToShare(call: DoorCall): Promise<Ready> {
+  const ready = await call('builds.ready');
+  const shared = sharedOf(ready.shared);
+  const build = ready.build ?? null;
+  const repo = ready.repo == null ? null : repoOf(ready.repo);
+  const repoBy = ready.repoBy ?? null;
+  if (
+    shared === undefined ||
+    !(build === null || isBuildId(build)) ||
+    (ready.repo != null && !repo) ||
+    !(repoBy === null || isName(repoBy))
+  )
+    throw siteTooOld(null);
+  return { build, shared, repo, repoBy };
 }
 
 /** Whether an upload failed because its file is already in the store: an upload the SDK sent again after it landed. */
@@ -135,16 +170,24 @@ export type Sent = {
 };
 
 /**
- * Sends the built folder `dist` as a share through the door: start, upload
- * with each file's permit, finish. `commit` is this copy's HEAD, or null
- * when the project is not a git repo.
+ * What a share sends beside its files: this copy's commit (HEAD, or null
+ * when the project is not its own git repo), the build the Mac found live
+ * before it checked its copy (`seen`, which the site holds the start to),
+ * and the live commit `share --replace` names, or null.
  */
+export type SendAs = {
+  commit: string | null;
+  seen: string | null;
+  replace: string | null;
+  now?: () => number;
+};
+
+/** Sends the built folder `dist` as a share through the door: start, upload with each file's permit, finish. */
 export async function sendBuild(
   call: DoorCall,
   upload: Upload,
   dist: string,
-  commit: string | null,
-  now: () => number = Date.now,
+  { commit, seen, replace, now = Date.now }: SendAs,
 ): Promise<Sent> {
   const paths = filesUnder(dist);
   if (!paths.length) throw new CliError('The build has no files; nothing was uploaded.', { stage: 'build' });
@@ -156,7 +199,7 @@ export async function sendBuild(
       fix: 'Rename them: a file name holds no control character, %, ?, # or backslash.',
     });
   const files = paths.map((path) => ({ path, size: statSync(join(dist, path)).size }));
-  const started = await call('builds.start', { files });
+  const started = await call('builds.start', { files, expected: seen });
   const build = String(started.build);
   const permits = permitsFor(paths, started.permits);
   const until = Date.parse(String(started.until));
@@ -167,7 +210,13 @@ export async function sendBuild(
   } catch (error) {
     throw uploadStop(error, build, until, now());
   }
-  const finished = await call('builds.finish', { build, expected: started.expected ?? null, commit, files });
+  const finished = await call('builds.finish', {
+    build,
+    expected: started.expected ?? null,
+    commit,
+    files,
+    ...(replace ? { replace } : {}),
+  });
   return {
     build,
     files: paths.length,

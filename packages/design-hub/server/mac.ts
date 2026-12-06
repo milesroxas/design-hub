@@ -3,8 +3,11 @@
 // Bearer`) and never reads a cookie, so a page cannot ride a Mac's access.
 // `devices.start` and `devices.collect` take no token (`join` asking to come
 // in, then collecting its token with its secret); `whoami` and the ops of a
-// linked project's commands (`comments`, `people`, `project link`) take one.
-// `builds.start` and `builds.finish` are `share`'s: the site checks the
+// linked project's commands (`comments`, `people`, `project link` with
+// `projects.create` and `projects.repo`) take one. `builds.ready`,
+// `builds.start` and `builds.finish` are `share`'s: `builds.ready` answers
+// the live build, who shared it, its commit and the project's repo, for the
+// Mac's git check (M18) before it builds; then the site checks the
 // files and the budget and starts the build (core/review/shares.ts), makes
 // one upload permit per file, and once the Mac has uploaded, checks the file
 // store holds the build as listed, claims the swap and moves the pointer.
@@ -25,6 +28,8 @@ import {
   MAC_APIS,
   NOT_THE_STUDIO,
   type Person,
+  type Project,
+  repoName,
   type Scope,
   STUDIO_SITE,
   showCode,
@@ -125,17 +130,35 @@ async function clientPeople(op: string, { review, actor, client, body, host, mai
   });
 }
 
-/** A new project of the client, or the one it has by that slug, with the client's host for its address. */
+/** What a project op answers of the project: its slug, name and repo (`<owner>/<name>`, or null). */
+const projectShown = (p: Project) => ({
+  slug: p.slug,
+  name: p.name,
+  repo: p.repo ? repoName(p.repo) : null,
+});
+
+/**
+ * A new project of the client, with its repo when `repo` names one, or the
+ * one it has by that slug, as it is (`projects.repo` sets a kept one's
+ * repo), with the client's host for its address.
+ */
 async function createProject({ review, actor, client, body }: At) {
   const slug = body.project;
   const kept = isProjectSlug(slug) ? await review.projectOf({ client: client.slug, project: slug }) : null;
   const made =
-    kept ?? (await review.addProject({ client: client.slug }, actor, { slug, name: body.name ?? slug }));
-  return {
-    project: { slug: made.slug, name: made.name },
-    record: kept ? 'kept' : 'created',
-    host: client.host,
-  };
+    kept ??
+    (await review.addProject({ client: client.slug }, actor, {
+      slug,
+      name: body.name ?? slug,
+      repo: body.repo ?? null,
+    }));
+  return { project: projectShown(made), record: kept ? 'kept' : 'created', host: client.host };
+}
+
+/** A project's repo set, kept, changed or cleared, by the service's rule (setRepo). */
+async function projectRepo({ review, actor, scope, body }: At) {
+  const done = await review.setRepo(scope, actor, body.repo);
+  return { project: projectShown(done.project), record: done.record };
 }
 
 const people = (op: string) => (at: At) => clientPeople(op, at);
@@ -148,7 +171,7 @@ const people = (op: string) => (at: At) => clientPeople(op, at);
  */
 async function startShare({ review, actor, client, scope, body, share }: At) {
   const site = share as ShareSite;
-  const started = await review.startShare(scope, actor, body.files);
+  const started = await review.startShare(scope, actor, body.files, body.expected);
   const permits = await Promise.all(
     started.files.map(async (f) => {
       const path = filePath(scope, started.build, f.path.split('/'));
@@ -170,9 +193,26 @@ const finishShare = ({ review, actor, scope, body, share }: At) =>
   review.finishShare(
     scope,
     actor,
-    { build: body.build, expected: body.expected, commit: body.commit, files: body.files },
+    {
+      build: body.build,
+      expected: body.expected,
+      commit: body.commit,
+      files: body.files,
+      replace: body.replace,
+    },
     (share as ShareSite).files,
   );
+
+/** What a share reads before it builds: the live build, who shared it and from which commit, and the project's repo. */
+async function readyShare({ review, actor, scope }: At) {
+  const ready = await review.readyShare(scope, actor);
+  return {
+    build: ready.build,
+    shared: ready.shared,
+    repo: ready.repo ? repoName(ready.repo) : null,
+    repoBy: ready.repo?.by?.name ?? null,
+  };
+}
 
 /**
  * The ops of a linked project's commands. Each names `client`, and all but
@@ -214,6 +254,8 @@ const PROJECT_OPS: Record<string, (at: At) => Promise<unknown>> = {
     access: await review.setDefaultAccess({ client: client.slug }, actor, body.access),
   }),
   'projects.create': createProject,
+  'projects.repo': projectRepo,
+  'builds.ready': readyShare,
   'builds.start': startShare,
   'builds.finish': finishShare,
 };

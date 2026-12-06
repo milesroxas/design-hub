@@ -88,6 +88,8 @@ pnpm project link --studio <address or slug> --client <client> --project <projec
 
 `--studio` here takes the studio's address, as `join` was given it (`studio.<apex>`), or its slug when this machine lists the studio folder. A member with no studio folder gives the address.
 
+When the project lives in a GitHub repo, add `--repo <owner>/<name>`, the repo `git remote get-url origin` names. Run it in a copy of that repo: the project's folder may be the repo's top or a folder inside it. A folder whose origin is another repo stops with `repo_not_origin` and records nothing; never change origin to get past it. The studio records the repo and who set it, and from then on a share comes only from a pushed copy of that repo (Share, below). Anyone who may link the project sets it while none is recorded. Changing or clearing a recorded repo (`--repo none`) is for whoever set it and the studio's owner; anyone else's try stops with `repo_locked`, naming who can, so tell the user to ask them. A project with no repo, such as one saved to This computer, shares with no git rule.
+
 `<project>` is the project's path on the client's address, so pick a slug that does not name anything the client should not see. It writes `.design-hub/studio.json`. Commit that file: it holds no secret, and every machine reads it to know where the project goes.
 
 ## Before every link goes out
@@ -118,12 +120,23 @@ Never send a link with a failed step, and never skip one without the user's word
 pnpm share
 ```
 
-It asks the studio once that this Mac may share there, runs the pre-flight, builds the project for its path, uploads the build straight to the studio's file store and only then points the project at it, so a half-finished upload is never served. It keeps the live build and the two before it. `address` is the project's address on its client's host. The studio records who shared and from which commit (`shared`).
+It asks the studio once that this Mac may share there, checks the copy with git when the project has a repo, runs the pre-flight, builds the project for its path, uploads the build straight to the studio's file store and only then points the project at it, so a half-finished upload is never served. It keeps the live build and the two before it. `address` is the project's address on its client's host. The studio records who shared and from which commit (`shared`).
+
+**Before sharing a project with a repo**, bring the copy to where a share comes from, so the stops below rarely fire: pull, commit every change, and push to the default branch. The user never sees git: you run each step, and say in one plain line what you did. Why: a share sends the pushed tip of the default branch, so the client never sees work that is not in the repo, and nobody's newer work is dropped.
+
+Never force-push, reset, or discard anyone's work (theirs or a teammate's) without the user's yes to that exact step, and never change origin or add a remote. Why: a lost commit or a copy pointed at the wrong repo sends work where nobody looks for it.
 
 A stop says what went wrong in `error` and what to do in `fix`. A pre-flight, build or upload failure has a `stage`; a refusal from the studio has a `code`. Act on the `code`, not the words:
 
 - **`not_joined`**, **`mac_refused`**: run the `join` its `fix` names (above), then share again.
 - **`shared_meanwhile`** ("<name> shared while you were sharing"): someone else's share went live first and nothing of this one did. Tell the user who shared, and share again only with their word: it replaces that person's work.
+- **`newer_work`** ("<name> shared newer work. Get it first?"): what is live holds work this copy does not have. Get it first: pull, as `fix` says, then share again. If the pull hits a conflict you cannot resolve, never show conflict markers: show the user the two versions as two choices, in plain words, and keep the one they pick. When `fix` says the work is not on the default branch, pulling cannot bring it: tell the user, and ask the person who shared to push it.
+- **Replacing newer work** (`share --replace <commit>`): only after you ask the user and they say yes, and the question names whose work goes ("This replaces Max's work from Tuesday. Go ahead?"). The commit is the one `newer_work` names, in full. It is refused when it names anything else (`replace_mismatch`) or replaces nothing (`replace_not_needed`): share again without it.
+- **`not_a_clone`**, **`wrong_origin`**: this folder is not a copy of the project's repo. Tell the user both repos and the two ways out `fix` names: whoever set the repo, or the owner, corrects it with `project link --repo`; or work from a copy of the recorded repo. Never change origin or add a remote.
+- **`nothing_pushed`**, **`not_default_branch`**, **`behind`**, **`not_pushed`**, **`diverged`**, **`uncommitted`**: the copy is not the pushed tip of the project's repo. Each `fix` says what to offer; offer it in one plain line, do it with the user's yes, then share again. A file that should never be shared goes in `.gitignore`, not in a commit.
+- **`shallow_copy`**: this copy holds only recent history, so share cannot tell whether what is live is in it. Get the full history (`git fetch --unshallow origin`), then share again.
+- **`fetch_failed`**: this Mac cannot reach GitHub, or is not signed in to it with access to the repo. Git never waits for a password here, so a sign-in it needs fails at once. `gh auth status` shows who is signed in; signing in is the user's own step in their terminal (`gh auth login`).
+- **`no_git`**: this Mac has no git. Offer to install it (`xcode-select --install`), then share again.
 - **`file_budget`**: the studio is on a free hosting plan and this share would pass its 1,800 files in 32 days. Tell the owner what `error` says, with the day it frees up. Moving to a paid plan costs money, so it is their call (above); `studio deploy` records the new plan.
 - **`share_too_big`**: over 2,000 files, a file over 100 MB, or 1 GB in all. Tell the user which (`problems`) and do what `fix` says.
 - **`upload_too_slow`**: the upload took over an hour. Running share again on the same connection stops the same way: tell the user, and do what `fix` says.

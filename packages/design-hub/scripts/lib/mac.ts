@@ -31,7 +31,7 @@ export type MacAnswer = { status: number; body: Record<string, unknown> };
  * passes on to the studio's owner, since a plain deploy keeps the version
  * the studio folder names.
  */
-const siteTooOld = (owner: string | null) =>
+export const siteTooOld = (owner: string | null) =>
   new CliError(`The studio needs updating: ask ${owner ?? 'its owner'}.`, {
     code: 'studio_outdated',
     fix: 'Pass this on: in the studio folder, run pnpm add @milesroxas/design-hub@latest, then design-hub studio deploy. Once it is deployed, try again.',

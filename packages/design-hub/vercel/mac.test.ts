@@ -151,6 +151,7 @@ const PROJECT_OPS = [
   'access.get',
   'access.set',
   'projects.create',
+  'projects.repo',
 ];
 const ACME_REBRAND = { client: 'acme', project: 'rebrand' };
 
@@ -693,7 +694,7 @@ test('a Mac’s project ops run as its person, in the client and project named, 
   // A project started by Max: his name on it; the same slug again keeps it.
   const made = await macOp(s, token, 'projects.create', { project: 'atlas', name: 'Atlas' });
   assert.deepEqual(made.body, {
-    project: { slug: 'atlas', name: 'Atlas' },
+    project: { slug: 'atlas', name: 'Atlas', repo: null },
     record: 'created',
     host: ACME,
     api: MAC_APIS,
@@ -749,6 +750,7 @@ test('a removed Mac, or one whose person is revoked, is refused on its next call
     'people.access': { access: '6m' },
     'access.set': { access: '6m' },
     'projects.create': { project: 'atlas' },
+    'projects.repo': { repo: 'acme/rebrand' },
   };
   assert.equal((await macOp(s, token, 'comments.list')).status, 200);
   const mine = (await (await whoami(s, token)).json()).mac.id;

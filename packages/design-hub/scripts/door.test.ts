@@ -4,6 +4,7 @@
 // the token from a Keychain in memory. The studio's folder, store, files and
 // host are never reached: each of them fails the test if asked.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,6 +16,7 @@ import { run as comments } from './comments.ts';
 import { fakeMac } from './lib/fake-host.ts';
 import { writeItem } from './lib/keychain.ts';
 import { type ProjectDeps, readLink, writeLink } from './lib/linked.ts';
+import { openDoor } from './lib/review.ts';
 import { recordJoined } from './lib/studios.ts';
 import { run as people, spec as peopleSpec } from './people.ts';
 import { run as project } from './project.ts';
@@ -312,4 +314,153 @@ test('a client the studio does not have, or a project it lacks, stops with what 
     code('project_unknown'),
   );
   assert.deepEqual(await m.kv.hgetall(keyOf({ client: 'acme' }, 'people')), {});
+});
+
+/** Makes `root` a git work tree whose origin is `url`, as a clone of that repo has it: nothing is fetched. */
+function origin(root: string, url: string): void {
+  const run = (...args: string[]) => {
+    const ran = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8' });
+    if (ran.status !== 0) throw new Error(ran.stderr);
+  };
+  run('init', '-q');
+  spawnSync('git', ['-C', root, 'remote', 'remove', 'origin']);
+  run('remote', 'add', 'origin', url);
+}
+
+test('project link --repo: from a copy of that repo only; set where none is, kept when the same, changed or cleared by whoever set it or the owner', async () => {
+  const m = await aMac();
+  const scope = { client: 'acme', project: 'rebrand' };
+  // Not a git repo, or a copy of another: refused on the Mac, nothing sent, nothing recorded.
+  const sent0 = m.door.seen.length;
+  const notGit = await m.link({ repo: 'acme/rebrand' }).catch((e) => e);
+  assert.equal(notGit.detail.code, 'repo_not_origin');
+  assert.match(
+    notGit.message,
+    /^This folder is not in a git repo, so it is not a copy of acme\/rebrand\. Nothing was recorded\.$/,
+  );
+  spawnSync('git', ['-C', m.root, 'init', '-q']);
+  spawnSync('git', ['-C', m.root, 'remote', 'add', 'origin', 'git@github.com:max/rebrand.git']);
+  const fork = await m.link({ repo: 'acme/rebrand' }).catch((e) => e);
+  assert.equal(fork.detail.code, 'repo_not_origin');
+  assert.equal(
+    fork.message,
+    'This folder’s origin is git@github.com:max/rebrand.git, not acme/rebrand. Nothing was recorded.',
+  );
+  assert.equal(m.door.seen.length, sent0);
+  assert.equal(readLink(m.root), null);
+  // A copy of acme/rebrand: set, with who set it.
+  origin(m.root, 'https://github.com/acme/rebrand.git');
+  const made = await m.link({ repo: 'acme/rebrand' });
+  assert.equal(made.repo, 'set');
+  assert.deepEqual(made.project, { slug: 'rebrand', name: 'Rebrand', repo: 'acme/rebrand' });
+  const stored = (await m.review.projectOf(scope))?.repo;
+  assert.deepEqual([stored?.owner, stored?.name, stored?.by?.name], ['acme', 'rebrand', 'Max']);
+  // What a person pastes: the address, or .git on the end. Kept, with one call.
+  const sent = m.door.seen.length;
+  for (const repo of [
+    'Acme/Rebrand',
+    'acme/rebrand.git',
+    'https://github.com/acme/rebrand',
+    'https://github.com/acme/rebrand.git',
+  ])
+    assert.equal((await m.link({ repo })).repo, 'kept', repo);
+  assert.deepEqual(new Set(m.door.seen.slice(sent).map((c) => c.op)), new Set(['projects.create']));
+  // No --repo: the recorded one stays.
+  assert.equal((await m.link()).project.repo, 'acme/rebrand');
+  // Anything GitHub would not take is refused before anything is sent.
+  const before = m.door.seen.length;
+  for (const repo of [
+    'acme',
+    'acme/re/brand',
+    '-acme/rebrand',
+    'acme-/x',
+    'ac--me/x',
+    'acme/..',
+    'acme/a..b',
+    'acme/-x',
+    'ac me/x',
+    'acme/x;rm',
+    `${'a'.repeat(40)}/x`,
+    `acme/${'x'.repeat(101)}`,
+  ])
+    await assert.rejects(m.link({ repo }), code('repo_invalid'));
+  assert.equal(m.door.seen.length, before);
+  // The site checks it again: a repo sent past the command is refused with the rule.
+  const door = openDoor(m.deps, NORTH, scope);
+  for (const repo of ['acme/x;rm', 'acme/-x', 'acme/a..b'])
+    await assert.rejects(
+      door.call('projects.repo', { repo }),
+      (e: Error & { detail?: Record<string, unknown> }) => {
+        assert.deepEqual(e.detail?.problems, ['repo: a GitHub repo as <owner>/<name>, such as acme/rebrand']);
+        return true;
+      },
+    );
+  await assert.rejects(
+    openDoor(m.deps, NORTH, { client: 'acme' }).call('projects.create', { project: 'atlas', repo: '../x' }),
+    (e: Error & { detail?: Record<string, unknown> }) => String(e.detail?.problems).includes('GitHub repo'),
+  );
+  assert.equal(await m.review.projectOf({ client: 'acme', project: 'atlas' }), null);
+  // Another member, Mo, neither set it nor owns the studio: refused, naming who can.
+  const mo = await m.review.addStudioPerson(cli, { name: 'Mo', team: 'North' });
+  const asOther = async (who: Person, repo: string) => {
+    const mac = fakeMac(m.review);
+    const home = tmp('other-home');
+    await mac.join(home, NORTH, who, ADDRESS);
+    return project(
+      {
+        positionals: ['link'],
+        flags: { studio: ADDRESS, client: 'acme', project: 'rebrand', name: 'Rebrand', repo },
+      },
+      { ...m.deps, home, mac: mac.mac },
+    );
+  };
+  origin(m.root, 'https://github.com/acme/rebrand-2.git');
+  const locked = await asOther(mo, 'acme/rebrand-2').catch((e) => e);
+  assert.equal(locked.message, 'Only Max or Miles can change or clear this project’s repo, acme/rebrand.');
+  assert.equal(locked.detail.code, 'repo_locked');
+  assert.match(locked.detail.fix, /Max or Miles runs design-hub project link with --repo/);
+  assert.equal((await m.review.projectOf(scope))?.repo?.name, 'rebrand');
+  // Max, who set it, puts it right; the owner clears it.
+  assert.equal((await m.link({ repo: 'acme/rebrand-2' })).project.repo, 'acme/rebrand-2');
+  const cleared = await asOther(m.miles, 'none');
+  assert.deepEqual([cleared.repo, cleared.project.repo], ['set', null]);
+  assert.equal((await m.review.projectOf(scope))?.repo, null);
+  // A new project takes one at its start, and --repo none on a new project says so.
+  const atlasRoot = tmp('atlas');
+  origin(atlasRoot, 'git@github.com:acme/atlas.git');
+  const newProject = (slug: string, repo: string) =>
+    project(
+      { positionals: ['link'], flags: { studio: ADDRESS, client: 'acme', project: slug, name: slug, repo } },
+      { ...m.deps, root: slug === 'atlas' ? atlasRoot : tmp(slug) },
+    );
+  const atlas = await newProject('atlas', 'acme/atlas');
+  assert.deepEqual([atlas.record, atlas.repo, atlas.project.repo], ['created', 'set', 'acme/atlas']);
+  const bare = await newProject('beta', 'none');
+  assert.deepEqual([bare.record, bare.repo, bare.project.repo], ['created', 'kept', null]);
+});
+
+test('project link reads what the site answered: a site that drops the repo needs updating', async () => {
+  const m = await aMac();
+  origin(m.root, 'https://github.com/acme/rebrand.git');
+  const dropping = (async (input: string, init: RequestInit) => {
+    const request = new Request(input, init);
+    const body = (await request.clone().json()) as { repo?: unknown };
+    delete body.repo;
+    const answer = await m.door.mac.fetch(input, { ...init, body: JSON.stringify(body) });
+    const json = (await answer.json()) as { project?: { repo?: unknown } };
+    if (json.project) delete json.project.repo;
+    return new Response(JSON.stringify(json), {
+      status: answer.status,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as unknown as typeof fetch;
+  const stop = await project(
+    {
+      positionals: ['link'],
+      flags: { studio: ADDRESS, client: 'acme', project: 'rebrand', name: 'Rebrand', repo: 'acme/rebrand' },
+    },
+    { ...m.deps, mac: { ...m.deps.mac, fetch: dropping } },
+  ).catch((e) => e);
+  assert.equal(stop.detail.code, 'studio_outdated');
+  assert.equal(readLink(m.root), null);
 });
