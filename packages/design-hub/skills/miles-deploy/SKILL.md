@@ -29,7 +29,7 @@ The studio commands need the Vercel CLI signed in:
 pnpm signin
 ```
 
-Signed in, it prints `signedIn: true` and the account. Signed out, it starts the sign-in and prints a `url` at once. Send the user that link to open and approve, then run `pnpm signin --wait 300`, which returns when they have. Any command that answers "not signed in" gets the same treatment. Why a link: `vercel login` waits for a browser click, so a terminal only adds a step the user can get wrong.
+Signed in, it prints `signedIn: true` and the account. Signed out, it starts the sign-in and prints a `url` at once. Send the user that link to open and approve, then run `pnpm signin --wait 300`, which returns when they have. Any command that answers "not signed in" gets the same treatment. A command that stops with `code: team_unreachable` is signed in to a Vercel account outside the studio's team. Run `pnpm signin --team <team>` and send its `url` as one button, with its `say` line beside it: that line names the team to pick in the browser. Then run `pnpm signin --team <team> --wait 300`, and the first command again. Why a link: `vercel login` waits for a browser click, so a terminal only adds a step the user can get wrong.
 
 ## Find the studio
 

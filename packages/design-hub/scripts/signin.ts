@@ -4,6 +4,8 @@
 // it prints a link, then waits until someone approves it in a browser. This
 // starts it in the background and returns the link at once, so the agent sends
 // it to the user as one click; `--wait` then blocks until the CLI is signed in.
+// With `--team`, a sign-in that cannot reach that team counts as signed out:
+// the link signs the CLI in again, and the person picks an account in the team.
 import { spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -11,27 +13,32 @@ import { dirname, join } from 'node:path';
 import { ROOT } from '../server/paths.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
 import { deviceLink } from './lib/deploy.ts';
-import { whoami } from './lib/vercel.ts';
+import { vercel, whoami } from './lib/vercel.ts';
 
 export const spec = {
   name: 'signin',
   summary:
     'Sign the Vercel CLI in from a link the user clicks. Returns the link at once; --wait blocks until signed in.',
   flags: {
+    team: {
+      type: 'string',
+      description:
+        'The Vercel team a studio command needs (its team_unreachable stop names it). A sign-in that cannot reach it is replaced: the link signs the CLI in again.',
+    },
     wait: {
       type: 'number',
       description:
         'Seconds to wait for the user to approve the link. Absent, return the link without waiting.',
     },
   },
-  output: '{ ok, signedIn, user? } or { ok, signedIn: false, url, code, next }',
+  output: '{ ok, signedIn, user?, team? } or { ok, signedIn: false, url, code, next, team?, account?, say? }',
 } as const satisfies CommandSpec;
 
 // A device code lasts about fifteen minutes; reuse a pending one for less than that.
 const PENDING_MS = 10 * 60_000;
 const LINK_TIMEOUT_MS = 20_000;
 
-type Pending = { pid: number; url: string; code: string; at: number };
+export type Pending = { pid: number; url: string; code: string; at: number };
 
 function stateDir(): string {
   const config = process.env.XDG_CONFIG_HOME || join(homedir(), '.config');
@@ -86,39 +93,98 @@ async function start(): Promise<Pending> {
   });
 }
 
-async function waitFor(seconds: number): Promise<string | null> {
+/** What signin reads and starts, so a test runs it without the Vercel CLI. */
+export type SigninDeps = {
+  /** The signed-in account, or null when signed out. */
+  user: () => string | null;
+  /** Whether the signed-in account reaches this team. */
+  reaches: (team: string) => boolean;
+  /** Starts `vercel login` and returns its link. */
+  start: () => Promise<Pending>;
+  /** Where the pending sign-in is kept between runs. */
+  file: string;
+  sleep: (ms: number) => Promise<unknown>;
+};
+
+const realDeps = (): SigninDeps => ({
+  user: () => whoami(ROOT),
+  // Vercel checks --scope before any command runs, so whoami is enough to ask.
+  reaches: (team) => vercel(ROOT, ['whoami', '--scope', team])?.status === 0,
+  start,
+  file: join(stateDir(), 'vercel-login.json'),
+  sleep,
+});
+
+/** The account when it is signed in and, with a team, reaches it; else null. */
+function ready(deps: SigninDeps, team: string | undefined): string | null {
+  const user = deps.user();
+  return user && (!team || deps.reaches(team)) ? user : null;
+}
+
+/** The line shown beside the sign-in button: which account to choose in the browser. */
+function say(team: string, account: string | null): string {
+  const now = account ? ` This Mac is signed in as ${account}, which is not in that team.` : '';
+  return `Sign in to Vercel with an account in the ${team} team.${now}`;
+}
+
+/** The team, the account signed in now and the say line, when a team was asked for. */
+function about(deps: SigninDeps, team: string | undefined) {
+  if (!team) return {};
+  const account = deps.user();
+  return { team, account, say: say(team, account) };
+}
+
+/** The pending sign-in's link, or a new one started and kept for the next run. */
+async function pendingLink(deps: SigninDeps): Promise<{ url: string; code: string }> {
+  let pending = readPending(deps.file);
+  if (!pending) {
+    pending = await deps.start();
+    mkdirSync(dirname(deps.file), { recursive: true });
+    writeFileSync(deps.file, `${JSON.stringify(pending)}\n`);
+  }
+  return { url: pending.url, code: pending.code };
+}
+
+/** Checks every two seconds until the sign-in is ready or the seconds run out. */
+async function waitFor(deps: SigninDeps, team: string | undefined, seconds: number): Promise<string | null> {
   const deadline = Date.now() + seconds * 1000;
   for (;;) {
-    const user = whoami(ROOT);
+    const user = ready(deps, team);
     if (user || Date.now() >= deadline) return user;
-    await sleep(2000);
+    await deps.sleep(2000);
   }
 }
 
-export async function main({ flags }: Args<typeof spec>) {
-  const user = whoami(ROOT);
-  if (user) return { signedIn: true, user };
-  const file = join(stateDir(), 'vercel-login.json');
-  let pending = readPending(file);
-  if (!pending) {
-    pending = await start();
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, `${JSON.stringify(pending)}\n`);
-  }
-  const link = { url: pending.url, code: pending.code };
+export async function main({ flags }: Args<typeof spec>, deps: SigninDeps = realDeps()) {
+  const { team } = flags;
+  const done = (user: string) => ({ signedIn: true, user, ...(team ? { team } : {}) });
+  const user = ready(deps, team);
+  if (user) return done(user);
+  const link = await pendingLink(deps);
+  const again = `design-hub signin${team ? ` --team ${team}` : ''} --wait 300`;
   if (flags.wait === undefined)
     return {
       signedIn: false,
       ...link,
-      next: 'Send the user the url to approve in their browser, then run design-hub signin --wait 300.',
+      ...about(deps, team),
+      next: team
+        ? `Send the user the url as one button, with the say line beside it, then run ${again}.`
+        : `Send the user the url to approve in their browser, then run ${again}.`,
     };
-  const after = await waitFor(flags.wait);
-  if (after) return { signedIn: true, user: after };
+  const after = await waitFor(deps, team, flags.wait);
+  if (after) return done(after);
+  const now = about(deps, team);
+  const wrong = 'account' in now && now.account;
   return {
     ok: false,
     signedIn: false,
     ...link,
-    error: `Not approved within ${flags.wait}s.`,
-    fix: 'Check the user opened the url and chose Allow; run design-hub signin --wait again.',
+    ...now,
+    error: wrong
+      ? `Signed in as ${now.account}, which cannot reach team ${team}.`
+      : `Not approved within ${flags.wait}s.`,
+    fix: wrong
+      ? `Run design-hub signin --team ${team} for a new link, and send it with its say line.`
+      : `Check the user opened the url and chose Allow; run ${again} again.`,
   };
 }
