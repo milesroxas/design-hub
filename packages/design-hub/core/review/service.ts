@@ -79,21 +79,27 @@ import {
   viewOf,
   visibleTo,
 } from './policy.ts';
+import { type Build, buildsIn, readBuildEntry, shareOps } from './shares.ts';
 import { type KV, keyOf, sweepPrefix } from './store.ts';
 
-export type ErrorCode = 'unauthorized' | 'forbidden' | 'not_found' | 'invalid';
+export type ErrorCode = 'unauthorized' | 'forbidden' | 'not_found' | 'invalid' | 'conflict';
 
 /** What a refusal over fields says: a sentence when the address is the one thing wrong, else that fields are not valid. */
 const notValid = (problems: string[]) =>
   problems.length === 1 && problems[0] === EMAIL_PROBLEM ? NOT_AN_EMAIL : NOT_VALID;
 
+/** What a refusal may add for a command to act on: a reason by name (the Mac door answers it as `code`) and what to do. */
+export type Said = { reason?: string; fix?: string };
+
 export class ReviewError extends Error {
   code: ErrorCode;
   problems: string[];
-  constructor(code: ErrorCode, message: string, problems: string[] = []) {
+  said: Said;
+  constructor(code: ErrorCode, message: string, problems: string[] = [], said: Said = {}) {
     super(message);
     this.code = code;
     this.problems = problems;
+    this.said = said;
   }
 }
 
@@ -216,19 +222,6 @@ export type MailRecord = { okAt: string | null; failedAt: string | null };
  * would show them the new client's projects.
  */
 export const REUSE_SECONDS = 2 * HOST_SECONDS;
-
-/** A started build of a project: the order it was started in, and whether the project ever pointed at it. */
-type BuildEntry = { n: number; live: boolean };
-export type Build = BuildEntry & { build: string };
-
-function readBuildEntry(json: string | null): BuildEntry | null {
-  try {
-    const v = json === null ? null : JSON.parse(json);
-    return v && Number.isSafeInteger(v.n) && typeof v.live === 'boolean' ? { n: v.n, live: v.live } : null;
-  } catch {
-    return null;
-  }
-}
 
 /** What an archive answers: the archived record, and whether its host is the client's own to take off the site. */
 export type Archived = { client: Client; ownHost: boolean };
@@ -948,6 +941,21 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       refuse: (code, message) => new ReviewError(code, message),
     }),
 
+    ...shareOps({
+      kv,
+      now: () => deps.now(),
+      random: (n) => deps.random(n),
+      allowSetup: (scope, actor) => allow(scope, actor, 'setup', NO_PROJECT),
+      studioActor: (actor) => {
+        allowStudio(actor);
+        return actor;
+      },
+      allowOwner: (actor, task) => allowOwner(STUDIO_SITE, actor, task),
+      projectAt,
+      saveProject,
+      refuse: (code, message, problems, said) => new ReviewError(code, message, problems, said),
+    }),
+
     /** The id of the studio this store serves (its studio.json `id`, the store's mark), or null for a store no studio marked. */
     async studioId(): Promise<string | null> {
       return kv.hget(keyOf('studio', 'mark'), 'id');
@@ -1338,7 +1346,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       if (!(await projectAt(scope))) throw new ReviewError('not_found', NO_PROJECT);
       const key = keyOf(scope, 'builds');
       const n = await kv.hincrby(key, 'next', 1);
-      if (!(await kv.hsetnx(key, build, JSON.stringify({ n, live: false } satisfies BuildEntry))))
+      if (!(await kv.hsetnx(key, build, JSON.stringify({ n, live: false }))))
         throw new ReviewError('invalid', 'That build was started already.', ['build: a new build id']);
     },
 
@@ -1371,7 +1379,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
         throw new ReviewError('invalid', 'A build started after this one is live.', [
           'build: started after the live one',
         ]);
-      await kv.hset(key, build, JSON.stringify({ ...entry, live: true } satisfies BuildEntry));
+      await kv.hset(key, build, JSON.stringify({ ...entry, live: true }));
       const next = { ...p, build };
       await saveProject(next);
       return next;
@@ -1382,12 +1390,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       await allow(scope, actor, 'setup', NO_PROJECT);
       const p = await projectAt(scope);
       if (!p) throw new ReviewError('not_found', NO_PROJECT);
-      const builds = Object.entries(await kv.hgetall(keyOf(scope, 'builds')))
-        .map(([build, json]) => ({ build, entry: readBuildEntry(json) }))
-        .filter((b): b is { build: string; entry: BuildEntry } => isBuildId(b.build) && b.entry !== null)
-        .map(({ build, entry }) => ({ build, ...entry }))
-        .sort((a, b) => a.n - b.n);
-      return { live: p.build, builds };
+      return { live: p.build, builds: buildsIn(await kv.hgetall(keyOf(scope, 'builds'))) };
     },
 
     /** Forgets builds of the scope's project, once their files are gone; never the live one. Studio only. */

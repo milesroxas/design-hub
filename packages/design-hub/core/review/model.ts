@@ -199,7 +199,16 @@ export type Project = {
   createdAt: string;
   /** Who started it, as they were then; absent on a project stored before it was kept. */
   createdBy?: Author;
+  /**
+   * The share that put `build` live (M10): who sent it, from which commit
+   * (null when the project is not a git repo), and when. Recorded, not shown
+   * yet; absent on a build that went live before shares were recorded.
+   */
+  shared?: Shared;
 };
+
+/** Who shared a project's live build, from which commit, and when (M10). */
+export type Shared = { by: Author; commit: string | null; at: string };
 
 /** A one-time sign-in link, stored under the hash of its token and deleted when used. */
 export type Link = { person: string; expiresAt: string };

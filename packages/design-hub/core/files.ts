@@ -18,6 +18,8 @@ export interface Files {
   get(path: string): Promise<StoredFile | null>;
   /** Every path that starts with `prefix`. A scope's prefix ends in `/`, so `c/acme/` never lists `c/acme-co/`. */
   list(prefix: string): Promise<string[]>;
+  /** The same paths, each with its size in bytes, from the same one listing. */
+  sizes(prefix: string): Promise<Map<string, number>>;
   /** Removes these paths; one that is not there is no error. */
   remove(paths: string[]): Promise<void>;
 }
@@ -108,6 +110,15 @@ const TYPES: Record<string, string> = {
   wasm: 'application/wasm',
 };
 
+/**
+ * Leave to upload one file of a share straight to the file store (M17,
+ * section 3): `file` the path inside the build the Mac listed, `path` the
+ * store's path it names, `token` what the store checks (one path, never over
+ * a file, at most the listed size, this type, ten minutes), and `type` the
+ * content type the upload sends, to the letter.
+ */
+export type Permit = { file: string; path: string; token: string; type: string };
+
 /** The type a built file is stored with, from its extension. */
 export function typeOf(path: string): string {
   const ext = path.match(/\.([a-z0-9]+)$/i)?.[1]?.toLowerCase() ?? '';
@@ -124,6 +135,12 @@ export function memoryFiles(): Files {
     },
     get: async (path) => files.get(path) ?? null,
     list: async (prefix) => [...files.keys()].filter((p) => p.startsWith(prefix)).sort(),
+    sizes: async (prefix) =>
+      new Map(
+        [...files]
+          .filter(([p]) => p.startsWith(prefix))
+          .map(([p, f]) => [p, f.body instanceof Uint8Array ? f.body.byteLength : 0]),
+      ),
     remove: async (paths) => {
       for (const p of paths) files.delete(p);
     },

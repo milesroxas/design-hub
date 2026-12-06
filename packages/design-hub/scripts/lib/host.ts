@@ -54,6 +54,12 @@ export interface Host {
   /** Every deployment of the studio project, of any target or state. */
   deployments(): Promise<Deployment[]>;
   removeDeployment(id: string): Promise<void>;
+  /**
+   * The team's hosting plan, read with the owner's sign-in: `free` on
+   * Hobby, else `paid`. Throws when it cannot be read; the caller
+   * counts that as free, so the file budget holds (answer 8).
+   */
+  plan(): Promise<'free' | 'paid'>;
 }
 
 /**

@@ -3,10 +3,10 @@
 // (`.design-hub/studio.json`) it is that studio over the Mac door (M2,
 // M15): every op goes to `/api/mac` at the address this Mac joined the
 // studio of the link's id at, with this Mac's token (M16), and the site acts
-// as the person the token belongs to, in the link's client and project. No
-// store is opened here and no studio folder read: the keys stay in the
-// studio's folder, for the `studio` commands, `client add` and, until it
-// moves, `share`. A Mac that has not joined that studio stops, and never
+// as the person the token belongs to, in the link's client and project.
+// `share` uses the same door (openDoor). No store is opened here and no
+// studio folder read: the keys stay in the studio's folder, for the `studio`
+// commands, `client add` and `people --studio`. A Mac that has not joined that studio stops, and never
 // falls back to the keys. Otherwise, and with --local, it is this machine's
 // store, the one `design-hub dev` uses, in its one scope, as the local
 // actor. Credentials a project's .env may still hold for a store of its
@@ -173,9 +173,20 @@ function refusal(
       code: 'mac_refused',
       fix: 'Run design-hub join --studio <the address from the invite> again. If the invite gives this address, ask the studio’s owner where the studio is now.',
     });
+  return otherRefusal(status, body, said);
+}
+
+/**
+ * Any other refusal, as the site said it: its words, the reason by name it
+ * gives (`code`: a share another person sent first, the file budget, a share
+ * over a cap, no file store, the studio down), its problems and its fix.
+ */
+function otherRefusal(status: number, body: Record<string, unknown>, said: string) {
   const problems = Array.isArray(body.problems) && body.problems.length ? { problems: body.problems } : {};
-  const later = status === 429 || status === 503 ? { fix: 'Try again in a minute.' } : {};
-  return new CliError(said, { ...problems, ...later });
+  const later = status === 429 || status === 503 ? 'Try again in a minute.' : null;
+  const fix = typeof body.fix === 'string' ? body.fix : later;
+  const code = typeof body.code === 'string' ? body.code : status === 503 ? 'studio_down' : null;
+  return new CliError(said, { ...(code ? { code } : {}), ...problems, ...(fix ? { fix } : {}) });
 }
 
 /**
@@ -257,5 +268,5 @@ export async function cliReview(local: boolean, deps: ProjectDeps = realProjectD
   };
 }
 
-/** The local actor: who `--local` and `design-hub dev` act as on this machine's own store, and `share` until it moves to the door. */
-export const cliActor = () => localStudio(KEY_HOLDER, 'CLI');
+/** The local actor: who `--local` and `design-hub dev` act as on this machine's own store. */
+const cliActor = () => localStudio(KEY_HOLDER, 'CLI');

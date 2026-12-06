@@ -116,6 +116,9 @@ function addFailed(kind: StoreKind, stderr: string, team: string): CliError {
 /** What `vercel api` answered, parsed; null for a 404, which some calls read as "not there". */
 type Api = (path: string, method?: string, fields?: string[]) => Promise<Record<string, any> | null>;
 
+/** A team's plan as Vercel names it, as the file budget reads it: Hobby is free, any other plan pays for its usage. */
+export const planOf = (name: string): 'free' | 'paid' => (name === 'hobby' ? 'free' : 'paid');
+
 /** The env vars the Vercel CLI (59.x) reads to pick a project or team over the folder's link and `--scope`. */
 export const PICKERS = [
   'VERCEL_ORG_ID',
@@ -409,6 +412,14 @@ export function vercelHost({
         until = page?.pagination?.next ? String(page.pagination.next) : '';
       } while (until);
       return all;
+    },
+    async plan() {
+      // The team the studio's project is on, by id: its billing plan names it (hobby, pro, enterprise).
+      const org = (await studioProject())?.org;
+      const account = typeof org === 'string' ? await api(`/v2/teams/${encodeURIComponent(org)}`) : null;
+      const plan = account?.billing?.plan;
+      if (typeof plan !== 'string') throw new CliError(`Vercel did not say which plan team ${team} is on.`);
+      return planOf(plan);
     },
     async removeDeployment(id) {
       if (!DEPLOYMENT_ID.test(id)) throw new CliError(`${id} is not a deployment id; nothing was removed.`);

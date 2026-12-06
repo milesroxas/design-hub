@@ -40,6 +40,7 @@ import { basename, join, resolve } from 'node:path';
 import { escapeHtml } from '../core/html.ts';
 import { emailOf, hasAccess, KEY_HOLDER, STUDIO_SITE } from '../core/review/model.ts';
 import type { Review } from '../core/review/service.ts';
+import type { Plan } from '../core/review/shares.ts';
 import { readEnv, removeEnv, writeEnv } from '../server/env.ts';
 import { localStudio } from '../server/local.ts';
 import type { Mail } from '../server/mailer.ts';
@@ -166,7 +167,7 @@ export const spec = {
     },
   },
   output:
-    'create: { ok, studio, dir, folder, list, package, vercel, env: { GATE_SECRET: set | kept, database: created | connected | kept, files: created | kept, pulled }, mark: claimed | kept (the database marked as this studio’s), filesMark: claimed | kept (the file store, the same), dns, owner, deployment, removed, studioHost: { host, state: ready | waiting, error?, fix?, record? }, link? (the owner’s, on the studio’s host, the run it first answers), next }. deploy: { ok, studio, package, owner: { id, name, state: set | kept | changed, from? { id, name } (the owner before, revoked or ended, when it changed), endDates: cleared | kept, cleared: [{ id, name }] (whose end dates this run cleared; one already ended stays ended) } or, when the store cannot be read or written, { state: waiting, error, fix } and the deploy goes on, macDoor: added | kept (api/mac.ts and its vercel.json entry, written into a folder made before they existed) or, when the folder’s installed package has no Mac door, { state: waiting, error, fix } with neither written, deployment, removed, studioHost, link? }. The deploy is done whatever studioHost says; while it is waiting, its fix says what to do (a record to add, a certificate still coming) and the next deploy finishes it. package is what the folder’s package.json names for @milesroxas/design-hub. link: { ok, studio, dir, list, env, warnings }. email: { ok, studio, from, domain, dns: none (already verified) | added | exists | printed, key (the send-only key’s name at Resend), test: sent, secrets, package, deployment, removed, keysRemoved, next }; while a step waits on a person it stops with ok: false, what to do (records to add, a domain not verified yet) and “run this again”. email --off: { ok, studio, secrets, package, deployment, removed, next }',
+    'create: { ok, studio, dir, folder, list, package, vercel, env: { GATE_SECRET: set | kept, database: created | connected | kept, files: created | kept, pulled }, mark: claimed | kept (the database marked as this studio’s), filesMark: claimed | kept (the file store, the same), dns, owner, deployment, removed, studioHost: { host, state: ready | waiting, error?, fix?, record? }, plan, link? (the owner’s, on the studio’s host, the run it first answers), next }. plan, for create and deploy: { plan: free | paid, read: team | failed, error?, fix? }, the team’s Vercel plan, recorded in the studio’s store; a read that fails records free. On free, the studio’s file budget holds: shares may send 1,800 files in 32 days. state: waiting, with error and fix, when the store could not be written. deploy: { ok, studio, package, owner: { id, name, state: set | kept | changed, from? { id, name } (the owner before, revoked or ended, when it changed), endDates: cleared | kept, cleared: [{ id, name }] (whose end dates this run cleared; one already ended stays ended) } or, when the store cannot be read or written, { state: waiting, error, fix } and the deploy goes on, macDoor: added | kept (api/mac.ts and its vercel.json entry, written into a folder made before they existed) or, when the folder’s installed package has no Mac door, { state: waiting, error, fix } with neither written, deployment, removed, studioHost, plan, link? }. The deploy is done whatever studioHost says; while it is waiting, its fix says what to do (a record to add, a certificate still coming) and the next deploy finishes it. package is what the folder’s package.json names for @milesroxas/design-hub. link: { ok, studio, dir, list, env, warnings }. email: { ok, studio, from, domain, dns: none (already verified) | added | exists | printed, key (the send-only key’s name at Resend), test: sent, secrets, package, deployment, removed, keysRemoved, next }; while a step waits on a person it stops with ok: false, what to do (records to add, a domain not verified yet) and “run this again”. email --off: { ok, studio, secrets, package, deployment, removed, next }',
 } as const satisfies CommandSpec;
 
 type Flags = Args<typeof spec>['flags'];
@@ -384,7 +385,8 @@ function macDoorFor(dir: string, slug: string) {
 
 /**
  * Gives a studio folder the Mac door (`/api/mac`) when it lacks it: the
- * template's `api/mac.ts` and its `functions` entry in vercel.json. The
+ * template's `api/mac.ts` and its `functions` entry in vercel.json, an
+ * older entry brought up to the template's. The
  * template reaches only a new folder (scaffold keeps one that exists), so
  * without this `join` would meet a 404 on every studio made before. Safe to
  * run again: `kept` when both are there as the template has them.
@@ -410,8 +412,9 @@ export function macDoor(dir: string): 'added' | 'kept' {
       fix: `Copy vercel.json from a new studio folder (${join(template, 'vercel.json')}), then run this again.`,
     });
   }
-  if (!config.functions?.[MAC_FILE]) {
-    const entry = JSON.parse(readFileSync(join(template, 'vercel.json'), 'utf8')).functions[MAC_FILE];
+  // The template's entry, brought up when a folder has an older one: a share's finish lists, claims and prunes in one call.
+  const entry = JSON.parse(readFileSync(join(template, 'vercel.json'), 'utf8')).functions[MAC_FILE];
+  if (JSON.stringify(config.functions?.[MAC_FILE]) !== JSON.stringify(entry)) {
     config.functions = { ...config.functions, [MAC_FILE]: entry };
     writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`);
     added = true;
@@ -718,6 +721,45 @@ async function ownerStep(deps: StudioDeps, studio: Studio, asked: string | undef
   }
 }
 
+/** What the plan step says: the plan recorded, and whether the team's was read; or why the store could not be written. */
+type PlanStep = { plan: Plan; read: 'team' | 'failed'; state?: 'waiting'; error?: string; fix?: string };
+
+/**
+ * Records the studio's hosting plan in its store (answer 8): the team's,
+ * read with the owner's sign-in, never asked. A read that fails counts as
+ * free, so the file budget holds; an upgrade lifts it at the next deploy.
+ * A store that cannot be written is reported, never a stop.
+ */
+async function planStep(deps: StudioDeps, studio: Studio, host: Host): Promise<PlanStep> {
+  let plan: Plan = 'free';
+  let unread: string | null = null;
+  try {
+    plan = await host.plan();
+  } catch (error) {
+    unread = (error as Error).message;
+  }
+  const again = `run design-hub studio deploy --studio ${studio.config.slug} again`;
+  const read = unread === null ? ('team' as const) : ('failed' as const);
+  try {
+    await (await openReview(deps, studio)).setPlan(localStudio(KEY_HOLDER, 'CLI'), plan);
+  } catch (error) {
+    return {
+      plan,
+      read,
+      state: 'waiting',
+      error: (error as Error).message,
+      fix: `Fix what error names, then ${again}.`,
+    };
+  }
+  if (unread === null) return { plan, read };
+  return {
+    plan,
+    read,
+    error: `Reading the team’s plan failed: ${unread.replace(/\.?$/, '.')} The studio counts as free, so the file budget is on. Shares may send 1,800 files in 32 days.`,
+    fix: `If the team is on a paid plan, sign in to Vercel as someone whose role on the team can see its plan (vercel login), then ${again}.`,
+  };
+}
+
 /** A new one-time link for the studio's owner, on the studio's own host. */
 async function ownerLink(review: Review, config: StudioConfig): Promise<string> {
   const { token } = await review.newStudioLink(localStudio('cli', 'CLI'), String(config.owner));
@@ -780,6 +822,7 @@ async function create(flags: Flags, deps: StudioDeps) {
   await ownerStep(deps, studio, undefined);
   const deployed = await deployAlone(host);
   const { link: first, ...own } = await setUpStudioHost(deps, studio, host);
+  const plan = await planStep(deps, studio, host);
   return {
     studio: config.slug,
     dir,
@@ -794,6 +837,7 @@ async function create(flags: Flags, deps: StudioDeps) {
     owner: config.owner,
     ...deployed,
     studioHost: own,
+    plan,
     ...(first ? { link: first } : {}),
     next: createNext(config, { ...own, link: first }),
   };
@@ -815,6 +859,7 @@ async function deploy(flags: Flags, deps: StudioDeps) {
   const deployed = await deployAlone(host);
   // For a studio made before it had one, the owner's first link on the studio's host comes the run it answers.
   const { link: first, ...own } = await setUpStudioHost(deps, studio, host);
+  const plan = await planStep(deps, studio, host);
   return {
     studio: config.slug,
     package: pkg,
@@ -822,6 +867,7 @@ async function deploy(flags: Flags, deps: StudioDeps) {
     owner,
     ...deployed,
     studioHost: own,
+    plan,
     ...(first ? { link: first } : {}),
   };
 }

@@ -4,6 +4,10 @@
 // `devices.start` and `devices.collect` take no token (`join` asking to come
 // in, then collecting its token with its secret); `whoami` and the ops of a
 // linked project's commands (`comments`, `people`, `project link`) take one.
+// `builds.start` and `builds.finish` are `share`'s: the site checks the
+// files and the budget and starts the build (core/review/shares.ts), makes
+// one upload permit per file, and once the Mac has uploaded, checks the file
+// store holds the build as listed, claims the swap and moves the pointer.
 // Each of those runs as the person the token belongs to, through the same
 // service method the panel and `/api/review` call, so the service's own
 // scope and owner-only checks decide, in the client and project the request
@@ -14,6 +18,7 @@
 // session cookie, so a stolen token can never mint another (M15). Every
 // answer is JSON, never cached, and says the range of API numbers the site
 // serves (M14); every request says the CLI's.
+import { type Files, filePath } from '../core/files.ts';
 import { isProjectSlug } from '../core/prototype.ts';
 import {
   type Client,
@@ -27,10 +32,29 @@ import {
 } from '../core/review/model.ts';
 import { NO_PROJECT, type Review, ReviewError } from '../core/review/service.ts';
 import { hostSite, peopleCommand, prototypeOf, readJson, STATUS, str, studioReview, visible } from './api.ts';
+import { blobFiles, blobPermits, isReadWriteToken, type Permits } from './blob.ts';
 import type { HostLookup } from './hosts.ts';
 import { chooseMailer, type Mailer } from './mailer.ts';
 
 const STORE_DOWN = 'The studio did not answer. Try again in a minute.';
+/** The most a Mac call's body holds: a share's file list, two thousand paths, fits well inside. */
+const MAC_BODY_BYTES = 1024 * 1024;
+
+/** The studio's file store and its permits, which a share needs: from the site's read-write token. */
+export type ShareSite = { files: Files; permits: Permits };
+
+/** The site's file store for shares, from its env; null without a read-write token, which a share then says. */
+function shareSite(env: Record<string, string | undefined>): ShareSite | null {
+  const token = env.BLOB_READ_WRITE_TOKEN;
+  return isReadWriteToken(token) ? { files: blobFiles(token), permits: blobPermits(token) } : null;
+}
+
+/** What a share is told when the site has no file store token (findings, section 5). */
+const NO_FILE_STORE = {
+  error: 'The studio cannot take a share: its site has no BLOB_READ_WRITE_TOKEN.',
+  code: 'no_file_store',
+  fix: 'Ask the studio’s owner to connect the studio’s file store to its Vercel project, then run design-hub studio deploy.',
+};
 /** What a Mac with no token that holds is told: removed, its person revoked or ended, or unused too long. */
 const NOT_LET_IN = 'This Mac cannot reach the studio now. Run design-hub join again.';
 
@@ -78,6 +102,8 @@ type At = {
   /** The studio's own host, this request's. */
   host: string;
   mailer: Mailer | null;
+  /** The file store and permits a share needs; the door answers a share before it runs without them. */
+  share: ShareSite | null;
 };
 
 /**
@@ -113,6 +139,40 @@ async function createProject({ review, actor, client, body }: At) {
 }
 
 const people = (op: string) => (at: At) => clientPeople(op, at);
+
+/**
+ * A share's start: the service checks the files, spends the budget and
+ * starts the build; then one permit per file, for that file's path in the
+ * new build, with the type the service gave it from its path. Answers the
+ * build, the build live now, the permits and the client's host.
+ */
+async function startShare({ review, actor, client, scope, body, share }: At) {
+  const site = share as ShareSite;
+  const started = await review.startShare(scope, actor, body.files);
+  const permits = await Promise.all(
+    started.files.map(async (f) => {
+      const path = filePath(scope, started.build, f.path.split('/'));
+      const token = await site.permits({ pathname: path, size: f.size, type: f.type, until: started.until });
+      return { file: f.path, path, token, type: f.type };
+    }),
+  );
+  return {
+    build: started.build,
+    expected: started.expected,
+    permits,
+    until: new Date(started.until).toISOString(),
+    host: client.host,
+  };
+}
+
+/** A share's finish: the service checks the file store holds it, claims the swap, moves the pointer and prunes. */
+const finishShare = ({ review, actor, scope, body, share }: At) =>
+  review.finishShare(
+    scope,
+    actor,
+    { build: body.build, expected: body.expected, commit: body.commit, files: body.files },
+    (share as ShareSite).files,
+  );
 
 /**
  * The ops of a linked project's commands. Each names `client`, and all but
@@ -154,6 +214,8 @@ const PROJECT_OPS: Record<string, (at: At) => Promise<unknown>> = {
     access: await review.setDefaultAccess({ client: client.slug }, actor, body.access),
   }),
   'projects.create': createProject,
+  'builds.start': startShare,
+  'builds.finish': finishShare,
 };
 
 /**
@@ -172,28 +234,27 @@ async function placeOf(review: Review, actor: Person, body: Record<string, unkno
 }
 
 /** A linked project's op: an op it has, a token that holds, then the place the request names. */
-async function projectOp(
-  review: Review,
-  request: Request,
-  body: Record<string, unknown>,
-  { host, mailer }: { host: string; mailer: Mailer | null },
-) {
+async function projectOp(review: Review, request: Request, body: Record<string, unknown>, site: Site) {
   const name = str(body.op);
   const run = Object.hasOwn(PROJECT_OPS, name) ? PROJECT_OPS[name] : null;
   if (!run) return json(400, { error: UNKNOWN_OP });
   const held = await review.deviceActor(tokenOf(request));
   if (!held) return json(401, { error: NOT_LET_IN });
+  if (name.startsWith('builds.') && !site.share) return json(503, NO_FILE_STORE);
   const actor = held.person;
   const place = await placeOf(review, actor, body, name === 'projects.create');
-  return json(200, (await run({ review, actor, ...place, body, host, mailer })) as Record<string, unknown>);
+  return json(200, (await run({ review, actor, ...place, body, ...site })) as Record<string, unknown>);
 }
+
+/** What the site gives every op: its own host, its mailer, and its file store for shares. */
+type Site = { host: string; mailer: Mailer | null; share: ShareSite | null };
 
 async function op(
   review: Review,
   request: Request,
   body: Record<string, unknown>,
   from: MacFrom,
-  site: { host: string; mailer: Mailer | null },
+  site: Site,
 ) {
   switch (body.op) {
     case 'devices.start': {
@@ -231,7 +292,8 @@ async function op(
  * other host the plain 404. `from` is the caller's network address, from
  * the platform (ipAddress on Vercel), for the caps; `now` the service's
  * clock, which tests move; `mailer` the studio's, for a new person's invite,
- * chosen from the env as the review function chooses it.
+ * chosen from the env as the review function chooses it; `share` its file
+ * store and permits, from the env's read-write token.
  */
 export async function macHandler(
   request: Request,
@@ -239,11 +301,12 @@ export async function macHandler(
   from: MacFrom = {},
   now?: () => Date,
   mailer: Mailer | null = chooseMailer(process.env),
+  share: ShareSite | null = shareSite(process.env),
 ): Promise<Response> {
   if (request.method !== 'POST') return json(405, { error: 'Send a POST.' }, { allow: 'POST' });
   const setup = studioReview(process.env, null, now);
   if ('error' in setup) return json(503, { error: setup.error });
-  return macDoor(request, setup.review, hosts, from, mailer);
+  return macDoor(request, setup.review, hosts, from, mailer, share);
 }
 
 /**
@@ -257,23 +320,31 @@ export async function macDoor(
   hosts: HostLookup,
   from: MacFrom = {},
   mailer: Mailer | null = null,
+  share: ShareSite | null = null,
 ): Promise<Response> {
   if (request.method !== 'POST') return json(405, { error: 'Send a POST.' }, { allow: 'POST' });
-  const body = await readJson(request);
+  const body = await readJson(request, MAC_BODY_BYTES);
   if (!body) return json(400, { error: 'Send a JSON object.' });
   const mismatch = apiMismatch(body.api);
   if (mismatch) return mismatch;
   try {
     const found = await hostSite(request, review, hosts);
     if (found?.site !== STUDIO_SITE) return json(404, { error: NOT_THE_STUDIO });
-    return await op(review, request, body, from, { host: found.host, mailer });
+    return await op(review, request, body, from, { host: found.host, mailer, share });
   } catch (error) {
-    if (error instanceof ReviewError)
-      return json(STATUS[error.code], {
-        error: error.message,
-        ...(error.problems.length ? { problems: error.problems } : {}),
-      });
-    console.error('[mac]', error instanceof Error ? error.message : 'unknown error');
-    return json(503, { error: STORE_DOWN }, { 'retry-after': '30' });
+    return failed(error);
   }
+}
+
+/** A refusal as the service said it, with its reason by name (`code`) and fix; anything else is the studio down. */
+function failed(error: unknown): Response {
+  if (error instanceof ReviewError)
+    return json(STATUS[error.code], {
+      error: error.message,
+      ...(error.said.reason ? { code: error.said.reason } : {}),
+      ...(error.problems.length ? { problems: error.problems } : {}),
+      ...(error.said.fix ? { fix: error.said.fix } : {}),
+    });
+  console.error('[mac]', error instanceof Error ? error.message : 'unknown error');
+  return json(503, { error: STORE_DOWN, code: 'studio_down' }, { 'retry-after': '30' });
 }

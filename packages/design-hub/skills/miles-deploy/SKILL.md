@@ -21,7 +21,7 @@ A studio runs on its owner's hosting account. Ask the owner, in one plain questi
 
 `project link`, `share`, `people` and `comments` act only inside the studio's own store, for the linked project and its client, and `people --studio` for the studio's own people. Run them when the user asks.
 
-`project link`, `people` and `comments` in a linked project reach the studio as the person this Mac joined as, never with the studio folder's keys, so each change carries their name. A Mac that has not joined the studio stops with `code: not_joined` and "This Mac needs to join your studio once": run the `join` command its `fix` names (`pnpm exec design-hub join --studio <address>`), show the user the code it prints, then run it again with `--wait 100` once they press Allow, and run the first command again. The owner joins once too. If `join` says the studio needs updating, the studio's Mac door is not deployed yet: with the owner's word, move the studio folder to the latest Design Hub and run `pnpm studio deploy --studio <slug>` first (New studio, below).
+`project link`, `share`, `people` and `comments` in a linked project reach the studio as the person this Mac joined as, never with the studio folder's keys, so each change carries their name. A Mac that has not joined the studio stops with `code: not_joined` and "This Mac needs to join your studio once": run the `join` command its `fix` names (`pnpm exec design-hub join --studio <address>`), show the user the code it prints, then run it again with `--wait 100` once they press Allow, and run the first command again. The owner joins once too. If `join` says the studio needs updating, the studio's Mac door is not deployed yet: with the owner's word, move the studio folder to the latest Design Hub and run `pnpm studio deploy --studio <slug>` first (New studio, below).
 
 ## Signing in to Vercel
 
@@ -106,7 +106,7 @@ step failed?
 │              or, only after the user says it is a business contact:
 │              pnpm preflight --allow-contact <value>
 ├── states   → add the missing rows to that README's States table (miles-prototype), then rerun
-├── gate     → the studio does not agree with .design-hub/studio.json: do what `fix` says
+├── gate     → the link does not read, or this Mac has not joined the studio it names: do what `fix` says
 └── any other → fix what `detail` names; `fix` says how
 ```
 
@@ -118,7 +118,17 @@ Never send a link with a failed step, and never skip one without the user's word
 pnpm share
 ```
 
-It runs the pre-flight, builds the project for its path, uploads the build into the studio and only then points the project at it, so a half-finished upload is never served. It keeps the live build and the two before it. `address` is the project's address on its client's host. `ok: false` names the `stage` and the fix.
+It asks the studio once that this Mac may share there, runs the pre-flight, builds the project for its path, uploads the build straight to the studio's file store and only then points the project at it, so a half-finished upload is never served. It keeps the live build and the two before it. `address` is the project's address on its client's host. The studio records who shared and from which commit (`shared`).
+
+A stop says what went wrong in `error` and what to do in `fix`. A pre-flight, build or upload failure has a `stage`; a refusal from the studio has a `code`. Act on the `code`, not the words:
+
+- **`not_joined`**, **`mac_refused`**: run the `join` its `fix` names (above), then share again.
+- **`shared_meanwhile`** ("<name> shared while you were sharing"): someone else's share went live first and nothing of this one did. Tell the user who shared, and share again only with their word: it replaces that person's work.
+- **`file_budget`**: the studio is on a free hosting plan and this share would pass its 1,800 files in 32 days. Tell the owner what `error` says, with the day it frees up. Moving to a paid plan costs money, so it is their call (above); `studio deploy` records the new plan.
+- **`share_too_big`**: over 2,000 files, a file over 100 MB, or 1 GB in all. Tell the user which (`problems`) and do what `fix` says.
+- **`upload_too_slow`**: the upload took over an hour. Running share again on the same connection stops the same way: tell the user, and do what `fix` says.
+- **`no_file_store`**, **`studio_outdated`**: the studio needs its owner. Pass `error` and `fix` on to them.
+- **`studio_down`**: try again in a minute; if it keeps failing, tell the owner.
 
 Before the handover, check that each prototype it names is switched to client-facing (below). Then send one message per person: the `address`, the prototype to open (`open`: its address and its walkthrough), that **Controls** is the round button at the top of the page, and their own link. Someone already signed in on that address sees the new project at once. A reviewer who is not told about Controls reviews one state.
 

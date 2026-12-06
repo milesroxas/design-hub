@@ -23,6 +23,6 @@
   "functions": {
     "api/review.ts": { "maxDuration": 10 },
     "api/files.ts": { "maxDuration": 10 },
-    "api/mac.ts": { "maxDuration": 10 }
+    "api/mac.ts": { "maxDuration": 30 }
   }
 }

@@ -1,61 +1,35 @@
 /// <reference types="node" />
-// A project's build into its studio's file store (studios.md, section 3,
-// "How a build reaches the studio"). Every file of the built folder goes up
-// under a new build id, `c/<client>/<project>/<build>/…`, and only once every
-// file is up does the project's record point at it, so a share is atomic and
-// a half-finished upload is never served. A share that fails part way removes
-// what it uploaded and leaves the pointer where it was.
+// A project's build sent to its studio through the Mac door (M17, section 3
+// "Sharing"). The Mac lists the built folder and asks the site to start a
+// share (`builds.start`): the site checks the list and the studio's file
+// budget, starts a build and answers one upload permit per file. The Mac
+// uploads each file straight to the studio's file store with its permit, a
+// few at a time, then asks the site to finish (`builds.finish`): the site
+// checks the store holds every file as listed, claims the swap from the
+// build that was live when the share started, moves the pointer, records
+// who shared it and prunes old builds. No store is opened here and no
+// studio key is read: a permit writes one path of this build, once.
 //
-// Two rules keep one share from damaging another. The pointer moves to a
-// build only once the store is read back holding every one of its files.
-// And pruning removes only builds that are out of the running: each share
-// starts its build in the studio's store first (startBuild), which numbers
-// it, and setBuild refuses a build started before the live one. So once a
-// build is live, every build started before it is out of the running, and
-// the next prune removes all of them but the two that were live last; a
-// build started after it may still go live, and stays. The order is the
-// store's, never a machine's clock.
-//
-// What that does not cover: setBuild reads the pointer and then writes it,
-// with no lock. Two shares of one project whose pointer steps run within the
-// same few store calls can both pass its check, and the older build's write
-// may land last. The project then shows the older build; and if the newer
-// share pruned before the older one marked its build live, the older
-// build's files are gone and the project answers 404. Either way the next
-// share puts it right. Shares whose pointer steps do not overlap never do
-// this, however long their uploads overlap.
-import { randomBytes } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+// A share that stops part way changes nothing anyone sees. Files uploaded
+// by a share that never finished are removed by the next share that goes
+// live; a share another went live ahead of stops, and the site removes its
+// files.
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  buildPrefix,
-  type Files,
-  filePath,
-  isBuildId,
-  projectPrefix,
-  removeAll,
-  typeOf,
-} from '../../core/files.ts';
+import type { Permit } from '../../core/files.ts';
 import { isSegment } from '../../core/prototype.ts';
-import type { Person } from '../../core/review/model.ts';
-import type { Build, Review } from '../../core/review/service.ts';
+import type { Upload } from '../../server/blob.ts';
 import { CliError } from './cli.ts';
+import type { DoorCall } from './review.ts';
 
-/** How many builds of a project the store keeps: the live one and the two that were live before it. */
-export const KEEP_BUILDS = 3;
-
-/**
- * A new build id: 16 random bytes in hex. Never a counter: 128 random bits
- * mean an id never comes back for the life of the store, even for a project
- * deleted and made again, so a path never comes back with other bytes.
- * Inside the build-id rule (`[a-z0-9]{16,64}`, core/files.ts).
- */
-export const newBuildId = (): string => randomBytes(16).toString('hex');
+/** How many files go up at once. */
+const AT_ONCE = 8;
 
 /**
  * Every file under `dir` as a `/`-joined path, sorted. Dotfiles and anything
  * in a dot folder are skipped: a build never serves one, and an editor's or
- * a tool's leftovers (`.DS_Store`, `.vite/`) are not the project's.
+ * a tool's leftovers (`.DS_Store`, `.vite/`) are not the project's. A link
+ * is never followed.
  */
 function filesUnder(dir: string, at = ''): string[] {
   return readdirSync(join(dir, at), { withFileTypes: true })
@@ -68,70 +42,110 @@ function filesUnder(dir: string, at = ''): string[] {
     .sort();
 }
 
-type Scope = { client: string; project: string };
-type Deps = { review: Review; files: Files; actor: Person };
-
-/**
- * Removes everything under a build that never went live: whatever reached
- * the store, a put that failed after it landed included. The id is new, so
- * nothing else is under it. False when the store did not answer.
- */
-async function dropBuild(files: Files, scope: Scope, build: string): Promise<boolean> {
-  try {
-    await removeAll(files, await files.list(buildPrefix(scope, build)));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-type Pointed = { pointer: 'moved' | 'stayed' | 'unknown'; cause?: string };
-
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/**
- * Points the project at the build, once the store is read back holding
- * every one of its files. A write that failed may still have landed, so the
- * record is read back: 'moved' when it names the build, 'stayed' when it
- * names another, 'unknown' when it cannot be read.
- */
-async function point(
-  { review, files, actor }: Deps,
-  scope: Scope,
-  build: string,
-  paths: string[],
-): Promise<Pointed> {
-  try {
-    const held = new Set(await files.list(buildPrefix(scope, build)));
-    const missing = paths.filter((p) => !held.has(filePath(scope, build, p.split('/'))));
-    if (missing.length)
-      return { pointer: 'stayed', cause: `the store does not hold ${missing.length} of its files` };
-  } catch (error) {
-    return { pointer: 'stayed', cause: `the store could not list its files: ${messageOf(error)}` };
-  }
-  try {
-    await review.setBuild(scope, actor, build);
-    return { pointer: 'moved' };
-  } catch (error) {
-    const now = await review.projectOf(scope).catch(() => undefined);
-    const cause = messageOf(error);
-    if (now === undefined) return { pointer: 'unknown', cause };
-    return { pointer: now?.build === build ? 'moved' : 'stayed', cause };
-  }
+/** Runs `fn` over `items`, at most `at` at once; the first failure stops any not yet begun. */
+async function atMost<T>(items: T[], at: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  let failed = false;
+  const worker = async () => {
+    while (!failed && next < items.length) {
+      const item = items[next++];
+      try {
+        await fn(item);
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(at, items.length) }, worker));
 }
 
 /**
- * Starts a build in the studio's store, uploads every file of `dist` under
- * it, then points the project at it. A failed upload or pointer write
- * removes the build and leaves the pointer as it was; only a pointer write
- * whose result cannot be read back leaves the files, since they may be
- * live. Returns the build id and how many files went up.
+ * Asks the door once, before anything is built, whether this Mac can share
+ * there: the token holds, the client and project are the studio's, the
+ * person may share in them, and the site has its file store. It sends
+ * `builds.finish` naming no build, which the site refuses as an unknown
+ * build once every one of those checks passed, with nothing read or written.
+ * Any other answer stops the share as the door said it.
  */
-export async function publishBuild(
-  deps: Deps,
-  scope: Scope,
+export async function canShare(call: DoorCall): Promise<void> {
+  try {
+    await call('builds.finish', { build: null });
+  } catch (error) {
+    if (error instanceof CliError && error.detail.code === 'build_unknown') return;
+    throw error;
+  }
+}
+
+/** Whether an upload failed because its file is already in the store: an upload the SDK sent again after it landed. */
+const landedBefore = (error: unknown) => /already exists/i.test(messageOf(error));
+
+/** Uploads one file; a file already at its permit's path counts as uploaded, since a permit names this share's own new build and finish checks every size. */
+async function uploadOnce(upload: Upload, permit: Permit, body: Uint8Array<ArrayBuffer>): Promise<void> {
+  try {
+    await upload(permit, body);
+  } catch (error) {
+    if (!landedBefore(error)) throw error;
+  }
+}
+
+/** The stop for an upload that failed: why, when the permits ended, and what helps. */
+function uploadStop(error: unknown, build: string, until: number, now: number): CliError {
+  const after = { stage: 'upload', build, pointer: 'unchanged' };
+  if (now >= until)
+    return new CliError(
+      'The upload took over an hour, so its upload permits ended before every file went up.',
+      {
+        ...after,
+        code: 'upload_too_slow',
+        fix: 'Nothing changed for anyone who opens the project. Running share again on the same connection stops the same way, and on a free studio each try counts against its file budget. Share from a faster connection, or make the build smaller by moving large media out of the project or compressing it. Then share again.',
+      },
+    );
+  return new CliError(`The upload failed: ${messageOf(error)}`, {
+    ...after,
+    fix: 'Nothing changed for anyone who opens the project. Run share again. The next share removes what this one uploaded.',
+  });
+}
+
+/** The permits the site answered, one for each listed file, or a stop before any upload. */
+function permitsFor(paths: string[], answered: unknown): Map<string, Permit> {
+  const byFile = new Map<string, Permit>();
+  for (const p of Array.isArray(answered) ? (answered as Permit[]) : []) byFile.set(p.file, p);
+  if (paths.some((path) => !byFile.has(path)))
+    throw new CliError('The studio sent no permit for some files, so nothing was uploaded.', {
+      stage: 'upload',
+      fix: 'Nothing changed for anyone who opens the project. Run share again.',
+    });
+  return byFile;
+}
+
+/** Who shared, from which commit and when, as the site recorded it. */
+export type Shared = { by: { id: string; name: string; team: string }; commit: string | null; at: string };
+
+export type Sent = {
+  build: string;
+  files: number;
+  /** The client's own host, from the studio's record. */
+  host: string;
+  shared: Shared;
+  removed: string[];
+  old?: 'left';
+};
+
+/**
+ * Sends the built folder `dist` as a share through the door: start, upload
+ * with each file's permit, finish. `commit` is this copy's HEAD, or null
+ * when the project is not a git repo.
+ */
+export async function sendBuild(
+  call: DoorCall,
+  upload: Upload,
   dist: string,
-): Promise<{ build: string; files: number }> {
+  commit: string | null,
+  now: () => number = Date.now,
+): Promise<Sent> {
   const paths = filesUnder(dist);
   if (!paths.length) throw new CliError('The build has no files; nothing was uploaded.', { stage: 'build' });
   const bad = paths.filter((p) => !p.split('/').every(isSegment));
@@ -141,96 +155,25 @@ export async function publishBuild(
       files: bad.slice(0, 20),
       fix: 'Rename them: a file name holds no control character, %, ?, # or backslash.',
     });
-  const build = newBuildId();
+  const files = paths.map((path) => ({ path, size: statSync(join(dist, path)).size }));
+  const started = await call('builds.start', { files });
+  const build = String(started.build);
+  const permits = permitsFor(paths, started.permits);
+  const until = Date.parse(String(started.until));
   try {
-    await deps.review.startBuild(scope, deps.actor, build);
+    await atMost(paths, AT_ONCE, (path) =>
+      uploadOnce(upload, permits.get(path) as Permit, new Uint8Array(readFileSync(join(dist, path)))),
+    );
   } catch (error) {
-    throw new CliError(`The studio did not start the build; nothing was uploaded: ${messageOf(error)}`, {
-      stage: 'upload',
-      fix: 'Nothing changed for anyone who opens the project. Run share again.',
-    });
+    throw uploadStop(error, build, until, now());
   }
-  let failure: unknown;
-  try {
-    for (const p of paths)
-      await deps.files.put(
-        filePath(scope, build, p.split('/')),
-        new Uint8Array(readFileSync(join(dist, p))),
-        typeOf(p),
-      );
-  } catch (error) {
-    failure = error;
-  }
-  const { pointer, cause } =
-    failure === undefined ? await point(deps, scope, build, paths) : ({ pointer: 'stayed' } as Pointed);
-  if (pointer === 'moved') return { build, files: paths.length };
-  const removed = pointer === 'stayed' && (await dropBuild(deps.files, scope, build));
-  throw new CliError(
-    failure === undefined
-      ? `The build went up, but the project could not be pointed at it: ${cause}`
-      : `The upload failed: ${messageOf(failure)}`,
-    {
-      stage: 'upload',
-      build,
-      pointer: pointer === 'unknown' ? 'unknown' : 'unchanged',
-      files: removed ? 'removed' : 'left',
-      fix:
-        pointer === 'unknown'
-          ? 'The store did not answer, so the files are left in case the project points at them. Run share again: it keeps the live build and removes old ones.'
-          : removed
-            ? 'Nothing changed for anyone who opens the project. Run share again.'
-            : 'Nothing changed for anyone who opens the project, but some files of this build are left in the store; the next share removes them. Run share again.',
-    },
-  );
-}
-
-/**
- * The builds pruning keeps: the live one, the two that were live before it,
- * and every build started after it, which may still go live. Every other
- * build was started before the live one, so setBuild refuses it, short of
- * the overlap the head of this file names. With no live build known, every
- * started build is kept.
- */
-function kept(live: string | null, builds: Build[]): Set<string> {
-  const at = builds.find((b) => b.build === live);
-  if (!live || !at) return new Set([...(live ? [live] : []), ...builds.map((b) => b.build)]);
-  const before = builds.filter((b) => b.n < at.n && b.live).slice(-(KEEP_BUILDS - 1));
-  return new Set([
-    live,
-    ...before.map((b) => b.build),
-    ...builds.filter((b) => b.n > at.n).map((b) => b.build),
-  ]);
-}
-
-/**
- * Deletes every build of the project that is out of the running but the two
- * that were live last: partial builds of failed shares and shares overtaken
- * by a newer one included, and files no started build names. Returns the
- * builds whose files it removed.
- */
-export async function pruneBuilds({ review, files, actor }: Deps, scope: Scope): Promise<string[]> {
-  const prefix = projectPrefix(scope);
-  // Listed before the builds are read: a build is started before its first file goes up, so every
-  // build listed here is among those read next, and one that is not named there never went up.
-  const byBuild = new Map<string, string[]>();
-  for (const path of await files.list(prefix)) {
-    const build = path.slice(prefix.length).split('/')[0];
-    if (!isBuildId(build)) continue;
-    const paths = byBuild.get(build) ?? [];
-    paths.push(path);
-    byBuild.set(build, paths);
-  }
-  const { live, builds } = await review.buildsOf(scope, actor);
-  const keep = kept(live, builds);
-  const drop = [...byBuild.keys()].filter((b) => !keep.has(b)).sort();
-  await removeAll(
-    files,
-    drop.flatMap((b) => byBuild.get(b) ?? []),
-  );
-  await review.forgetBuilds(
-    scope,
-    actor,
-    builds.map((b) => b.build).filter((b) => !keep.has(b)),
-  );
-  return drop;
+  const finished = await call('builds.finish', { build, expected: started.expected ?? null, commit, files });
+  return {
+    build,
+    files: paths.length,
+    host: String(started.host),
+    shared: finished.shared as Shared,
+    removed: (finished.removed as string[] | undefined) ?? [],
+    ...(finished.old === 'left' ? { old: 'left' as const } : {}),
+  };
 }

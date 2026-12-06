@@ -19,15 +19,13 @@ import { test } from 'node:test';
 import type { Files } from '../core/files.ts';
 import type { Person } from '../core/review/model.ts';
 import { REUSE_SECONDS } from '../core/review/service.ts';
-import { keyOf, memoryKV } from '../core/review/store.ts';
+import { keyOf } from '../core/review/store.ts';
 import { localStudio } from '../server/local.ts';
 import { fakeMailer } from '../server/mailers/fake.ts';
-import { FILES_MARK } from '../server/mark.ts';
 import { run as client, spec as clientSpec } from './client.ts';
 import { run as comments } from './comments.ts';
-import { newBuildId } from './lib/builds.ts';
 import type { Args } from './lib/cli.ts';
-import { fakeDeps, fakeMac } from './lib/fake-host.ts';
+import { fakeBlob, fakeDeps, fakeMac } from './lib/fake-host.ts';
 import { LINK_FILE, readLink, writeLink } from './lib/linked.ts';
 import { readStudio } from './lib/studios.ts';
 import { run as people, spec as peopleSpec } from './people.ts';
@@ -82,8 +80,10 @@ async function aProject() {
   f.fake.calls.length = 0;
   const root = tmp('project');
   const bases: string[] = [];
-  // The owner's Mac joined the studio: project link, people and comments go through its Mac door.
-  const door = fakeMac(f.review);
+  // The owner's Mac joined the studio: project link, people, comments and share go through its Mac door.
+  // The site's file store is the studio's, with permits; the Mac uploads with them.
+  const blob = fakeBlob(f.files, () => f.clock.at);
+  const door = fakeMac(f.review, blob.site);
   const id = String(readStudio(dir).id);
   const owner = await f.review.person({ client: 'acme' }, String(readStudio(dir).owner));
   assert.ok(owner);
@@ -103,6 +103,8 @@ async function aProject() {
     },
     preflight: async () => ({ ok: true, steps: [] }),
     opens: () => [sharp],
+    upload: blob.upload,
+    commit: () => null,
   };
   const link = (given: Record<string, string> = {}) =>
     project(
@@ -146,6 +148,7 @@ async function aProject() {
     archiveClient,
     id,
     door,
+    blob,
     owner,
   };
 }
@@ -207,53 +210,41 @@ test('project link refuses a reserved name, an unknown client and a link elsewhe
   assert.equal(readLink(p.root)?.client, 'acme');
 });
 
-test('share needs a link, and stops before any build when the studio disagrees with it', async () => {
+test('share needs a link and a Mac that joined the studio, and the studio refuses a client or project it lacks before any upload', async () => {
   const p = await aProject();
   await assert.rejects(p.share(), code('not_linked'));
   const link = { studio: 'north', id: p.id, client: 'acme', project: 'rebrand' };
-  // Written by hand: a project the studio does not have, a client it does not have, another studio's id.
+  // Another studio's id: this Mac never joined it, so nothing is built or sent.
+  writeLink(p.root, { ...link, id: 'f'.repeat(32) });
+  const sent = p.door.seen.length;
+  await assert.rejects(p.share(), code('not_joined'));
+  assert.deepEqual(p.bases, []);
+  assert.equal(p.door.seen.length, sent);
+  // Written by hand: a project the studio does not have, a client it does not have. The site says so at the start.
   writeLink(p.root, link);
   await assert.rejects(p.share(), code('project_unknown'));
   writeLink(p.root, { ...link, client: 'delta' });
   await assert.rejects(p.share(), code('client_unknown'));
-  writeLink(p.root, { ...link, id: 'f'.repeat(32) });
-  await assert.rejects(p.share(), code('studio_not_linked'));
-  // The listed folder's database is not this studio's.
-  rmSync(join(p.root, LINK_FILE));
-  await p.link();
-  p.deps.store = () => memoryKV();
-  await assert.rejects(p.share(), code('database_not_marked'));
-  assert.deepEqual(p.bases, []);
   assert.deepEqual(await p.files.list('c/'), []);
+  assert.deepEqual(p.blob.asked.size, 0);
+  assert.equal(
+    await p.kv.hget(keyOf('studio', 'usage'), new Date(p.clock.at).toISOString().slice(0, 10)),
+    null,
+  );
 });
 
-test('a project linked by the studio’s address shares from the owner’s Mac: the keys are found by the link’s id, its slug a label only', async () => {
+test('a project linked by the studio’s address shares from the owner’s Mac: the studio is found by the link’s id, its slug a label only', async () => {
   const p = await aProject();
   // The apex's first label (example) is not the studio's slug (north).
   await p.link({ studio: STUDIO_HOST });
   assert.equal(readLink(p.root)?.studio, 'north');
-  assert.match(String((await p.share()).build), /^[a-z0-9]{16,64}$/);
+  assert.match(String((await p.share()).build), /^[a-f0-9]{32}$/);
   // A link whose slug names no folder here, written elsewhere: the id still finds the studio.
   writeLink(p.root, { studio: 'example', id: p.id, client: 'acme', project: 'rebrand' });
-  assert.match(String((await p.share()).build), /^[a-z0-9]{16,64}$/);
+  assert.match(String((await p.share()).build), /^[a-f0-9]{32}$/);
   assert.deepEqual(p.bases, ['/rebrand/', '/rebrand/']);
-});
-
-test('share refuses a file store another studio marked, before any build, and marks one that has no mark', async () => {
-  const p = await aProject();
-  await p.link();
-  // A studio made before the file mark: its store has none, and the first share marks it as this studio's.
-  await p.files.remove([FILES_MARK]);
-  await p.share();
-  assert.equal(await new Response((await p.files.get(FILES_MARK))?.body).text(), p.id);
-  // The folder's token now names another studio's store.
-  await p.files.remove([FILES_MARK]);
-  await p.files.put(FILES_MARK, new TextEncoder().encode('f'.repeat(32)), 'text/plain');
-  const before = await p.files.list('c/');
-  p.bases.length = 0;
-  await assert.rejects(p.share(), code('files_not_this_studios'));
-  assert.deepEqual(p.bases, []);
-  assert.deepEqual(await p.files.list('c/'), before);
+  // Every share call went to the address this Mac joined, as the owner.
+  assert.ok(p.door.seen.filter((c) => c.op.startsWith('builds.')).every((c) => c.host === STUDIO_HOST));
 });
 
 test('share uploads the build at /<project>/ without dotfiles, then points the project at it, and prints the client’s address', async () => {
@@ -261,11 +252,16 @@ test('share uploads the build at /<project>/ without dotfiles, then points the p
   await p.link();
   const shared = await p.share();
   assert.deepEqual(p.bases, ['/rebrand/']);
-  assert.match(String(shared.build), /^[a-z0-9]{16,64}$/);
+  assert.match(String(shared.build), /^[a-f0-9]{32}$/);
   assert.deepEqual(await p.files.list('c/'), [
     `c/acme/rebrand/${shared.build}/assets/app.js`,
     `c/acme/rebrand/${shared.build}/index.html`,
   ]);
+  // Each file was stored with the type the site gave it from its path.
+  assert.equal(
+    (await p.files.get(`c/acme/rebrand/${shared.build}/index.html`))?.type,
+    'text/html; charset=utf-8',
+  );
   assert.equal(shared.files, 2);
   assert.equal((await p.review.projectOf(scope))?.build, shared.build);
   assert.equal(shared.address, 'https://acme.example.com/rebrand/');
@@ -276,6 +272,8 @@ test('share uploads the build at /<project>/ without dotfiles, then points the p
       guide: 'https://acme.example.com/rebrand/guide/sample/',
     },
   ]);
+  // Who shared it: the owner, as their Mac joined, never the CLI.
+  assert.deepEqual((shared.shared as Record<string, unknown>).by, p.owner.name);
   assert.doesNotMatch(JSON.stringify(shared), /vercel\.app|vercel_blob|kv-token/);
   // Nothing was deployed: the studio site serves the build from the store.
   assert.deepEqual(p.fake.calls, []);
@@ -299,72 +297,81 @@ test('share gives each build a new random id and keeps the live one and the two 
     started.map((b) => b.build),
     ids.slice(-3),
   );
-  // Ids never repeat and never count.
-  const many = Array.from({ length: 200 }, () => newBuildId());
-  assert.equal(new Set(many).size, 200);
-  for (const id of many) assert.match(id, /^[a-f0-9]{32}$/);
 });
+
+/** A share started by the service as `who`, its files listed, as builds.start answers it. */
+const startAs = (p: Awaited<ReturnType<typeof aProject>>, who: Person) =>
+  p.review.startShare(
+    scope,
+    who,
+    WHOLE.map((path) => ({ path, size: path.length })),
+  );
 
 test('pruning keeps a build started after the live one, which then goes live with all its files', async () => {
   const p = await aProject();
   await p.link();
-  const cli = localStudio('cli', 'CLI');
   const ids: string[] = [];
   for (let i = 0; i < 3; i++) ids.push(String((await p.share()).build));
   const real = p.files;
-  const later = newBuildId();
-  const file = (f: string) => `c/acme/rebrand/${later}/${f}`;
   const body = (f: string) => new TextEncoder().encode(f);
-  let started = false;
-  p.deps.files = () => ({
+  let later = '';
+  p.blob.site.files = {
     ...real,
     async list(prefix) {
       // As this share's prune begins, another share has started its build and put its first file.
-      if (prefix === 'c/acme/rebrand/' && !started) {
-        started = true;
-        await p.review.startBuild(scope, cli, later);
-        await real.put(file(WHOLE[0]), body(WHOLE[0]), 'text/plain');
+      if (prefix === 'c/acme/rebrand/' && !later) {
+        later = (await startAs(p, p.owner)).build;
+        await real.put(`c/acme/rebrand/${later}/${WHOLE[0]}`, body(WHOLE[0]), 'text/plain');
       }
       return real.list(prefix);
     },
-  });
+  };
   const shared = await p.share();
-  assert.ok(started);
+  assert.ok(later);
   assert.deepEqual(shared.removed, [ids[0]]);
-  assert.deepEqual(await real.list(`c/acme/rebrand/${later}/`), [file(WHOLE[0])]);
-  // That share finishes: the store still holds its build as started, and the project points at it.
-  await real.put(file(WHOLE[1]), body(WHOLE[1]), 'text/plain');
-  await p.review.setBuild(scope, cli, later);
+  assert.deepEqual(await real.list(`c/acme/rebrand/${later}/`), [`c/acme/rebrand/${later}/${WHOLE[0]}`]);
+  // That share started from the build this one put live, so it finishes: live, with all its files.
+  p.blob.site.files = real;
+  await real.put(`c/acme/rebrand/${later}/${WHOLE[1]}`, body(WHOLE[1]), 'text/plain');
+  const files = WHOLE.map((path) => ({ path, size: path.length }));
+  const done = await p.review.finishShare(
+    scope,
+    p.owner,
+    { build: later, expected: shared.build, commit: null, files },
+    real,
+  );
+  assert.equal(done.build, later);
   assert.equal((await p.review.projectOf(scope))?.build, later);
   assert.deepEqual((await filesOf(real))[later], WHOLE);
 });
 
-test('a failed upload is removed and the pointer stays on the build before it', async () => {
+test('a failed upload leaves the pointer on the build before it, and the next share removes what it uploaded', async () => {
   const p = await aProject();
   await p.link();
-  const first = await p.share();
-  const real = p.files;
+  const ids: string[] = [];
+  for (let i = 0; i < 3; i++) ids.push(String((await p.share()).build));
+  const upload = p.deps.upload;
   let puts = 0;
-  p.deps.files = () => ({
-    ...real,
-    async put(path, body, type) {
-      if (++puts === 2) {
-        // The second file lands and the store answers with an error anyway.
-        await real.put(path, body, type);
-        throw new Error('network went away');
-      }
-      return real.put(path, body, type);
-    },
-  });
+  p.deps.upload = async (permit, body) => {
+    if (++puts === 2) throw new Error('network went away');
+    return upload(permit, body);
+  };
   await assert.rejects(p.share(), (e: Error & { detail?: Record<string, unknown> }) => {
     assert.match(e.message, /The upload failed: network went away/);
     assert.equal(e.detail?.stage, 'upload');
     assert.equal(e.detail?.pointer, 'unchanged');
-    assert.equal(e.detail?.files, 'removed');
+    assert.match(String(e.detail?.fix), /Nothing changed for anyone who opens the project\. Run share again/);
     return true;
   });
-  assert.equal((await p.review.projectOf(scope))?.build, first.build);
-  assert.deepEqual(await builds(real), [first.build]);
+  assert.equal((await p.review.projectOf(scope))?.build, ids[2]);
+  const partial = Object.keys(await filesOf(p.files)).find((b) => !ids.includes(b)) as string;
+  assert.equal((await filesOf(p.files))[partial].length, 1);
+  p.deps.upload = upload;
+  const next = await p.share();
+  assert.deepEqual((next.removed as string[]).sort(), [ids[0], partial].sort());
+  const by = await filesOf(p.files);
+  assert.deepEqual(Object.keys(by).sort(), [ids[1], ids[2], String(next.build)].sort());
+  for (const build of Object.keys(by)) assert.deepEqual(by[build], WHOLE, build);
 });
 
 /** Each build's files in the store, by build id. */
@@ -377,150 +384,76 @@ const filesOf = async (files: Files) => {
   return by;
 };
 const WHOLE = ['assets/app.js', 'index.html'];
-const fails =
-  (want: Record<string, unknown>, message?: RegExp) => (e: Error & { detail?: Record<string, unknown> }) => {
-    // The message and what it says to do, read as one.
-    if (message) assert.match(`${e.message} ${e.detail?.fix ?? ''}`, message);
-    for (const [k, v] of Object.entries(want)) assert.equal(e.detail?.[k], v, `${k}: ${e.message}`);
-    return true;
-  };
 
-test('a share overlapped by three newer ones never moves the pointer, and every build left whole keeps its files', async () => {
+test('M17: a share overlapped by three newer ones never moves the pointer, stops naming who shared, and its files go', async () => {
   const p = await aProject();
   await p.link();
-  const real = p.files;
+  const upload = p.deps.upload;
   const newer: string[] = [];
   let overlapped = false;
-  p.deps.files = () => ({
-    ...real,
-    async put(path, body, type) {
-      await real.put(path, body, type);
-      if (overlapped) return;
-      overlapped = true;
-      // While this share uploads, three others start and finish.
-      for (let i = 0; i < 3; i++) newer.push(String((await p.share()).build));
-    },
+  p.deps.upload = async (permit, body) => {
+    await upload(permit, body);
+    if (overlapped) return;
+    overlapped = true;
+    // While this share uploads, three others start and finish.
+    for (let i = 0; i < 3; i++) newer.push(String((await p.share()).build));
+  };
+  await assert.rejects(p.share(), (e: Error & { detail?: Record<string, unknown> }) => {
+    assert.equal(e.message, `${p.owner.name} shared while you were sharing.`);
+    assert.equal(e.detail?.code, 'shared_meanwhile');
+    assert.deepEqual(e.detail?.problems, ['files: removed']);
+    return true;
   });
-  await assert.rejects(p.share(), fails({ pointer: 'unchanged', files: 'removed' }));
-  const live = (await p.review.projectOf(scope))?.build;
-  assert.equal(live, newer[2]);
-  const by = await filesOf(real);
+  assert.equal((await p.review.projectOf(scope))?.build, newer[2]);
+  const by = await filesOf(p.files);
   assert.deepEqual(Object.keys(by).sort(), [...newer].sort());
   for (const build of newer) assert.deepEqual(by[build], WHOLE, build);
 });
 
-test('a share from a machine whose clock is behind, overlapped by one newer share, never moves the pointer', async () => {
-  const p = await aProject();
-  await p.link();
-  const older = [String((await p.share()).build), String((await p.share()).build)];
-  const real = p.files;
-  const clock = Date.now;
-  let newer = '';
-  let overlapped = false;
-  p.deps.files = () => ({
-    ...real,
-    async put(path, body, type) {
-      await real.put(path, body, type);
-      if (overlapped) return;
-      overlapped = true;
-      Date.now = clock;
-      newer = String((await p.share()).build);
-    },
-  });
-  // This machine's clock reads long ago when its upload begins.
-  const build = p.deps.build;
-  p.deps.build = async (base, out) => {
-    await build(base, out);
-    if (!overlapped) Date.now = () => 1;
-  };
-  try {
-    await assert.rejects(p.share(), fails({ pointer: 'unchanged' }));
-  } finally {
-    Date.now = clock;
-  }
-  assert.equal((await p.review.projectOf(scope))?.build, newer);
-  const by = await filesOf(real);
-  assert.deepEqual(Object.keys(by).sort(), [...older, newer].sort());
-  for (const build of [...older, newer]) assert.deepEqual(by[build], WHOLE, build);
-});
-
-test('the pointer never moves to a build the store does not hold whole', async () => {
+test('builds.finish with a missing file: the pointer never moves to a build the store does not hold whole, and its files go', async () => {
   const p = await aProject();
   await p.link();
   const first = await p.share();
-  const real = p.files;
-  // The store answers every put, and keeps all but index.html.
-  p.deps.files = () => ({
-    ...real,
-    async put(path, body, type) {
-      if (!path.endsWith('/index.html')) await real.put(path, body, type);
-    },
+  const upload = p.deps.upload;
+  // The upload answers every file, and the store keeps all but index.html.
+  p.deps.upload = async (permit, body) => {
+    if (permit.file !== 'index.html') await upload(permit, body);
+  };
+  await assert.rejects(p.share(), (e: Error & { detail?: Record<string, unknown> }) => {
+    assert.equal(
+      e.message,
+      'Some files of this share are missing from the file store or have the wrong size, so nothing went live.',
+    );
+    assert.deepEqual(e.detail?.problems, ['index.html: not uploaded', 'files: removed']);
+    return true;
   });
-  await assert.rejects(
-    p.share(),
-    fails({ pointer: 'unchanged', files: 'removed' }, /could not be pointed at it/),
-  );
   assert.equal((await p.review.projectOf(scope))?.build, first.build);
-  assert.deepEqual(Object.keys(await filesOf(real)), [first.build]);
-});
-
-test('the share after one whose cleanup failed removes that partial build and keeps the live one and the two before it', async () => {
-  const p = await aProject();
-  await p.link();
-  const ids: string[] = [];
-  for (let i = 0; i < 3; i++) ids.push(String((await p.share()).build));
-  const real = p.files;
-  let puts = 0;
-  p.deps.files = () => ({
-    ...real,
-    async put(path, body, type) {
-      if (++puts === 2) throw new Error('network went away');
-      return real.put(path, body, type);
-    },
-    async remove() {
-      throw new Error('network went away');
-    },
-  });
-  await assert.rejects(
-    p.share(),
-    fails({ pointer: 'unchanged', files: 'left' }, /the next share removes them/),
-  );
-  const partial = Object.keys(await filesOf(real)).find((b) => !ids.includes(b)) as string;
-  assert.equal((await filesOf(real))[partial].length, 1);
-  p.deps.files = () => real;
-  const next = await p.share();
-  assert.deepEqual((next.removed as string[]).sort(), [ids[0], partial].sort());
-  const by = await filesOf(real);
-  assert.deepEqual(Object.keys(by).sort(), [ids[1], ids[2], String(next.build)].sort());
-  for (const build of Object.keys(by)) assert.deepEqual(by[build], WHOLE, build);
+  assert.deepEqual(Object.keys(await filesOf(p.files)), [first.build]);
 });
 
 test('a share that began before its client was archived never points the client added again at its upload', async () => {
   const p = await aProject();
   await p.link();
-  const real = p.files;
+  const upload = p.deps.upload;
   let once = false;
-  p.deps.files = () => ({
-    ...real,
-    async put(path, body, type) {
-      if (!once) {
-        once = true;
-        // Between the share's start and its first file: acme archived, added again and the project linked again.
-        await p.archiveClient('acme');
-        p.clock.at += REUSE_SECONDS * 1000;
-        await p.addClient('acme', 'Acme');
-        await p.link();
-      }
-      return real.put(path, body, type);
-    },
-  });
+  p.deps.upload = async (permit, body) => {
+    if (!once) {
+      once = true;
+      // Between the share's start and its first file: acme archived, added again and the project linked again.
+      await p.archiveClient('acme');
+      p.clock.at += REUSE_SECONDS * 1000;
+      await p.addClient('acme', 'Acme');
+      await p.link();
+    }
+    return upload(permit, body);
+  };
   // Refused: the build was started for the project before the archive, never for the one linked since.
-  await assert.rejects(
-    p.share(),
-    fails({ pointer: 'unchanged', files: 'removed' }, /could not be pointed at it/),
-  );
+  await assert.rejects(p.share(), /^Error: No such build\./);
   assert.equal((await p.review.projectOf(scope))?.build, null);
-  assert.deepEqual(await real.list('c/acme/'), []);
+  // What its permits still put there goes with the next share that goes live.
+  p.deps.upload = upload;
+  const next = await p.share();
+  assert.deepEqual(Object.keys(await filesOf(p.files)), [next.build]);
 });
 
 test('client add clears the client’s files, and only its own', async () => {
@@ -568,32 +501,27 @@ test('a client archived while its share builds or uploads gets none of it', asyn
   await p.link();
   const cli = localStudio('cli', 'CLI');
   const build = p.deps.build;
-  // Archived while the build runs: the studio starts no build, so nothing goes up.
+  // Archived while the build runs: the studio starts no share, so nothing goes up.
   p.deps.build = async (base, out) => {
     await build(base, out);
     await p.review.archiveClient({ client: 'acme' }, cli);
   };
-  await assert.rejects(p.share(), /The studio did not start the build; nothing was uploaded/);
+  await assert.rejects(p.share(), code('client_unknown'));
   assert.deepEqual(await p.files.list('c/'), []);
-  // Archived after its first file: the pointer is refused and what went up is removed.
+  assert.equal(p.blob.asked.size, 0);
+  // Archived after its first file: the finish is refused, and the pointer never moves.
   const q = await aProject();
   await q.link();
-  const real = q.files;
+  const upload = q.deps.upload;
   let once = false;
-  q.deps.files = () => ({
-    ...real,
-    async put(path, body, type) {
-      await real.put(path, body, type);
-      if (once) return;
-      once = true;
-      await q.review.archiveClient({ client: 'acme' }, cli);
-    },
-  });
-  await assert.rejects(
-    q.share(),
-    fails({ pointer: 'unchanged', files: 'removed' }, /could not be pointed at it/),
-  );
-  assert.deepEqual(await real.list('c/'), []);
+  q.deps.upload = async (permit, body) => {
+    await upload(permit, body);
+    if (once) return;
+    once = true;
+    await q.review.archiveClient({ client: 'acme' }, cli);
+  };
+  await assert.rejects(q.share(), code('client_unknown'));
+  assert.equal(await q.review.projectOf(scope), null);
 });
 
 test('a failed pre-flight uploads nothing', async () => {
@@ -756,7 +684,7 @@ test('a client still waiting for its host’s proof gets no project, build or si
   });
   const before = await links();
   assert.equal(before.carol, 0);
-  // Through the Mac door a client still being added is no client to work in; share, on the keys still, says why.
+  // Through the Mac door a client still being added is no client to work in.
   const waiting = code('client_unknown');
   await assert.rejects(p.link({ client: 'carol' }), waiting);
   assert.equal(await p.review.projectOf({ client: 'carol', project: 'rebrand' }), null);
@@ -772,12 +700,10 @@ test('a client still waiting for its host’s proof gets no project, build or si
     comments({ positionals: ['summary'], flags: { all: false, local: false } }, p.deps),
     waiting,
   );
-  await assert.rejects(p.share(), code('client_not_added'));
-  const gate = await studioGate(p.deps);
-  assert.equal(gate?.ok, false);
-  assert.match(String(gate?.fix), /design-hub client add carol --studio north --name "Carol"/);
+  // share too, at its start through the door: no build is started and nothing goes up.
+  await assert.rejects(p.share(), waiting);
+  assert.equal(p.blob.asked.size, 0);
   assert.deepEqual(await links(), before);
-  assert.deepEqual(p.bases, []);
   assert.deepEqual(await p.files.list('c/carol/'), []);
   // Once the host answers, the same client add finishes it, and the same commands work.
   rmSync(join(p.root, LINK_FILE));
@@ -1020,26 +946,20 @@ test('comments in a linked project are that project’s, and resolve there', asy
   assert.equal(after[0].status, 'open');
 });
 
-test('the pre-flight’s gate step checks the studio link', async () => {
+test('the pre-flight’s gate step checks the link and that this Mac joined its studio, and sends nothing', async () => {
   const p = await aProject();
   assert.equal(await studioGate(p.deps), null);
   await p.link();
+  const sent = p.door.seen.length;
   const ok = await studioGate(p.deps);
   assert.equal(ok?.ok, true);
-  assert.deepEqual(ok?.detail, {
-    studio: 'north',
-    client: 'acme',
-    project: 'rebrand',
-    address: 'https://acme.example.com/rebrand/',
-  });
-  p.deps.files = () => {
-    throw Object.assign(new Error('No BLOB_READ_WRITE_TOKEN in the studio’s .env.'), {
-      detail: { fix: 'design-hub studio link --dir <dir> reads it back.' },
-    });
-  };
-  const noToken = await studioGate(p.deps);
-  assert.equal(noToken?.ok, false);
-  assert.match(String(noToken?.fix), /studio link/);
+  assert.deepEqual(ok?.detail, { studio: 'north', client: 'acme', project: 'rebrand', door: STUDIO_HOST });
+  // A Mac that has not joined: the join step, with the address when this machine holds the studio's folder.
+  const away = await studioGate({ ...p.deps, home: tmp('member-home') });
+  assert.equal(away?.ok, false);
+  assert.equal(away?.detail, 'This Mac needs to join your studio once.');
+  assert.match(String(away?.fix), /^Run design-hub join --studio /);
+  assert.equal(p.door.seen.length, sent);
   writeFileSync(join(p.root, LINK_FILE), '{"studio":"north"}');
   const bad = await studioGate(p.deps);
   assert.equal(bad?.ok, false);

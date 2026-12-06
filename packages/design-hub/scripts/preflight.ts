@@ -18,7 +18,8 @@ import * as elyxCommand from './elyx.ts';
 import { type OnDisk, prototypes } from './lib/catalog.ts';
 import type { Args, CommandSpec } from './lib/cli.ts';
 import { judge } from './lib/judge.ts';
-import { addressOf, openLinked, type ProjectDeps, readLink, realProjectDeps } from './lib/linked.ts';
+import { type ProjectDeps, readLink, realProjectDeps } from './lib/linked.ts';
+import { openDoor } from './lib/review.ts';
 import { NOULS } from './lib/rules.ts';
 
 export const STEPS = [
@@ -196,19 +197,18 @@ function elyx(): Step {
 }
 
 /**
- * In a project linked to a studio: the studio agrees with the link (its
- * database, the client, the project) and its file store's token is in the
- * studio folder, so a share can go up. Null in a project with no link.
+ * In a project linked to a studio: the link reads, and this Mac joined the
+ * studio it names, so a share can reach it. Nothing is sent and no studio
+ * folder or store is read: the site checks the client, the project and the
+ * file budget when share starts. Null in a project with no link.
  */
-export async function studioGate(deps: ProjectDeps): Promise<Step | null> {
+export async function studioGate(deps: Pick<ProjectDeps, 'root' | 'home' | 'mac'>): Promise<Step | null> {
   try {
     const link = readLink(deps.root);
     if (!link) return null;
-    const { studio, client } = await openLinked(deps, link);
-    deps.files(studio);
-    const { project } = link;
-    const address = addressOf(client, project);
-    return { step: 'gate', ok: true, detail: { studio: link.studio, client: client.slug, project, address } };
+    const { client, project } = link;
+    const { address } = openDoor(deps, link.id, { client, project });
+    return { step: 'gate', ok: true, detail: { studio: link.studio, client, project, door: address } };
   } catch (error) {
     const fix = (error as { detail?: { fix?: unknown } }).detail?.fix;
     return {
@@ -220,7 +220,7 @@ export async function studioGate(deps: ProjectDeps): Promise<Step | null> {
   }
 }
 
-async function gate(deps: ProjectDeps): Promise<Step> {
+async function gate(deps: Pick<ProjectDeps, 'root' | 'home' | 'mac'>): Promise<Step> {
   const linked = await studioGate(deps);
   if (linked) return linked;
   return {

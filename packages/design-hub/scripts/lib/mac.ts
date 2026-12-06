@@ -33,6 +33,7 @@ export type MacAnswer = { status: number; body: Record<string, unknown> };
  */
 const siteTooOld = (owner: string | null) =>
   new CliError(`The studio needs updating: ask ${owner ?? 'its owner'}.`, {
+    code: 'studio_outdated',
     fix: 'Pass this on: in the studio folder, run pnpm add @milesroxas/design-hub@latest, then design-hub studio deploy. Once it is deployed, try again.',
   });
 
@@ -42,6 +43,7 @@ const ANSWER_WITHIN = 20_000;
 /** The stop for a studio that did not answer in time, could not be reached, or failed (section 4: the site is down). */
 const notAnswered = (host: string) =>
   new CliError(`The studio at ${host} did not answer.`, {
+    code: 'studio_down',
     fix: 'Check the address, then try again in a minute.',
   });
 
@@ -88,7 +90,8 @@ export async function macCall(
       fix: 'Check the address, then try again.',
     });
   }
-  if (MAC_API < range.min) throw new CliError('Update Design Hub first.', { fix: 'Run design-hub upgrade.' });
+  if (MAC_API < range.min)
+    throw new CliError('Update Design Hub first.', { code: 'cli_outdated', fix: 'Run design-hub upgrade.' });
   if (MAC_API > range.max) throw siteTooOld(owner);
   // A door on this API number that lacks an op is older than this CLI: ops are added without raising the number.
   if (response.status === 400 && body.error === UNKNOWN_OP) throw siteTooOld(owner);

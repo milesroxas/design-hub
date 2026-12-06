@@ -49,6 +49,7 @@ export const STATUS: Record<ReviewError['code'], number> = {
   forbidden: 403,
   not_found: 404,
   invalid: 422,
+  conflict: 409,
 };
 
 const json = (status: number, body: unknown, extra: Record<string, string> = {}) =>
@@ -296,10 +297,14 @@ async function command(op: string, b: Record<string, unknown>, ctx: ApiContext):
   }
 }
 
-export async function readJson(request: Request): Promise<Record<string, unknown> | null> {
+/** The request's JSON object, of at most `max` bytes; null for anything else. */
+export async function readJson(
+  request: Request,
+  max = MAX_BODY_BYTES,
+): Promise<Record<string, unknown> | null> {
   if (!(request.headers.get('content-type') ?? '').startsWith('application/json')) return null;
   const text = await request.text();
-  if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) return null;
+  if (new TextEncoder().encode(text).length > max) return null;
   try {
     const value = JSON.parse(text) as unknown;
     return value && typeof value === 'object' && !Array.isArray(value)

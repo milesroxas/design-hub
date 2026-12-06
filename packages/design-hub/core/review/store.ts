@@ -47,7 +47,11 @@ const PREFIX = 'hub4:';
  * default access length, `hostProvenAt` when the studio's own host first
  * answered its proof, `owner` the id of the studio's owner (M13: a role is
  * read from it, never stored on a person), `studioOpenAt` when Studio
- * people's end dates were cleared, once (M12). `proof`: while a command waits for the studio's own
+ * people's end dates were cleared, once (M12), `plan` the hosting plan
+ * `studio deploy` last read, `free` or `paid` (absent reads as free, so the
+ * file budget holds). `usage`: the files the site permitted shares to
+ * upload, by UTC day, `<yyyy-mm-dd>` to a count raised by HINCRBY, the free
+ * plan's budget summed over 32 of them (core/review/shares.ts). `proof`: while a command waits for the studio's own
  * host, one field, hex(sha256(ask)) to the answer the gate gives there.
  * `mark`, one field, `id`: the id of the one studio
  * this database serves (its studio.json `id`), set once by `studio create`
@@ -80,7 +84,8 @@ type StudioName =
   | 'mail'
   | 'connect'
   | 'devices'
-  | 'seen';
+  | 'seen'
+  | 'usage';
 
 /**
  * The studio's clients, outside every scope: `clients`, a client's slug to
@@ -158,7 +163,11 @@ type ClientOnlyName = 'projects' | 'proof' | 'handoffs';
  * undo each other. `builds`: every build a share started for the project,
  * field `<build>` to `{ n, live }`: `n` is the order it was started in, from
  * field `next` (HINCRBY), and `live` whether the project ever pointed at it
- * (startBuild and setBuild in service.ts).
+ * (startBuild and setBuild in service.ts); a share through the Mac door adds
+ * who started it, the build live then, and, once its files are checked, its
+ * commit and when. Beside them, `after:<build>` (`after:none` before any
+ * build) to the build that claimed the swap from it, written with HSETNX, so
+ * of two shares from the same live build one goes live (M17, shares.ts).
  */
 type ProjectName = 'audiences' | 'counters' | 'prototypes' | 'builds';
 type PrototypeName = 'comments' | 'controls';

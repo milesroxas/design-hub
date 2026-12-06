@@ -17,13 +17,14 @@ import { keyOf } from '../core/review/store.ts';
 import { readEnv } from '../server/env.ts';
 import { localStudio } from '../server/local.ts';
 import { FILES_MARK } from '../server/mark.ts';
+import { TEMPLATES } from '../server/paths.ts';
 import type { Args } from './lib/cli.ts';
 import { classify } from './lib/dns.ts';
 import { fakeDeps } from './lib/fake-host.ts';
 import { openReview, realDeps } from './lib/studio-deps.ts';
 import { readStudio } from './lib/studios.ts';
 import type { Run } from './lib/vercel.ts';
-import { vercelHost } from './lib/vercel-host.ts';
+import { planOf, vercelHost } from './lib/vercel-host.ts';
 import { run, spec } from './studio.ts';
 
 type Flags = Args<typeof spec>['flags'];
@@ -520,6 +521,20 @@ test('studio deploy gives a folder the Mac door only when its installed package 
   );
 });
 
+test('studio deploy brings an older Mac door entry in vercel.json up to the template’s: 30 seconds, for a share’s finish', async () => {
+  const f = await created();
+  const template = JSON.parse(readFileSync(join(TEMPLATES, 'studio', 'vercel.json'), 'utf8'));
+  assert.deepEqual(template.functions['api/mac.ts'], { maxDuration: 30 });
+  // A folder deployed before part 2 of slice 3: the entry it was given then.
+  const config = JSON.parse(readFileSync(join(f.dir, 'vercel.json'), 'utf8'));
+  config.functions['api/mac.ts'] = { maxDuration: 10 };
+  writeFileSync(join(f.dir, 'vercel.json'), `${JSON.stringify(config, null, 2)}\n`);
+  const out = await run({ positionals: ['deploy'], flags: flags({ studio: 'north' }) }, f.deps);
+  assert.equal(out.macDoor, 'added');
+  const written = JSON.parse(readFileSync(join(f.dir, 'vercel.json'), 'utf8'));
+  assert.deepEqual(written.functions, template.functions);
+});
+
 test('studio deploy installs what package.json names, and --package swaps in a pack, even one at the same version', async () => {
   const pack = (version: string, body: string) => {
     const file = join(tmp('pack'), `milesroxas-design-hub-${version}.tgz`);
@@ -591,6 +606,8 @@ test('studio deploy acts on the studio it is named, or the folder it runs in, an
     deployment: 'dpl_new2',
     removed: ['dpl_new1'],
     studioHost: { host: 'studio.example.com', state: 'ready' },
+    // The team's plan, read and recorded: free, so the file budget holds.
+    plan: { plan: 'free', read: 'team' },
   });
   const inFolder = await run({ positionals: ['deploy'], flags: flags({}) }, { ...deps, cwd: dir });
   assert.equal(inFolder.deployment, 'dpl_new3');
@@ -674,6 +691,7 @@ function northTeam() {
     }
     if (cmd !== 'api') return ok();
     if (path === '/v9/projects/north') return ok('{"id":"prj_north","accountId":"team_north"}');
+    if (path === '/v2/teams/team_north') return ok('{"id":"team_north","billing":{"plan":"pro"}}');
     const read = path.match(/^\/v13\/deployments\/(north|site)-(\d+)-/);
     if (read) return ok(`{"id":"dpl_${read[1]}${read[2]}","readyState":"READY"}`);
     if (path.startsWith('/v6/deployments?projectId=north'))
@@ -735,9 +753,12 @@ test('a copied studio folder with its .env and no link is never deployed to anot
       deployment: 'dpl_north1',
       removed: ['dpl_live'],
       studioHost: { host: 'studio.example.com', state: 'ready' },
+      // Vercel's answer for the studio project's team, by its id: Pro is paid, so no file budget.
+      plan: { plan: 'paid', read: 'team' },
     },
   );
   assert.deepEqual(team.deployments, { north: ['dpl_north1'] });
+  assert.equal(await first.kv.hget(keyOf('studio', 'settings'), 'plan'), 'paid');
 });
 
 /** A Cloudflare studio as one made before it had a host of its own: no entry, no domain, no record, never proven. */
@@ -769,6 +790,7 @@ test('studio deploy sets up the studio’s own host for a studio made before it 
     'served studio.example.com',
     'lookup studio.example.com',
     'reaches studio.example.com',
+    'plan',
   ]);
   assert.equal(await review.siteOfHost('studio.example.com'), 'studio');
   assert.equal((await review.useLink('studio', ownerToken(out.link)))?.id, readStudio(dir).owner);
@@ -1170,4 +1192,33 @@ test('studio deploy --owner with the live owner’s name is the owner, not someo
   const s = await beforeOwners();
   const out = (await s.deploy({ owner: 'Ed Example' })).owner as Record<string, unknown>;
   assert.deepEqual([out.id, out.state], [s.ed, 'set']);
+});
+
+test('studio deploy records the team’s plan, never asked: paid lifts the file budget, and a plan read that fails counts as free', async () => {
+  const { deps, fake, kv } = await created();
+  const deploy = () => run({ positionals: ['deploy'], flags: flags({ studio: 'north' }) }, deps);
+  const plan = () => kv.hget(keyOf('studio', 'settings'), 'plan');
+  // studio create read it too: a free team.
+  assert.equal(await plan(), 'free');
+  fake.plan = 'paid';
+  assert.deepEqual((await deploy()).plan, { plan: 'paid', read: 'team' });
+  assert.equal(await plan(), 'paid');
+  // The read fails (signed out, the API down): free is recorded, the deploy is done, and it says why.
+  fake.plan = new Error('not signed in');
+  const failed = await deploy();
+  assert.match(String(failed.deployment), /^dpl_new/);
+  const said = failed.plan as Record<string, string>;
+  assert.deepEqual([said.plan, said.read], ['free', 'failed']);
+  assert.equal(
+    said.error,
+    'Reading the team’s plan failed: not signed in. The studio counts as free, so the file budget is on. Shares may send 1,800 files in 32 days.',
+  );
+  assert.match(said.fix, /sign in to Vercel as someone whose role on the team can see its plan/);
+  assert.match(said.fix, /design-hub studio deploy --studio north again/);
+  assert.equal(await plan(), 'free');
+});
+
+test('a team plan read is free only on Hobby: Pro, Enterprise and any plan name Vercel adds count as paid', () => {
+  assert.equal(planOf('hobby'), 'free');
+  for (const name of ['pro', 'enterprise', 'pro_trial', 'flex']) assert.equal(planOf(name), 'paid', name);
 });

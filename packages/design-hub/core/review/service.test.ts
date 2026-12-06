@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
+import { memoryFiles } from '../files.ts';
 import {
   type Anchor,
   accessEnd,
@@ -1272,6 +1273,17 @@ const OPS: [string, (s: Scope, actor: Person, ids: Ids) => Promise<unknown>][] =
   ['setBuild', (s, a) => review.setBuild(s, a, 'c'.repeat(16))],
   ['buildsOf', (s, a) => review.buildsOf(s, a)],
   ['forgetBuilds', (s, a) => review.forgetBuilds(s, a, ['c'.repeat(16)])],
+  ['startShare', (s, a) => review.startShare(s, a, [{ path: 'index.html', size: 1 }])],
+  [
+    'finishShare',
+    (s, a) =>
+      review.finishShare(
+        s,
+        a,
+        { build: 'c'.repeat(32), expected: null, commit: null, files: [{ path: 'index.html', size: 1 }] },
+        memoryFiles(),
+      ),
+  ],
   [
     'addClient',
     (s, a) => review.addClient(a, { slug: s.client, host: `${s.client}.elsewhere.test`, name: 'X' }),
@@ -1296,6 +1308,7 @@ const STUDIO_WIDE: [string, (actor: Person | null) => Promise<unknown>][] = [
   ['studioClient', (a) => review.studioClient(a, 'acme')],
   ['studioHostProven', (a) => review.studioHostProven(a)],
   ['studioHost', (a) => review.studioHost(a)],
+  ['setPlan', (a) => review.setPlan(a, 'paid')],
   ['startStudioProof', (a) => review.startStudioProof(a)],
   ['endStudioProof', (a) => review.endStudioProof(a)],
   ['owner', (a) => review.owner(a)],
@@ -2267,6 +2280,248 @@ test('a project points only at a build started for it, never one started before 
   // A build of another project, or of this one before it was made again, is none of its own.
   await review.addProject(acme, studio, { slug: 'atlas', name: 'Atlas' });
   await rejects(review.setBuild({ client: 'acme', project: 'atlas' }, studio, fast), 'invalid');
+});
+
+// ── Shares through the Mac door: the file budget and the claim (M17) ───────
+
+/** A store with acme's rebrand, Ed (Studio) and Rae (Acme's Client), on a clock a test sets. */
+async function shareStudio() {
+  const kv = suiteKV(LIVE);
+  const clock = { at: Date.parse('2030-03-15T12:00:00Z') };
+  const r = createReview(kv, { now: () => new Date(clock.at) });
+  const keys = { ...studio, id: KEY_HOLDER };
+  const ed = (await r.addPerson(A, keys, { name: 'Ed', team: 'Studio', kind: 'studio' })).person;
+  const rae = (await r.addPerson(A, keys, { name: 'Rae', team: 'Acme' })).person;
+  await r.addProject({ client: 'acme' }, ed, { slug: 'rebrand', name: 'Rebrand' });
+  const day = (back: number) => new Date(clock.at - back * DAY).toISOString().slice(0, 10);
+  const usage = keyOf('studio', 'usage');
+  const count = async (back: number) => Number((await kv.hget(usage, day(back))) ?? 0);
+  return { kv, clock, r, keys, ed, rae, day, usage, count };
+}
+
+const listed = (n: number) => Array.from({ length: n }, (_, i) => ({ path: `f${i}.js`, size: 1 }));
+const BUDGET_ERROR = (e: unknown) => e instanceof ReviewError && e.code === 'invalid';
+
+test('the file budget at the edge: 1,800 files over today and the 31 days before pass, one more is refused, and a refusal counts nothing', async () => {
+  const s = await shareStudio();
+  // The 32-day window: 31 days back counts, 32 back does not.
+  await s.kv.hincrby(s.usage, s.day(31), 1_000);
+  await s.kv.hincrby(s.usage, s.day(32), 500);
+  await s.kv.hincrby(s.usage, s.day(0), 798);
+  const started = await s.r.startShare(A, s.ed, listed(2));
+  assert.equal(started.files.length, 2);
+  assert.equal(started.files[0].type, 'text/javascript; charset=utf-8');
+  // A permit lasts an hour: a large build on a slow uplink still goes up.
+  assert.equal(started.until, s.clock.at + 60 * 60_000);
+  assert.equal(await s.count(0), 800);
+  // The day that left the window is dropped.
+  assert.equal(await s.kv.hget(s.usage, s.day(32)), null);
+  const refused = await s.r.startShare(A, s.ed, listed(1)).catch((e) => e);
+  assert.ok(BUDGET_ERROR(refused));
+  assert.equal(refused.said.reason, 'file_budget');
+  assert.match(refused.said.fix, new RegExp(`on or after ${s.day(-1)}`));
+  assert.equal(
+    refused.message,
+    `This share needs 1 files, and the studio has shared 1,800 of the 1,800 a free plan allows in 32 days. On ${s.day(-1)}, the files shared on ${s.day(31)} stop counting.`,
+  );
+  assert.equal(await s.count(0), 800);
+  // A day later the oldest day has left the window: the same share passes.
+  s.clock.at += DAY;
+  assert.equal((await s.r.startShare(A, s.ed, listed(1))).files.length, 1);
+});
+
+test('two shares starting together never both pass the file budget, and both pass when both fit', async () => {
+  const s = await shareStudio();
+  await s.kv.hincrby(s.usage, s.day(0), 1_000);
+  const pair = await Promise.allSettled([
+    s.r.startShare(A, s.ed, listed(500)),
+    s.r.startShare(A, s.ed, listed(500)),
+  ]);
+  const passed = pair.filter((x) => x.status === 'fulfilled').length;
+  assert.ok(passed <= 1, 'both passed the budget');
+  for (const x of pair) if (x.status === 'rejected') assert.ok(BUDGET_ERROR(x.reason));
+  assert.equal(await s.count(0), 1_000 + 500 * passed);
+  // Two that fit together both pass, and both are counted.
+  await s.kv.hset(s.usage, s.day(0), '1000');
+  const fit = await Promise.all([s.r.startShare(A, s.ed, listed(400)), s.r.startShare(A, s.ed, listed(400))]);
+  assert.notEqual(fit[0].build, fit[1].build);
+  assert.equal(await s.count(0), 1_800);
+});
+
+test('a share bigger than the whole file budget says so and counts nothing; a paid studio has no budget', async () => {
+  const s = await shareStudio();
+  const big = await s.r.startShare(A, s.ed, listed(1_801)).catch((e) => e);
+  assert.ok(BUDGET_ERROR(big));
+  assert.equal(big.said.reason, 'file_budget');
+  assert.match(
+    big.message,
+    /^This share has 1,801 files\. A studio on a free plan can share 1,800 files in 32 days, so it can never send this one\./,
+  );
+  assert.equal(await s.count(0), 0);
+  // Paid, recorded by the owner's studio deploy: no budget, and nothing counted.
+  await s.kv.hincrby(s.usage, s.day(0), 1_800);
+  assert.equal(await s.r.setPlan(s.keys, 'paid'), 'paid');
+  assert.equal((await s.r.startShare(A, s.ed, listed(1_900))).files.length, 1_900);
+  assert.equal(await s.count(0), 1_800);
+  // The plan is the owner's to record: a member and a Client are refused.
+  await s.r.setOwner(s.keys, (await s.r.addStudioPerson(s.keys, { name: 'Mo', team: 'Studio' })).id);
+  await rejects(s.r.setPlan(s.ed, 'free'), 'forbidden');
+  await rejects(s.r.setPlan(s.rae, 'free'), 'forbidden');
+  await rejects(s.r.setPlan(s.keys, 'cheap'), 'invalid');
+  assert.equal(await s.kv.hget(keyOf('studio', 'settings'), 'plan'), 'paid');
+});
+
+test('M17 on every store: two shares from the same live build finish at once, and exactly one goes live', async () => {
+  const s = await shareStudio();
+  const files = memoryFiles();
+  const one = [{ path: 'index.html', size: 1 }];
+  const start = async () => {
+    const started = await s.r.startShare(A, s.ed, one);
+    await files.put(`c/acme/rebrand/${started.build}/index.html`, new Uint8Array(1), 'text/html');
+    return started;
+  };
+  const finish = (build: string, expected: string | null) =>
+    s.r.finishShare(A, s.ed, { build, expected, commit: null, files: one }, files);
+  const [a, b] = [await start(), await start()];
+  assert.deepEqual([a.expected, b.expected], [null, null]);
+  const both = await Promise.allSettled([finish(a.build, null), finish(b.build, null)]);
+  assert.deepEqual(both.map((x) => x.status).sort(), ['fulfilled', 'rejected']);
+  const won = both[0].status === 'fulfilled' ? a.build : b.build;
+  assert.equal((await s.r.projectOf(A))?.build, won);
+  assert.deepEqual((await s.r.projectOf(A))?.shared?.by, { id: s.ed.id, name: 'Ed', team: 'Studio' });
+  const lost = both.find((x) => x.status === 'rejected') as PromiseRejectedResult;
+  assert.equal(lost.reason.code, 'conflict');
+  assert.equal(lost.reason.said.reason, 'shared_meanwhile');
+  assert.equal(lost.reason.message, 'Ed shared while you were sharing.');
+  assert.deepEqual(await files.list('c/acme/'), [`c/acme/rebrand/${won}/index.html`]);
+  // A Client never starts a share; another project's build is none of this one's.
+  await rejects(s.r.startShare(A, s.rae, one), 'forbidden');
+  await s.r.addProject({ client: 'acme' }, s.ed, { slug: 'atlas', name: 'Atlas' });
+  await rejects(
+    s.r.finishShare(
+      { client: 'acme', project: 'atlas' },
+      s.ed,
+      { build: won, expected: null, commit: null, files: one },
+      files,
+    ),
+    'not_found',
+  );
+});
+
+test('pruning forgets a build that lost its claim only once its permits have ended: the same hour', async () => {
+  const s = await shareStudio();
+  await s.r.setPlan(s.keys, 'paid');
+  const files = memoryFiles();
+  const one = [{ path: 'index.html', size: 1 }];
+  const go = async () => {
+    const started = await s.r.startShare(A, s.ed, one);
+    await files.put(`c/acme/rebrand/${started.build}/index.html`, new Uint8Array(1), 'text/html');
+    await s.r.finishShare(
+      A,
+      s.ed,
+      { build: started.build, expected: started.expected, commit: null, files: one },
+      files,
+    );
+    return started.build;
+  };
+  const slow = await s.r.startShare(A, s.ed, one);
+  await go();
+  // 59 minutes on, its permits still work: a prune keeps its entry, so its finish is told who shared.
+  s.clock.at += 59 * 60_000;
+  await go();
+  assert.ok(await s.kv.hget(keyOf(A, 'builds'), slow.build));
+  // Past the hour its permits have ended, and the next prune forgets it.
+  s.clock.at += 2 * 60_000;
+  await go();
+  assert.equal(await s.kv.hget(keyOf(A, 'builds'), slow.build), null);
+});
+
+test('a share over a cap is refused by name: over 2,000 files, a file over 100 MB, over 1 GB in all', async () => {
+  const s = await shareStudio();
+  await s.r.setPlan(s.keys, 'paid');
+  const MB = 1024 * 1024;
+  const cases: [unknown[], RegExp][] = [
+    [listed(2_001), /^This share has 2,001 files, over the 2,000 one share may hold\.$/],
+    [[{ path: 'film.mp4', size: 101 * MB }], /^A file of this share is over 100 MB\.$/],
+    [
+      listed(11).map((f) => ({ ...f, size: 99 * MB })),
+      /^This share is 1,089 MB, over the 1 GB one share may hold\.$/,
+    ],
+  ];
+  for (const [files, said] of cases) {
+    const refused = await s.r.startShare(A, s.ed, files).catch((e) => e);
+    assert.ok(refused instanceof ReviewError && refused.code === 'invalid');
+    assert.match(refused.message, said);
+    assert.equal(refused.said.reason, 'share_too_big');
+    assert.match(String(refused.said.fix), /at most 2,000 files, 100 MB a file and 1 GB in all/);
+  }
+});
+
+test('a finish must send the file list its start did: a list that differs is refused and nothing goes live', async () => {
+  const s = await shareStudio();
+  const files = memoryFiles();
+  const one = [{ path: 'index.html', size: 1 }];
+  const started = await s.r.startShare(A, s.ed, one);
+  await files.put(`c/acme/rebrand/${started.build}/index.html`, new Uint8Array(1), 'text/html');
+  await files.put(`c/acme/rebrand/${started.build}/extra.js`, new Uint8Array(1), 'text/javascript');
+  const other = [...one, { path: 'extra.js', size: 1 }];
+  const refused = await s.r
+    .finishShare(A, s.ed, { build: started.build, expected: null, commit: null, files: other }, files)
+    .catch((e) => e);
+  assert.ok(refused instanceof ReviewError && refused.code === 'invalid');
+  assert.equal(refused.message, 'The file list differs from the one this share started with.');
+  assert.equal((await s.r.projectOf(A))?.build ?? null, null);
+});
+
+test('M17: a call that read the project before two later shares went live never writes the pointer back to a build they left', async () => {
+  const base = suiteKV(LIVE);
+  const writes: (string | null)[] = [];
+  let stale: string | null = null;
+  // The project record as a stalled call read it, and every pointer written.
+  const kv: KV = {
+    ...base,
+    hget: async (key, field) =>
+      stale !== null && key === keyOf({ client: 'acme' }, 'projects') && field === 'rebrand'
+        ? stale
+        : base.hget(key, field),
+    hset: async (key, field, value) => {
+      if (key === keyOf({ client: 'acme' }, 'projects') && field === 'rebrand')
+        writes.push(JSON.parse(value).build ?? null);
+      return base.hset(key, field, value);
+    },
+  };
+  const r = createReview(kv, { now: () => new Date('2030-03-15T12:00:00Z') });
+  const keys = { ...studio, id: KEY_HOLDER };
+  const ed = (await r.addPerson(A, keys, { name: 'Ed', team: 'Studio', kind: 'studio' })).person;
+  await r.addProject({ client: 'acme' }, ed, { slug: 'rebrand', name: 'Rebrand' });
+  await r.setPlan(keys, 'paid');
+  const files = memoryFiles();
+  const one = [{ path: 'index.html', size: 1 }];
+  const share = async () => {
+    const started = await r.startShare(A, ed, one);
+    await files.put(`c/acme/rebrand/${started.build}/index.html`, new Uint8Array(1), 'text/html');
+    await r.finishShare(
+      A,
+      ed,
+      { build: started.build, expected: started.expected, commit: null, files: one },
+      files,
+    );
+    return started.build;
+  };
+  const first = await share();
+  const before = await base.hget(keyOf({ client: 'acme' }, 'projects'), 'rebrand');
+  const second = await share();
+  const third = await share();
+  // A call that read the project while `first` was live, and resumes now.
+  stale = before;
+  writes.length = 0;
+  await r.startShare(A, ed, one);
+  stale = null;
+  assert.equal((await r.projectOf(A))?.build, third);
+  assert.ok(
+    !writes.includes(first) && !writes.includes(second),
+    `the pointer went back: ${writes.join(', ')}`,
+  );
 });
 
 // ── The studio's own host and the handoff ──────────────────────────────────

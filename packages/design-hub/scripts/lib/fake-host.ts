@@ -6,13 +6,14 @@
 // in the studio folder to the same list.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { memoryFiles } from '../../core/files.ts';
+import { type Files, memoryFiles, type Permit } from '../../core/files.ts';
 import { LINK_PATH, PROOF_PATH } from '../../core/prototype.ts';
 import { type Person, STUDIO_SITE } from '../../core/review/model.ts';
 import { createReview, type Review } from '../../core/review/service.ts';
 import { memoryKV } from '../../core/review/store.ts';
+import type { PermitAsk, Upload } from '../../server/blob.ts';
 import { hostCache } from '../../server/hosts.ts';
-import { macDoor } from '../../server/mac.ts';
+import { macDoor, type ShareSite } from '../../server/mac.ts';
 import type { Mailer } from '../../server/mailer.ts';
 import { type Dns, type DnsRecord, manualDns, type Recorded, wildcardDns } from './dns.ts';
 import type { Deployment, DomainState, Host } from './host.ts';
@@ -47,6 +48,8 @@ export type FakeHost = {
   verify: DomainState['verification'];
   /** Whether the folder is linked to the studio's project, so a second link keeps it. */
   linked: boolean;
+  /** The team's plan as Vercel answers it, or the error a read that fails throws. */
+  plan: 'free' | 'paid' | Error;
 };
 
 export function fakeHost(older = ['dpl_old1', 'dpl_old2']): FakeHost {
@@ -60,6 +63,7 @@ export function fakeHost(older = ['dpl_old1', 'dpl_old2']): FakeHost {
     stuck: new Set(),
     verify: [],
     linked: false,
+    plan: 'free',
     gate: async () => null,
     host: undefined as unknown as Host,
   };
@@ -146,6 +150,11 @@ export function fakeHost(older = ['dpl_old1', 'dpl_old2']): FakeHost {
     async removeDeployment(id) {
       log(`removeDeployment ${id}`);
       if (!fake.stuck.has(id)) fake.deployments = fake.deployments.filter((d) => d.id !== id);
+    },
+    async plan() {
+      log('plan');
+      if (fake.plan instanceof Error) throw fake.plan;
+      return fake.plan;
     },
   };
   return fake;
@@ -371,16 +380,50 @@ export const noMac = (): MacDeps => ({
 });
 
 /**
+ * A studio's file store with upload permits, in memory: the site's side
+ * (`site`, what the Mac door is given) and the Mac's (`upload`). A permit's
+ * token is a handle to what the site asked for, and an upload is refused as
+ * the real store refuses it (studio-members-findings.md, section 1): a token
+ * it never made, another path, a file already there, a body over the size,
+ * another type than the one allowed, or past its time. `asked` keeps every
+ * ask; `files` is swappable, so a test can make the store fail.
+ */
+export function fakeBlob(files: Files = memoryFiles(), now: () => number = () => Date.now()) {
+  const asked = new Map<string, PermitAsk>();
+  let next = 0;
+  const site: ShareSite = {
+    files,
+    permits: async (ask) => {
+      const token = `vercel_blob_client_fake_${++next}`;
+      asked.set(token, ask);
+      return token;
+    },
+  };
+  const upload: Upload = async (permit: Permit, body) => {
+    const ask = asked.get(permit.token);
+    if (!ask) throw new Error('BlobAccessError: not a client token this store made');
+    if (permit.path !== ask.pathname) throw new Error('BlobPathnameMismatchError');
+    if (now() > ask.until) throw new Error('BlobClientTokenExpiredError');
+    if (body.byteLength > Math.max(1, ask.size)) throw new Error('BlobFileTooLargeError');
+    if (permit.type !== ask.type) throw new Error('Content type mismatch');
+    if ((await site.files.sizes(ask.pathname)).has(ask.pathname)) throw new Error('This blob already exists');
+    await site.files.put(ask.pathname, body, permit.type);
+  };
+  return { site, upload, asked };
+}
+
+/**
  * The studio's Mac door in this process, over the commands' own store
  * (server/mac.ts, the handler the site runs once its store is open), and a
  * Keychain in memory: the Mac side a project command is given. `mailer` is
- * the site's, which a test may set; `seen` every request the door was sent,
- * by host and op, with its headers. `join` lets this Mac in as `person`, as
- * `design-hub join` does, recording the studio at `address` in `home`.
+ * the site's, which a test may set; `share` its file store and permits;
+ * `seen` every request the door was sent, by host and op, with its headers.
+ * `join` lets this Mac in as `person`, as `design-hub join` does, recording
+ * the studio at `address` in `home`.
  */
-export function fakeMac(review: Review) {
+export function fakeMac(review: Review, share: ShareSite | null = null) {
   const keychain = memoryKeychain();
-  const door = { mailer: null as Mailer | null };
+  const door = { mailer: null as Mailer | null, share };
   const seen: { host: string; op: string; authorization: string | null }[] = [];
   const hosts = hostCache();
   const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -391,7 +434,7 @@ export function fakeMac(review: Review) {
       op: String(body.op),
       authorization: request.headers.get('authorization'),
     });
-    return macDoor(request, review, hosts, {}, door.mailer);
+    return macDoor(request, review, hosts, {}, door.mailer, door.share);
   }) as typeof fetch;
   async function join(home: string, studio: string, person: Person, address: string): Promise<string> {
     const started = await review.startDevice('Test Mac');
