@@ -99,6 +99,8 @@ async function start(): Promise<Pending> {
 export type SigninDeps = {
   /** The signed-in account, or null when signed out. */
   user: () => string | null;
+  /** The signed-in account's email: Vercel's page shows it under the account, where two accounts can share a name. */
+  email: () => string | null;
   /** Whether the signed-in account reaches this team. */
   reaches: (team: string) => boolean;
   /** Starts `vercel login` and returns its link. */
@@ -110,6 +112,7 @@ export type SigninDeps = {
 
 const realDeps = (): SigninDeps => ({
   user: () => whoami(ROOT),
+  email: () => emailOf(vercel(ROOT, ['api', '/v2/user', '--raw'])?.stdout),
   // Vercel checks --scope before any command runs, so whoami is enough to ask.
   reaches: (team) => vercel(ROOT, ['whoami', '--scope', team])?.status === 0,
   start,
@@ -117,24 +120,39 @@ const realDeps = (): SigninDeps => ({
   sleep,
 });
 
+/** The email in `vercel api /v2/user`'s answer, or null. */
+function emailOf(stdout: string | undefined): string | null {
+  try {
+    const email = JSON.parse(stdout ?? '')?.user?.email;
+    return typeof email === 'string' ? email : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The account when it is signed in and, with a team, reaches it; else null. */
 function ready(deps: SigninDeps, team: string | undefined): string | null {
   const user = deps.user();
   return user && (!team || deps.reaches(team)) ? user : null;
 }
 
-/** The line shown beside the sign-in button: which account to choose in the browser, and the team to keep ticked on Vercel's page. */
-function say(team: string, account: string | null): string {
-  const pick = `Sign in to Vercel with an account in the ${team} team, and keep ${team} ticked under "Grant access to".`;
+/**
+ * The line shown beside the sign-in button. Vercel's page lists teams by
+ * name, not by the slug a studio keeps, so the team is named by its address;
+ * the account signed in now is named by its email too.
+ */
+function say(team: string, account: string | null, email: string | null): string {
+  const pick = `Sign in to Vercel with an account in the team at vercel.com/${team}, and keep that team ticked under "Grant access to". The page lists teams by name, so it may not say ${team}.`;
   if (!account) return pick;
-  return `${pick} This Mac is signed in as ${account}, which cannot reach that team. If the page shows ${account}, switch account first.`;
+  const now = email ? `${account}, ${email}` : account;
+  return `${pick} This Mac is signed in as ${now}, which cannot reach that team. If the page shows that account, switch account first.`;
 }
 
 /** The team, the account signed in now and the say line, when a team was asked for. */
 function about(deps: SigninDeps, team: string | undefined) {
   if (!team) return {};
   const account = deps.user();
-  return { team, account, say: say(team, account) };
+  return { team, account, say: say(team, account, account ? deps.email() : null) };
 }
 
 /** The pending sign-in's link, or a new one started and kept for the next run. */
