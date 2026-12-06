@@ -113,6 +113,35 @@ function addFailed(kind: StoreKind, stderr: string, team: string): CliError {
   });
 }
 
+/**
+ * What Vercel CLI 59.x prints, before it runs any command, for a `--scope` the
+ * signed-in account cannot reach: a team it is not a member of, or one that
+ * does not exist.
+ */
+const SCOPE_REFUSED = /specified scope does not exist|do not have access to the specified (team|account)/i;
+
+/** The account `vercel whoami` names, or null when the CLI is signed out. */
+function signedInAs(run: NonNullable<VercelOptions['run']>, dir: string): string | null {
+  const out = run(dir, ['whoami']);
+  if (out?.status !== 0) return null;
+  return out.stdout.trim().split('\n').pop()?.trim() || null;
+}
+
+/**
+ * The stop for a sign-in that cannot reach the studio's team. It names the
+ * account signed in and the team it needs, and its fix starts a new sign-in:
+ * the person picks the right account in the browser.
+ */
+function cannotReach(team: string, account: string | null): CliError {
+  const who = account ? `is signed in as ${account}, which` : 'is signed in to an account that';
+  return new CliError(`Vercel on this Mac ${who} cannot reach team ${team}. Nothing was changed on Vercel.`, {
+    code: 'team_unreachable',
+    account,
+    team,
+    fix: `Run design-hub signin --team ${team}. Send the user its url as one button, with its say line beside it. Then run design-hub signin --team ${team} --wait 300, and run this again.`,
+  });
+}
+
 /** What `vercel api` answered, parsed; null for a 404, which some calls read as "not there". */
 type Api = (path: string, method?: string, fields?: string[]) => Promise<Record<string, any> | null>;
 
@@ -162,6 +191,8 @@ export function vercelHost({
       throw new CliError('The Vercel CLI is not installed.', {
         fix: 'npm i -g vercel, then design-hub signin.',
       });
+    // Vercel refuses the scope before the command runs, so this stops ahead of any change.
+    if (out.status !== 0 && SCOPE_REFUSED.test(out.stderr)) throw cannotReach(team, signedInAs(run, dir));
     return out;
   };
   const must = (args: string[], input?: string): string => {

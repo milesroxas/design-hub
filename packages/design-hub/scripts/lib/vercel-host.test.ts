@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import type { CliError } from './cli.ts';
 import { deployAlone } from './host.ts';
 import type { Run } from './vercel.ts';
 import { cnameTarget, PICKERS, vercelHost } from './vercel-host.ts';
@@ -617,6 +618,47 @@ test('a signed-out CLI says to sign in; a missing CLI says to install it', async
     vercelHost({ dir: folder(), team: 't', project: 'p', run: () => null }).deploy(),
     /not installed/,
   );
+});
+
+test('a sign-in that cannot reach the team stops before anything is made, names the account and the team, and works once signed in again', async () => {
+  const dir = folder();
+  let user = 'sas';
+  const team = { sas: ['sas-team'], miles: ['roxas'] } as Record<string, string[]>;
+  const studio = account('', false);
+  const { seen, run } = cli((args, cwd) => {
+    if (args[0] === 'whoami') return ok(`> ${user}\n${user}`);
+    if (!team[user].includes(args[args.indexOf('--scope') + 1]))
+      return { status: 1, stdout: '', stderr: 'Error: The specified scope does not exist' };
+    return studio(args, cwd);
+  });
+  const host = vercelHost({ dir, team: 'roxas', project: 'studio', run });
+  await assert.rejects(host.link(true), (e: CliError) => {
+    assert.equal(e.detail.code, 'team_unreachable');
+    assert.equal(e.detail.account, 'sas');
+    assert.equal(e.detail.team, 'roxas');
+    assert.match(e.message, /signed in as sas, which cannot reach team roxas/);
+    assert.match(String(e.detail.fix), /design-hub signin --team roxas/);
+    return true;
+  });
+  // Only the first read ran, and the who-is-signed-in ask: no project, no link.
+  assert.deepEqual(
+    seen.map(({ args }) => args[0]),
+    ['api', 'whoami'],
+  );
+
+  // The CLI's other refusal of a team says the same.
+  const other = cli(() => ({
+    status: 1,
+    stdout: '',
+    stderr: 'Error: You do not have access to the specified team',
+  }));
+  await assert.rejects(
+    vercelHost({ dir: folder(), team: 'roxas', project: 'studio', run: other.run }).deploy(),
+    (e: CliError) => e.detail.code === 'team_unreachable' && e.detail.account === null,
+  );
+
+  user = 'miles';
+  assert.equal(await host.link(true), 'created');
 });
 
 test('the CNAME a host points at is Vercel’s first-ranked one, without its dot', () => {
