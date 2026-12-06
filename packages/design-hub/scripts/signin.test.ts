@@ -37,56 +37,56 @@ const run = (deps: SigninDeps, flags: { team?: string; wait?: number }): Promise
   main({ flags, positionals: [] } as Parameters<typeof main>[0], deps);
 
 test('signed in to an account in the team: nothing to do, and no sign-in starts', async () => {
-  const cli = vercelCli('miles', ['roxas']);
-  assert.deepEqual(await run(cli.deps, { team: 'roxas' }), { signedIn: true, user: 'miles', team: 'roxas' });
-  assert.deepEqual(await run(cli.deps, {}), { signedIn: true, user: 'miles' });
+  const cli = vercelCli('kai', ['acme']);
+  assert.deepEqual(await run(cli.deps, { team: 'acme' }), { signedIn: true, user: 'kai', team: 'acme' });
+  assert.deepEqual(await run(cli.deps, {}), { signedIn: true, user: 'kai' });
   assert.equal(cli.state.started, 0);
 });
 
 test('signed in to an account outside the team: one link, the account it is now and the team it needs', async () => {
-  const cli = vercelCli('sas', ['sas-team']);
-  const out = await run(cli.deps, { team: 'roxas' });
+  const cli = vercelCli('north', ['north-team']);
+  const out = await run(cli.deps, { team: 'acme' });
   assert.equal(out.signedIn, false);
   assert.equal(out.url, URL);
-  assert.equal(out.account, 'sas');
-  assert.equal(out.team, 'roxas');
-  assert.match(String(out.say), /account in the team at vercel\.com\/roxas/);
-  assert.match(String(out.say), /lists teams by name, so it may not say roxas/);
+  assert.equal(out.account, 'north');
+  assert.equal(out.team, 'acme');
+  assert.match(String(out.say), /account in the team at vercel\.com\/acme/);
+  assert.match(String(out.say), /lists teams by name, so it may not say acme/);
   assert.match(String(out.say), /keep that team ticked under "Grant access to"/);
-  assert.match(String(out.say), /signed in as sas, sas@example\.com, which cannot reach that team/);
+  assert.match(String(out.say), /signed in as north, north@example\.com, which cannot reach that team/);
   assert.match(String(out.say), /If the page shows that account, switch account first/);
-  assert.match(String(out.next), /signin --team roxas --wait 300/);
+  assert.match(String(out.next), /signin --team acme --wait 300/);
   // Without --team the same sign-in is fine as it is.
-  assert.deepEqual(await run(cli.deps, {}), { signedIn: true, user: 'sas' });
+  assert.deepEqual(await run(cli.deps, {}), { signedIn: true, user: 'north' });
   // A second ask reuses the pending link, not a new one.
-  await run(cli.deps, { team: 'roxas' });
+  await run(cli.deps, { team: 'acme' });
   assert.equal(cli.state.started, 1);
 });
 
 test('--wait returns once the new sign-in reaches the team, and keeps the account that still cannot', async () => {
-  const cli = vercelCli('sas', ['sas-team']);
-  cli.deps.sleep = async () => cli.approve('miles', ['roxas']);
-  assert.deepEqual(await run(cli.deps, { team: 'roxas', wait: 5 }), {
+  const cli = vercelCli('north', ['north-team']);
+  cli.deps.sleep = async () => cli.approve('kai', ['acme']);
+  assert.deepEqual(await run(cli.deps, { team: 'acme', wait: 5 }), {
     signedIn: true,
-    user: 'miles',
-    team: 'roxas',
+    user: 'kai',
+    team: 'acme',
   });
 
-  const wrong = vercelCli('sas', ['sas-team']);
-  const out = await run(wrong.deps, { team: 'roxas', wait: 0 });
+  const wrong = vercelCli('north', ['north-team']);
+  const out = await run(wrong.deps, { team: 'acme', wait: 0 });
   assert.equal(out.ok, false);
-  assert.match(String(out.error), /Signed in as sas, which cannot reach team roxas/);
-  assert.match(String(out.fix), /signin --team roxas/);
+  assert.match(String(out.error), /Signed in as north, which cannot reach team acme/);
+  assert.match(String(out.fix), /signin --team acme/);
 });
 
 test('signed out: the link, and with --team the team to pick in the browser', async () => {
   const cli = vercelCli(null, []);
-  const out = await run(cli.deps, { team: 'roxas' });
+  const out = await run(cli.deps, { team: 'acme' });
   assert.equal(out.url, URL);
   assert.equal(out.account, null);
   assert.equal(
     out.say,
-    'Sign in to Vercel with an account in the team at vercel.com/roxas, and keep that team ticked under "Grant access to". The page lists teams by name, so it may not say roxas.',
+    'Sign in to Vercel with an account in the team at vercel.com/acme, and keep that team ticked under "Grant access to". The page lists teams by name, so it may not say acme.',
   );
   const plain = await run(vercelCli(null, []).deps, { wait: 0 });
   assert.equal(plain.ok, false);

@@ -310,14 +310,19 @@ test('an existing database of the team is connected by its name, and never made'
     if (args[0] === 'integration' && args[2] === 'connect') connected = true;
     return account(connected ? 'KV_REST_API_URL  Encrypted\nKV_REST_API_TOKEN  Encrypted\n' : '')(args);
   });
-  const host = vercelHost({ dir: linkedFolder(), team: 'sas', project: 'studio', run });
+  const host = vercelHost({ dir: linkedFolder(), team: 'north', project: 'studio', run });
   assert.equal(await host.provisionDatabase('upstash', 'hub-e2e-review'), 'connected');
   const asks = seen.filter(({ args }) => args[0] === 'integration');
   assert.deepEqual(
     asks.map(({ args }) => args.join(' ')),
-    ['integration resource connect hub-e2e-review studio --yes --scope sas'],
+    ['integration resource connect hub-e2e-review studio --yes --scope north'],
   );
-  const empty = vercelHost({ dir: linkedFolder(), team: 'sas', project: 'studio', run: cli(account()).run });
+  const empty = vercelHost({
+    dir: linkedFolder(),
+    team: 'north',
+    project: 'studio',
+    run: cli(account()).run,
+  });
   await assert.rejects(empty.provisionDatabase('upstash', 'two words'), /--database takes the name/);
   const failing = cli((args) =>
     args[0] === 'integration'
@@ -325,7 +330,7 @@ test('an existing database of the team is connected by its name, and never made'
       : account()(args),
   );
   await assert.rejects(
-    vercelHost({ dir: linkedFolder(), team: 'sas', project: 'studio', run: failing.run }).provisionDatabase(
+    vercelHost({ dir: linkedFolder(), team: 'north', project: 'studio', run: failing.run }).provisionDatabase(
       'upstash',
       'nope',
     ),
@@ -384,7 +389,7 @@ test('a new Postgres store is a Neon database on the free plan only; a refused t
 test('a free plan id the Marketplace no longer has is asked once more by the plan it labels Free, and never by another', async () => {
   const integration = (args: string[]) => args[0] === 'integration';
   const plans = (args: string[]) => args[args.indexOf('--plan') + 1];
-  /** A Marketplace whose free plan is now `free_v4`, as it answered team roxas for free_v3's predecessor. */
+  /** A Marketplace whose free plan is now `free_v4`, as it answered team acme for free_v3's predecessor. */
   const moved = (accept: (plan: string) => boolean, list: string) =>
     cli((args) => {
       if (!integration(args)) return account()(args);
@@ -398,7 +403,7 @@ test('a free plan id the Marketplace no longer has is asked once more by the pla
   const asked = (c: ReturnType<typeof cli>) =>
     c.seen.filter(({ args }) => integration(args)).map(({ args }) => plans(args));
   const host = (c: ReturnType<typeof cli>) =>
-    vercelHost({ dir: linkedFolder(), team: 'roxas', project: 'studio', run: c.run });
+    vercelHost({ dir: linkedFolder(), team: 'acme', project: 'studio', run: c.run });
 
   const renamed = moved((p) => p === 'free_v4', 'free_v4 (Free), launch_v4 (Launch), scale_v4 (Scale)');
   assert.equal(await host(renamed).provisionDatabase('postgres'), 'created');
@@ -411,7 +416,7 @@ test('a free plan id the Marketplace no longer has is asked once more by the pla
     (e: Error & { detail?: Record<string, string> }) => {
       assert.match(
         e.message,
-        /Team roxas cannot have a free review store \(Neon Postgres\): the Marketplace offers it no free plan; nothing was bought/,
+        /Team acme cannot have a free review store \(Neon Postgres\): the Marketplace offers it no free plan; nothing was bought/,
       );
       return true;
     },
@@ -447,7 +452,7 @@ test('a database of the other kind connected by --database is disconnected again
       if (integration(args) && args[2] === 'disconnect') connected = false;
       return account(connected ? other : '')(args);
     });
-    const host = vercelHost({ dir: linkedFolder(), team: 'sas', project: 'studio', run: c.run });
+    const host = vercelHost({ dir: linkedFolder(), team: 'north', project: 'studio', run: c.run });
     await assert.rejects(
       host.provisionDatabase(kind, 'their-db'),
       (e: Error & { detail?: Record<string, string> }) => {
@@ -490,7 +495,7 @@ test('a Postgres store is kept when Production has either of its names; another 
     if (args[0] === 'integration' && args[2] === 'disconnect') connected = false;
     return account(connected ? 'DATABASE_URL  Encrypted\nPOSTGRES_URL  Encrypted\n' : '')(args);
   });
-  const host = vercelHost({ dir: linkedFolder(), team: 'sas', project: 'studio', run: gone.run });
+  const host = vercelHost({ dir: linkedFolder(), team: 'north', project: 'studio', run: gone.run });
   assert.equal(await host.disconnectDatabase('postgres', 'north-db'), true);
 });
 
@@ -503,18 +508,18 @@ test('a database is disconnected by its name, and reported gone only once Produc
     if (disconnect(args)) connected = false;
     return account(connected ? store : '')(args);
   });
-  const host = vercelHost({ dir: linkedFolder(), team: 'sas', project: 'studio', run: gone.run });
+  const host = vercelHost({ dir: linkedFolder(), team: 'north', project: 'studio', run: gone.run });
   assert.equal(await host.disconnectDatabase('upstash', 'north-review'), true);
   assert.deepEqual(
     gone.seen.filter(({ args }) => args[0] === 'integration').map(({ args }) => args.join(' ')),
-    ['integration resource disconnect north-review studio --yes --scope sas'],
+    ['integration resource disconnect north-review studio --yes --scope north'],
   );
   // Left on Production, refused by Vercel, or a name no resource can have: not gone.
   const left = cli(account(store));
   assert.equal(
     await vercelHost({
       dir: linkedFolder(),
-      team: 'sas',
+      team: 'north',
       project: 'studio',
       run: left.run,
     }).disconnectDatabase('upstash', 'north-review'),
@@ -526,7 +531,7 @@ test('a database is disconnected by its name, and reported gone only once Produc
   assert.equal(
     await vercelHost({
       dir: linkedFolder(),
-      team: 'sas',
+      team: 'north',
       project: 'studio',
       run: failing.run,
     }).disconnectDatabase('upstash', 'north-review'),
@@ -622,8 +627,8 @@ test('a signed-out CLI says to sign in; a missing CLI says to install it', async
 
 test('a sign-in that cannot reach the team stops before anything is made, names the account and the team, and works once signed in again', async () => {
   const dir = folder();
-  let user = 'sas';
-  const team = { sas: ['sas-team'], miles: ['roxas'] } as Record<string, string[]>;
+  let user = 'north';
+  const team = { north: ['north-team'], kai: ['acme'] } as Record<string, string[]>;
   const studio = account('', false);
   const { seen, run } = cli((args, cwd) => {
     if (args[0] === 'whoami') return ok(`> ${user}\n${user}`);
@@ -631,13 +636,13 @@ test('a sign-in that cannot reach the team stops before anything is made, names 
       return { status: 1, stdout: '', stderr: 'Error: The specified scope does not exist' };
     return studio(args, cwd);
   });
-  const host = vercelHost({ dir, team: 'roxas', project: 'studio', run });
+  const host = vercelHost({ dir, team: 'acme', project: 'studio', run });
   await assert.rejects(host.link(true), (e: CliError) => {
     assert.equal(e.detail.code, 'team_unreachable');
-    assert.equal(e.detail.account, 'sas');
-    assert.equal(e.detail.team, 'roxas');
-    assert.match(e.message, /signed in as sas, which cannot reach team roxas/);
-    assert.match(String(e.detail.fix), /design-hub signin --team roxas/);
+    assert.equal(e.detail.account, 'north');
+    assert.equal(e.detail.team, 'acme');
+    assert.match(e.message, /signed in as north, which cannot reach team acme/);
+    assert.match(String(e.detail.fix), /design-hub signin --team acme/);
     return true;
   });
   // Only the first read ran, and the who-is-signed-in ask: no project, no link.
@@ -653,11 +658,11 @@ test('a sign-in that cannot reach the team stops before anything is made, names 
     stderr: 'Error: You do not have access to the specified team',
   }));
   await assert.rejects(
-    vercelHost({ dir: folder(), team: 'roxas', project: 'studio', run: other.run }).deploy(),
+    vercelHost({ dir: folder(), team: 'acme', project: 'studio', run: other.run }).deploy(),
     (e: CliError) => e.detail.code === 'team_unreachable' && e.detail.account === null,
   );
 
-  user = 'miles';
+  user = 'kai';
   assert.equal(await host.link(true), 'created');
 });
 
