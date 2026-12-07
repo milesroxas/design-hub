@@ -54,6 +54,10 @@ type State = {
   waiting: Record<string, number> | null;
   /** Each waiting GitHub change in words, for the panel that gives them now: the owner's (loadWaiting). */
   githubChanges: string[];
+  /** The live Studio people, by id, whose removal would take GitHub access away: the owner's (loadWaiting). */
+  githubGiven: string[];
+  /** The studio's GitHub home when it is an org, which a removal leaves (answer 7): the owner's (loadWaiting). */
+  githubOrg: string | null;
   error: string | null;
 };
 
@@ -147,6 +151,8 @@ export function createReviewStore(prototype: string, client?: string) {
     devices: null,
     waiting: null,
     githubChanges: [],
+    githubGiven: [],
+    githubOrg: null,
     error: null,
   };
   const listeners = new Set<() => void>();
@@ -211,7 +217,8 @@ export function createReviewStore(prototype: string, client?: string) {
     call,
     devices: () => state.devices,
     setDevices: (devices) => set({ devices }),
-    setWaiting: (waiting, githubChanges) => set({ waiting, githubChanges }),
+    setWaiting: (github) => set(github),
+    waitingLoaded: () => state.waiting !== null,
     onSignedOut: () => set(signedOutState()),
   });
 
@@ -343,8 +350,12 @@ export function createReviewStore(prototype: string, client?: string) {
         mergePerson((await call<{ person: Me }>('people.github', { id, github, ...at })).person);
         await macs.loadWaiting();
       }),
+    /** Revokes them; on the owner's page, reads what waits on GitHub again, so their row shows what will be taken away. */
     revoke: (id: string) =>
-      attempt(async () => mergePerson((await call<{ person: Me }>('people.revoke', { id, ...at })).person)),
+      attempt(async () => {
+        mergePerson((await call<{ person: Me }>('people.revoke', { id, ...at })).person);
+        await macs.reloadWaiting();
+      }),
     clearError: () => set({ error: null }),
 
     /** The studio hub's Macs (macs.ts): `loadDevices(everyone)`, again as last asked with no argument; `removeDevice(id)`. */

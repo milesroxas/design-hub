@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Device } from '../../core/review/model.ts';
-import { macOps } from './macs.ts';
+import { type GithubWaits, macOps } from './macs.ts';
 
 const mac = (id: string): Device => ({ id, person: 'p', name: id, createdAt: '', lastUsedAt: '' });
 
 /** The Macs ops over a fake site: what each call answers, and every call it got. */
 function world(answers: Record<string, (params?: Record<string, string>) => unknown>) {
   let devices: Device[] | null = null;
-  let waiting: Record<string, number> | null = null;
-  let changes: string[] | null = null;
+  let github: GithubWaits | null = null;
   const calls: [string, Record<string, string> | undefined][] = [];
   let signedOut = false;
   const ops = macOps({
@@ -21,10 +20,10 @@ function world(answers: Record<string, (params?: Record<string, string>) => unkn
     setDevices: (d) => {
       devices = d;
     },
-    setWaiting: (w, c) => {
-      waiting = w;
-      changes = c;
+    setWaiting: (g) => {
+      github = g;
     },
+    waitingLoaded: () => github !== null,
     onSignedOut: () => {
       signedOut = true;
     },
@@ -33,8 +32,9 @@ function world(answers: Record<string, (params?: Record<string, string>) => unkn
     ops,
     calls,
     list: () => devices,
-    waiting: () => waiting,
-    changes: () => changes,
+    waiting: () => github?.waiting,
+    changes: () => github?.githubChanges,
+    github: () => github,
     signedOut: () => signedOut,
   };
 }
@@ -97,15 +97,51 @@ test('a failed load shows none; a 401 signs out', async () => {
 
 test('the owner’s GitHub waits load by person; a failure shows none, and a 401 signs out', async () => {
   const w = world({
-    'github.waiting': () => ({ waiting: { max: 2 }, changes: ['max-example gets write access to a/b'] }),
+    'github.waiting': () => ({
+      waiting: { max: 2, jo: 1 },
+      changes: ['max-example gets write access to a/b', 'jo-example is removed from north'],
+      given: ['eve'],
+      org: 'north',
+    }),
   });
   await w.ops.loadWaiting();
-  assert.deepEqual(w.waiting(), { max: 2 });
-  assert.deepEqual(w.changes(), ['max-example gets write access to a/b']);
+  assert.deepEqual(w.github(), {
+    waiting: { max: 2, jo: 1 },
+    githubChanges: ['max-example gets write access to a/b', 'jo-example is removed from north'],
+    githubGiven: ['eve'],
+    githubOrg: 'north',
+  });
+  // A site older than removals answers only the counts and the words.
+  const older = world({ 'github.waiting': () => ({ waiting: { max: 1 }, changes: [] }) });
+  await older.ops.loadWaiting();
+  assert.deepEqual(older.github(), {
+    waiting: { max: 1 },
+    githubChanges: [],
+    githubGiven: [],
+    githubOrg: null,
+  });
   const down = world({ 'github.waiting': fails(403) });
   await down.ops.loadWaiting();
   assert.deepEqual(down.waiting(), {});
   const out = world({ 'github.waiting': fails(401) });
   await out.ops.loadWaiting();
   assert.equal(out.signedOut(), true);
+});
+
+test('after a revoke, the owner’s page reads the GitHub waits again; a page that never loaded them asks nothing', async () => {
+  let removal = false;
+  const w = world({
+    'github.waiting': () =>
+      removal
+        ? { waiting: { max: 1 }, changes: ['max-example loses access to a/b'], given: [], org: null }
+        : { waiting: {}, changes: [], given: ['max'], org: null },
+  });
+  await w.ops.loadWaiting();
+  removal = true;
+  await w.ops.reloadWaiting();
+  assert.deepEqual(w.waiting(), { max: 1 });
+  assert.deepEqual(w.changes(), ['max-example loses access to a/b']);
+  const member = world({});
+  await member.ops.reloadWaiting();
+  assert.deepEqual(member.calls, []);
 });

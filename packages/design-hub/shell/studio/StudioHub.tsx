@@ -13,7 +13,6 @@ import { Sidebar } from '../Sidebar';
 import '../index.css';
 import { type HubLoaded, HubPage, hit, NoMatch, useHubData } from './page';
 import { CLAUDE_CODE, createProjectPrompt, githubPrompt, newProjectPrompt, workPrompt } from './prompts';
-import { firstVisit, previewRole, SOON } from './soon';
 
 /**
  * What the studio hub shows of a project and a client: the server sends no
@@ -86,11 +85,7 @@ function useRoute(): { view: View; home: string | null } {
 }
 
 export function StudioHub() {
-  const fetched = useHubData<{ clients: ListedClient[] }>('clients');
-  const loaded = useMemo<Loaded>(
-    () => (fetched.status === 'ready' ? { ...fetched, role: previewRole(fetched.role) } : fetched),
-    [fetched],
-  );
+  const loaded: Loaded = useHubData<{ clients: ListedClient[] }>('clients');
   const route = useRoute();
   const { view } = route;
   const [query, setQuery] = useState('');
@@ -124,7 +119,7 @@ export function StudioHub() {
   useEffect(() => {
     if (member) void people.loadDevices(false);
   }, [member, people]);
-  const newcomer = firstVisit() || (member && devices?.length === 0);
+  const newcomer = member && devices?.length === 0;
   const sidebar = (
     <Sidebar
       label="Search clients and projects"
@@ -349,7 +344,7 @@ function PeopleBody({
  */
 function StudioPeople({ store, me, role }: { store: PeopleStore; me: Me | null; role: Role | null }) {
   const { busy, failed, load } = usePeopleLoad(store);
-  const { devices, waiting, githubChanges } = useReviewState(store);
+  const { devices, waiting, githubChanges, githubGiven, githubOrg } = useReviewState(store);
   const everyone = macsAsked(role);
   // What each person waits for on GitHub, and the prompt that gives it now: the owner's alone (M6).
   const owner = role === 'owner';
@@ -366,9 +361,10 @@ function StudioPeople({ store, me, role }: { store: PeopleStore; me: Me | null; 
       waiting: owner ? (p: Me) => waiting?.[p.id] ?? 0 : undefined,
       githubPrompt: owner ? githubPrompt(location.host) : undefined,
       githubChanges: owner ? githubChanges : undefined,
-      removesGithub: SOON,
+      given: owner ? (p: Me) => githubGiven.includes(p.id) : undefined,
+      org: owner ? githubOrg : undefined,
     }),
-    [devices, waiting, githubChanges, store, owner],
+    [devices, waiting, githubChanges, githubGiven, githubOrg, store, owner],
   );
   return (
     <div className="studio-people is-page">

@@ -7,17 +7,29 @@ type Call = <T>(op: string, body?: Record<string, unknown>, params?: Record<stri
 /** What a failure was, by status: the store's errors carry one. */
 type Failure = { status?: number };
 
+/** What the owner's page knows of the studio's GitHub changes (loadWaiting). */
+export type GithubWaits = {
+  waiting: Record<string, number>;
+  githubChanges: string[];
+  githubGiven: string[];
+  githubOrg: string | null;
+};
+const NONE: GithubWaits = { waiting: {}, githubChanges: [], githubGiven: [], githubOrg: null };
+
 export function macOps({
   call,
   devices,
   setDevices,
   setWaiting,
+  waitingLoaded,
   onSignedOut,
 }: {
   call: Call;
   devices: () => Device[] | null;
   setDevices: (devices: Device[] | null) => void;
-  setWaiting: (waiting: Record<string, number>, changes: string[]) => void;
+  setWaiting: (github: GithubWaits) => void;
+  /** Whether this page loaded what waits on GitHub: only the owner's does. */
+  waitingLoaded: () => boolean;
   /** A 401: the session ended, and the panel signs out. */
   onSignedOut: () => void;
 }) {
@@ -56,19 +68,35 @@ export function macOps({
     setDevices(devices()?.filter((d) => d.id !== id) ?? null);
   };
   /**
-   * How many repos each Studio person waits for GitHub access to, by id
-   * (M6), and each waiting change in words: the owner's alone to ask. A
-   * load that fails, or a site older than it, shows none: the rows are as
-   * they were.
+   * How many GitHub changes wait for each Studio person, by id (M6), each
+   * waiting change in words, who a removal would take access from, and the
+   * home's org: the owner's alone to ask. A load that fails, or a site
+   * older than it, shows none: the rows are as they were.
    */
   const loadWaiting = async () => {
     try {
-      const answer = await call<{ waiting?: Record<string, number>; changes?: string[] }>('github.waiting');
-      setWaiting(answer.waiting ?? {}, answer.changes ?? []);
+      const answer = await call<{
+        waiting?: Record<string, number>;
+        changes?: string[];
+        given?: string[];
+        org?: string | null;
+      }>('github.waiting');
+      setWaiting({
+        waiting: answer.waiting ?? {},
+        githubChanges: answer.changes ?? [],
+        githubGiven: answer.given ?? [],
+        githubOrg: answer.org ?? null,
+      });
     } catch (error) {
       if ((error as Failure).status === 401) onSignedOut();
-      else setWaiting({}, []);
+      else setWaiting(NONE);
     }
   };
-  return { load, remove, loadWaiting };
+  /**
+   * After a person changes (removed from the studio, a username changed):
+   * what waits on GitHub, read again where this page reads it, so each row
+   * shows what will really be given or taken away. Nothing elsewhere.
+   */
+  const reloadWaiting = () => (waitingLoaded() ? loadWaiting() : Promise.resolve());
+  return { load, remove, loadWaiting, reloadWaiting };
 }

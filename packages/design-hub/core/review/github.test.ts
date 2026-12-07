@@ -84,7 +84,7 @@ test('a personal home: each member with a username on each repo in it, never the
     'collaborator:miles-example/site:max-example',
   ]);
   for (const c of await pending()) assert.equal('person' in c && c.person, max.id);
-  assert.deepEqual(await review.githubWaiting(owner), { [max.id]: 2 });
+  assert.deepEqual((await review.githubWaiting(owner)).waiting, { [max.id]: 2 });
   // Again changes nothing.
   assert.equal((await review.setGithubHome(owner, PERSONAL)).waiting, 2);
   assert.equal((await pending()).length, 2);
@@ -98,16 +98,16 @@ test('an org home: each member into the studio’s one team, and the team on eac
     'member:north-studio/north-studio:max-example',
     'team-repo:north-studio/north-studio:north-studio/rebrand',
   ]);
-  assert.deepEqual(await review.githubWaiting(owner), { [max.id]: 1 });
+  assert.deepEqual((await review.githubWaiting(owner)).waiting, { [max.id]: 1 });
   // Max in the team, the team still waiting on the repo: still one.
   const [join] = await pending();
   await review.githubDone(owner, [join.id]);
-  assert.deepEqual(await review.githubWaiting(owner), { [max.id]: 1 });
+  assert.deepEqual((await review.githubWaiting(owner)).waiting, { [max.id]: 1 });
   await review.githubDone(
     owner,
     (await pending()).map((c) => c.id),
   );
-  assert.deepEqual(await review.githubWaiting(owner), {});
+  assert.deepEqual((await review.githubWaiting(owner)).waiting, {});
   assert.deepEqual(await pending(), []);
   // Done stays done, and the store keeps only the marks.
   assert.deepEqual(Object.keys(await kv.hgetall(keyOf('studio', 'github'))).length, 2);
@@ -117,7 +117,7 @@ test('an org home: a member waits to join the team with no repo the owner record
   await review.setGithubHome(owner, ORG);
   // No repo at all: Max still waits to join, with nothing to count yet.
   assert.deepEqual(await words(), ['member:north-studio/north-studio:max-example']);
-  assert.deepEqual(await review.githubWaiting(owner), {});
+  assert.deepEqual((await review.githubWaiting(owner)).waiting, {});
   // A project Max made in the org: no team change from a member's record, but the team holds it.
   await review.addProject(ACME, max, { slug: 'site', name: 'Site', repo: 'north-studio/acme-site' });
   const jo = await review.addStudioPerson(cli, { name: 'Jo', team: 'Studio', github: 'jo-example' });
@@ -125,7 +125,7 @@ test('an org home: a member waits to join the team with no repo the owner record
     'member:north-studio/north-studio:jo-example',
     'member:north-studio/north-studio:max-example',
   ]);
-  assert.deepEqual(await review.githubWaiting(owner), { [jo.id]: 1, [max.id]: 1 });
+  assert.deepEqual((await review.githubWaiting(owner)).waiting, { [jo.id]: 1, [max.id]: 1 });
 });
 
 test('a repo elsewhere never waits, on either home', async () => {
@@ -175,6 +175,10 @@ test('a change with a name GitHub would not take is never a change, and listing 
     { kind: 'member', org: 'north studio', team: 'north-studio', user: 'max-example', person: max.id },
     { kind: 'team-repo', org: 'north-studio', team: 'north-studio', repo: 'acme-corp/site' },
     { kind: 'merge', repo: 'miles-example/rebrand' },
+    { kind: 'remove-collaborator', repo: 'rebrand', user: 'max-example', person: max.id },
+    { kind: 'remove-collaborator', repo: 'miles-example/rebrand', user: 'max example', person: max.id },
+    { kind: 'remove-member', org: 'north-studio', team: 'North Studio', user: 'max-example', person: max.id },
+    { kind: 'remove-member', org: 'north-studio', team: 'north-studio', user: '-max', person: max.id },
     null,
   ];
   for (const c of bad) assert.equal(checkChange(c), null, JSON.stringify(c));
@@ -245,4 +249,158 @@ test('waitingOf counts each member’s repos, and nobody with nothing waiting', 
     jo: 1,
   });
   assert.deepEqual(waitingOf([], people, [...repos]), {});
+});
+
+test('Remove from studio takes back what the studio gave, on a personal home: each repo given or invited, never one not given', async () => {
+  await project('rebrand', 'miles-example/rebrand');
+  await project('site', 'miles-example/site');
+  await review.setGithubHome(owner, PERSONAL);
+  const jo = await review.addStudioPerson(cli, { name: 'Jo', team: 'Studio', github: 'jo-example' });
+  const maxGives = (await words()).filter((id) => id.endsWith(':max-example'));
+  // Both invited; rebrand accepted, site not yet; Jo never given anything.
+  await review.githubDone(owner, [], maxGives);
+  await review.githubDone(owner, [maxGives[0]]);
+  // A repo recorded after the run was never given to Max.
+  await project('later', 'miles-example/later');
+  assert.deepEqual((await review.githubWaiting(owner)).given, [max.id]);
+  await review.revoke('studio', owner, max.id);
+  await review.revoke('studio', owner, jo.id);
+  assert.deepEqual(await words(), [
+    'remove-collaborator:miles-example/rebrand:max-example',
+    'remove-collaborator:miles-example/site:max-example',
+  ]);
+  for (const c of await pending()) assert.equal(c.invited, false);
+  assert.deepEqual(await review.githubWaiting(owner), {
+    waiting: { [max.id]: 2 },
+    changes: [
+      'max-example loses access to miles-example/rebrand',
+      'max-example loses access to miles-example/site',
+    ],
+    given: [],
+    org: null,
+  });
+  // A removal is never invited: sent as one, nothing is marked.
+  const ids = await words();
+  assert.deepEqual(await review.githubDone(owner, [], ids), []);
+  // Taken away: off the list, and the give's mark with it; the store keeps no mark of its own.
+  assert.deepEqual(await review.githubDone(owner, ids), ids);
+  assert.deepEqual(await words(), []);
+  assert.deepEqual(await kv.hgetall(keyOf('studio', 'github')), {});
+  // The same username added again is given again, on every repo.
+  const back = await review.addStudioPerson(cli, { name: 'Max', team: 'Studio', github: 'max-example' });
+  assert.deepEqual(await words(), [
+    'collaborator:miles-example/later:max-example',
+    'collaborator:miles-example/rebrand:max-example',
+    'collaborator:miles-example/site:max-example',
+  ]);
+  for (const c of await pending()) assert.equal('person' in c && c.person, back.id);
+});
+
+test('on an org home, Remove from studio takes someone out of the org only when the studio invited or added them', async () => {
+  await project('rebrand', 'north-studio/rebrand');
+  await review.setGithubHome(owner, ORG);
+  const jo = await review.addStudioPerson(cli, { name: 'Jo', team: 'Studio', github: 'jo-example' });
+  // Max invited to the team; Jo's invite never sent.
+  await review.githubDone(owner, [], ['member:north-studio/north-studio:max-example']);
+  assert.deepEqual((await review.githubWaiting(owner)).given, [max.id]);
+  await review.revoke('studio', owner, max.id);
+  await review.revoke('studio', owner, jo.id);
+  assert.deepEqual(await words(), [
+    'remove-member:north-studio/north-studio:max-example',
+    'team-repo:north-studio/north-studio:north-studio/rebrand',
+  ]);
+  const waits = await review.githubWaiting(owner);
+  assert.deepEqual([waits.waiting, waits.given, waits.org], [{ [max.id]: 1 }, [], 'north-studio']);
+  // The home moved away: nothing is taken from an org the studio no longer uses.
+  await review.setGithubHome(owner, PERSONAL);
+  assert.deepEqual(await words(), []);
+});
+
+test('a username a live studio person holds is never taken away', async () => {
+  await project('rebrand', 'miles-example/rebrand');
+  await review.setGithubHome(owner, PERSONAL);
+  await review.githubDone(owner, [], await words());
+  await review.githubDone(owner, await words());
+  await review.revoke('studio', owner, max.id);
+  assert.deepEqual(await words(), ['remove-collaborator:miles-example/rebrand:max-example']);
+  // Eve holds the same account now: it is hers, given already, and nothing waits.
+  const eve = await review.addStudioPerson(cli, { name: 'Eve', team: 'Studio', github: 'MAX-example' });
+  assert.deepEqual(await words(), []);
+  assert.deepEqual(await review.githubWaiting(owner), {
+    waiting: {},
+    changes: [],
+    given: [eve.id],
+    org: null,
+  });
+  assert.deepEqual(
+    await review.githubDone(owner, ['remove-collaborator:miles-example/rebrand:max-example']),
+    [],
+  );
+});
+
+test('only the owner reads or marks a removal; a member and a Client are refused', async () => {
+  await project('rebrand', 'miles-example/rebrand');
+  await review.setGithubHome(owner, PERSONAL);
+  const jo = await review.addStudioPerson(cli, { name: 'Jo', team: 'Studio', github: 'jo-example' });
+  await review.githubDone(owner, [], await words());
+  await review.revoke('studio', owner, jo.id);
+  const removal = 'remove-collaborator:miles-example/rebrand:jo-example';
+  assert.ok((await words()).includes(removal));
+  const rae = (await review.addPerson(ACME, cli, { name: 'Rae', team: 'Acme' })).person;
+  for (const who of [max, rae]) {
+    await rejects(review.githubPending(who), 'forbidden');
+    await rejects(review.githubDone(who, [removal]), 'forbidden');
+    await rejects(review.githubWaiting(who), 'forbidden');
+  }
+  assert.ok((await words()).includes(removal));
+});
+
+test('access there before the studio is never the studio’s to take: a give found already done, or added at once', async () => {
+  await project('rebrand', 'miles-example/rebrand');
+  await review.setGithubHome(owner, PERSONAL);
+  // Max was a collaborator already: the run reports it done with no invite.
+  await review.githubDone(owner, await words());
+  assert.deepEqual((await review.githubWaiting(owner)).given, []);
+  await review.revoke('studio', owner, max.id);
+  assert.deepEqual(await words(), []);
+  // On an org, someone already in it joins the team at once (added): not the studio's either.
+  await review.setGithubHome(owner, ORG);
+  const jo = await review.addStudioPerson(cli, { name: 'Jo', team: 'Studio', github: 'jo-example' });
+  await review.githubDone(owner, ['member:north-studio/north-studio:jo-example']);
+  await review.revoke('studio', owner, jo.id);
+  assert.deepEqual(await words(), []);
+});
+
+test('a username changed or cleared takes back what the studio gave the old one', async () => {
+  await project('rebrand', 'miles-example/rebrand');
+  await review.setGithubHome(owner, PERSONAL);
+  // An invite to a mistyped username, open.
+  await review.githubDone(owner, [], await words());
+  await review.setGithub('studio', owner, max.id, 'max-real');
+  assert.deepEqual(await words(), [
+    'collaborator:miles-example/rebrand:max-real',
+    'remove-collaborator:miles-example/rebrand:max-example',
+  ]);
+  // Cleared after the right one was given too: both wait to be taken.
+  await review.githubDone(owner, [], ['collaborator:miles-example/rebrand:max-real']);
+  await review.setGithub('studio', owner, max.id, null);
+  assert.deepEqual(await words(), [
+    'remove-collaborator:miles-example/rebrand:max-example',
+    'remove-collaborator:miles-example/rebrand:max-real',
+  ]);
+});
+
+test('the home’s own account and the owner’s username are never on the list to take away', async () => {
+  const marks = keyOf('studio', 'github');
+  const given = JSON.stringify({ invited: true, doneAt: '2030-01-01T00:00:00.000Z' });
+  await project('rebrand', 'miles-example/rebrand');
+  // On an org, a give to the owner's own username, as when a member's Mac filled it at join.
+  await review.setGithubHome(owner, ORG);
+  await kv.hset(marks, 'member:north-studio/north-studio:miles-example', given);
+  assert.deepEqual(await words(), ['member:north-studio/north-studio:max-example']);
+  // On a personal home, the home's own account, whoever holds that username.
+  await review.setGithub('studio', owner, owner.id, null);
+  await review.setGithubHome(owner, PERSONAL);
+  await kv.hset(marks, 'collaborator:miles-example/rebrand:miles-example', given);
+  assert.deepEqual(await words(), ['collaborator:miles-example/rebrand:max-example']);
 });

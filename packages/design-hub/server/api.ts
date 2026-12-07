@@ -9,7 +9,6 @@
 import type { Checks } from '../core/checks.ts';
 import { SLUG } from '../core/feature.ts';
 import { hostName, isProjectSlug } from '../core/prototype.ts';
-import { changeText } from '../core/review/github.ts';
 import {
   type Client,
   isAdded,
@@ -452,13 +451,8 @@ const studioOps = (review: Review, actor: Person, host: string, mailer: Mailer |
       // A Studio person's Macs: their own, or (the owner's alone) another person's, by `person`, or every person's (`person=*`).
       if (op === 'devices.list')
         return { devices: await review.listDevices(actor, params.get('person') ?? undefined) };
-      // How many repos each Studio person waits for GitHub access to (M6): the owner's alone.
-      if (op === 'github.waiting')
-        return {
-          waiting: await review.githubWaiting(actor),
-          // Each change in the words the session hook uses, for the panel that gives them now.
-          changes: (await review.githubPending(actor)).changes.map(changeText),
-        };
+      // What each Studio person waits for on GitHub (M6), who a removal would take access from, and the home's org: the owner's alone.
+      if (op === 'github.waiting') return review.githubWaiting(actor);
       if (op !== 'people' && op !== 'access') return undefined;
       const { at } = await where(params.get('client'));
       if (op === 'access')

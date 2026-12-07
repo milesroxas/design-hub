@@ -480,7 +480,11 @@ async function ownerAfter(call: DoorCall, home: NonNullable<Plan['home']>, repo:
   const changes = (await call('github.pending')).changes;
   return (Array.isArray(changes) ? changes : [])
     .flatMap((c) => checkPending(c) ?? [])
-    .filter((c) => c.kind === 'member' || sameRepo(repoOf(c.repo), repo))
+    .filter(
+      (c) =>
+        c.kind === 'member' ||
+        ((c.kind === 'collaborator' || c.kind === 'team-repo') && sameRepo(repoOf(c.repo), repo)),
+    )
     .map(changeText);
 }
 

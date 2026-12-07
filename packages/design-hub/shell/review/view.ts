@@ -360,14 +360,23 @@ export type Ask = {
   name: string;
   /**
    * Revoking one of the studio's own people is Remove from studio (M11): how
-   * many Macs it ends, and whether their GitHub access is queued for removal
-   * too (slice 4; until then the dialog does not say so).
+   * many Macs it ends, whether a removal of GitHub access the studio gave
+   * them will wait for the owner's Mac, and the org it takes them out of
+   * when the studio's GitHub home is one (answer 7).
    */
-  studio?: { macs: number; github: boolean };
+  studio?: RemoveFromStudio;
 };
 
+type RemoveFromStudio = { macs: number; github: boolean; org?: string | null };
+
+/** What Remove from studio does on GitHub: off the studio's repos, or out of its org and every repo in it. */
+const githubWords = (org: string | null | undefined) =>
+  org
+    ? `They leave ${org} on GitHub the next time you open Claude, which ends their access to every repo in it.`
+    : 'Their access to the studio’s GitHub repos goes the next time you open Claude.';
+
 /** What Remove from studio ends, a line each, and what it leaves (M11). */
-function removeWords(name: string, { macs, github }: { macs: number; github: boolean }) {
+function removeWords(name: string, { macs, github, org }: RemoveFromStudio) {
   return {
     title: `Remove ${name} from the studio?`,
     body: [
@@ -379,7 +388,7 @@ function removeWords(name: string, { macs, github }: { macs: number; github: boo
               : `Their ${macs} Macs stop working with the studio.`,
           ]
         : []),
-      ...(github ? ['Their access to the studio’s GitHub repos goes the next time you open Claude.'] : []),
+      ...(github ? [githubWords(org)] : []),
       macs === 1 ? 'Copies already on their Mac stay there.' : 'Copies already on their Macs stay there.',
     ],
     confirm: 'Remove',

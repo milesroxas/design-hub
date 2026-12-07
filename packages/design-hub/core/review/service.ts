@@ -1011,6 +1011,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     allowGithub,
     ownerId,
     studioPeople: async () => (await peopleAt('studio')).filter((p) => active(p) && isStudioWide(p)),
+    formerPeople: async () => (await peopleAt('studio')).filter((p) => !active(p) && isStudioWide(p)),
     projectRepos,
     refuse: (code, message, problems) => new ReviewError(code, message, problems),
   });

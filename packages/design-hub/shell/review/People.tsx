@@ -1068,6 +1068,8 @@ const ACTION_LABEL: Record<Exclude<RowAction, 'email' | 'username'>, string> = {
 };
 const labelOf = (a: RowAction, person: Me) => {
   if (a === 'email') return person.email ? 'Change email' : 'Add email';
+  // Someone removed waits for their GitHub access to be taken, not given.
+  if (a === 'github' && person.revokedAt) return 'Remove GitHub access now';
   if (a === 'username') return person.github ? 'Change GitHub username' : 'Add GitHub username';
   // One of the studio's own people is removed from the studio (M11); a Client's access is revoked.
   return a === 'revoke' && person.kind === 'studio' ? 'Remove from studio' : ACTION_LABEL[a];
@@ -1171,35 +1173,52 @@ export type Macs = {
   githubPrompt?: string;
   /** Each waiting GitHub change in the session hook's words, listed before the prompt: the owner's alone. */
   githubChanges?: string[];
-  /** Whether Remove from studio says their GitHub access goes too: not until that removal is queued. */
-  removesGithub?: boolean;
+  /** Whether Remove from studio takes GitHub access away too: the studio gave this person some. The owner's alone. */
+  given?: (person: Me) => boolean;
+  /** The studio's GitHub home when it is an org: Remove from studio takes the person out of it (answer 7). */
+  org?: string | null;
 };
 
-/** The line of a person's Macs that says what they wait for on GitHub. The owner reads whose username it is (`name`), a name a Mac filled at join too. */
-function GithubWait({ name, waiting }: { name: string; waiting: number }) {
+const repos = (n: number) => (n === 1 ? '1 repo' : `${n} repos`);
+
+/**
+ * The line of a person's Macs that says what waits on GitHub: access to
+ * give, or, for someone removed or whose access ended (`gone`), access to
+ * take away, until the owner's Claude runs it (section 4). The owner reads
+ * whose username it is (`name`), a name a Mac filled at join too.
+ */
+function GithubWait({ person, waiting, macsOf }: { person: Me; waiting: number; macsOf?: Macs }) {
+  const gone = Boolean(person.revokedAt) || ended(person);
+  const org = macsOf?.org;
+  const what = !gone
+    ? `Waiting for access to ${repos(waiting)}`
+    : org
+      ? `Leaving ${org}`
+      : `Losing access to ${repos(waiting)}`;
   return (
     <li className="rv-mac">
       <span className="rv-mac-name">
         <Icon name="clock" size={16} />
-        <span>{name}</span>
+        <span>{(macsOf?.githubPrompt && person.github) || 'GitHub'}</span>
       </span>
-      <span className="rv-mac-used" title="Given the next time the owner opens Claude in a project">
-        Waiting for access to {waiting === 1 ? '1 repo' : `${waiting} repos`}
+      <span
+        className="rv-mac-used"
+        title={`${gone ? 'Taken away' : 'Given'} the next time the owner opens Claude in a project`}
+      >
+        {what}
       </span>
     </li>
   );
 }
 
-/** A person's Macs, under their name: each Mac's name and when it was last used; then what they wait for on GitHub. Nothing for a person with neither. */
+/** A person's Macs, under their name: each Mac's name and when it was last used; then what waits for them on GitHub. Nothing for a person with neither. */
 function MacList({ person, macs, macsOf }: { person: Me; macs: Device[]; macsOf?: Macs }) {
   const now = new Date();
   const waiting = macsOf?.waiting?.(person) ?? 0;
   if (!macs.length && !waiting) return null;
   return (
     <ul className="rv-macs" aria-label={`${person.name}’s Macs`}>
-      {waiting ? (
-        <GithubWait name={(macsOf?.githubPrompt && person.github) || 'GitHub'} waiting={waiting} />
-      ) : null}
+      {waiting ? <GithubWait person={person} waiting={waiting} macsOf={macsOf} /> : null}
       {macs.map((m) => (
         <li key={m.id} className="rv-mac">
           <span className="rv-mac-name">
@@ -1303,16 +1322,19 @@ function Who({ person, editing }: { person: Me; editing: boolean }) {
   );
 }
 
+/** Whether the owner reads this Studio person's GitHub side: their username, and the changes that wait for them. */
+const githubOwner = (person: Me, macsOf?: Macs) => Boolean(macsOf?.githubPrompt) && person.kind === 'studio';
+
 /**
- * A row's menu: none for someone revoked; else the actions this person may
- * take on it, then, for the owner while this person waits for GitHub access,
- * giving it now, and its Macs.
+ * A row's menu: for someone revoked, only, on the owner's page while their
+ * GitHub access waits to be taken away, taking it now; else the actions
+ * this person may take on it, then, for the owner while this person waits
+ * for GitHub access, giving it now, and its Macs.
  */
 function rowEntries(person: Me, own: boolean, manages: boolean, macs: Device[], macsOf?: Macs): Entry[] {
-  if (person.revokedAt) return [];
-  // The owner's alone: a Studio person's GitHub username, and giving the access they wait for.
-  const owner = Boolean(macsOf?.githubPrompt) && person.kind === 'studio';
+  const owner = githubOwner(person, macsOf);
   const waits = owner && Boolean(macsOf?.waiting?.(person));
+  if (person.revokedAt) return waits ? entriesOf(person, ['github'], []) : [];
   const actions: RowAction[] = [
     ...menuActions({ own, ended: ended(person), manages }),
     ...(owner ? (['username'] as const) : []),
@@ -1323,9 +1345,11 @@ function rowEntries(person: Me, own: boolean, manages: boolean, macs: Device[], 
 
 /**
  * One person: the name, the address under it, their badges, the one menu,
- * and, on the studio hub, their Macs. A revoked person has no menu, no badge
- * and no Macs: the Revoked fold they sit in already says it. `onRevoked`
- * runs once a revoke lands, as the row leaves its group for the fold.
+ * and, on the studio hub, their Macs. A revoked person has no badge and no
+ * Macs, the Revoked fold they sit in already says it, and no menu, except on
+ * the owner's page while their GitHub access waits to be taken away, which
+ * the row shows until it is (section 4). `onRevoked` runs once a revoke
+ * lands, as the row leaves its group for the fold.
  */
 function PersonRow({
   person,
@@ -1376,7 +1400,7 @@ function PersonRow({
       {mode === 'idle' ? (
         <RowMenu person={person} entries={entries} busy={busy} run={run} buttonRef={button} />
       ) : null}
-      {live ? <MacList person={person} macs={macs} macsOf={macsOf} /> : null}
+      <MacList person={person} macs={macs} macsOf={macsOf} />
       {mode === 'idle' ? null : (
         <RowOpened mode={mode} person={person} store={store} link={link} idle={idle} macsOf={macsOf} />
       )}
@@ -1437,7 +1461,7 @@ function useRowAsk({
       setAsk({
         kind: value,
         name: person.name,
-        studio: { macs: macs.length, github: Boolean(macsOf.removesGithub) },
+        studio: { macs: macs.length, github: Boolean(macsOf.given?.(person)), org: macsOf.org },
       });
     else if (value === 'revoke' || value === 'signOut') setAsk({ kind: value, name: person.name });
     else return false;
@@ -1526,7 +1550,8 @@ function PeopleGroup({
 /**
  * Revoked people, last, under Add person and closed: they can no longer get in, so
  * they keep out of the way of who can. The fold's count says how many; open,
- * their rows show as the groups' do, receded, with no menu. A record stays
+ * their rows show as the groups' do, receded, with no menu but the owner's
+ * GitHub access still to take away (PersonRow). A record stays
  * (who had access, until when), so nothing here deletes it.
  */
 function RevokedFold({
@@ -1535,12 +1560,15 @@ function RevokedFold({
   onOpen,
   store,
   buttonRef,
+  macsOf,
 }: {
   people: Me[];
   open: boolean;
   onOpen: (open: boolean) => void;
   store: PeopleStore;
   buttonRef: Ref<HTMLButtonElement>;
+  /** The studio hub's Macs: on the owner's, the GitHub access that waits to be taken from each. */
+  macsOf?: Macs;
 }) {
   const list = useId();
   return (
@@ -1559,7 +1587,7 @@ function RevokedFold({
       {open ? (
         <ul id={list} className="rv-people">
           {people.map((p) => (
-            <PersonRow key={p.id} person={p} store={store} own={false} />
+            <PersonRow key={p.id} person={p} store={store} own={false} macsOf={macsOf} />
           ))}
         </ul>
       ) : null}
@@ -1716,6 +1744,7 @@ export function People({
             onOpen={setRevokedOpen}
             store={store}
             buttonRef={fold}
+            macsOf={macs}
           />
         ) : null}
       </div>

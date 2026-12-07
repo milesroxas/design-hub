@@ -17,8 +17,11 @@
 //                                  studio is waiting for through the Mac
 //                                  door, checks every name again, makes each
 //                                  with fixed `gh api` calls and reports it
-//                                  done. On an org it reads the base
-//                                  permission before each change.
+//                                  done: access given, and access taken from
+//                                  someone removed from the studio. On an org
+//                                  it reads the base permission before each
+//                                  change, and the admin:org scope before
+//                                  any removal from the org.
 //
 // Nothing here builds a call from what anyone typed: every path is made of
 // names that passed GitHub's rules, and a repo is always `<owner>/<name>`
@@ -47,13 +50,13 @@ import { findStudio, joinedAt, joinedOf, writeStudio } from './lib/studios.ts';
 export const spec = {
   name: 'github',
   summary:
-    'The studio’s GitHub side, with the owner’s own gh sign-in. home: in the studio folder, set the GitHub org or account the studio’s repos live in. run: on the owner’s Mac, make the GitHub changes the studio is waiting for, such as giving a studio person write access to a repo.',
+    'The studio’s GitHub side, with the owner’s own gh sign-in. home: in the studio folder, set the GitHub org or account the studio’s repos live in. run: on the owner’s Mac, make the GitHub changes the studio is waiting for, such as giving a studio person write access to a repo, or taking it from someone removed from the studio.',
   positionals: [
     {
       name: 'action',
       required: true,
       description:
-        'home: in the studio folder, with --home. Reads the account on GitHub (an org or a person’s own; on an org whether members may create repos and its base permission, which must be No permission), makes the studio’s team on an org, and records the home in studio.json and the studio’s store, and answers how many access changes wait. Run it again to change the home: no repo moves, and repos already given keep their access. run: in a project linked to the studio, or anywhere with --studio. Reads the waiting changes from the studio, checks every name, makes each with gh and reports it done. Only the owner’s Mac may.',
+        'home: in the studio folder, with --home. Reads the account on GitHub (an org or a person’s own; on an org whether members may create repos and its base permission, which must be No permission), makes the studio’s team on an org, and records the home in studio.json and the studio’s store, and answers how many access changes wait. Run it again to change the home: no repo moves, and repos already given keep their access. run: in a project linked to the studio, or anywhere with --studio. Reads the waiting changes from the studio, checks every name, makes each with gh and reports it done: access given, and access taken from someone removed from the studio (off a repo, an open invite cancelled; on an org, out of the org, which needs gh’s admin:org scope). Only the owner’s Mac may.',
     },
   ],
   flags: {
@@ -68,7 +71,7 @@ export const spec = {
     },
   },
   output:
-    'home: { ok, studio, home: { login, kind: org | user, create (org members may create repos), team (org only) }, waiting (changes for github run to make) }. run: { ok, studio (its address), home, done: [{ id, change (in words), state: added | invited (sent now, waits to be accepted) | open (sent before, not accepted yet) | already }], failed: [{ id, change, code, fix }] (GitHub refused that change; the run went on), left (changes still waiting: failed, invited and open) }; with nothing waiting, done is empty. A stop: { ok: false, error, code, fix, done, failed, notRun (the changes it did not reach, in words) }, code one of gh_missing, gh_signed_out, gh_wrong_account, unknown_user, unknown_home, org_base_permission, team_missing, repo_unreachable, github_refused, github_down, bad_name, no_home, not_owner, not_joined, studio_down.',
+    'home: { ok, studio, home: { login, kind: org | user, create (org members may create repos), team (org only) }, waiting (changes for github run to make) }. run: { ok, studio (its address), home, done: [{ id, change (in words), state: added | invited (sent now, waits to be accepted) | open (sent before, not accepted yet) | removed (access taken away, or an open invite cancelled) | already (there already, or already gone) }], failed: [{ id, change, code, fix }] (GitHub refused that change; the run went on), left (changes still waiting: failed, invited and open) }; with nothing waiting, done is empty. A stop: { ok: false, error, code, fix, done, failed, notRun (the changes it did not reach, in words) }, code one of gh_missing, gh_signed_out, gh_wrong_account, gh_scope, own_account (a removal named gh’s own account; that change alone fails), unknown_user, unknown_home, org_base_permission, team_missing, repo_unreachable, github_refused, github_down, bad_name, no_home, not_owner, not_joined, studio_down.',
 } as const satisfies CommandSpec;
 
 type Flags = Args<typeof spec>['flags'];
@@ -170,9 +173,9 @@ async function setHome(flags: Flags, deps: GithubDeps) {
 /**
  * What one change came to: given now, an invite sent (it stays on the
  * studio's list until it is accepted), an invite sent before and still open,
- * or there already.
+ * taken away, or there (or gone) already.
  */
-type State = 'added' | 'invited' | 'open' | 'already';
+type State = 'added' | 'invited' | 'open' | 'removed' | 'already';
 
 /** Stops for a change GitHub refused: the user unknown, the repo or team out of reach, or anything else. */
 function refused(gh: Gh, answer: GhAnswer, c: Change, me: string): CliError {
@@ -188,30 +191,32 @@ function refused(gh: Gh, answer: GhAnswer, c: Change, me: string): CliError {
       code: 'unknown_user',
       fix: `Tell the user that ${c.user} is not a GitHub username. They can change it on the studio’s people page, in that person’s menu.`,
     });
-  if (answer.status === 404)
-    return new CliError(
-      c.kind === 'member' ? `The team ${c.team} is not in ${c.org}.` : `gh cannot reach ${c.repo} as ${me}.`,
-      {
-        code: c.kind === 'member' ? 'team_missing' : 'repo_unreachable',
-        fix:
-          c.kind === 'member'
-            ? 'In the studio folder, run design-hub github home again: it makes the team. Then run this again.'
-            : `Check ${c.repo} is on GitHub and ${me} owns it, then run this again.`,
-      },
-    );
+  if (answer.status === 404 && c.kind === 'member')
+    return new CliError(`The team ${c.team} is not in ${c.org}.`, {
+      code: 'team_missing',
+      fix: 'In the studio folder, run design-hub github home again: it makes the team. Then run this again.',
+    });
+  if (answer.status === 404 && 'repo' in c)
+    return new CliError(`gh cannot reach ${c.repo} as ${me}.`, {
+      code: 'repo_unreachable',
+      fix: `Check ${c.repo} is on GitHub and ${me} owns it, then run this again.`,
+    });
   return new CliError(`GitHub refused: ${changeText(c)}.`, {
     code: 'github_refused',
     fix: 'Tell the user what was refused. Run this again once it is sorted.',
   });
 }
 
-/** Whether `user` has an invite to `repo` that is still open. */
-function inviteOpen(gh: Gh, repo: { owner: string; name: string }, user: string): boolean {
-  const open = ghApi(gh, 'GET', `/repos/${repo.owner}/${repo.name}/invitations`);
-  return (open.status === 200 ? (open.list ?? []) : []).some((i) => {
-    const login = (i as { invitee?: { login?: unknown } } | null)?.invitee?.login;
-    return typeof login === 'string' && login.toLowerCase() === user.toLowerCase();
+/** The repo's open invites (`read`, as GitHub answered) and the ids of those to `user`, each a number GitHub gave. */
+function invitesTo(gh: Gh, repo: { owner: string; name: string }, user: string) {
+  const read = ghApi(gh, 'GET', `/repos/${repo.owner}/${repo.name}/invitations`);
+  const ids = (read.status === 200 ? (read.list ?? []) : []).flatMap((i) => {
+    const v = i as { id?: unknown; invitee?: { login?: unknown } } | null;
+    const login = v?.invitee?.login;
+    const mine = typeof login === 'string' && login.toLowerCase() === user.toLowerCase();
+    return mine && Number.isSafeInteger(v?.id) && (v?.id as number) > 0 ? [v?.id as number] : [];
   });
+  return { read, ids };
 }
 
 function addTeamRepo(gh: Gh, c: Extract<Change, { kind: 'team-repo' }>, me: string): State {
@@ -241,18 +246,80 @@ function addCollaborator(gh: Gh, c: Pending & Extract<Change, { kind: 'collabora
   const at = `/repos/${repo.owner}/${repo.name}/collaborators/${c.user}`;
   const there = ghApi(gh, 'GET', at);
   if (there.status === 204) return 'already';
-  if (c.invited && inviteOpen(gh, repo, c.user)) return 'open';
+  if (c.invited && invitesTo(gh, repo, c.user).ids.length) return 'open';
   const put = ghApi(gh, 'PUT', at, { permission: 'push' });
   if (put.status === 201) return 'invited';
   if (put.status === 204) return 'already';
   throw refused(gh, put, c, me);
 }
 
+/** A removal never takes the account gh is signed in as: the owner's own. */
+function notMe(c: Extract<Change, { user: string }>, me: string): void {
+  if (c.user.toLowerCase() === me.toLowerCase())
+    throw new CliError(`${c.user} is the account gh is signed in as, so it was not removed.`, {
+      code: 'own_account',
+      fix: `Tell the user the studio asked to take access from ${c.user}, their own account, and nothing was changed. On the studio’s people page, check who has that username.`,
+    });
+}
+
+/**
+ * Someone removed, off a repo: each open invite of theirs cancelled, then
+ * their access, if they have it. The invites are read first. gh is signed
+ * in as the home (mayChange), which owns every repo in it, so a 404 there
+ * is a repo deleted on GitHub: nobody has access to it, and the removal is
+ * done.
+ */
+function removeCollaborator(gh: Gh, c: Extract<Change, { kind: 'remove-collaborator' }>, me: string): State {
+  const repo = repoOf(c.repo);
+  if (!repo) throw badName();
+  notMe(c, me);
+  const { read, ids } = invitesTo(gh, repo, c.user);
+  if (read.status === 404) return 'already';
+  if (read.status !== 200) throw refused(gh, read, c, me);
+  const drop = (path: string) => {
+    const gone = ghApi(gh, 'DELETE', path);
+    if (gone.status !== 204) throw refused(gh, gone, c, me);
+  };
+  for (const id of ids) drop(`/repos/${repo.owner}/${repo.name}/invitations/${id}`);
+  const at = `/repos/${repo.owner}/${repo.name}/collaborators/${c.user}`;
+  const there = ghApi(gh, 'GET', at).status === 204;
+  if (there) drop(at);
+  return there || ids.length ? 'removed' : 'already';
+}
+
+/** Someone removed, out of the org (answer 7): a member, or an invite still open, which GitHub cancels. Neither: already gone. */
+function removeMember(gh: Gh, c: Extract<Change, { kind: 'remove-member' }>, me: string): State {
+  notMe(c, me);
+  const at = `/orgs/${c.org}/memberships/${c.user}`;
+  const there = ghApi(gh, 'GET', at);
+  if (there.status === 404) return 'already';
+  if (there.status !== 200) throw refused(gh, there, c, me);
+  const gone = ghApi(gh, 'DELETE', at);
+  if (gone.status === 204) return 'removed';
+  throw refused(gh, gone, c, me);
+}
+
 /** One change, by its fixed calls. */
 function apply(gh: Gh, c: Pending, me: string): State {
   if (c.kind === 'team-repo') return addTeamRepo(gh, c, me);
   if (c.kind === 'member') return addMember(gh, c, me);
+  if (c.kind === 'remove-collaborator') return removeCollaborator(gh, c, me);
+  if (c.kind === 'remove-member') return removeMember(gh, c, me);
   return addCollaborator(gh, c, me);
+}
+
+/**
+ * Before anyone is removed from an org: gh's sign-in must hold the admin:org
+ * scope, which GitHub names in the X-OAuth-Scopes header. A token that names
+ * no scopes (one made on GitHub's site) is left to GitHub to answer.
+ */
+function mayRemoveFromOrg(gh: Gh, org: string): void {
+  const scopes = ghApi(gh, 'GET', '/user').ran.stdout.match(/^x-oauth-scopes:(.*)$/im)?.[1];
+  if (scopes === undefined || scopes.split(',').some((s) => s.trim() === 'admin:org')) return;
+  throw new CliError(`gh cannot remove people from ${org} yet: its sign-in needs the admin:org scope.`, {
+    code: 'gh_scope',
+    fix: 'Ask the user to run gh auth refresh -h github.com -s admin:org in a terminal and approve it in the browser. Then run this again.',
+  });
 }
 
 const badName = () =>
@@ -325,7 +392,13 @@ const left = (out: Progress) =>
   out.failed.length + out.done.filter((d) => d.state === 'invited' || d.state === 'open').length;
 
 /** A refusal about one change: the run notes it and goes on to the next. Anything else stops the run. */
-const ONE_CHANGE = new Set(['unknown_user', 'team_missing', 'repo_unreachable', 'github_refused']);
+const ONE_CHANGE = new Set([
+  'unknown_user',
+  'team_missing',
+  'repo_unreachable',
+  'github_refused',
+  'own_account',
+]);
 
 /** Makes one change and reports it to the studio, one at a time, so a run that stops leaves only what it did not make. */
 async function runOne(
@@ -350,6 +423,13 @@ async function runEach(
   out: Progress,
 ) {
   const me = signedIn(gh);
+  // Checked before the first change, so a missing scope stops the run before it makes anything.
+  if (changes.some((c) => c.kind === 'remove-member'))
+    try {
+      mayRemoveFromOrg(gh, home.login);
+    } catch (error) {
+      throw stopped(error, out, changes);
+    }
   for (const [i, c] of changes.entries()) {
     try {
       out.done.push({ id: c.id, change: changeText(c), state: await runOne(gh, call, home, c, me) });

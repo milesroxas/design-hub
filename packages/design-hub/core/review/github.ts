@@ -16,7 +16,11 @@
 // anywhere else (a client's org) never waits. Every name in a change is
 // checked by GitHub's rules before the site lists it, and again on the Mac
 // before it runs. The store keeps only what the Mac reported: a change done,
-// or its invite sent.
+// or its invite sent. Removal is the same sum the other way (M11): a give
+// the studio made itself (it sent the invite) in the home, whose username
+// no live studio person holds now (someone removed, their access ended, a
+// username changed or cleared), waits to be taken away; taken, its mark
+// goes, so the same username added again is given again.
 import {
   isGithub,
   KEY_HOLDER,
@@ -83,11 +87,19 @@ const inHome = (home: Pick<GithubHome, 'login'>, repo: Pick<Repo, 'owner'>): boo
 /**
  * One change for the owner's Mac (M19). `person` is the studio person a
  * change gives access, by id, so the studio page counts what they wait for.
+ * A removal undoes a give the studio made, by username alone, since nobody
+ * live holds it: a collaborator off the repo (an open invite cancelled), a
+ * team member out of the org (answer 7).
  */
 export type Change =
   | { kind: 'collaborator'; repo: string; user: string; person: string }
   | { kind: 'member'; org: string; team: string; user: string; person: string }
-  | { kind: 'team-repo'; org: string; team: string; repo: string };
+  | { kind: 'team-repo'; org: string; team: string; repo: string }
+  | { kind: 'remove-collaborator'; repo: string; user: string }
+  | { kind: 'remove-member'; org: string; team: string; user: string };
+
+/** What a removal's kind and id start with: the give it undoes, after it. */
+const REMOVE = 'remove-';
 
 /**
  * A change as the list answers it: its id (one per change) and whether
@@ -98,25 +110,29 @@ export type Pending = Change & { id: string; invited: boolean };
 
 const isPersonId = (v: unknown): v is string => typeof v === 'string' && /^[\w-]{1,64}$/.test(v);
 
-/** The id a change is kept under: what it does, to what, for whom, in lower case. */
+/** The id a change is kept under: what it does, to what, for whom, in lower case. A removal's is its give's after `remove-`. */
 export function changeId(c: Change): string {
-  const id =
-    c.kind === 'collaborator'
+  const give =
+    'repo' in c && 'user' in c
       ? `collaborator:${c.repo}:${c.user}`
-      : c.kind === 'member'
+      : 'user' in c
         ? `member:${c.org}/${c.team}:${c.user}`
         : `team-repo:${c.org}/${c.team}:${c.repo}`;
-  return id.toLowerCase();
+  return `${c.kind.startsWith(REMOVE) ? REMOVE : ''}${give}`.toLowerCase();
 }
 
 /** The checks of each kind of change: every name by GitHub's rules, a team's repo in the team's own org. */
+const collaboratorRule = (c: Record<string, unknown>) => !!repoOf(c.repo) && isGithub(c.user);
+const memberRule = (c: Record<string, unknown>) => isGithub(c.org) && isTeamSlug(c.team) && isGithub(c.user);
 const CHANGE_RULES: Record<Change['kind'], (c: Record<string, unknown>) => boolean> = {
-  collaborator: (c) => !!repoOf(c.repo) && isGithub(c.user) && isPersonId(c.person),
-  member: (c) => isGithub(c.org) && isTeamSlug(c.team) && isGithub(c.user) && isPersonId(c.person),
+  collaborator: (c) => collaboratorRule(c) && isPersonId(c.person),
+  member: (c) => memberRule(c) && isPersonId(c.person),
   'team-repo': (c) => {
     const repo = repoOf(c.repo);
     return isGithub(c.org) && isTeamSlug(c.team) && !!repo && inHome({ login: String(c.org) }, repo);
   },
+  'remove-collaborator': collaboratorRule,
+  'remove-member': memberRule,
 };
 
 /**
@@ -128,9 +144,11 @@ export function checkChange(v: unknown): Change | null {
   if (!isRecord(v) || typeof v.kind !== 'string' || !Object.hasOwn(CHANGE_RULES, v.kind)) return null;
   if (!CHANGE_RULES[v.kind as Change['kind']](v)) return null;
   const c = v as Change;
+  if (c.kind === 'team-repo') return { kind: c.kind, org: c.org, team: c.team, repo: c.repo };
   if (c.kind === 'collaborator') return { kind: c.kind, repo: c.repo, user: c.user, person: c.person };
   if (c.kind === 'member') return { kind: c.kind, org: c.org, team: c.team, user: c.user, person: c.person };
-  return { kind: c.kind, org: c.org, team: c.team, repo: c.repo };
+  if (c.kind === 'remove-collaborator') return { kind: c.kind, repo: c.repo, user: c.user };
+  return { kind: c.kind, org: c.org, team: c.team, user: c.user };
 }
 
 /** A pending change as the door answers it and the Mac reads it: checked, its id its own, or null. */
@@ -142,12 +160,34 @@ export function checkPending(v: unknown): Pending | null {
 
 /** Whether a change is about the home as it is now: a home moved elsewhere leaves its old changes behind. */
 export function ofHome(home: Pick<GithubHome, 'login' | 'kind' | 'team'>, c: Change): boolean {
-  if (c.kind === 'collaborator') return home.kind === 'user' && inHome(home, repoOf(c.repo) ?? { owner: '' });
+  if ('repo' in c && 'user' in c)
+    return home.kind === 'user' && inHome(home, repoOf(c.repo) ?? { owner: '' });
   return home.kind === 'org' && c.org.toLowerCase() === home.login.toLowerCase() && c.team === home.team;
 }
 
 /** Someone a change can give access: a studio person by id, with their username. */
 type Member = { id: string; github: string };
+
+/** A removal: the change that takes access away, never one that gives it. */
+type Removal = Extract<Change, { kind: 'remove-collaborator' | 'remove-member' }>;
+const isRemoval = (c: Change): c is Removal => c.kind === 'remove-collaborator' || c.kind === 'remove-member';
+
+/**
+ * The removal that undoes a give, by the give's id, which holds every name
+ * (in lower case: GitHub compares names with no regard to case); null for a
+ * team's repo, which no person was given, and for any other id.
+ */
+function removalOf(giveId: string): Removal | null {
+  const [kind, where = '', user] = giveId.split(':');
+  const [org, team] = where.split('/');
+  const c =
+    kind === 'collaborator'
+      ? checkChange({ kind: 'remove-collaborator', repo: where, user })
+      : kind === 'member'
+        ? checkChange({ kind: 'remove-member', org, team, user })
+        : null;
+  return c && isRemoval(c) ? c : null;
+}
 
 /**
  * Every change the home asks for, given its members with a username and the
@@ -173,15 +213,28 @@ function changesFor(home: GithubHome, members: Member[], repos: Repo[]): Change[
  * personal home, the repos of their pending changes; on an org, every repo
  * in the home while they wait to join the team, else each repo the team
  * waits for write on. `repos` are every project's repos in the home, each
- * once, whoever recorded them: the team holds a member's too.
+ * once, whoever recorded them: the team holds a member's too. Someone no
+ * longer live (`gone`) counts the removals that wait for their username: a
+ * repo each on a personal home, one on an org.
  */
-export function waitingOf(pending: Pending[], members: Member[], repos: Repo[]): Record<string, number> {
+export function waitingOf(
+  pending: Pending[],
+  members: Member[],
+  repos: Repo[],
+  gone: Member[] = [],
+): Record<string, number> {
   const teamWaits = pending.filter((c) => c.kind === 'team-repo').length;
   const counts: Record<string, number> = {};
   for (const m of members) {
-    const own = pending.filter((c) => c.kind !== 'team-repo' && c.person === m.id);
+    const own = pending.filter(
+      (c) => (c.kind === 'collaborator' || c.kind === 'member') && c.person === m.id,
+    );
     const n = own.some((c) => c.kind === 'member') ? repos.length : own.length + teamWaits;
     if (n) counts[m.id] = n;
+  }
+  for (const p of gone) {
+    const n = pending.filter((c) => isRemoval(c) && c.user === p.github.toLowerCase()).length;
+    if (n) counts[p.id] = n;
   }
   return counts;
 }
@@ -190,6 +243,8 @@ export function waitingOf(pending: Pending[], members: Member[], repos: Repo[]):
 export function changeText(c: Change): string {
   if (c.kind === 'collaborator') return `${c.user} gets write access to ${c.repo}`;
   if (c.kind === 'member') return `${c.user} is invited to ${c.org} and its ${c.team} team`;
+  if (c.kind === 'remove-collaborator') return `${c.user} loses access to ${c.repo}`;
+  if (c.kind === 'remove-member') return `${c.user} is removed from ${c.org}`;
   return `the ${c.team} team gets write access to ${c.repo}`;
 }
 
@@ -209,13 +264,21 @@ export type GithubDeps = {
   ownerId: () => Promise<string | null>;
   /** Every live Studio person who sees every client. */
   studioPeople: () => Promise<Person[]>;
+  /** Every Studio person who is not live: revoked, or their access ended. */
+  formerPeople: () => Promise<Person[]>;
   /** The repo of every project of every live client, as recorded, with who recorded it. */
   projectRepos: () => Promise<RecordedRepo[]>;
   /** A refusal the adapters answer by its code. */
   refuse: (code: 'invalid', message: string, problems: string[]) => Error;
 };
 
-/** What the store keeps of a change, by its id: an invite sent and not accepted yet, or when it was done. */
+/**
+ * What the store keeps of a give, by its id: whether the studio sent an
+ * invite for it, and when it was done. `invited` stays once it is done: it
+ * is what makes the access the studio's to take back (removalsIn), since a
+ * give found already there on its first run (a collaborator, or someone in
+ * the org, before the studio) was never the studio's.
+ */
 type Mark = { invited: boolean; doneAt: string | null };
 
 function readMark(json: string): Mark {
@@ -239,6 +302,7 @@ export function githubOps({
   allowGithub,
   ownerId,
   studioPeople,
+  formerPeople,
   projectRepos,
   refuse,
 }: GithubDeps) {
@@ -272,23 +336,41 @@ export function githubOps({
       .map(({ host, owner: o, name }) => ({ host, owner: o, name }));
   }
 
+  const markOf = (marks: Record<string, string>, id: string): Mark =>
+    Object.hasOwn(marks, id) ? readMark(marks[id]) : { invited: false, doneAt: null };
+
+  /** The removal of each give the studio made itself (it sent the invite), in the home as it is now. */
+  const studioGives = (h: GithubHome, marks: Record<string, string>): Removal[] =>
+    Object.keys(marks)
+      .filter((id) => markOf(marks, id).invited)
+      .flatMap((id) => removalOf(id) ?? [])
+      .filter((c) => ofHome(h, c));
+
+  /**
+   * What the studio takes back (M11): each give it made itself whose
+   * username no live studio person holds now. Never the home's own account
+   * or the owner's username (the owner is live), whoever held it before.
+   */
+  async function removalsIn(h: GithubHome, marks: Record<string, string>): Promise<Removal[]> {
+    const kept = new Set(
+      [h.login, ...(await studioPeople()).map((p) => p.github ?? '')].map((n) => n.toLowerCase()),
+    );
+    return studioGives(h, marks).filter((c) => !kept.has(c.user));
+  }
+
   /**
    * Every change the studio as it is now asks for and the owner's Mac has
    * not reported done, in a fixed order, every name checked (M19): a live
    * member with a username, a repo a project names and the owner recorded,
-   * the current home.
+   * the current home; and every removal (removalsIn).
    */
   async function pendingIn(h: GithubHome): Promise<Pending[]> {
     const marks = await kv.hgetall(list);
-    return changesFor(h, await membersOf(h), await reposIn(h))
+    const gives = changesFor(h, await membersOf(h), await reposIn(h))
       .flatMap((c) => checkChange(c) ?? [])
-      .map((c) => {
-        const id = changeId(c);
-        const mark = Object.hasOwn(marks, id) ? readMark(marks[id]) : null;
-        return { pending: { ...c, id, invited: mark?.invited === true }, done: !!mark?.doneAt };
-      })
-      .filter((c) => !c.done)
-      .map((c) => c.pending)
+      .filter((c) => !markOf(marks, changeId(c)).doneAt);
+    return [...gives, ...(await removalsIn(h, marks))]
+      .map((c) => ({ ...c, id: changeId(c), invited: markOf(marks, changeId(c)).invited }))
       .sort((a, b) => a.id.localeCompare(b.id));
   }
 
@@ -353,38 +435,64 @@ export function githubOps({
      * asking for since the Mac read the list (a person revoked, a username
      * changed, a repo cleared, the home moved) gets no mark, so it waits
      * again when it is true again. An id in both is invited: an invite is
-     * never done. Answers the ids it changed. The owner's alone.
+     * never done. A give done keeps whether the studio invited for it (Mark).
+     * A removal done takes its give's mark away, so the same username added
+     * again is given again; a removal is never invited. Answers the ids it
+     * changed. The owner's alone.
      */
     async githubDone(actor: Person | null, ids: unknown, invited?: unknown): Promise<string[]> {
       const by = studioActor(actor);
       await allowGithub(by, RUN);
       const h = await home();
       const pending = new Set(h ? (await pendingIn(h)).map((c) => c.id) : []);
+      const before = await kv.hgetall(list);
       const listed = (v: unknown) =>
         Array.isArray(v) ? v.filter((i): i is string => typeof i === 'string').slice(0, DONE_MAX) : [];
       const sent = new Set(listed(invited));
       const marks = [
         ...listed(ids)
           .filter((id) => !sent.has(id))
-          .map((id) => ({ id, doneAt: now().toISOString(), invited: false })),
+          .map((id) => ({ id, doneAt: now().toISOString(), invited: markOf(before, id).invited })),
         ...[...sent].map((id) => ({ id, doneAt: null, invited: true })),
       ];
       const changed: string[] = [];
       for (const { id, ...mark } of marks) {
-        if (!pending.has(id)) continue;
-        await kv.hset(list, id, JSON.stringify(mark satisfies Mark));
+        if (!pending.has(id) || (id.startsWith(REMOVE) && mark.invited)) continue;
+        if (id.startsWith(REMOVE)) await kv.hdel(list, id.slice(REMOVE.length));
+        else await kv.hset(list, id, JSON.stringify(mark satisfies Mark));
         changed.push(id);
       }
       return changed;
     },
 
-    /** How many repos each studio person waits for GitHub access to, by id, for the studio page. The owner's alone. */
-    async githubWaiting(actor: Person | null): Promise<Record<string, number>> {
+    /**
+     * For the studio page, the owner's alone: how many GitHub changes wait
+     * for each studio person, by id (waitingOf); each change in words, for
+     * the panel that makes them now; `given`, the live members whose Remove
+     * from studio would take GitHub access away (the studio invited them to
+     * some); `org`, the home's name when it is an org, which a removal
+     * leaves (answer 7).
+     */
+    async githubWaiting(actor: Person | null): Promise<{
+      waiting: Record<string, number>;
+      changes: string[];
+      given: string[];
+      org: string | null;
+    }> {
       const by = studioActor(actor);
       await allowGithub(by, 'see the studio’s GitHub changes');
       const h = await home();
-      if (!h) return {};
-      return waitingOf(await pendingIn(h), await membersOf(h), await reposIn(h, true));
+      if (!h) return { waiting: {}, changes: [], given: [], org: null };
+      const pending = await pendingIn(h);
+      const members = await membersOf(h);
+      const gone = (await formerPeople()).flatMap((p) => (p.github ? [{ id: p.id, github: p.github }] : []));
+      const made = new Set(studioGives(h, await kv.hgetall(list)).map((c) => c.user));
+      return {
+        waiting: waitingOf(pending, members, await reposIn(h, true), gone),
+        changes: pending.map(changeText),
+        given: members.filter((m) => made.has(m.github.toLowerCase())).map((m) => m.id),
+        org: h.kind === 'org' ? h.login : null,
+      };
     },
   };
 }

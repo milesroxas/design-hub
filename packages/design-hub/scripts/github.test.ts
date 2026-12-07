@@ -60,6 +60,8 @@ type World = {
   /** Invites sent and not accepted yet, as `<repo>:<user>` or `<org>/<team>:<user>`; `accept` takes one up. */
   invites: Set<string>;
   teamRepos: Set<string>;
+  /** The scopes gh's sign-in holds, as GitHub names them in X-OAuth-Scopes; null, a token that names none. */
+  scopes: string | null;
   calls: string[][];
 };
 
@@ -96,6 +98,7 @@ function world(): World {
     ]),
     invites: new Set(),
     teamRepos: new Set(),
+    scopes: 'admin:org, gist, read:org, repo',
     calls: [],
   };
 }
@@ -120,7 +123,11 @@ const answer = (status: number, body: unknown = { message: 'Not Found' }): GhRan
 type Call = { me: string; method: string; path: string; field: (k: string) => string | undefined };
 
 function userRoute(w: World, c: Call): GhRan | null {
-  if (c.method === 'GET' && c.path === '/user') return answer(200, { login: c.me });
+  if (c.method === 'GET' && c.path === '/user') {
+    const signed = answer(200, { login: c.me });
+    if (w.scopes === null) return signed;
+    return { ...signed, stdout: signed.stdout.replace('\n', `\nX-Oauth-Scopes: ${w.scopes}\n`) };
+  }
   const user = c.path.match(/^\/users\/([^/]+)$/);
   if (c.method !== 'GET' || !user) return null;
   if (w.orgs.has(user[1])) return answer(200, { login: user[1], type: 'Organization' });
@@ -163,6 +170,20 @@ function teamRoute(w: World, c: Call, org: Org, rest: string): GhRan {
   return repo ? teamRepoRoute(w, c, t[1], repo[1]) : answer(404);
 }
 
+/** Someone's membership of the org: active in any of its teams, pending while an invite to one is open; DELETE ends either. */
+function orgMembershipRoute(w: World, c: Call, org: Org, name: string, user: string): GhRan {
+  const invites = [...w.invites].filter((i) => i.startsWith(`${name}/`) && i.endsWith(`:${user}`));
+  const active = [...org.teams.values()].some((t) => t.has(user));
+  if (c.method === 'GET') {
+    if (active) return answer(200, { state: 'active' });
+    return invites.length ? answer(200, { state: 'pending' }) : answer(404);
+  }
+  if (c.method !== 'DELETE') return answer(404);
+  for (const t of org.teams.values()) t.delete(user);
+  for (const i of invites) w.invites.delete(i);
+  return answer(204);
+}
+
 function orgRoute(w: World, c: Call): GhRan | null {
   const m = c.path.match(/^\/orgs\/([^/]+)(\/.*)?$/);
   if (!m) return null;
@@ -176,17 +197,27 @@ function orgRoute(w: World, c: Call): GhRan | null {
       members_can_create_repositories: org.create,
       ...(owner ? { default_repository_permission: org.base } : {}),
     });
-  return owner ? teamRoute(w, c, org, rest) : answer(403, { message: 'Must be an owner' });
+  if (!owner) return answer(403, { message: 'Must be an owner' });
+  const member = rest.match(/^\/memberships\/([^/]+)$/);
+  return member ? orgMembershipRoute(w, c, org, m[1], member[1]) : teamRoute(w, c, org, rest);
 }
 
+/** A repo's open invites, each with an id (its place among every invite, plus one), and one cancelled by its id. */
 function invitationsRoute(w: World, c: Call): GhRan | null {
-  const m = c.path.match(/^\/repos\/([^/]+\/[^/]+)\/invitations$/);
-  if (!m || c.method !== 'GET') return null;
-  const open = [...w.invites].filter((i) => i.startsWith(`${m[1]}:`));
-  return answer(
-    200,
-    open.map((i) => ({ invitee: { login: i.slice(m[1].length + 1) } })),
+  const m = c.path.match(/^\/repos\/([^/]+\/[^/]+)\/invitations(?:\/(\d+))?$/);
+  if (!m) return null;
+  if (!w.repos.has(m[1])) return answer(404);
+  const all = [...w.invites];
+  if (c.method === 'DELETE') {
+    const invite = all[Number(m[2]) - 1];
+    if (!invite?.startsWith(`${m[1]}:`)) return answer(404);
+    w.invites.delete(invite);
+    return answer(204);
+  }
+  const open = all.flatMap((i, at) =>
+    i.startsWith(`${m[1]}:`) ? [{ id: at + 1, invitee: { login: i.slice(m[1].length + 1) } }] : [],
   );
+  return answer(200, open);
 }
 
 function collaboratorRoute(w: World, c: Call): GhRan | null {
@@ -195,6 +226,10 @@ function collaboratorRoute(w: World, c: Call): GhRan | null {
   const repo = w.repos.get(`${m[1]}/${m[2]}`);
   if (!repo || m[1] !== c.me) return answer(404);
   if (c.method === 'GET') return repo.has(m[3]) ? answer(204) : answer(404);
+  if (c.method === 'DELETE') {
+    repo.delete(m[3]);
+    return answer(204);
+  }
   if (!w.users.has(m[3])) return answer(404);
   if (repo.has(m[3])) return answer(204);
   w.invites.add(`${m[1]}/${m[2]}:${m[3]}`);
@@ -322,7 +357,7 @@ test('a personal home: run invites each member on each repo; the invite waits un
     (await s.pending()).map((c) => [c.id, c.invited]),
     [['collaborator:miles-example/rebrand:max-example', true]],
   );
-  assert.deepEqual(await s.review.githubWaiting(s.miles), { [s.max.id]: 1 });
+  assert.deepEqual((await s.review.githubWaiting(s.miles)).waiting, { [s.max.id]: 1 });
   // Still open: left alone, nothing put again.
   s.w.calls.length = 0;
   assert.deepEqual(
@@ -545,6 +580,18 @@ test('a waiting change with a bad name is refused at the run, before gh runs at 
       { kind: 'member', org: 'north-studio', team: 'north studio', user: 'max-example', person: 'x' },
       'member:north-studio/north studio:max-example',
     ),
+    change(
+      { kind: 'remove-collaborator', repo: 'miles-example/rebrand', user: '-max', person: 'x' },
+      'remove-collaborator:miles-example/rebrand:-max',
+    ),
+    change(
+      { kind: 'remove-collaborator', repo: 'acme-corp/site', user: 'max-example', person: 'x' },
+      'remove-collaborator:acme-corp/site:max-example',
+    ),
+    change(
+      { kind: 'remove-collaborator', repo: 'miles-example/rebrand', user: 'max-example', person: 'x' },
+      'collaborator:miles-example/rebrand:max-example',
+    ),
   ])
     await assert.rejects(s.run(answer([bad])), code('bad_name'), JSON.stringify(bad));
   await assert.rejects(
@@ -735,7 +782,7 @@ test('a repo a member records in the home gives nobody access, on either home; t
     // On an org a member waits to join the team whatever the repos; no change names this one.
     const names = async () => (await s.pending()).filter((c) => 'repo' in c && c.repo === repo);
     assert.deepEqual(await names(), [], home.kind);
-    if (home.kind === 'user') assert.deepEqual(await s.review.githubWaiting(s.miles), {});
+    if (home.kind === 'user') assert.deepEqual((await s.review.githubWaiting(s.miles)).waiting, {});
     // The owner records the same repo on a project of their own: now it asks for access.
     await s.review.addProject({ client: 'acme' }, s.miles, { slug: 'x2', name: 'X2', repo });
     assert.ok((await names()).length > 0, home.kind);
@@ -897,7 +944,7 @@ test('github.done marks only a change pending now, and the list names the live p
     (await s.pending()).map((c) => [c.id, 'person' in c ? c.person : null]),
     [[id, eve.id]],
   );
-  assert.deepEqual(await s.review.githubWaiting(s.miles), { [eve.id]: 1 });
+  assert.deepEqual((await s.review.githubWaiting(s.miles)).waiting, { [eve.id]: 1 });
   // Sent as done and invited at once: invited, and still on the list.
   assert.deepEqual(await s.review.githubDone(s.miles, [id], [id]), [id]);
   assert.deepEqual(
@@ -971,4 +1018,162 @@ test('access given back to someone whose username another live person took meanw
   const joStored = JSON.parse((await s.kv.hget(people, jo.id)) as string) as Person;
   await s.kv.hset(people, jo.id, JSON.stringify({ ...joStored, accessEndsAt: '2000-01-01T00:00:00.000Z' }));
   assert.equal((await s.review.setAccess(STUDIO_SITE, s.miles, jo.id, '3m')).github, 'jo-example');
+});
+
+test('Remove from studio on a personal home: run takes the person off each repo given, cancels an open invite, and leaves the rest', async () => {
+  const s = await aStudio();
+  for (const name of ['site', 'later']) s.w.repos.set(`miles-example/${name}`, new Set());
+  await s.review.setGithubHome(cli, PERSONAL);
+  for (const slug of ['rebrand', 'site'])
+    await s.review.addProject({ client: 'acme' }, cli, { slug, name: slug, repo: `miles-example/${slug}` });
+  await s.run();
+  // Max takes up the rebrand invite; the site's stays open. Then a repo nobody gave him.
+  accept(s.w, 'miles-example/rebrand', 'max-example');
+  await s.review.addProject({ client: 'acme' }, cli, {
+    slug: 'later',
+    name: 'later',
+    repo: 'miles-example/later',
+  });
+  s.w.repos.get('miles-example/later')?.add('max-example');
+  await s.review.revoke(STUDIO_SITE, s.miles, s.max.id);
+  // The hook names each removal, by username.
+  const said = await githubAsk({ home: s.owner.home, root: s.owner.root, mac: s.owner.door.mac });
+  assert.equal(
+    said?.systemMessage,
+    'GitHub changes waiting for you: max-example loses access to miles-example/rebrand; max-example loses access to miles-example/site.',
+  );
+  // Max's own Mac stopped at once, with the rest of his studio access: it runs none of it.
+  await assert.rejects(s.run(s.member), code('mac_refused'));
+  s.w.calls.length = 0;
+  const out = await s.run();
+  assert.deepEqual(
+    out.done.map((d) => [d.change, d.state]),
+    [
+      ['max-example loses access to miles-example/rebrand', 'removed'],
+      ['max-example loses access to miles-example/site', 'removed'],
+    ],
+  );
+  assert.equal(out.left, 0);
+  assert.ok(!s.w.repos.get('miles-example/rebrand')?.has('max-example'));
+  assert.ok(!s.w.invites.has('miles-example/site:max-example'));
+  // Access the studio never gave stays.
+  assert.ok(s.w.repos.get('miles-example/later')?.has('max-example'));
+  assert.deepEqual(
+    s.w.calls.filter((a) => a[2] === 'DELETE').map((a) => a[4]),
+    ['/repos/miles-example/rebrand/collaborators/max-example', '/repos/miles-example/site/invitations/1'],
+  );
+  argsHold(s.w);
+  assert.deepEqual(await s.pending(), []);
+  // Added again: given again.
+  await s.review.addStudioPerson(cli, { name: 'Max', team: 'North', github: 'max-example' });
+  assert.equal((await s.pending()).filter((c) => c.kind === 'collaborator').length, 3);
+});
+
+test('Remove from studio on an org home: out of the org, only once gh holds admin:org, and only someone the studio invited', async () => {
+  const s = await aStudio();
+  await s.review.setGithubHome(cli, ORG);
+  await s.review.addProject({ client: 'acme' }, cli, {
+    slug: 'rebrand',
+    name: 'Rebrand',
+    repo: 'north-studio/rebrand',
+  });
+  await s.run();
+  accept(s.w, 'north-studio/north-studio', 'max-example');
+  // Jo is added and removed before any run: the studio never invited him.
+  const jo = await s.review.addStudioPerson(cli, { name: 'Jo', team: 'North', github: 'jo-example' });
+  await s.review.revoke(STUDIO_SITE, s.miles, jo.id);
+  await s.review.revoke(STUDIO_SITE, s.miles, s.max.id);
+  assert.deepEqual(
+    (await s.pending()).map((c) => c.id),
+    ['remove-member:north-studio/north-studio:max-example'],
+  );
+  // Without the scope: a stop with its fix, before anything changes, and the removal waits.
+  s.w.scopes = 'gist, read:org, repo';
+  s.w.calls.length = 0;
+  await assert.rejects(s.run(), (e: Error & { detail?: Record<string, unknown> }) => {
+    code('gh_scope')(e);
+    assert.match(String(e.detail?.fix), /gh auth refresh -h github\.com -s admin:org/);
+    assert.deepEqual(e.detail?.notRun, ['max-example is removed from north-studio']);
+    return true;
+  });
+  assert.ok(!s.w.calls.some((a) => a[2] !== 'GET'));
+  assert.equal((await s.pending()).length, 1);
+  s.w.scopes = 'admin:org, read:org, repo';
+  const out = await s.run();
+  assert.deepEqual(
+    out.done.map((d) => [d.change, d.state]),
+    [['max-example is removed from north-studio', 'removed']],
+  );
+  assert.ok(!s.w.orgs.get('north-studio')?.teams.get('north-studio')?.has('max-example'));
+  assert.deepEqual(
+    s.w.calls.filter((a) => a[2] === 'DELETE').map((a) => a[4]),
+    ['/orgs/north-studio/memberships/max-example'],
+  );
+  argsHold(s.w);
+  assert.deepEqual(await s.pending(), []);
+});
+
+test('a removal whose repo was deleted on GitHub is done, and leaves the list', async () => {
+  const s = await aStudio();
+  await s.review.setGithubHome(cli, PERSONAL);
+  await s.review.addProject({ client: 'acme' }, cli, {
+    slug: 'rebrand',
+    name: 'Rebrand',
+    repo: 'miles-example/rebrand',
+  });
+  await s.run();
+  await s.review.revoke(STUDIO_SITE, s.miles, s.max.id);
+  s.w.repos.delete('miles-example/rebrand');
+  const out = await s.run();
+  assert.deepEqual(
+    out.done.map((d) => [d.change, d.state]),
+    [['max-example loses access to miles-example/rebrand', 'already']],
+  );
+  assert.deepEqual(out.failed, []);
+  assert.deepEqual(await s.pending(), []);
+});
+
+test('the run never takes access from the account gh is signed in as, whatever the list says', async () => {
+  const s = await aStudio();
+  const removals = [
+    { kind: 'remove-collaborator', repo: 'miles-example/rebrand', user: 'Miles-Example' },
+    { kind: 'remove-member', org: 'north-studio', team: 'north-studio', user: 'miles-example' },
+  ];
+  for (const [home, c] of [
+    [PERSONAL, removals[0]],
+    [ORG, removals[1]],
+  ] as const) {
+    const answering = {
+      ...s.owner,
+      door: {
+        ...s.owner.door,
+        mac: {
+          ...s.owner.door.mac,
+          fetch: (async () =>
+            new Response(
+              JSON.stringify({
+                home: { ...home, at: '' },
+                changes: [
+                  {
+                    ...c,
+                    id: `remove-${c.kind === 'remove-member' ? 'member:north-studio/north-studio' : 'collaborator:miles-example/rebrand'}:miles-example`,
+                    invited: false,
+                  },
+                ],
+                api: { min: MAC_API, max: MAC_API },
+              }),
+              { status: 200 },
+            )) as typeof fetch,
+        },
+      },
+    } as typeof s.owner;
+    s.w.repos.get('miles-example/rebrand')?.add('miles-example');
+    const out = await s.run(answering);
+    assert.deepEqual(
+      out.failed.map((f) => [f.code, typeof f.fix]),
+      [['own_account', 'string']],
+      home.kind,
+    );
+  }
+  assert.ok(!s.w.calls.some((a) => a[2] === 'DELETE'));
 });

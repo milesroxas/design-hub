@@ -451,6 +451,38 @@ test("each row question's dialog words: the title asks, the body says what happe
     assert.doesNotMatch(Object.values(askWords({ kind, name: 'X' })).join(' '), /—/);
 });
 
+test('Remove from studio lists what ends, GitHub only when a removal will wait, and on an org the rest of it too', () => {
+  const remove = (studio: { macs: number; github: boolean; org?: string | null }) =>
+    askWords({ kind: 'revoke', name: 'Max', studio });
+  const head = { title: 'Remove Max from the studio?', confirm: 'Remove', dismiss: 'Keep' };
+  const fallback = 'They were not removed. Try again in a minute.';
+  // Never given GitHub access: nothing about GitHub.
+  assert.deepEqual(remove({ macs: 1, github: false, org: 'north-studio' }), {
+    ...head,
+    body: [
+      'They are signed out of every browser.',
+      'Their Mac stops working with the studio.',
+      'Copies already on their Mac stay there.',
+    ],
+    fallback,
+  });
+  // A personal home: the studio's repos.
+  assert.deepEqual(remove({ macs: 2, github: true, org: null }).body, [
+    'They are signed out of every browser.',
+    'Their 2 Macs stop working with the studio.',
+    'Their access to the studio’s GitHub repos goes the next time you open Claude.',
+    'Copies already on their Macs stay there.',
+  ]);
+  // An org home: out of the org, with everything else in it (answer 7).
+  assert.deepEqual(remove({ macs: 0, github: true, org: 'north-studio' }).body, [
+    'They are signed out of every browser.',
+    'They leave north-studio on GitHub the next time you open Claude, which ends their access to every repo in it.',
+    'Copies already on their Macs stay there.',
+  ]);
+  for (const org of [null, 'north-studio'])
+    assert.doesNotMatch(String(remove({ macs: 1, github: true, org }).body), /—/);
+});
+
 test("a failed answer says the site's refusal when it named who to ask, else the question's sentence, with no status in it", () => {
   const ask = 'Only Dana Lee can remove another person’s Macs. Ask Dana Lee.';
   const fallback = askWords({ kind: 'mac', name: 'X' }).fallback;

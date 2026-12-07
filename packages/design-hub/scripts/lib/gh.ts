@@ -81,7 +81,7 @@ function jsonOf(stdout: string): unknown {
  */
 export function ghApi(
   gh: Gh,
-  method: 'GET' | 'PUT' | 'POST' | 'PATCH',
+  method: 'GET' | 'PUT' | 'POST' | 'PATCH' | 'DELETE',
   path: string,
   fields: Record<string, string | boolean> = {},
 ): GhAnswer {
