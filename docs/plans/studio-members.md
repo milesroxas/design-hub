@@ -1,6 +1,6 @@
 # Studio members: join a studio and start contributing
 
-Status: slices 1 to 3 shipped. Slice 3: every project command, share included, runs through the studio site as the signed-in person; a share is claimed, names who sent it and from which commit, and for a project with a repo comes only from the pushed tip. No project command reads the studio's keys. The studio page's design is on main. Slice 4 is being built in four parts: the GitHub home, usernames and pending changes (on main); Work on this; New project; Remove from studio's GitHub side and Miles's own walkthrough on a second Mac (answer 9).
+Status: slices 1 to 3 shipped. Slice 3: every project command, share included, runs through the studio site as the signed-in person; a share is claimed, names who sent it and from which commit, and for a project with a repo comes only from the pushed tip. No project command reads the studio's keys. The studio page's design is on main. Slice 4 is being built in four parts: the GitHub home, usernames and pending changes (on main); Work on this (on main); New project; Remove from studio's GitHub side and Miles's own walkthrough on a second Mac (answer 9).
 
 Read before building: `AGENTS.md` (root and `packages/design-hub/`), and the code that holds what a studio, a client and a project are and how the studio site serves them: `core/review/` (model, policy, store, service), `server/session.ts`, `server/gate.ts`, `server/api.ts`, `scripts/lib/builds.ts`, `scripts/lib/linked.ts`. This plan changes how a person's Mac talks to the studio; it does not repeat those. Earlier plans are shipped and deleted; `README.md` here says how to read one.
 
@@ -146,6 +146,12 @@ On main: slice 4 part 1 (the GitHub home, usernames, pending changes, `design-hu
 - Only a repo the owner or the key holder recorded gives access. The owner's `project link --repo` of a repo a member recorded takes it over; the command always asks the site, a repo already recorded too.
 - A GitHub username is shown only to the owner and the key holder, set only on the studio's own host, never the home's own account and never one another live person holds. `join` fills it from `gh` for a person who has none.
 - For part 4: removal is the same sum the other way. A mark that is done, whose person is revoked, is access to take away.
+
+On main: slice 4 part 2 (Work on this: `design-hub work`, the door's `projects.get`, `~/.design-hub/projects.json`, the page's button). Decided beyond this plan:
+- `work --studio --client --project [--into]` answers `found`, `cloned` or `not_updated`. It only ever fast-forwards the default branch, never over a changed or ignored file; anything else is `not_updated` with what Claude offers. Uncommitted work that the update does not touch stays and is `found`.
+- A copy is looked for in `projects.json`, then by its link file five folders below `--into` (default `~/Developer`) and below `~/Design`. A clone goes to `<into>/<repo name>`, never over a folder that is there.
+- The studio page's project list says only whether a project has a repo, never its name. Work on this shows only on a project with one.
+- The page has had no browser check yet: it gets the UI gate with parts 3 and 4, before the walkthrough.
 
 Shipped: slice 3, in three parts (comments, people and project link; share; the git rules). Decided beyond this plan:
 - A Mac never adds or changes the studio's own people, the owner's Mac included: that is the studio page, or `people --studio` in the studio folder with the keys. "Sign out everywhere" ends browsers only (Miles). Six store reads a call stay. `devices.collect` and `whoami` are capped at 120 a minute per address.
