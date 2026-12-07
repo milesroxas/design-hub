@@ -153,20 +153,26 @@ test('the code mail: the code first in the subject, in two groups of four, how l
   for (const part of [mail.text, mail.html]) assert.doesNotMatch(part, /https?:|<a |<img|<script|—/);
 });
 
-test('the invite: who gave access, the link as a button and as text, once on one device, and the address to sign in at next time', () => {
+test('the invite: what they are invited to, by whom and as whom, the link as a button and as text, once on one device, and the address to sign in at next time', () => {
   const link = 'https://zebra.example.com/invite/abc_DEF-123';
-  const person = { id: 'p1', name: 'Rae <b>Chen</b>', email: 'rae@acme.example' };
+  const person = {
+    id: 'p1',
+    name: 'Rae <b>Chen</b>',
+    email: 'rae@acme.example',
+    kind: 'client',
+    team: 'Acme <&> Co',
+  } as const;
   const mail = inviteMail('Suits <&> Sandals', person, link, 'zebra.example.com');
   assert.equal(mail.to, 'rae@acme.example');
   assert.equal(mail.key, 'invite-p1');
-  assert.equal(mail.subject, 'Your sign-in link for Suits <&> Sandals');
+  assert.equal(mail.subject, 'Review prototypes for Acme <&> Co');
   assert.equal(
     mail.text,
-    `Sign in as Rae <b>Chen</b>\n\nSuits <&> Sandals gave you access. This link works once, on one device.\n\n${link}\n\nNext time, sign in with your email at https://zebra.example.com\n`,
+    `Review prototypes for Acme <&> Co\n\nSuits <&> Sandals invited you as Rae <b>Chen</b>. This link works once, on one device.\n\n${link}\n\nNext time, sign in with your email at https://zebra.example.com\n`,
   );
   // Every name is escaped; the link is the button and the plain text; the address is a link of its own.
-  assert.match(mail.html, /Sign in as Rae &lt;b&gt;Chen&lt;\/b&gt;/);
-  assert.match(mail.html, />Suits &lt;&amp;&gt; Sandals gave you access\./);
+  assert.match(mail.html, />Review prototypes for Acme &lt;&amp;&gt; Co</);
+  assert.match(mail.html, />Suits &lt;&amp;&gt; Sandals invited you as Rae &lt;b&gt;Chen&lt;\/b&gt;\./);
   assert.match(mail.html, /<a href="https:\/\/zebra\.example\.com\/invite\/abc_DEF-123"[^>]*>Sign in<\/a>/);
   assert.match(mail.html, /word-break:break-all">https:\/\/zebra\.example\.com\/invite\/abc_DEF-123</);
   assert.match(mail.html, /<a href="https:\/\/zebra\.example\.com"[^>]*>zebra\.example\.com<\/a>/);
@@ -177,10 +183,32 @@ test('the invite: who gave access, the link as a button and as text, once on one
   }
 });
 
+test('a Studio person is invited to join the studio, named in the subject, and told they will see every client', () => {
+  const person = {
+    id: 'p2',
+    name: 'Miles',
+    email: 'miles@studio.example',
+    kind: 'studio',
+    team: 'Suits & Sandals',
+  } as const;
+  const mail = inviteMail(
+    'Suits & Sandals',
+    person,
+    'https://studio.example.com/invite/x',
+    'studio.example.com',
+  );
+  assert.equal(mail.subject, 'Join the Suits & Sandals studio');
+  assert.match(
+    mail.text,
+    /^Join the studio\n\nSuits & Sandals invited you as Miles\. You will see every client’s projects\. This link works once, on one device\.\n/,
+  );
+  assert.match(mail.html, />Join the studio</);
+});
+
 test('the invite’s Sign in button is at least 44px tall: its line height and its top and bottom padding', () => {
   const { html } = inviteMail(
     'Studio',
-    { id: 'p1', name: 'Rae', email: 'rae@acme.example' },
+    { id: 'p1', name: 'Rae', email: 'rae@acme.example', kind: 'client', team: 'Acme' },
     'https://a.example/invite/x',
     'a.example',
   );
