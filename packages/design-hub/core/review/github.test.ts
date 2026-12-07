@@ -113,6 +113,21 @@ test('an org home: each member into the studio’s one team, and the team on eac
   assert.deepEqual(Object.keys(await kv.hgetall(keyOf('studio', 'github'))).length, 2);
 });
 
+test('an org home: a member waits to join the team with no repo the owner recorded, and counts the repos a member made', async () => {
+  await review.setGithubHome(owner, ORG);
+  // No repo at all: Max still waits to join, with nothing to count yet.
+  assert.deepEqual(await words(), ['member:north-studio/north-studio:max-example']);
+  assert.deepEqual(await review.githubWaiting(owner), {});
+  // A project Max made in the org: no team change from a member's record, but the team holds it.
+  await review.addProject(ACME, max, { slug: 'site', name: 'Site', repo: 'north-studio/acme-site' });
+  const jo = await review.addStudioPerson(cli, { name: 'Jo', team: 'Studio', github: 'jo-example' });
+  assert.deepEqual(await words(), [
+    'member:north-studio/north-studio:jo-example',
+    'member:north-studio/north-studio:max-example',
+  ]);
+  assert.deepEqual(await review.githubWaiting(owner), { [jo.id]: 1, [max.id]: 1 });
+});
+
 test('a repo elsewhere never waits, on either home', async () => {
   await project('theirs', 'acme-corp/site');
   for (const home of [PERSONAL, ORG]) {
@@ -185,8 +200,8 @@ test('a home is refused unless every name holds; a changed home leaves the old o
   await review.setGithubHome(owner, PERSONAL);
   assert.equal((await pending()).length, 1);
   await review.setGithubHome(owner, ORG);
-  // Nothing of the personal home is run against the org; its repo moves nowhere.
-  assert.deepEqual(await pending(), []);
+  // Nothing of the personal home is run against the org; its repo moves nowhere. Max still waits to join the team.
+  assert.deepEqual(await words(), ['member:north-studio/north-studio:max-example']);
 });
 
 test('only the owner sets the home, reads the changes, marks them done, or sees who waits', async () => {

@@ -123,6 +123,7 @@ async function aProject() {
           project: 'rebrand',
           name: 'Rebrand',
           repo: undefined,
+          request: undefined,
           ...given,
         },
       },

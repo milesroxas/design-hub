@@ -119,6 +119,9 @@ const DIRECTORY: readonly string[] = ['clients', 'hosts', 'claims', 'held'];
  * the answer the gate gives for that ask (PROOF_PATH in prototype.ts).
  * `handoffs`: Studio opening this client from the studio's host,
  * hex(sha256(token)) to a Handoff, deleted when the client's host claims it.
+ * `requests`: projects a studio person asked the owner for (requests.ts),
+ * an id to a ProjectRequest, deleted when the project is made or the request
+ * removed.
  *
  * Email sign-in, kept the same way for a client's people and the studio's
  * own: `emails`, an address to the id of the one live person holding it,
@@ -151,7 +154,7 @@ type ClientName =
   | 'sends'
   | 'asks'
   | 'used';
-type ClientOnlyName = 'projects' | 'proof' | 'handoffs';
+type ClientOnlyName = 'projects' | 'proof' | 'handoffs' | 'requests';
 
 /**
  * A project's records. `audiences`: which prototypes are client-facing,

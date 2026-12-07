@@ -72,6 +72,10 @@ function readHome(json: string | null): GithubHome | null {
   return home && isRecord(v) && typeof v.at === 'string' ? { ...home, at: v.at } : null;
 }
 
+/** The studio's GitHub home as its store keeps it, well formed, or null before it has one. */
+export const storedHome = async (kv: KV): Promise<GithubHome | null> =>
+  readHome(await kv.hget(keyOf('studio', 'settings'), 'githubHome'));
+
 /** Whether a repo is in the home: its owner is the home's account. GitHub compares names with no regard to case. */
 const inHome = (home: Pick<GithubHome, 'login'>, repo: Pick<Repo, 'owner'>): boolean =>
   repo.owner.toLowerCase() === home.login.toLowerCase();
@@ -146,12 +150,13 @@ export function ofHome(home: Pick<GithubHome, 'login' | 'kind' | 'team'>, c: Cha
 type Member = { id: string; github: string };
 
 /**
- * Every change the home asks for, given its members with a username and its
- * projects' repos in it: on a personal home each member on each repo; on an
- * org each member in the team and the team on each repo. No repo, no change.
+ * Every change the home asks for, given its members with a username and the
+ * repos in it the owner recorded: on a personal home each member on each
+ * repo; on an org each member in the team, repo or none (a member may make
+ * the studio's repos in the org and give the team write on them), and the
+ * team on each repo.
  */
 function changesFor(home: GithubHome, members: Member[], repos: Repo[]): Change[] {
-  if (!repos.length) return [];
   if (home.kind === 'user')
     return members.flatMap((m) =>
       repos.map((r): Change => ({ kind: 'collaborator', repo: repoName(r), user: m.github, person: m.id })),
@@ -167,7 +172,8 @@ function changesFor(home: GithubHome, members: Member[], repos: Repo[]): Change[
  * How many repos each person waits for GitHub access to, by id: on a
  * personal home, the repos of their pending changes; on an org, every repo
  * in the home while they wait to join the team, else each repo the team
- * waits for write on. `repos` are the home's, each once.
+ * waits for write on. `repos` are every project's repos in the home, each
+ * once, whoever recorded them: the team holds a member's too.
  */
 export function waitingOf(pending: Pending[], members: Member[], repos: Repo[]): Record<string, number> {
   const teamWaits = pending.filter((c) => c.kind === 'team-repo').length;
@@ -238,7 +244,7 @@ export function githubOps({
 }: GithubDeps) {
   const settings = keyOf('studio', 'settings');
   const list = keyOf('studio', 'github');
-  const home = async () => readHome(await kv.hget(settings, 'githubHome'));
+  const home = () => storedHome(kv);
   const RUN = 'run the studio’s GitHub changes';
 
   /** The home's members who can be given access: live, with a username, not the owner, not the home's own account. */
@@ -251,14 +257,15 @@ export function githubOps({
 
   /**
    * The repos in the home that the owner or the key holder recorded, each
-   * once: a member's choice gives nobody access. With no owner set, every
+   * once: a member's choice gives nobody access (`anyone`: every project's,
+   * only to count what a member waits for). With no owner set, every
    * studio person is the owner (roleOf), as in `design-hub dev`; no Mac can
    * run a change then (the door asks for the owner's own Mac).
    */
-  async function reposIn(h: GithubHome): Promise<Repo[]> {
+  async function reposIn(h: GithubHome, anyone = false): Promise<Repo[]> {
     const owner = await ownerId();
     const byOwner = (r: RecordedRepo) => owner === null || r.by?.id === KEY_HOLDER || r.by?.id === owner;
-    const trusted = (await projectRepos()).filter((r) => inHome(h, r) && byOwner(r));
+    const trusted = (await projectRepos()).filter((r) => inHome(h, r) && (anyone || byOwner(r)));
     const names = trusted.map((r) => repoName(r).toLowerCase());
     return trusted
       .filter((_, i) => names.indexOf(names[i]) === i)
@@ -377,7 +384,7 @@ export function githubOps({
       await allowGithub(by, 'see the studio’s GitHub changes');
       const h = await home();
       if (!h) return {};
-      return waitingOf(await pendingIn(h), await membersOf(h), await reposIn(h));
+      return waitingOf(await pendingIn(h), await membersOf(h), await reposIn(h, true));
     },
   };
 }

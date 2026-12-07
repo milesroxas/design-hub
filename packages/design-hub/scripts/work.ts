@@ -14,7 +14,7 @@ import { join, resolve } from 'node:path';
 import { isProjectSlug } from '../core/prototype.ts';
 import { isGithub, isStudioClient, type Repo, repoName, repoOf, sameRepo } from '../core/review/model.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
-import { type Gh, ghApi, githubDown, realGh, signedIn } from './lib/gh.ts';
+import { acceptOrgInvite, type Gh, ghApi, githubDown, realGh, signedInAsSelf } from './lib/gh.ts';
 import { getLatest, mustHaveGit } from './lib/git.ts';
 import {
   type ProjectDeps,
@@ -162,22 +162,8 @@ function acceptInvite(gh: Gh, repo: Repo, home: Home): void {
     sameRepo(repoOf((i as { repository?: { full_name?: unknown } })?.repository?.full_name), repo),
   ) as { id?: unknown } | undefined;
   if (Number.isSafeInteger(invite?.id)) ghApi(gh, 'PATCH', `/user/repository_invitations/${invite?.id}`);
-  if (home?.kind !== 'org' || home.login.toLowerCase() !== repo.owner.toLowerCase()) return;
-  const member = ghApi(gh, 'GET', `/user/memberships/orgs/${repo.owner}`);
-  if (member.status === 200 && member.body?.state === 'pending')
-    ghApi(gh, 'PATCH', `/user/memberships/orgs/${repo.owner}`, { state: 'active' });
-}
-
-/** The account gh is signed in as; signed out, the member signs in as themselves, not as the studio's home. */
-function signedInAsMember(gh: Gh): string {
-  try {
-    return signedIn(gh);
-  } catch (error) {
-    if (error instanceof CliError && error.detail.code === 'gh_signed_out')
-      error.detail.fix =
-        'Ask the user to run gh auth login in a terminal and sign in with their own GitHub account. Then run this again.';
-    throw error;
-  }
+  if (home?.kind === 'org' && home.login.toLowerCase() === repo.owner.toLowerCase())
+    acceptOrgInvite(gh, repo.owner);
 }
 
 /** Clones the repo into `into`, after the checks: no folder there, git and gh ready, the repo in reach. */
@@ -193,7 +179,7 @@ function cloneInto(deps: WorkDeps, into: string, repo: Repo, home: Home, owner: 
     );
   mkdirSync(into, { recursive: true });
   mustHaveGit(into);
-  const me = signedInAsMember(deps.gh);
+  const me = signedInAsSelf(deps.gh);
   if (!canReach(deps.gh, repo)) {
     acceptInvite(deps.gh, repo, home);
     if (!canReach(deps.gh, repo)) throw noAccess(repo, home, owner, me);

@@ -74,17 +74,20 @@ function jsonOf(stdout: string): unknown {
 
 /**
  * One call to GitHub's API: `gh api --method <method> --include <path>`,
- * each field as `-f key=value`. The status comes from the status line gh
- * prints, or from its error when it printed none. Stops when gh is missing.
+ * each text field as `-f key=value` and each true or false as `-F key=value`,
+ * which gh sends as JSON's own (GitHub refuses `"true"` for a boolean). The
+ * status comes from the status line gh prints, or from its error when it
+ * printed none. Stops when gh is missing.
  */
 export function ghApi(
   gh: Gh,
   method: 'GET' | 'PUT' | 'POST' | 'PATCH',
   path: string,
-  fields: Record<string, string> = {},
+  fields: Record<string, string | boolean> = {},
 ): GhAnswer {
   const args = ['api', '--method', method, '--include', path];
-  for (const [key, value] of Object.entries(fields)) args.push('-f', `${key}=${value}`);
+  for (const [key, value] of Object.entries(fields))
+    args.push(typeof value === 'boolean' ? '-F' : '-f', `${key}=${value}`);
   const ran = gh(args);
   if (ran.missing) throw ghMissing();
   const status = Number(
@@ -103,4 +106,23 @@ export function signedIn(gh: Gh): string {
   if (me.status === 200 && typeof login === 'string') return login;
   if (me.status === 401 || /auth login|not logged in/i.test(me.ran.stderr)) throw ghSignedOut();
   throw githubDown();
+}
+
+/** The account gh is signed in as, for a person acting as themselves: signed out, they sign in with their own account, never the studio's. */
+export function signedInAsSelf(gh: Gh): string {
+  try {
+    return signedIn(gh);
+  } catch (error) {
+    if (error instanceof CliError && error.detail.code === 'gh_signed_out')
+      error.detail.fix =
+        'Ask the user to run gh auth login in a terminal and sign in with their own GitHub account. Then run this again.';
+    throw error;
+  }
+}
+
+/** Accepts this person's pending invite to join the org, which brings the studio's team and its repos. */
+export function acceptOrgInvite(gh: Gh, org: string): void {
+  const member = ghApi(gh, 'GET', `/user/memberships/orgs/${org}`);
+  if (member.status === 200 && member.body?.state === 'pending')
+    ghApi(gh, 'PATCH', `/user/memberships/orgs/${org}`, { state: 'active' });
 }

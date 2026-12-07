@@ -287,7 +287,7 @@ body.has-page { overflow: hidden; }
 .hub .agent-prompt-field:focus-visible { box-shadow: var(--shadow-xs); border-color: var(--border-brand); }
 @media (prefers-contrast: more) { .hub .agent-prompt-field:focus-visible { box-shadow: var(--focus-ring), var(--shadow-xs); } }
 /* On a phone a row with an action in a client's home gives its note way to it. */
-@media (max-width: 640px) { .ix-home-row:has(> .agent-prompt) .studio-open .ix-note { display: none; } }
+@media (max-width: 640px) { .ix-home-row:has(> .agent-prompt) :is(.studio-open, .ix-home-link) .ix-note { display: none; } }
 /* A project has a home of its own: its row opens it, as a client's does, the cue in the note's place. */
 .studio-rows .studio-homed > .ix-row:focus-visible .ix-note { opacity: 0; }
 .studio-rows .studio-homed > .ix-row:focus-visible .ix-cue { opacity: 1; }

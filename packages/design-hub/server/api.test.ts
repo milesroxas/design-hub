@@ -1077,3 +1077,15 @@ test('with no owner set, no session reads or sets a username or the GitHub chang
   // The key holder still does: the studio folder's commands.
   assert.equal((await review.setGithub(STUDIO_SITE, keys, mo.id, 'mo-other')).github, 'mo-other');
 });
+
+test('the studio hub’s clients list each client’s requests (M5): its id, name and who asked, for every studio person', async () => {
+  const { mo } = await owned();
+  await review.addClient(studio, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
+  const asked = await review.fileRequest({ client: 'acme' }, mo, 'Rebrand');
+  for (const who of [studio, mo]) {
+    const { status, body } = await onStudio(get('clients'), who);
+    assert.equal(status, 200);
+    const acme = body.clients.find((c: { slug: string }) => c.slug === 'acme');
+    assert.deepEqual(acme.requests, [{ id: asked.id, name: 'Rebrand', by: 'Mo' }]);
+  }
+});

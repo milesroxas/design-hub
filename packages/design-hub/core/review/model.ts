@@ -615,16 +615,23 @@ export function checkClientInput(input: unknown): Checked<ClientInput> {
 
 export type ProjectInput = Pick<Project, 'slug' | 'name'>;
 
-/** A new project: a project slug (never a path the gate answers itself) and its name. */
+/**
+ * A new project: a project slug (never a path the gate answers itself) and
+ * its name, plain text with no control or direction characters, so it reads
+ * on every page as it was typed.
+ */
 export function checkProjectInput(input: unknown): Checked<ProjectInput> {
   const i = (input ?? {}) as Record<string, unknown>;
   const problems: string[] = [];
   const name = text(i.name, 'name', LIMITS.name, problems);
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what this refuses.
+  if (/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(name))
+    problems.push('name: no control characters');
   if (!isProjectSlug(i.slug)) problems.push('slug: kebab-case, and not a path the hub answers itself');
   return problems.length ? { ok: false, problems } : { ok: true, value: { slug: i.slug as string, name } };
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> =>
+export const isRecord = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** A stored client, or null for anything that is not a well-formed one. */

@@ -1467,6 +1467,7 @@ test('studio host: a Studio person’s link signs in there, and / is the studio 
         host: ACME,
         waiting: false,
         projects: [{ slug: 'rebrand', name: 'Rebrand', built: true, repo: false }],
+        requests: [],
       },
       {
         slug: 'bravo',
@@ -1474,6 +1475,7 @@ test('studio host: a Studio person’s link signs in there, and / is the studio 
         host: BRAVO,
         waiting: false,
         projects: [{ slug: 'launch', name: 'Launch', built: true, repo: false }],
+        requests: [],
       },
     ],
   });

@@ -439,10 +439,12 @@ test('a repo elsewhere is never run: nothing waits, gh is never called', async (
   const s = await aStudio();
   await s.review.setGithubHome(cli, ORG);
   await s.review.addProject({ client: 'acme' }, cli, { slug: 'site', name: 'Site', repo: 'acme-corp/site' });
-  // Max waits to join the team, which has no repo of the studio’s: no repo, no change.
-  assert.deepEqual(await s.pending(), []);
-  assert.deepEqual((await s.run()).done, []);
-  assert.deepEqual(s.w.calls, []);
+  // Max waits to join the team alone: no change names the repo elsewhere.
+  assert.deepEqual(
+    (await s.pending()).map((c) => c.id),
+    ['member:north-studio/north-studio:max-example'],
+  );
+  assert.ok(!s.w.calls.some((a) => a.join(' ').includes('acme-corp')));
 });
 
 test('plain stops: gh missing, signed out, signed in as someone else, an unknown username, the studio down', async () => {
@@ -730,11 +732,13 @@ test('a repo a member records in the home gives nobody access, on either home; t
       project: 'x1',
     });
     await door.call('projects.create', { name: 'X', repo });
-    assert.deepEqual(await s.pending(), [], home.kind);
-    assert.deepEqual(await s.review.githubWaiting(s.miles), {}, home.kind);
+    // On an org a member waits to join the team whatever the repos; no change names this one.
+    const names = async () => (await s.pending()).filter((c) => 'repo' in c && c.repo === repo);
+    assert.deepEqual(await names(), [], home.kind);
+    if (home.kind === 'user') assert.deepEqual(await s.review.githubWaiting(s.miles), {});
     // The owner records the same repo on a project of their own: now it asks for access.
     await s.review.addProject({ client: 'acme' }, s.miles, { slug: 'x2', name: 'X2', repo });
-    assert.ok((await s.pending()).length > 0, home.kind);
+    assert.ok((await names()).length > 0, home.kind);
   }
 });
 

@@ -412,7 +412,14 @@ test('project link --repo: from a copy of that repo only; set where none is, kep
     return project(
       {
         positionals: ['link'],
-        flags: { studio: ADDRESS, client: 'acme', project: 'rebrand', name: 'Rebrand', repo },
+        flags: {
+          studio: ADDRESS,
+          client: 'acme',
+          project: 'rebrand',
+          name: 'Rebrand',
+          repo,
+          request: undefined,
+        },
       },
       { ...m.deps, home, mac: mac.mac },
     );
@@ -433,7 +440,10 @@ test('project link --repo: from a copy of that repo only; set where none is, kep
   origin(atlasRoot, 'git@github.com:acme/atlas.git');
   const newProject = (slug: string, repo: string) =>
     project(
-      { positionals: ['link'], flags: { studio: ADDRESS, client: 'acme', project: slug, name: slug, repo } },
+      {
+        positionals: ['link'],
+        flags: { studio: ADDRESS, client: 'acme', project: slug, name: slug, repo, request: undefined },
+      },
       { ...m.deps, root: slug === 'atlas' ? atlasRoot : tmp(slug) },
     );
   const atlas = await newProject('atlas', 'acme/atlas');
@@ -460,7 +470,14 @@ test('project link reads what the site answered: a site that drops the repo need
   const stop = await project(
     {
       positionals: ['link'],
-      flags: { studio: ADDRESS, client: 'acme', project: 'rebrand', name: 'Rebrand', repo: 'acme/rebrand' },
+      flags: {
+        studio: ADDRESS,
+        client: 'acme',
+        project: 'rebrand',
+        name: 'Rebrand',
+        repo: 'acme/rebrand',
+        request: undefined,
+      },
     },
     { ...m.deps, mac: { ...m.deps.mac, fetch: dropping } },
   ).catch((e) => e);

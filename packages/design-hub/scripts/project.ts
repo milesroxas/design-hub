@@ -10,12 +10,23 @@
 // checked by GitHub's rules here and again by the site; a share is then
 // checked against it (M18). A project is served at `/<project>/` on its
 // client's own host; it has no deployment of its own.
+//
+// `project new` is New project on the studio page (M5): it asks the studio
+// what this person may do. Who may (the owner, or a member on an org home
+// whose members may create repos) creates a private repo in the studio's
+// GitHub home with their own `gh`, records the project with it, and on an
+// org gives the studio's team write; anyone else leaves a request for the
+// owner, and nothing is made. `project drop` removes a request. The free-text
+// name never reaches gh: only the slug it makes, checked, does.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SLUG } from '../core/feature.ts';
 import { isProjectSlug, RESERVED } from '../core/prototype.ts';
+import { changeId, changeText, checkHome, checkPending } from '../core/review/github.ts';
 import {
+  checkProjectInput,
+  isRecord,
   isStudioClient,
   REPO_PROBLEM,
   type Repo,
@@ -24,7 +35,10 @@ import {
   STUDIO_CLIENT_SLUG,
   sameRepo,
 } from '../core/review/model.ts';
+import { isRequestId, newRepoName, type Plan, slugOf } from '../core/review/requests.ts';
+import { fencedOrg, wrongAccount } from './github.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
+import { acceptOrgInvite, type Gh, ghApi, githubDown, realGh, signedInAsSelf } from './lib/gh.ts';
 import { mustLinkFrom } from './lib/git.ts';
 import {
   LINK_FILE,
@@ -37,18 +51,18 @@ import {
 } from './lib/linked.ts';
 import { siteTooOld, studioAddress } from './lib/mac.ts';
 import { type DoorCall, openDoor } from './lib/review.ts';
-import { findStudio, joinedAt, listedById } from './lib/studios.ts';
+import { findStudio, joinedAt, joinedOf, listedById } from './lib/studios.ts';
 
 export const spec = {
   name: 'project',
   summary:
-    'Link this project to a client of a studio: makes the project in the studio and writes .design-hub/studio.json, which share, people and comments then act through.',
+    'A studio’s projects. link: link this project to a client of a studio, which makes the project in the studio and writes .design-hub/studio.json, which share, people and comments then act through. new: New project for a client, from the studio page: makes its GitHub repo and the project, or asks the studio’s owner for it. drop: removes a project someone asked for.',
   positionals: [
     {
       name: 'action',
       required: true,
       description:
-        'link: the project in the studio under --client, and .design-hub/studio.json naming it. Run again with the same flags, on any Mac that joined the studio, it keeps both.',
+        'link: the project in the studio under --client, and .design-hub/studio.json naming it. Run again with the same flags, on any Mac that joined the studio, it keeps both. new: with --name, or --request; the studio says what this person may do. The owner, or a member on an org GitHub home whose members may create repos, gets a private repo named <client>-<project> in the studio’s home, made with their own gh, and the project recorded with it; on an org the studio’s team gets write. Anyone else leaves a request on the studio page, and nothing is made. Run again after a stop, new carries on from what it made. drop: with --request, removes a request; the person who asked or the owner may.',
     },
   ],
   flags: {
@@ -61,10 +75,18 @@ export const spec = {
     client: { type: 'string', required: true, description: 'The client the project is for, by slug.' },
     project: {
       type: 'string',
-      required: true,
-      description: `The project’s slug, its path on the client’s host (/<project>/): kebab-case, never ${RESERVED.filter((r) => !r.includes('.')).join(', ')}.`,
+      description: `The project’s slug, its path on the client’s host (/<project>/) and, for new, its repo’s name after the client’s slug (<client>-<project>): kebab-case, never ${RESERVED.filter((r) => !r.includes('.')).join(', ')}. Required for link. For new, absent, the name makes it.`,
     },
-    name: { type: 'string', description: 'The project’s name in the client’s hub. Absent, the slug.' },
+    name: {
+      type: 'string',
+      description:
+        'The project’s name in the client’s hub: for link, absent, the slug. For new, what the user calls it, plain words, 80 characters at most.',
+    },
+    request: {
+      type: 'string',
+      description:
+        'For new: the id of the request this answers, from Create it on the studio page; the name comes from the request, and the request goes once the project is made. For drop: the request to remove.',
+    },
     repo: {
       type: 'string',
       description:
@@ -72,7 +94,7 @@ export const spec = {
     },
   },
   output:
-    '{ ok, studio, client, project: { slug, name, repo (<owner>/<name> or null) }, record: created | kept, repo?: set | kept (with --repo), file, gitignore: added | kept | unknown | ignored, fix? (with ignored: the .gitignore rule to change), address, next }; studio is the slug the link names. On a Mac that has not joined the studio: { ok: false, code: not_joined, join?, fix }. A --repo that is not <owner>/<name> by GitHub’s rules: { ok: false, code: repo_invalid, fix }, nothing sent.',
+    'link: { ok, studio, client, project: { slug, name, repo (<owner>/<name> or null) }, record: created | kept, repo?: set | kept (with --repo), file, gitignore: added | kept | unknown | ignored, fix? (with ignored: the .gitignore rule to change), address, next }; studio is the slug the link names. On a Mac that has not joined the studio: { ok: false, code: not_joined, join?, fix }. A --repo that is not <owner>/<name> by GitHub’s rules: { ok: false, code: repo_invalid, fix }, nothing sent. new: { ok, studio (its address), client, state: created | requested (created again, the same, when run again after a stop), project: { slug, name }, repo (created only), request ({ id, name }, requested only), created (what was made, in words), access (who got access now, in words), waiting (access github run gives next, in words), next }. drop: { ok, studio, client, removed: { id, name }, next }. A stop: { ok: false, error, code, fix, created? (what was made before it stopped; the same command run again carries on) }, code one of bad_name, not_joined, no_home, project_exists, repo_exists, github_refused, gh_missing, gh_signed_out, gh_wrong_account, org_base_permission, github_down, request_unknown, already_asked, too_many_requests, not_owner, client_unknown, mac_refused, studio_down.',
 } as const satisfies CommandSpec;
 
 const PROJECT_SLUG = `project: kebab-case, and not ${RESERVED.join(', ')}`;
@@ -257,6 +279,8 @@ function mustBeSameLink(before: ProjectLink | null, studio: Named, flags: Flags)
 async function link(flags: Flags, deps: ProjectDeps) {
   if (!isStudioClient(flags.client))
     throw new CliError(`${flags.client} cannot be a client.`, { problems: [STUDIO_CLIENT_SLUG] });
+  if (flags.project === undefined)
+    throw new CliError('--project is required.', { fix: spec.flags.project.description });
   if (!isProjectSlug(flags.project))
     throw new CliError(`${flags.project} cannot be a project.`, { problems: [PROJECT_SLUG] });
   const repo = repoFlag(flags.repo);
@@ -296,9 +320,335 @@ async function link(flags: Flags, deps: ProjectDeps) {
   };
 }
 
+/** What project reaches: a Mac's, and for new the person's own gh, which tests replace with a fake GitHub. */
+export type ProjectCommandDeps = ProjectDeps & { gh?: Gh };
+
+const badName = (what: string, problems: string[], fix: string) =>
+  new CliError(`${what} Nothing was sent or created.`, { code: 'bad_name', problems, fix });
+
+/**
+ * What new asks the studio for, checked here first (M19): the request's id,
+ * or the name and the slug it makes (or --project). Nothing reaches the door
+ * or gh that failed a check.
+ */
+function askOf(flags: Flags): { name?: string; project?: string; request?: string } {
+  if (!isStudioClient(flags.client))
+    throw badName(
+      `${flags.client} cannot be a client.`,
+      [STUDIO_CLIENT_SLUG],
+      'Copy the prompt again from New project on the studio page.',
+    );
+  const project = flags.project === undefined ? {} : { project: flags.project };
+  if (flags.request !== undefined) {
+    if (!isRequestId(flags.request) || (flags.project !== undefined && !isProjectSlug(flags.project)))
+      throw badName(
+        `${flags.request} is not a request.`,
+        ['request: an id from Create it'],
+        'Copy the prompt again from Create it on the studio page.',
+      );
+    return { request: flags.request, ...project };
+  }
+  const checked = checkProjectInput({ name: flags.name, slug: flags.project ?? slugOf(flags.name) });
+  if (!checked.ok)
+    throw badName(
+      'That cannot be a project’s name or slug.',
+      checked.problems,
+      'Ask the user for the project’s name in plain words, 80 characters at most, then run this again with --name. A name with no letters or digits needs --project <a slug in kebab-case>, such as acme-rebrand.',
+    );
+  return { name: checked.value.name, ...project };
+}
+
+/** The studio's answer to projects.plan, every name checked again before anything runs (M19). */
+function readPlan(a: Record<string, unknown>, owner: string | null): Plan {
+  const home = a.home === null ? null : checkHome({ ...(a.home as object), create: false });
+  const taken = a.taken as Plan['taken'];
+  const request = a.request as Plan['request'];
+  const ok =
+    (a.may === 'create' || a.may === 'request') &&
+    (a.home === null || home) &&
+    checkProjectInput({ name: a.name, slug: a.slug }).ok &&
+    (taken === null || (isRecord(taken) && (taken.repo === null || !!repoOf(taken.repo)))) &&
+    typeof a.repoHeld === 'boolean' &&
+    (request === null || (isRecord(request) && isRequestId(request.id) && typeof request.name === 'string'));
+  if (!ok) throw siteTooOld(owner);
+  return {
+    may: a.may as Plan['may'],
+    home: home && { login: home.login, kind: home.kind, team: home.team },
+    owns: a.owns === true,
+    name: a.name as string,
+    slug: a.slug as string,
+    taken,
+    repoHeld: a.repoHeld as boolean,
+    request,
+  };
+}
+
+/** One run of new: the door, the studio's answer, where it is, the owner's name as the Mac holds it, gh. */
+type Run = { call: DoorCall; plan: Plan; where: { studio: string; client: string }; owner: string; gh: Gh };
+
+/** A request for the owner (M5): filed, and nothing created anywhere. */
+async function requested({ call, plan, where, owner }: Run) {
+  const filed = (await call('requests.add', { name: plan.name })).request as { id?: unknown; name?: unknown };
+  if (!isRequestId(filed?.id) || typeof filed.name !== 'string') throw siteTooOld(null);
+  return {
+    ...where,
+    state: 'requested',
+    project: { slug: plan.slug, name: plan.name },
+    request: { id: filed.id, name: filed.name },
+    created: [],
+    access: [],
+    waiting: [],
+    next: `Nothing was created. Tell the user ${owner} has been asked: ${filed.name} shows on the studio page under the client, where ${owner} creates it, and every studio member gets access to its repo then.`,
+  };
+}
+
+/**
+ * Before a repo is made: on a personal home gh must be its account; on the
+ * owner's org, its base permission again (answer 6); a member on an org
+ * first accepts their invite to it, as work does, or GitHub refuses them.
+ */
+function mayCreateIn({ gh, plan }: Run, home: NonNullable<Plan['home']>, me: string): void {
+  if (home.kind === 'user' && me.toLowerCase() !== home.login.toLowerCase())
+    throw wrongAccount(me, home.login);
+  if (home.kind === 'org' && plan.owns) fencedOrg(gh, home.login, me);
+  if (home.kind === 'org' && !plan.owns) acceptOrgInvite(gh, home.login);
+}
+
+const repoExists = (repo: Repo) =>
+  new CliError(`There is a repo named ${repoName(repo)} already. Nothing was created.`, {
+    code: 'repo_exists',
+    fix: 'Never use that repo. Ask the user for another slug, then run this again with --project <that slug>.',
+  });
+
+/** Whether the repo has no commit yet: GitHub answers 409 for an empty repo's commits. */
+function isEmpty(gh: Gh, repo: Repo): boolean {
+  const commits = ghApi(gh, 'GET', `/repos/${repo.owner}/${repo.name}/commits?per_page=1`);
+  if (commits.status === 409) return true;
+  if (commits.status === 200) return false;
+  throw githubDown();
+}
+
+/**
+ * A private repo made in the home. One there already is carried on with
+ * only when it is what a run before left: private, empty, and recorded on
+ * no other project. Any other stops: never over someone's repo.
+ */
+function ensureRepo({ gh, plan, owner }: Run, home: NonNullable<Plan['home']>, repo: Repo, me: string): void {
+  const seen = ghApi(gh, 'GET', `/repos/${repo.owner}/${repo.name}`);
+  if (seen.status === 200) {
+    if (seen.body?.private === true && !plan.repoHeld && isEmpty(gh, repo)) return;
+    throw repoExists(repo);
+  }
+  if (seen.status !== 404) throw githubDown();
+  const path = home.kind === 'org' ? `/orgs/${home.login}/repos` : '/user/repos';
+  const made = ghApi(gh, 'POST', path, { name: repo.name, private: true });
+  if (made.status === 201) return;
+  // GitHub answers 422 for a name taken, a repo this person cannot see among them.
+  if (made.status === 422) throw repoExists(repo);
+  if (made.status === 0) throw githubDown();
+  throw new CliError(`GitHub did not let ${me} create a repo in ${home.login}. Nothing was created.`, {
+    code: 'github_refused',
+    fix: `Tell the user to ask ${owner}: they can create the project from the studio page, or let members of ${home.login} create repos.`,
+  });
+}
+
+/** On an org, the studio's team gets write on the new repo, so every member reaches it. */
+function teamWrite({ gh, owner }: Run, home: NonNullable<Plan['home']>, repo: Repo): string {
+  const team = home.team as string;
+  const put = ghApi(gh, 'PUT', `/orgs/${home.login}/teams/${team}/repos/${repo.owner}/${repo.name}`, {
+    permission: 'push',
+  });
+  if (put.status === 204) return `the ${team} team got write access to ${repoName(repo)}`;
+  throw new CliError(`GitHub did not give the ${team} team access to ${repoName(repo)}.`, {
+    code: 'github_refused',
+    fix: `Tell the user to ask ${owner} to give the ${team} team write access to ${repoName(repo)} on GitHub.`,
+  });
+}
+
+/**
+ * What the owner's Mac reads after: the team's write reported done, so the
+ * waiting list does not ask for it again, and the access still waiting that
+ * this repo is part of, in words, for github run to give.
+ */
+async function ownerAfter(call: DoorCall, home: NonNullable<Plan['home']>, repo: Repo): Promise<string[]> {
+  if (home.kind === 'org')
+    await call('github.done', {
+      ids: [
+        changeId({ kind: 'team-repo', org: home.login, team: home.team as string, repo: repoName(repo) }),
+      ],
+    });
+  const changes = (await call('github.pending')).changes;
+  return (Array.isArray(changes) ? changes : [])
+    .flatMap((c) => checkPending(c) ?? [])
+    .filter((c) => c.kind === 'member' || sameRepo(repoOf(c.repo), repo))
+    .map(changeText);
+}
+
+/** The request a project answers, gone once it is made; one already gone (removed meanwhile) is no stop. */
+async function requestDone(call: DoorCall, request: Plan['request']): Promise<void> {
+  if (!request) return;
+  try {
+    await call('requests.remove', { id: request.id });
+  } catch (error) {
+    if (!(error instanceof CliError) || error.detail.code !== 'request_unknown') throw error;
+  }
+}
+
+/**
+ * Made: the repo, the project in the studio with it, access, then the
+ * request it answers removed. Each step a run before finished is carried on
+ * from, so the same command run again after a stop ends the same way, and a
+ * stop after something was made says what, and that running it again carries on.
+ */
+async function created(run: Run) {
+  const { call, plan, where } = run;
+  const home = plan.home as NonNullable<Plan['home']>;
+  const repo = repoOf(`${home.login}/${newRepoName(where.client, plan.slug)}`);
+  if (!repo)
+    throw new CliError(
+      `${newRepoName(where.client, plan.slug)} cannot be a repo’s name: GitHub takes 100 characters at most. Nothing was created.`,
+      {
+        code: 'bad_name',
+        problems: [REPO_PROBLEM],
+        fix: 'Ask the user for a shorter name, or run this again with --project <a shorter slug in kebab-case>.',
+      },
+    );
+  // A project by that slug is this run's only when a run before recorded it with this very repo.
+  const recorded = plan.taken !== null;
+  if (recorded && !sameRepo(repoOf(plan.taken?.repo), repo)) throw projectExists(plan, where.client);
+  const repoWords = `the private repo ${repoName(repo)}`;
+  // The project in words by its slug: its name is a person's text, which the owner's Claude reads.
+  const made = [repoWords, `the project ${plan.slug} for ${where.client}, with its repo`];
+  const done = recorded ? made : [];
+  try {
+    const me = signedInAsSelf(run.gh);
+    mayCreateIn(run, home, me);
+    if (!recorded) {
+      ensureRepo(run, home, repo, me);
+      done.push(repoWords);
+      const answer = await call('projects.create', {
+        project: plan.slug,
+        name: plan.name,
+        repo: repoName(repo),
+      });
+      if (answer.record !== 'created') throw projectExists(plan, where.client);
+      done.push(made[1]);
+    }
+    const access = home.kind === 'org' ? [teamWrite(run, home, repo)] : [];
+    const waiting = plan.owns ? await ownerAfter(call, home, repo) : [];
+    await requestDone(call, plan.request);
+    return {
+      ...where,
+      state: 'created',
+      project: { slug: plan.slug, name: plan.name },
+      repo: repoName(repo),
+      created: made,
+      access,
+      waiting,
+      next: nextAfter(where, plan.slug, repo, waiting),
+    };
+  } catch (error) {
+    if (error instanceof CliError && done.length)
+      error.detail = {
+        ...error.detail,
+        created: done,
+        fix: `${error.detail.fix ?? ''} Run the same command again once that is done: it carries on from what was made.`.trim(),
+      };
+    throw error;
+  }
+}
+
+/** What Claude does once the repo and the project are made: the folder, its origin, the push, the link, then access. */
+function nextAfter(
+  where: { studio: string; client: string },
+  slug: string,
+  repo: Repo,
+  waiting: string[],
+): string {
+  const name = repoName(repo);
+  return [
+    `Make the project’s folder as the miles-design-hub skill does, in a new folder named ${slug} (in ~/Developer unless the user names another), with --visibility none: its repo is made already.`,
+    `In that folder: git remote add origin https://github.com/${name}.git, git push -u origin HEAD, then design-hub project link --studio ${where.studio} --client ${where.client} --project ${slug} --repo ${name}, then commit and push .design-hub/studio.json.`,
+    waiting.length
+      ? `Then run design-hub github run --studio ${where.studio}: it gives the access still waiting (${waiting.join('; ')}).`
+      : '',
+    'Tell the user in plain words what was created and who has access.',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+const noHome = (owner: string) =>
+  new CliError('The studio has no GitHub home yet, so a project has nowhere to go. Nothing was created.', {
+    code: 'no_home',
+    fix: `Tell the user ${owner} sets it first: in the studio folder, design-hub github home --home <the GitHub org or account its repos live in>.`,
+  });
+
+const projectExists = (plan: Pick<Plan, 'slug'>, client: string) =>
+  new CliError(`Client ${client} has a project ${plan.slug} already. Nothing was created.`, {
+    code: 'project_exists',
+    fix: 'Ask the user whether they mean that project (Work on this on the studio page gets it), or for another slug, then run this again with --project <that slug>.',
+  });
+
+/** New project (M5): made by who may, asked of the owner by anyone else. */
+export async function newProject(flags: Flags, deps: ProjectCommandDeps) {
+  const ask = askOf(flags);
+  const studio = named(flags.studio, null, deps);
+  const door = openDoor(deps, studio.id, { client: flags.client });
+  const joinedOwner = joinedOf(deps.home, studio.id)?.owner ?? null;
+  const plan = readPlan(await door.call('projects.plan', ask), joinedOwner);
+  const owner = joinedOwner ?? 'the studio’s owner';
+  if (!plan.home) throw noHome(owner);
+  const run: Run = {
+    call: door.call,
+    plan,
+    where: { studio: door.address, client: flags.client },
+    owner,
+    gh: deps.gh ?? realGh,
+  };
+  if (plan.may === 'create') return created(run);
+  if (plan.taken) throw projectExists(plan, flags.client);
+  return requested(run);
+}
+
+/** A request removed, by its id: by the person who asked, or the owner. */
+export async function drop(flags: Flags, deps: ProjectDeps) {
+  if (!isStudioClient(flags.client))
+    throw badName(
+      `${flags.client} cannot be a client.`,
+      [STUDIO_CLIENT_SLUG],
+      'Name the client by its slug.',
+    );
+  if (!isRequestId(flags.request))
+    throw badName(
+      'Name the request with --request <its id>.',
+      ['request: the id project new answered, or the one in Create it’s prompt'],
+      'Use the request id project new answered when it asked for the project.',
+    );
+  const studio = named(flags.studio, null, deps);
+  const door = openDoor(deps, studio.id, { client: flags.client });
+  const r = (await door.call('requests.remove', { id: flags.request })).request as {
+    id: string;
+    name: string;
+  };
+  return {
+    studio: door.address,
+    client: flags.client,
+    removed: { id: r.id, name: r.name },
+    next: `Tell the user ${r.name} is off the studio page. Nothing was created or removed on GitHub.`,
+  };
+}
+
+/** project link; new and drop answer in shapes of their own (newProject, drop), which main runs. */
 export async function run({ positionals: [action], flags }: Args<typeof spec>, deps: ProjectDeps) {
-  if (action !== 'link') throw new CliError(`Unknown action ${action}.`, { fix: 'link' });
+  if (action !== 'link') throw new CliError(`Unknown action ${action}.`, { fix: 'link, new or drop' });
   return link(flags, deps);
 }
 
-export const main = (args: Args<typeof spec>) => run(args, realProjectDeps());
+export const main = (args: Args<typeof spec>) => {
+  const deps = { ...realProjectDeps(), gh: realGh };
+  const [action] = args.positionals;
+  if (action === 'new') return newProject(args.flags, deps);
+  if (action === 'drop') return drop(args.flags, deps);
+  return run(args, deps);
+};

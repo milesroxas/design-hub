@@ -1,7 +1,7 @@
 // What the studio page hands a person to paste to Claude. Each names the
 // studio by its address and holds no secret (M8).
 
-export const SKILL =
+const SKILL =
   'Use the miles-design-hub skill. If it is not installed globally, install it first: npx skills add milesroxas/design-hub --skill miles-design-hub -g -y';
 
 /** What the owner pastes to Claude to make every waiting GitHub change at once (M6, M19), with their own gh sign-in. */
@@ -12,6 +12,10 @@ export const githubPrompt = (host: string) =>
     'Tell me in one line what changed, naming each username. If it stops, tell me what it says to fix.',
     SKILL,
   ].join('\n\n');
+
+/** The line every prompt that runs a command gives for a Mac that has not joined the studio yet. */
+const joinFirst = (host: string, command: string) =>
+  `If it says this Mac has not joined the studio, run npx -y @milesroxas/design-hub@latest join --studio ${host} and do what it says, then run ${command} again.`;
 
 /** Where a person without Claude Code gets it: the studio page says it is needed (M8). */
 export const CLAUDE_CODE = 'https://claude.com/claude-code';
@@ -25,7 +29,36 @@ export const workPrompt = (host: string, client: string, project: string) =>
   [
     `Get me working on the project ${project} for the client ${client} in the Design Hub studio at ${host}.`,
     `Run: npx -y @milesroxas/design-hub@latest work --studio ${host} --client ${client} --project ${project}`,
-    `If it says this Mac has not joined the studio, run npx -y @milesroxas/design-hub@latest join --studio ${host} and do what it says, then run work again.`,
+    joinFirst(host, 'work'),
     'Then do what its answer says next: install the project, start it and open its Prototypes page. If it stops, tell me in plain words what it says to fix.',
+    SKILL,
+  ].join('\n\n');
+
+/**
+ * What a studio person pastes to Claude to start a project for a client the
+ * studio already has (M1, M5): project new with the name they give. The
+ * studio decides whether it is made at once or asked of the owner.
+ */
+export const newProjectPrompt = (host: string, client: string) =>
+  [
+    `Start a new project for the client ${client} in the Design Hub studio at ${host}.`,
+    'Ask me its name with the question tool before you create anything.',
+    `Run: npx -y @milesroxas/design-hub@latest project new --studio ${host} --client ${client} --name "<its name>"`,
+    joinFirst(host, 'project new'),
+    'Then do what its answer says next. If it asked the studio’s owner for the project, tell me so. If it stops, tell me in plain words what it says to fix.',
+    SKILL,
+  ].join('\n\n');
+
+/**
+ * What the owner pastes to Claude to make a project someone asked for (M5):
+ * project new with the request's id. The name comes from the studio, so
+ * nothing the asker typed is in the prompt.
+ */
+export const createProjectPrompt = (host: string, client: string, request: string) =>
+  [
+    `Create the project that was asked for, for the client ${client} in my Design Hub studio at ${host}, and give the studio’s people access to its repo.`,
+    `Run: npx -y @milesroxas/design-hub@latest project new --studio ${host} --client ${client} --request ${request}`,
+    joinFirst(host, 'project new'),
+    'Then do what its answer says next, and tell me in one line what was created and who has access. If it stops, tell me in plain words what it says to fix.',
     SKILL,
   ].join('\n\n');

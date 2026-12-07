@@ -1,10 +1,10 @@
 // What the studio page shows before slice 4 of docs/plans/studio-members.md
-// builds the work behind it: New project, a project someone asked for.
-// `SOON` is true in `design-hub dev` only, where Vite sets DEV; a built studio drops every
-// branch behind it, so none of this reaches a deployed studio. Slice 4
-// replaces each sample here with the studio's own answer and deletes the file.
+// builds the work behind it: Remove from studio's GitHub line, and the page
+// as a member sees it on a first visit. `SOON` is true in `design-hub dev`
+// only, where Vite sets DEV; a built studio drops every branch behind it, so
+// none of this reaches a deployed studio. Slice 4 replaces each sample here
+// with the studio's own answer and deletes the file.
 import type { Role } from '../../core/review/model';
-import { SKILL } from './prompts';
 
 export const SOON: boolean = import.meta.env.DEV;
 
@@ -13,23 +13,3 @@ const asked = (name: string) => (SOON ? new URLSearchParams(location.search).get
 /** `?as=member` in dev shows the page as a member on their first visit sees it: no owner controls, no Mac yet. */
 export const previewRole = (role: Role | null): Role | null => (asked('as') === 'member' ? 'member' : role);
 export const firstVisit = (): boolean => asked('as') === 'member';
-
-/** What a person pastes to Claude to start a project for a client the studio already has (M1, M5). */
-export const newProjectPrompt = (host: string, client: string) =>
-  [
-    `Start a new project for the client ${client} in the Design Hub studio at ${host}.`,
-    'Ask me its name with the question tool before you create anything.',
-    SKILL,
-  ].join('\n\n');
-
-/** What the owner pastes to Claude to make a project a member asked for (M5, a personal GitHub home). */
-export const createProjectPrompt = (host: string, client: string, name: string) =>
-  [
-    `Create the project “${name}” that was asked for, for the client ${client} in my Design Hub studio at ${host}, and give every studio member access to its repo.`,
-    SKILL,
-  ].join('\n\n');
-
-/** A project a member asked for, which the owner has not made yet: the sample is one, on the first client with projects. */
-export type Request = { name: string; by: string };
-export const requestsOf = (client: { slug: string }, first: string | undefined): Request[] =>
-  SOON && client.slug === first ? [{ name: 'Rebrand', by: 'Dana Lee' }] : [];

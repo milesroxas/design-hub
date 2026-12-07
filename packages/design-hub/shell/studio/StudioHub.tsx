@@ -12,16 +12,8 @@ import { agoText, headActionOf, macsAsked, managesStudio, sharedText } from '../
 import { Sidebar } from '../Sidebar';
 import '../index.css';
 import { type HubLoaded, HubPage, hit, NoMatch, useHubData } from './page';
-import { CLAUDE_CODE, githubPrompt, workPrompt } from './prompts';
-import {
-  createProjectPrompt,
-  firstVisit,
-  newProjectPrompt,
-  previewRole,
-  type Request,
-  requestsOf,
-  SOON,
-} from './soon';
+import { CLAUDE_CODE, createProjectPrompt, githubPrompt, newProjectPrompt, workPrompt } from './prompts';
+import { firstVisit, previewRole, SOON } from './soon';
 
 /**
  * What the studio hub shows of a project and a client: the server sends no
@@ -35,7 +27,17 @@ type ListedProject = {
   repo?: boolean;
   shared?: { by: string; at: string };
 };
-type ListedClient = { slug: string; name: string; host: string; waiting: boolean; projects: ListedProject[] };
+/** A project someone asked the owner for (M5): its id, for Create it, its name, and who asked. */
+type Request = { id: string; name: string; by: string };
+type ListedClient = {
+  slug: string;
+  name: string;
+  host: string;
+  waiting: boolean;
+  projects: ListedProject[];
+  /** Absent from a studio older than requests. */
+  requests?: Request[];
+};
 /** A client as the list holds it: its slug is its id, which is what its home's address names. */
 type Client = ListedClient & { id: string };
 /** A project as its own home holds it: its id is `<client>/<project>`, as its home's address names it. */
@@ -141,16 +143,7 @@ export function StudioHub() {
         </HubPage>
       </div>
       <HomePeek home={home} order={order}>
-        {(at) => (
-          <HomeBody
-            key={at.id}
-            at={at}
-            me={me}
-            first={clients.find((c) => c.projects.length)?.slug}
-            creates={creates}
-            newcomer={newcomer}
-          />
-        )}
+        {(at) => <HomeBody key={at.id} at={at} me={me} creates={creates} newcomer={newcomer} />}
       </HomePeek>
     </>
   );
@@ -212,18 +205,16 @@ function HomePeek({
 function HomeBody({
   at,
   me,
-  first,
   creates,
   newcomer,
 }: {
   at: HomeOf;
   me: Me | null;
-  first?: string;
   creates: boolean;
   newcomer: boolean;
 }) {
   if (isProject(at)) return <ProjectHome at={at} newcomer={newcomer} />;
-  return <ClientHome client={at} me={me} requests={requestsOf(at, first)} creates={creates} />;
+  return <ClientHome client={at} me={me} requests={at.requests ?? []} creates={creates} />;
 }
 
 function Body({
@@ -254,14 +245,13 @@ function Body({
       </section>
     );
   if (!shown.length) return <NoMatch query={query} />;
-  const first = loaded.clients.find((c) => c.projects.length)?.slug;
   return (
     <div className="ix-scope studio-clients">
       {shown.map((c) => (
         <ClientGroup
           key={c.slug}
           client={c}
-          requests={query.trim() ? [] : requestsOf(c, first)}
+          requests={query.trim() ? [] : (c.requests ?? [])}
           currentId={home.open ? home.current?.id : undefined}
           onProject={(slug, byKeyboard) => home.show(projectId(c.slug, slug), byKeyboard)}
           // A search shows why a client matched: its projects stay in view.
@@ -453,7 +443,7 @@ function WorkOn({ client, project, name }: { client: string; project: string; na
   );
 }
 
-/** New project, for a client the studio already has (M1): the prompt that starts it. Dev only until slice 4. */
+/** New project, for a client the studio already has (M1, M5): the prompt that makes it, or asks the owner for it. */
 function NewProject({ client }: { client: string }) {
   return (
     <AgentPrompt
@@ -467,15 +457,15 @@ function NewProject({ client }: { client: string }) {
   );
 }
 
-/** The owner's answer to a project someone asked for: the prompt that makes it. */
-function CreateIt({ client, name }: { client: string; name: string }) {
+/** The owner's answer to a project someone asked for: the prompt that makes it, by the request's id. */
+function CreateIt({ client, request }: { client: string; request: Request }) {
   return (
     <AgentPrompt
-      prompt={createProjectPrompt(location.host, client, name)}
+      prompt={createProjectPrompt(location.host, client, request.id)}
       kind="tertiary"
       label="Create it"
       copiedLabel="Copied"
-      about={name}
+      about={request.name}
       hint="Copies a prompt to paste into a new Claude session"
       buttonClassName="studio-work"
     />
@@ -564,7 +554,7 @@ function ClientGroup({
             );
           })}
           {requests.map((r) => (
-            <li key={r.name} className="ix-item" data-child>
+            <li key={r.id} className="ix-item" data-child>
               <div className="ix-row ix-link is-static">
                 <span className="ix-lead">
                   <span className="ix-title">{r.name}</span>
@@ -758,23 +748,23 @@ function HomeProjects({
             </li>
           ))}
           {requests.map((q) => (
-            <li key={q.name} className="ix-home-row">
+            <li key={q.id} className="ix-home-row">
               <div className="ix-home-link is-static">
                 <span className="ix-home-title">{q.name}</span>
                 <span className="ix-note">{q.by} asked for this</span>
               </div>
-              {creates ? <CreateIt client={client.slug} name={q.name} /> : null}
+              {creates ? <CreateIt client={client.slug} request={q} /> : null}
             </li>
           ))}
         </ul>
       ) : (
         <p className="studio-none">No projects yet.</p>
       )}
-      {SOON && !client.waiting ? (
+      {client.waiting ? null : (
         <div className="studio-home-new">
           <NewProject client={client.slug} />
         </div>
-      ) : null}
+      )}
     </>
   );
 }

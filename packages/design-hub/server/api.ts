@@ -18,6 +18,7 @@ import {
   type Scope,
   STUDIO_SITE,
 } from '../core/review/model.ts';
+import type { ProjectRequest } from '../core/review/requests.ts';
 import {
   createReview,
   type HostScope,
@@ -373,9 +374,13 @@ export const handleReview = (request: Request, ctx: ApiContext): Promise<Respons
 
 /**
  * What the studio hub shows of a client: its name and host, whether it is
- * still being added, and each project with whether it has a build to open.
+ * still being added, each project with whether it has a build to open, and
+ * the projects asked for (M5), each with its id for Create it and who asked.
  */
-const studioListed = ({ client, projects }: { client: Client; projects: Project[] }) => ({
+const studioListed = (
+  { client, projects }: { client: Client; projects: Project[] },
+  requests: ProjectRequest[],
+) => ({
   slug: client.slug,
   name: client.name,
   host: client.host,
@@ -389,6 +394,7 @@ const studioListed = ({ client, projects }: { client: Client; projects: Project[
     // Who shared the live build and when (M10), once a share has recorded it: the name and the time, no more.
     ...(p.build !== null && p.shared ? { shared: { by: p.shared.by.name, at: p.shared.at } } : {}),
   })),
+  requests: requests.map((r) => ({ id: r.id, name: r.name, by: r.by.name })),
 });
 
 /** The ops on people the studio's own host answers, the review panel's People ops. */
@@ -437,8 +443,11 @@ const studioOps = (review: Review, actor: Person, host: string, mailer: Mailer |
     async query(op, params) {
       if (op === 'me') return { person: visible(actor), client: STUDIO_SITE, role: await review.role(actor) };
       if (op === 'clients') {
-        const all = await review.listClients(actor);
-        return { clients: all.filter((c) => c.client.archivedAt === null).map(studioListed) };
+        const live = (await review.listClients(actor)).filter((c) => c.client.archivedAt === null);
+        const listed = live.map(async (c) =>
+          studioListed(c, await review.listRequests({ client: c.client.slug }, actor)),
+        );
+        return { clients: await Promise.all(listed) };
       }
       // A Studio person's Macs: their own, or (the owner's alone) another person's, by `person`, or every person's (`person=*`).
       if (op === 'devices.list')

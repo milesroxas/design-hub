@@ -76,7 +76,7 @@ type Flags = Args<typeof spec>['flags'];
 /** What github reaches: the studio commands' and a Mac's, and gh, which tests replace with a fake GitHub. */
 export type GithubDeps = ProjectDeps & { gh: Gh };
 
-const wrongAccount = (me: string, home: string) =>
+export const wrongAccount = (me: string, home: string) =>
   new CliError(`gh is signed in as ${me}, which cannot manage ${home} on GitHub.`, {
     code: 'gh_wrong_account',
     fix: `Ask the user to sign gh in as ${home}’s owner (gh auth login), then run this again.`,
@@ -94,7 +94,7 @@ const unknownHome = (login: string) =>
  * this sign-in cannot manage it; anything but `none` lets every member read
  * every repo in the org.
  */
-function fencedOrg(gh: Gh, org: string, me: string): Record<string, unknown> {
+export function fencedOrg(gh: Gh, org: string, me: string): Record<string, unknown> {
   const read = ghApi(gh, 'GET', `/orgs/${org}`);
   if (read.status === 404) throw unknownHome(org);
   if (read.status !== 200 || !read.body) throw githubDown();

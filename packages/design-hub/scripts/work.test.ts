@@ -493,7 +493,14 @@ test('project link records its folder in projects.json too', async () => {
   await project(
     {
       positionals: ['link'],
-      flags: { studio: ADDRESS, client: 'acme', project: 'rebrand', name: undefined, repo: undefined },
+      flags: {
+        studio: ADDRESS,
+        client: 'acme',
+        project: 'rebrand',
+        name: undefined,
+        repo: undefined,
+        request: undefined,
+      },
     },
     { ...s.deps, root, cwd: root } as ProjectDeps,
   );

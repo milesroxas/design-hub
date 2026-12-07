@@ -111,8 +111,11 @@ async function seedClient(review: Review, actor: Person, c: Sample): Promise<voi
 export async function seedDevStudio(review: Review, actor: Person): Promise<void> {
   if ((await review.listClients(actor)).length) return;
   for (const c of SAMPLE_CLIENTS) await seedClient(review, actor, c);
+  const asks: Person[] = [];
   for (const person of SAMPLE_STUDIO_PEOPLE)
-    await review.addStudioPerson(actor, { ...person, kind: 'studio', team: actor.team });
+    asks.push(await review.addStudioPerson(actor, { ...person, kind: 'studio', team: actor.team }));
+  // A project Dana asked for, waiting for the owner's Create it (M5).
+  await review.fileRequest({ client: SAMPLE_CLIENTS[0].slug }, asks[0], 'Rebrand');
   // The studio's GitHub home, as the studio folder's `github home` sets it: its repos above are in it, so a
   // studio person with a username waits for access.
   await review.setGithubHome({ ...actor, id: KEY_HOLDER }, SAMPLE_GITHUB_HOME);

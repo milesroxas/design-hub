@@ -86,6 +86,7 @@ import {
   viewOf,
   visibleTo,
 } from './policy.ts';
+import { requestOps } from './requests.ts';
 import { type Build, buildsIn, readBuildEntry, shareOps } from './shares.ts';
 import { type KV, keyOf, sweepPrefix } from './store.ts';
 
@@ -1014,6 +1015,18 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     refuse: (code, message, problems) => new ReviewError(code, message, problems),
   });
 
+  const requests = requestOps({
+    kv,
+    now: () => deps.now(),
+    newId,
+    allowSetup: (scope, actor) => allow(scope, actor, 'setup', NO_CLIENT),
+    runsGithub,
+    allowOwner: (actor, task) => allowOwner(STUDIO_SITE, actor, task),
+    projectAt,
+    projectRepos,
+    refuse: (code, message, problems, said) => new ReviewError(code, message, problems, said),
+  });
+
   /** The repo of every project of every live client, as recorded: who recorded it decides whether it gives access. */
   async function projectRepos(): Promise<RecordedRepo[]> {
     const clients = Object.values(await kv.hgetall(keyOf('studio', 'clients')))
@@ -1057,6 +1070,8 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     },
 
     ...github,
+
+    ...requests,
 
     ...shareOps({
       kv,

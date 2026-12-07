@@ -831,7 +831,14 @@ test('M18: origin through GitHub’s ssh host on 443, an ssh alias for github.co
   const linked = await project(
     {
       positionals: ['link'],
-      flags: { studio: ADDRESS, client: 'acme', project: 'rebrand', name: 'Rebrand', repo: 'acme/rebrand' },
+      flags: {
+        studio: ADDRESS,
+        client: 'acme',
+        project: 'rebrand',
+        name: 'Rebrand',
+        repo: 'acme/rebrand',
+        request: undefined,
+      },
     },
     max.deps,
   );
@@ -1221,7 +1228,14 @@ async function walk() {
   const linked = await project(
     {
       positionals: ['link'],
-      flags: { studio: ADDRESS, client: 'acme', project: 'rebrand', name: 'Rebrand', repo: 'acme/rebrand' },
+      flags: {
+        studio: ADDRESS,
+        client: 'acme',
+        project: 'rebrand',
+        name: 'Rebrand',
+        repo: 'acme/rebrand',
+        request: undefined,
+      },
     },
     mac.deps,
   );

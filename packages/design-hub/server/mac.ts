@@ -4,7 +4,8 @@
 // `devices.start` and `devices.collect` take no token (`join` asking to come
 // in, then collecting its token with its secret); `whoami` and the ops of a
 // linked project's commands (`comments`, `people`, `project link` with
-// `projects.create` and `projects.repo`, `work` with `projects.get`) take one. `builds.ready`,
+// `projects.create` and `projects.repo`, `work` with `projects.get`, `project
+// new` and `drop` with `projects.plan` and `requests.*`) take one. `builds.ready`,
 // `builds.start` and `builds.finish` are `share`'s: `builds.ready` answers
 // the live build, who shared it, its commit and the project's repo, for the
 // Mac's git check (M18) before it builds; then the site checks the
@@ -227,7 +228,7 @@ async function readyShare({ review, actor, scope }: At) {
 
 /**
  * The ops of a linked project's commands. Each names `client`, and all but
- * `projects.create` a `project` of it; each runs as the token's person.
+ * CLIENT_OPS a `project` of it; each runs as the token's person.
  */
 const PROJECT_OPS: Record<string, (at: At) => Promise<unknown>> = {
   'comments.list': async ({ review, actor, scope }) => ({ comments: await review.allComments(scope, actor) }),
@@ -267,6 +268,15 @@ const PROJECT_OPS: Record<string, (at: At) => Promise<unknown>> = {
   }),
   'projects.create': createProject,
   'projects.repo': projectRepo,
+  // New project (`project new`): what this person may do, then a request to the owner or the project made.
+  'projects.plan': async ({ review, actor, scope, body }) =>
+    review.newProjectPlan(scope, actor, { name: body.name, project: body.project, request: body.request }),
+  'requests.add': async ({ review, actor, scope, body }) => ({
+    request: await review.fileRequest(scope, actor, body.name),
+  }),
+  'requests.remove': async ({ review, actor, scope, body }) => ({
+    request: await review.removeRequest(scope, actor, body.id),
+  }),
   // What `work` needs to get the project onto a Mac: its repo, and the studio's GitHub home to say who gives access.
   // placeOf found the project already.
   'projects.get': async ({ review, actor, scope }) => ({
@@ -293,6 +303,9 @@ async function placeOf(review: Review, actor: Person, body: Record<string, unkno
   return { client, scope: { client: client.slug, project: found.slug } };
 }
 
+/** The ops that name a client alone: they make a project, or ask for one. */
+const CLIENT_OPS = new Set(['projects.create', 'projects.plan', 'requests.add', 'requests.remove']);
+
 /** A linked project's op: an op it has, a token that holds, then the place the request names. */
 async function projectOp(review: Review, request: Request, body: Record<string, unknown>, site: Site) {
   const name = str(body.op);
@@ -302,7 +315,7 @@ async function projectOp(review: Review, request: Request, body: Record<string, 
   if (!held) return json(401, { error: NOT_LET_IN });
   if (name.startsWith('builds.') && !site.share) return json(503, NO_FILE_STORE);
   const actor = held.person;
-  const place = await placeOf(review, actor, body, name === 'projects.create');
+  const place = await placeOf(review, actor, body, CLIENT_OPS.has(name));
   return json(200, (await run({ review, actor, ...place, body, ...site })) as Record<string, unknown>);
 }
 
