@@ -34,6 +34,13 @@ export function chooseMailer(env: Record<string, string | undefined>, fetcher?: 
   return { name: senderName(from), ...resendMailer({ key, from, ...(fetcher ? { fetcher } : {}) }) };
 }
 
+/** What a Studio person gets, said under the invite's headline. */
+export const STUDIO_SEES = 'You will see every client’s projects.';
+
+/** The invite's headline, the mail's and the link page's: what the person is invited to. */
+export const inviteHeadline = (person: Pick<Person, 'kind' | 'team'>) =>
+  person.kind === 'studio' ? 'Join the studio' : `Review prototypes for ${person.team}`;
+
 /** A code as it is read aloud: two groups of four. */
 const spacedCode = (code: string) => `${code.slice(0, 4)} ${code.slice(4)}`;
 
@@ -68,22 +75,26 @@ export function codeMail(studio: string, to: string, code: string, key: string):
 }
 
 /**
- * The invite (email.md, E10): who gave them access, their one-time link as
- * one button and as plain text, that it works once on one device, and the
- * address to sign in at with this email from then on: their client's own
- * host, or the studio's for a Studio person, never another's. Its words are
- * the link page's ("Sign in as", "Next time, sign in with your email"). No
- * tracking, no image. `key` is the person's id: one add, one mail.
+ * The invite (email.md, E10): what they are invited to, by whom and as whom,
+ * their one-time link as one button and as plain text, that it works once
+ * on one device, and the address to sign in at with this email from then
+ * on: their client's own host, or the studio's for a Studio person, never
+ * another's. A Client reviews their team's prototypes; a Studio person
+ * joins the studio and sees every client. Its headline is the link page's
+ * (inviteHeadline). No tracking, no image. `key` is the person's id: one
+ * add, one mail.
  */
 export function inviteMail(
   studio: string,
-  person: { id: string; name: string; email: string },
+  person: Pick<Person, 'id' | 'name' | 'kind' | 'team'> & { email: string },
   link: string,
   address: string,
 ): Mail {
-  const subject = `Your sign-in link for ${studio}`;
-  const title = `Sign in as ${person.name}`;
-  const lead = `${studio} gave you access. This link works once, on one device.`;
+  const studioPerson = person.kind === 'studio';
+  const subject = studioPerson ? `Join the ${studio} studio` : inviteHeadline(person);
+  const title = inviteHeadline(person);
+  const sees = studioPerson ? ` ${STUDIO_SEES}` : '';
+  const lead = `${studio} invited you as ${person.name}.${sees} This link works once, on one device.`;
   const home = `https://${address}`;
   const text = `${title}\n\n${lead}\n\n${link}\n\nNext time, sign in with your email at ${home}\n`;
   const font = 'font-family:-apple-system,BlinkMacSystemFont,&quot;Segoe UI&quot;,Helvetica,Arial,sans-serif';

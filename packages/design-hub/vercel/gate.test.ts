@@ -296,7 +296,7 @@ onAcme('a link shows who it is for on GET, escaped, and uses nothing up', async 
     assert.match(html, /data-gate="link"/);
     assert.match(
       html,
-      /<h1>Sign in as Rae &lt;b&gt;<\/h1>\n<p class="lead">You were invited for Acme &amp; Co\./,
+      /<h1>Review prototypes for Acme &amp; Co<\/h1>\n<p class="lead">Signing in as Rae &lt;b&gt;\. This link works once, on this device\./,
     );
     assert.match(html, /<title>Studio &lt;Hub&gt;<\/title>/);
     assert.match(html, /<form method="post">/);
@@ -540,6 +540,11 @@ test('the dev preview renders each gate page with the same policy', async () => 
   assert.match(
     (await gatePreview('link-no-email')).html,
     /data-gate="link"[\s\S]*ask the studio for a new link\./,
+  );
+  // A Studio person joins the studio, and is told they will see every client.
+  assert.match(
+    (await gatePreview('link-studio')).html,
+    /<h1>Join the studio<\/h1>\n<p class="lead">Signing in as Rae Chen\. You will see every client’s projects\. This link works once, on this device\./,
   );
   assert.match((await gatePreview('used', 'A & B')).html, /<p class="brand">A &amp; B<\/p>/);
   assert.match((await gatePreview('nope')).csp, /script-src 'none'/);

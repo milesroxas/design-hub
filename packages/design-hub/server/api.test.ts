@@ -741,12 +741,12 @@ test('people.add with an email mails one invite: to that person, holding their l
       true,
     );
   }
-  assert.match(mail.text, /^Sign in as Rae Chen\n/);
-  assert.match(mail.text, /Suits & Sandals gave you access\. This link works once, on one device\./);
+  assert.match(mail.text, /^Review prototypes for Acme\n/);
+  assert.match(mail.text, /Suits & Sandals invited you as Rae Chen\. This link works once, on one device\./);
   assert.match(mail.text, /Next time, sign in with your email at https:\/\/zebra\.studio\.test\n$/);
   assert.match(mail.html, /<a href="https:\/\/zebra\.studio\.test\/invite\/[\w-]{43}"[^>]*>Sign in<\/a>/);
   assert.doesNotMatch(mail.html, /<img|<script/i);
-  assert.equal(mail.subject, 'Your sign-in link for Suits & Sandals');
+  assert.equal(mail.subject, 'Review prototypes for Acme');
   // The link in the mail is the one that signs them in, once.
   assert.equal((await review.useLink(S, tokenOf(added.body.link)))?.email, 'rae@acme.test');
   const record = await review.mailRecord();
