@@ -105,7 +105,7 @@
 /* Who a dial is for (kit/dials.tsx). Studio's eye sits in a slot each row gives
    up at its right end; DialKit sizes a slider by an inline width, so its slot
    is a max-width. The eye is drawn over the slot from outside the row. */
-:root[data-dial-marking] .dialkit-root :is(.dialkit-select-row, .dialkit-labeled-control, .dialkit-text-control, .dialkit-color-control)[data-dial-eye] { margin-right: 32px; }
+:root[data-dial-marking] .dialkit-root :is(.dialkit-select-row, .dialkit-labeled-control, .dialkit-text-control, .dialkit-color-control, .dialkit-button)[data-dial-eye] { margin-right: 32px; }
 :root[data-dial-marking] .dialkit-root .dialkit-slider[data-dial-eye] { max-width: calc(100% - 32px); }
 .dial-eye {
   position: fixed;

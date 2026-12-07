@@ -81,6 +81,21 @@ test('keepDials leaves out every dial not shown, and a folder with none left', (
   );
 });
 
+test('an action is a dial: marked, kept and left out like any other', () => {
+  const { config, dials } = readConfig('Welcome', {
+    reset: { type: 'action', label: 'Reset' },
+    start: { first: client({ type: 'action', label: 'First visit' }), ready: { type: 'action' } },
+  });
+  assert.deepEqual(
+    dials.map((d) => `${d.id} ${d.inCode}`),
+    ['Welcome/reset internal', 'Welcome/start.first client', 'Welcome/start.ready internal'],
+  );
+  assert.deepEqual(
+    keepDials('Welcome', config, (id) => id === 'Welcome/start.first'),
+    { start: { first: { type: 'action', label: 'First visit' } } },
+  );
+});
+
 // Every kind of dial DialKit has, with and without a default of its own.
 const EVERY = {
   bare: 0.4,
