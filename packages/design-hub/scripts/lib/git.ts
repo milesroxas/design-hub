@@ -27,7 +27,7 @@ const GIT_WITHIN = 60_000;
 
 /** The stop for a Mac with no git, which a project with a repo needs. */
 const noGit = () =>
-  new CliError('Git is not installed on this Mac. A project with a repo needs it to share.', {
+  new CliError('Git is not installed on this Mac. A project with a repo needs it.', {
     code: 'no_git',
     fix: 'Offer to install it: xcode-select --install installs git on a Mac. Then run this again.',
   });
@@ -367,4 +367,72 @@ export function checkCopy(root: string, recorded: Recorded, live: Live, replace?
   const head = mustBeTip(git, at);
   mustBeClean(git, at);
   return head;
+}
+
+/** Stops when git is not on this Mac (noGit), before work clones with gh, which needs it. */
+export function mustHaveGit(dir: string): void {
+  runIn(dir, process.env, ['--version']);
+}
+
+/**
+ * What `work` made of a copy it found: up to date now, or left as it was,
+ * with why in plain words and what Claude offers the person.
+ */
+export type Latest = { state: 'found' } | { state: 'not_updated'; why: string; offer: string };
+
+const left = (why: string, offer: string): Latest => ({ state: 'not_updated', why, offer });
+
+/**
+ * Brings a copy of `repo` up to date for `work` (M9): a fetch of its own
+ * origin, then a fast-forward of the default branch when the copy is on it
+ * and git can move it on without touching a changed or ignored file. Nothing is ever merged, rebased, stashed or
+ * thrown away: a copy that cannot simply move forward is left as it is, and
+ * the answer says why, for Claude to sort out with the person.
+ */
+export function getLatest(folder: string, repo: Repo): Latest {
+  const git = gitIn(folder);
+  const at = originIn(git);
+  if (!at.repo || !sameRepo(at.repo, repo))
+    return left(
+      `This copy’s origin is ${at.url ? shown(at.url) : 'not set'}, not ${repoName(repo)}.`,
+      `work from a copy of ${github(repo)} instead; do not change origin`,
+    );
+  const fetch = git(['fetch', '--quiet', 'origin']);
+  const remote = fetch.ok ? git(['ls-remote', '--symref', 'origin', 'HEAD']) : fetch;
+  if (!remote.ok)
+    return left(
+      `Could not get the latest of ${repoName(repo)} from GitHub.`,
+      'check this Mac is online and gh is signed in (gh auth status), then run work again',
+    );
+  const name = remote.out.match(/^ref: refs\/heads\/(\S+)\tHEAD$/m)?.[1];
+  const tip = remote.out.match(/^([0-9a-f]{40}|[0-9a-f]{64})\tHEAD$/m)?.[1];
+  // Nothing on GitHub yet: nothing to get.
+  return name && tip ? forward(git, name, tip) : { state: 'found' };
+}
+
+/** Moves the copy on to `tip`, the default branch `name` on GitHub, only when it is on that branch and behind it. */
+function forward(git: Git, name: string, tip: string): Latest {
+  const head = headOf(git);
+  // There already, or ahead of GitHub: it holds everything there.
+  if (head === tip || (head && isAncestor(git, tip, head))) return { state: 'found' };
+  const say = SAFE_BRANCH.test(name) ? name : 'the default branch';
+  const branch = git(['symbolic-ref', '--quiet', '--short', 'HEAD']);
+  if (!branch.ok || branch.out !== name)
+    return left(
+      `This copy is on ${branch.ok && SAFE_BRANCH.test(branch.out) ? `branch ${branch.out}` : 'another branch'}, not ${say}.`,
+      `get the latest of ${say} once the work on this branch is where the user wants it`,
+    );
+  if (!head || !isAncestor(git, head, tip))
+    return left(
+      `This copy and ${say} on GitHub have each moved on.`,
+      `pull ${say} and merge; a conflict you cannot resolve goes to the user as two choices, never as conflict markers`,
+    );
+  // A fast-forward to the commit GitHub named: it only moves the branch on, never merges, and git
+  // refuses it rather than touch a file changed here, or overwrite an ignored one.
+  if (!git(['merge', '--ff-only', '--no-overwrite-ignore', '--quiet', tip]).ok)
+    return left(
+      `This copy has changes of its own that the latest of ${say} would touch.`,
+      `commit or set aside those changes with the user, then get the latest of ${say}`,
+    );
+  return { state: 'found' };
 }

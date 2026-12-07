@@ -29,6 +29,7 @@ import * as studio from './studio.ts';
 import * as tracks from './tracks.ts';
 import * as upgrade from './upgrade.ts';
 import * as visualMatch from './visual-match.ts';
+import * as work from './work.ts';
 
 export const spec = {
   name: 'commands',
@@ -50,6 +51,7 @@ export const COMMANDS: CommandSpec[] = [
   signin.spec,
   join.spec,
   github.spec,
+  work.spec,
   share.spec,
   people.spec,
   studio.spec,

@@ -300,5 +300,7 @@ body.has-page { overflow: hidden; }
 .studio-home-new { margin: 4px 0 0 -12px; }
 .ix-read .ix-home-row > .agent-prompt, .ix-read .studio-home-new > .agent-prompt { flex: none; align-self: center; margin-top: 0; }
 .ix-home-row .btn.btn-tertiary.studio-work { min-width: 110px; padding: 0 10px; justify-content: flex-end; color: var(--text-secondary); font-weight: 500; }
+/* Work on this in a project's foot keeps its width when it says Copied, so Open beside it stays under the pointer. */
+.ix-modal-foot .btn.studio-work { min-width: 110px; justify-content: center; }
 /* To a finger an action in a home is 44px tall. */
 @media (pointer: coarse) { .ix-home-row .btn, .studio-home-new .btn { min-height: 44px; } }

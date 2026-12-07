@@ -320,6 +320,17 @@ export function githubOps({
       return { ...h, waiting: (await pendingIn(h)).length };
     },
 
+    /**
+     * The home's name and kind, for any Studio person: `work` on a member's
+     * Mac reads it to tell a repo in the home (ask the owner, accept an
+     * org's invite) from one elsewhere (managed by its owner).
+     */
+    async githubHomeOf(actor: Person | null): Promise<Pick<GithubHome, 'login' | 'kind'> | null> {
+      studioActor(actor);
+      const h = await home();
+      return h && { login: h.login, kind: h.kind };
+    },
+
     /** The home and every change pending in it, for the owner's Mac to run (github run). The owner's alone. */
     async githubPending(actor: Person | null): Promise<{ home: GithubHome | null; changes: Pending[] }> {
       const by = studioActor(actor);

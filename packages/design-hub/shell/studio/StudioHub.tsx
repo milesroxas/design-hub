@@ -12,9 +12,8 @@ import { agoText, headActionOf, macsAsked, managesStudio, sharedText } from '../
 import { Sidebar } from '../Sidebar';
 import '../index.css';
 import { type HubLoaded, HubPage, hit, NoMatch, useHubData } from './page';
-import { githubPrompt } from './prompts';
+import { CLAUDE_CODE, githubPrompt, workPrompt } from './prompts';
 import {
-  CLAUDE_CODE,
   createProjectPrompt,
   firstVisit,
   newProjectPrompt,
@@ -22,11 +21,20 @@ import {
   type Request,
   requestsOf,
   SOON,
-  workPrompt,
 } from './soon';
 
-/** What the studio hub shows of a project and a client: the server sends no more. `shared` once a share recorded it. */
-type ListedProject = { slug: string; name: string; built: boolean; shared?: { by: string; at: string } };
+/**
+ * What the studio hub shows of a project and a client: the server sends no
+ * more. `repo` whether one is recorded (Work on this needs it); `shared` once
+ * a share recorded it.
+ */
+type ListedProject = {
+  slug: string;
+  name: string;
+  built: boolean;
+  repo?: boolean;
+  shared?: { by: string; at: string };
+};
 type ListedClient = { slug: string; name: string; host: string; waiting: boolean; projects: ListedProject[] };
 /** A client as the list holds it: its slug is its id, which is what its home's address names. */
 type Client = ListedClient & { id: string };
@@ -103,12 +111,18 @@ export function StudioHub() {
   const order = shown.flatMap((c) => [c.id, ...c.projects.map((p) => projectId(c.slug, p.slug))]);
   // The studio's people, held here so the page's head knows how sign-in mail stands.
   const people = useMemo(() => createReviewStore(''), []);
-  const { mail } = useReviewState(people);
+  const { mail, devices } = useReviewState(people);
   // Search finds clients and projects: typing on Studio people goes to Clients, where the matches are.
   const onType = () => {
     if (view !== 'clients') location.hash = VIEWS.clients.href;
   };
   const { me, creates } = whoOf(loaded);
+  // A member's own Macs, so a project's home can tell someone who has none yet that Claude Code is needed (M8).
+  const member = loaded.status === 'ready' && loaded.role === 'member';
+  useEffect(() => {
+    if (member) void people.loadDevices(false);
+  }, [member, people]);
+  const newcomer = firstVisit() || (member && devices?.length === 0);
   const sidebar = (
     <Sidebar
       label="Search clients and projects"
@@ -134,6 +148,7 @@ export function StudioHub() {
             me={me}
             first={clients.find((c) => c.projects.length)?.slug}
             creates={creates}
+            newcomer={newcomer}
           />
         )}
       </HomePeek>
@@ -199,13 +214,15 @@ function HomeBody({
   me,
   first,
   creates,
+  newcomer,
 }: {
   at: HomeOf;
   me: Me | null;
   first?: string;
   creates: boolean;
+  newcomer: boolean;
 }) {
-  if (isProject(at)) return <ProjectHome at={at} />;
+  if (isProject(at)) return <ProjectHome at={at} newcomer={newcomer} />;
   return <ClientHome client={at} me={me} requests={requestsOf(at, first)} creates={creates} />;
 }
 
@@ -421,7 +438,7 @@ function Opener({ client, project, children }: { client: string; project?: strin
   );
 }
 
-/** Work on this (M8), a project's primary: copies the prompt that gets the project onto this Mac, or back to it. Dev only until slice 4. */
+/** Work on this (M8), the primary of a project with a repo: copies the prompt that gets the project onto this Mac, or back to it. */
 function WorkOn({ client, project, name }: { client: string; project: string; name: string }) {
   return (
     <AgentPrompt
@@ -763,12 +780,13 @@ function HomeProjects({
 }
 
 /**
- * A project's home, over the list: what it takes to work on
- * it, who shared it and where it lives. Work on this is its primary once
- * slice 4 builds it; until then, and on a built studio, Open is.
+ * A project's home, over the list: what it takes to work on it, who shared
+ * it and where it lives. Work on this is the primary of a project with a
+ * repo; without one, Open is.
  */
-function ProjectHome({ at: { client, project } }: { at: ProjectAt }) {
+function ProjectHome({ at: { client, project }, newcomer }: { at: ProjectAt; newcomer: boolean }) {
   const open = opens(client, project);
+  const work = project.repo === true;
   return (
     <>
       <div className="ix-modal-body">
@@ -777,7 +795,7 @@ function ProjectHome({ at: { client, project } }: { at: ProjectAt }) {
             {project.name}
           </h2>
           {open ? null : <p className="ix-read-summary">Not shared yet, so the client cannot open it.</p>}
-          <FirstVisit />
+          {work && newcomer ? <FirstVisit /> : null}
         </article>
         <dl className="ix-facts" aria-label="Details">
           <div>
@@ -803,20 +821,19 @@ function ProjectHome({ at: { client, project } }: { at: ProjectAt }) {
       <footer className="ix-modal-foot">
         {open ? (
           <Opener client={client.slug} project={project.slug}>
-            <OpenButton />
+            <OpenButton primary={!work} />
           </Opener>
-        ) : SOON ? null : (
+        ) : work ? null : (
           <p className="ix-foot-note">Nothing to open until it is shared</p>
         )}
-        {SOON ? <WorkOn client={client.slug} project={project.slug} name={project.name} /> : null}
+        {work ? <WorkOn client={client.slug} project={project.slug} name={project.name} /> : null}
       </footer>
     </>
   );
 }
 
-/** Someone new to the studio, in a project's home: what Work on this does and what it needs (M8). Dev only until slice 4. */
+/** A member with no Mac yet, in a project's home: what Work on this does and what it needs (M8). */
 function FirstVisit() {
-  if (!SOON || !firstVisit()) return null;
   return (
     <p className="ix-read-summary">
       Work on this copies a prompt. Paste it into Claude Code.{' '}
@@ -828,18 +845,18 @@ function FirstVisit() {
   );
 }
 
-/** Open, in a project's home: its primary, with Return, until Work on this is (slice 4). */
-function OpenButton() {
-  return SOON ? (
-    <button type="submit" className="btn btn-secondary btn-sm">
-      Open
-    </button>
-  ) : (
+/** Open, in a project's home: its primary, with Return, unless Work on this is. */
+function OpenButton({ primary }: { primary: boolean }) {
+  return primary ? (
     <button type="submit" className="btn btn-primary btn-sm ix-open">
       Open
       <span className="ix-kbd-on" aria-hidden="true">
         ↵
       </span>
+    </button>
+  ) : (
+    <button type="submit" className="btn btn-secondary btn-sm">
+      Open
     </button>
   );
 }

@@ -1466,14 +1466,14 @@ test('studio host: a Studio person’s link signs in there, and / is the studio 
         name: 'Acme',
         host: ACME,
         waiting: false,
-        projects: [{ slug: 'rebrand', name: 'Rebrand', built: true }],
+        projects: [{ slug: 'rebrand', name: 'Rebrand', built: true, repo: false }],
       },
       {
         slug: 'bravo',
         name: 'Bravo',
         host: BRAVO,
         waiting: false,
-        projects: [{ slug: 'launch', name: 'Launch', built: true }],
+        projects: [{ slug: 'launch', name: 'Launch', built: true, repo: false }],
       },
     ],
   });

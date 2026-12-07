@@ -4,7 +4,7 @@
 // `devices.start` and `devices.collect` take no token (`join` asking to come
 // in, then collecting its token with its secret); `whoami` and the ops of a
 // linked project's commands (`comments`, `people`, `project link` with
-// `projects.create` and `projects.repo`) take one. `builds.ready`,
+// `projects.create` and `projects.repo`, `work` with `projects.get`) take one. `builds.ready`,
 // `builds.start` and `builds.finish` are `share`'s: `builds.ready` answers
 // the live build, who shared it, its commit and the project's repo, for the
 // Mac's git check (M18) before it builds; then the site checks the
@@ -267,6 +267,12 @@ const PROJECT_OPS: Record<string, (at: At) => Promise<unknown>> = {
   }),
   'projects.create': createProject,
   'projects.repo': projectRepo,
+  // What `work` needs to get the project onto a Mac: its repo, and the studio's GitHub home to say who gives access.
+  // placeOf found the project already.
+  'projects.get': async ({ review, actor, scope }) => ({
+    project: projectShown((await review.projectOf(scope)) as Project),
+    home: await review.githubHomeOf(actor),
+  }),
   'builds.ready': readyShare,
   'builds.start': startShare,
   'builds.finish': finishShare,

@@ -384,6 +384,8 @@ const studioListed = ({ client, projects }: { client: Client; projects: Project[
     slug: p.slug,
     name: p.name,
     built: p.build !== null,
+    // Whether a repo is recorded, for Work on this (M8): only that it is, never its name.
+    repo: p.repo !== null,
     // Who shared the live build and when (M10), once a share has recorded it: the name and the time, no more.
     ...(p.build !== null && p.shared ? { shared: { by: p.shared.by.name, at: p.shared.at } } : {}),
   })),

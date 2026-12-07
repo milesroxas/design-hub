@@ -11,18 +11,19 @@ import { CliError } from './cli.ts';
 
 /** What one gh run answered: whether gh is there at all, its exit code, what it printed, and whether it ran out of time. */
 export type GhRan = { missing: boolean; code: number | null; stdout: string; stderr: string; late: boolean };
-/** gh with these arguments: the real one, or a fake GitHub in tests. */
-export type Gh = (args: string[]) => GhRan;
+/** gh with these arguments, within `within` ms when given: the real one, or a fake GitHub in tests. */
+export type Gh = (args: string[], within?: number) => GhRan;
 
 /** How long one gh call may take: Claude stops a command at two minutes, and a run makes a few. */
 const GH_WITHIN = 20_000;
 
-export const realGh: Gh = (args) => {
+export const realGh: Gh = (args, within = GH_WITHIN) => {
   const ran = spawnSync('gh', args, {
     encoding: 'utf8',
-    timeout: GH_WITHIN,
+    timeout: within,
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' },
+    // A clone runs git under gh: it must never wait on a password prompt either.
+    env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', GIT_TERMINAL_PROMPT: '0' },
   });
   const error = ran.error as NodeJS.ErrnoException | undefined;
   return {
@@ -34,7 +35,6 @@ export const realGh: Gh = (args) => {
   };
 };
 
-/** One answer from GitHub's API: its HTTP status (0 for none at all) and its JSON, or null. */
 /** One API answer: its status, its JSON as an object (`body`) or a list (`list`), and the run. */
 export type GhAnswer = {
   status: number;
@@ -79,7 +79,7 @@ function jsonOf(stdout: string): unknown {
  */
 export function ghApi(
   gh: Gh,
-  method: 'GET' | 'PUT' | 'POST',
+  method: 'GET' | 'PUT' | 'POST' | 'PATCH',
   path: string,
   fields: Record<string, string> = {},
 ): GhAnswer {

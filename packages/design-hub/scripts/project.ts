@@ -32,6 +32,7 @@ import {
   type ProjectLink,
   readLink,
   realProjectDeps,
+  recordFolder,
   writeLink,
 } from './lib/linked.ts';
 import { siteTooOld, studioAddress } from './lib/mac.ts';
@@ -277,7 +278,10 @@ async function link(flags: Flags, deps: ProjectDeps) {
       ? createdWith(made.project, repo)
       : await withRepo(door, made.project as Shown, repo);
   const { project } = repoed;
-  writeLink(deps.root, { studio: studio.slug, id: studio.id, client: flags.client, project: project.slug });
+  const linked = { studio: studio.slug, id: studio.id, client: flags.client, project: project.slug };
+  writeLink(deps.root, linked);
+  // So work finds this folder again on this Mac (M9).
+  recordFolder(deps.home, linked, deps.root);
   const committed = keepCommitted(deps.root);
   return {
     studio: studio.slug,

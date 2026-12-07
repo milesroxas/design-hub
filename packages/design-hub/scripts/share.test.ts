@@ -866,7 +866,7 @@ test('a Mac with no git: a project with a repo stops with its own code; one with
   try {
     const stop = await mac.send().catch((e) => e);
     assert.equal(stop.detail.code, 'no_git');
-    assert.equal(stop.message, 'Git is not installed on this Mac. A project with a repo needs it to share.');
+    assert.equal(stop.message, 'Git is not installed on this Mac. A project with a repo needs it.');
     await r.review.setRepo(scope, cli, null);
     await mac.send();
   } finally {

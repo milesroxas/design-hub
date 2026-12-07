@@ -76,3 +76,37 @@ export function writeLink(root: string, link: ProjectLink): void {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, `${JSON.stringify(link, null, 2)}\n`);
 }
+
+/**
+ * Where this Mac keeps each project it has (M9): `~/.design-hub/projects.json`,
+ * the studio's id, the client and the project to a folder, written by
+ * `work` and `project link`. Only a place to look first: `work` checks the
+ * folder still holds that link before it trusts it.
+ */
+const projectsFile = (home: string) => join(home, 'projects.json');
+type Place = Pick<ProjectLink, 'id' | 'client' | 'project'>;
+const placeOf = (link: Place) => `${link.id}/${link.client}/${link.project}`;
+
+function readProjects(home: string): Record<string, string> {
+  try {
+    const list = JSON.parse(readFileSync(projectsFile(home), 'utf8')) as unknown;
+    return list && typeof list === 'object' && !Array.isArray(list) ? (list as Record<string, string>) : {};
+  } catch {
+    // None yet, or one that does not read: every folder in it can be found again.
+    return {};
+  }
+}
+
+/** The folder this Mac recorded for a project, or null. */
+export function recordedFolder(home: string, link: Place): string | null {
+  const list = readProjects(home);
+  const folder = Object.hasOwn(list, placeOf(link)) ? list[placeOf(link)] : null;
+  return typeof folder === 'string' ? folder : null;
+}
+
+/** Records the folder a project is in on this Mac. */
+export function recordFolder(home: string, link: Place, folder: string): void {
+  const list = { ...readProjects(home), [placeOf(link)]: folder };
+  mkdirSync(home, { recursive: true });
+  writeFileSync(projectsFile(home), `${JSON.stringify(list, null, 2)}\n`);
+}

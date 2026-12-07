@@ -1338,6 +1338,7 @@ const STUDIO_WIDE: [string, (actor: Person | null) => Promise<unknown>][] = [
   ['githubPending', (a) => review.githubPending(a)],
   ['githubDone', (a) => review.githubDone(a, ['nope'])],
   ['githubWaiting', (a) => review.githubWaiting(a)],
+  ['githubHomeOf', (a) => review.githubHomeOf(a)],
   ['setGithub', (a) => review.setGithub(STUDIO_SITE, a, 'nope', 'max-example')],
 ];
 /** The ops that name an id, whose answer to an unknown one is what out of scope must match. */

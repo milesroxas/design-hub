@@ -34,6 +34,7 @@ import * as studio from './studio.ts';
 import * as tracks from './tracks.ts';
 import * as upgrade from './upgrade.ts';
 import * as visualMatch from './visual-match.ts';
+import * as work from './work.ts';
 
 type Command = { spec: CommandSpec; main: (args: any) => Result | Promise<Result> };
 
@@ -55,6 +56,7 @@ const COMMANDS: Record<string, Command> = {
   signin,
   join,
   github,
+  work,
   share,
   people,
   studio,
