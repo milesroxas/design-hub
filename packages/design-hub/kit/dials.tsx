@@ -406,10 +406,11 @@ export function useDialsController<T extends DialConfig>(name: string, config: T
 // Studio's eye beside each dial: one click marks it client-facing or internal.
 // DialKit has no slot in a row, so the row gives up 32px at its right end
 // (kit/dials.css) and the eye is drawn over that slot, from outside the row:
-// a click on it never reaches a slider's drag.
+// a click on it never reaches a slider's drag. An action's row is its button;
+// DialKit's own buttons (Copy parameters, Save version) name no dial, so they get no eye.
 
 const EYE_ROWS =
-  '.dialkit-slider, .dialkit-labeled-control, .dialkit-select-row, .dialkit-text-control, .dialkit-color-control';
+  '.dialkit-slider, .dialkit-labeled-control, .dialkit-select-row, .dialkit-text-control, .dialkit-color-control, .dialkit-button';
 /** The panel's own sticky header, which a row scrolls under. */
 const PANEL_HEAD = 48;
 
