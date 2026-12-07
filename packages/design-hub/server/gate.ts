@@ -991,6 +991,28 @@ async function studioHost(ctx: Ctx, { review, keys }: Looked, url: URL): Promise
     : { pass: 'next', headers };
 }
 
+/**
+ * Whether a signed-in person opened a page under a first path segment that
+ * names no project of this client with a build: a link saved from an older
+ * address (`/<prototype>/`, before projects had their own path), or a project
+ * since removed. They go to their hub in place of the plain 404. Another
+ * client's project reads the same as a name nobody has, and a page inside a
+ * real project (an internal prototype, for a Client) keeps the plain 404.
+ */
+async function lost({ review, place, route }: Found, refusal: Refusal, request: Request): Promise<boolean> {
+  if (refusal.refused !== 'not-found' || route.kind !== 'file') return false;
+  if (request.method !== 'GET' || !wantsHtml(request)) return false;
+  const project = await ask(() => review.projectOf({ client: place.client.slug, project: route.project }));
+  return project === null || project?.build === null;
+}
+
+/** A 303 to the host's hub, for a page that is not there (lost). */
+function toHub(): Response {
+  const headers = gateHeaders('text/plain; charset=utf-8', {});
+  headers.set('location', '/');
+  return new Response(null, { status: 303, headers });
+}
+
 /** The gate a host's adapter runs on every request (vercel/proxy.ts on Vercel). Its sign-in page names no client (S10). */
 export function createGate(options: ProxyOptions = {}) {
   const { siteName = DEFAULT_SITE_NAME, now = () => new Date() } = options;
@@ -1013,7 +1035,8 @@ export function createGate(options: ProxyOptions = {}) {
       return code(ctx, ctx.mailer, { review: found.review, gate: place.gate }, place.scope, route.step);
     if (route.kind === 'asset' && isRead(request)) return { pass: 'next' };
     const admitted = await admit(found, request, ctx.at);
-    if ('refused' in admitted) return refuse(ctx, admitted);
+    if ('refused' in admitted)
+      return (await lost(found, admitted, request)) ? toHub() : refuse(ctx, admitted);
     const cookie = admitted.current ? await sessionFor(place.gate, admitted.current, ctx.at) : undefined;
     return onward(url, route, cookie);
   };

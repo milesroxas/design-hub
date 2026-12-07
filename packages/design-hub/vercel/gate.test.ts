@@ -856,6 +856,22 @@ test('studio: another client’s project is the plain 404, by page, file, API an
   assert.equal(((await me.json()) as { person: { client: string } }).person.client, 'acme');
 });
 
+test('studio: a signed-in person who opens a page under no project of theirs goes to their hub; anything else keeps the plain 404', async () => {
+  const site = studioSite();
+  await twoClients(site);
+  const { cookie } = await signInAt(site, ACME, 'acme');
+  // A link saved from an older address, and another client's project, read the same.
+  for (const path of ['/reports/', '/reports', '/reports/flows/', '/launch/']) {
+    const r = await site.through(pageAt(ACME, path, { cookie }));
+    assert.equal(r.status, 303, path);
+    assert.equal(r.headers.get('location'), '/', path);
+    assert.match(r.headers.get('cache-control') ?? '', /no-store/);
+  }
+  // Not a page a person opened: a fetch, a POST. And signed out, the sign-in page as before.
+  assert.equal((await site.through(at(ACME, '/reports/', { cookie }))).status, 404);
+  assert.equal((await site.through(pageAt(ACME, '/reports/'))).status, 401);
+});
+
 test('studio: only the pointer’s build is served; a file of any other build is 404, and a page is its index.html', async () => {
   const site = studioSite();
   await twoClients(site);
