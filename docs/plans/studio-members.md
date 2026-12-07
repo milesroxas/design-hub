@@ -1,6 +1,6 @@
 # Studio members: join a studio and start contributing
 
-Status: slices 1 to 3 shipped. Slice 3: every project command, share included, runs through the studio site as the signed-in person; a share is claimed, names who sent it and from which commit, and for a project with a repo comes only from the pushed tip. No project command reads the studio's keys. The studio page's design is on main. Slice 4 is being built in four parts: the GitHub home, usernames and pending changes; Work on this; New project; Remove from studio's GitHub side and Miles's own walkthrough on a second Mac (answer 9).
+Status: slices 1 to 3 shipped. Slice 3: every project command, share included, runs through the studio site as the signed-in person; a share is claimed, names who sent it and from which commit, and for a project with a repo comes only from the pushed tip. No project command reads the studio's keys. The studio page's design is on main. Slice 4 is being built in four parts: the GitHub home, usernames and pending changes (on main); Work on this; New project; Remove from studio's GitHub side and Miles's own walkthrough on a second Mac (answer 9).
 
 Read before building: `AGENTS.md` (root and `packages/design-hub/`), and the code that holds what a studio, a client and a project are and how the studio site serves them: `core/review/` (model, policy, store, service), `server/session.ts`, `server/gate.ts`, `server/api.ts`, `scripts/lib/builds.ts`, `scripts/lib/linked.ts`. This plan changes how a person's Mac talks to the studio; it does not repeat those. Earlier plans are shipped and deleted; `README.md` here says how to read one.
 
@@ -114,7 +114,7 @@ type Device = { id: string; person: string; name: string; createdAt: string; las
 //   settings.owner            a person's id
 //   devices                   hex(sha256(token)) -> Device
 //   connect                   hex(sha256(secret)) -> { code, name, expiresAt, person | null }, swept when started
-//   github                    pending changes, each with checked names (M19)
+//   github                    a change's id -> { invited, doneAt }: what the owner's Mac reported. The pending list is worked out, never stored
 //   usage                     '<month>' -> files permitted that month (HINCRBY)
 // project record gains: repo { host: 'github', owner, name } | null, shared { by, commit, at } | null
 // builds gains: 'after:<build | none>' -> the build that claimed the swap (HSETNX, M17)
@@ -140,6 +140,12 @@ Five slices. Each leaves `pnpm check`, `pnpm test` and `pnpm quality` green and 
 | 3 | One path. The HTTP `Review` and every project command moved to it, share included: permits, `builds.finish` with the claim, pruning on the site, the checks of M18, `--replace`, "Shared by" on the project, the month's file count; names on every change; the owner's one-time `join`. | No project command opens the store or reads the studio folder. Comments and shares record the person. Share tests for each row of M10, M17, M18 and section 4 about shares. Both API mismatches stop cleanly. |
 | 4 | GitHub: repo on the project, home detection, **Work on this** as a prompt and its steps (find, pull or clone, access check, invite accept), **New project** both ways, pending changes, the hook's ask and `design-hub github run`, GitHub access queued by **Remove from studio**. The studio page's controls, each built with the work behind it, from Miles's design: Work on this, New project, Shared by, Macs, Remove from studio, GitHub pending, and the connect page's final look. The orchestrator starts only when Miles says the design is on main. | Tests with a fake GitHub for each home in section 3. A pending change with a bad name is refused at both ends. One reviewer on the UI with `emil-ui-review`, and the UI gate, for every part with a page. The walkthrough by Miles on his second Mac, as a second person on the test studio, from the page (answer 9). |
 | 5 | The release: the setup app's **Join my studio**; the guide; `miles-design-hub` and `miles-deploy`; whatever the slice 4 walkthrough showed on the page; the real run on Miles's studio; the version; `release-check`; publish. Max joins after the publish, from the published package (answer 9). | One reviewer on any UI it touches with `emil-ui-review`; the walkthrough in section 1, by Miles on his second Mac against his real studio. |
+
+On main: slice 4 part 1 (the GitHub home, usernames, pending changes, `design-hub github home|run`, the hook's ask, `people github`, the People page's waiting panel). Decided beyond this plan:
+- The pending list is not stored. Each read works it out from the studio as it is (the home, live members with a username, repos the owner recorded) less what the owner's Mac reported done. No event queues anything, so none can be missed. The store keeps a mark per change id: an invite sent, or done.
+- Only a repo the owner or the key holder recorded gives access. The owner's `project link --repo` of a repo a member recorded takes it over; the command always asks the site, a repo already recorded too.
+- A GitHub username is shown only to the owner and the key holder, set only on the studio's own host, never the home's own account and never one another live person holds. `join` fills it from `gh` for a person who has none.
+- For part 4: removal is the same sum the other way. A mark that is done, whose person is revoked, is access to take away.
 
 Shipped: slice 3, in three parts (comments, people and project link; share; the git rules). Decided beyond this plan:
 - A Mac never adds or changes the studio's own people, the owner's Mac included: that is the studio page, or `people --studio` in the studio folder with the keys. "Sign out everywhere" ends browsers only (Miles). Six store reads a call stay. `devices.collect` and `whoami` are capped at 120 a minute per address.
