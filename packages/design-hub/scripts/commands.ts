@@ -12,6 +12,7 @@ import * as dev from './dev.ts';
 import * as elyx from './elyx.ts';
 import * as exportCmd from './export.ts';
 import * as fixturesPull from './fixtures-pull.ts';
+import * as github from './github.ts';
 import * as guard from './guard.ts';
 import * as join from './join.ts';
 import { type CommandSpec, schema } from './lib/cli.ts';
@@ -48,6 +49,7 @@ export const COMMANDS: CommandSpec[] = [
   preflight.spec,
   signin.spec,
   join.spec,
+  github.spec,
   share.spec,
   people.spec,
   studio.spec,

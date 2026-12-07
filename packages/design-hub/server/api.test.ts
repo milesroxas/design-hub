@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
-import { KEY_HOLDER, type Person } from '../core/review/model.ts';
+import { KEY_HOLDER, type Person, STUDIO_SITE } from '../core/review/model.ts';
 import { can } from '../core/review/policy.ts';
 import { createReview, REUSE_SECONDS, type Review } from '../core/review/service.ts';
 import { type KV, keyOf, memoryKV } from '../core/review/store.ts';
@@ -1003,16 +1003,77 @@ test('M13 over /api/review: a member adds, links, sets and revokes a client’s 
   assert.equal((await call(get('people'), mo)).status, 200);
 });
 
-test('people.add takes a Studio person’s GitHub username, checked by GitHub’s rule', async () => {
+test('people.add takes a Studio person’s GitHub username on the studio’s host, checked by GitHub’s rule', async () => {
   await owned();
-  const max = await call(post({ op: 'people.add', name: 'Max', kind: 'studio', github: 'max-example' }));
+  const max = await onStudio(
+    post({ op: 'people.add', name: 'Max', kind: 'studio', github: 'max-example' }),
+    studio,
+  );
   assert.deepEqual(
     [max.status, max.body.person.github, max.body.person.clients],
     [200, 'max-example', 'all'],
   );
-  const bad = await call(post({ op: 'people.add', name: 'Bad', kind: 'studio', github: '-bad' }));
+  const bad = await onStudio(post({ op: 'people.add', name: 'Bad', kind: 'studio', github: '-bad' }), studio);
   assert.deepEqual(
     [bad.status, bad.body.problems],
-    [422, ['github: a GitHub username, such as max-example']],
+    [422, ['github: Type their username, such as max-example.']],
   );
+});
+
+test('a client’s host never sets a GitHub username, the owner’s session included; a Studio person is still added there without one', async () => {
+  const { mo } = await owned();
+  const ON_STUDIO = { error: 'A GitHub username is set on the studio’s own site.', problems: [] };
+  const eve = await call(post({ op: 'people.add', name: 'Eve', kind: 'studio', github: 'eve-example' }));
+  assert.deepEqual([eve.status, eve.body], [403, ON_STUDIO]);
+  assert.ok(!(await review.listPeople(STUDIO_SITE, studio)).some((p) => p.name === 'Eve'));
+  const changed = await call(post({ op: 'people.github', id: mo.id, github: 'other-name' }));
+  assert.deepEqual([changed.status, changed.body], [403, ON_STUDIO]);
+  assert.equal((await review.person(S, mo.id))?.github, null);
+  // What a client's host did before: the owner adds a Studio person there, with no username.
+  const oz = await call(post({ op: 'people.add', name: 'Oz', kind: 'studio' }));
+  assert.deepEqual([oz.status, oz.body.person.clients], [200, 'all']);
+});
+
+test('a people answer carries usernames to the owner on the studio’s host alone: never to a member, never on a client’s host', async () => {
+  const { mo } = await owned();
+  await review.setGithub(STUDIO_SITE, studio, mo.id, 'mo-example');
+  const names = (body: Record<string, any>) =>
+    (body.people as { name: string; github?: string | null }[]).map((p) => [p.name, p.github ?? null]);
+  const own = await onStudio(get('people'), studio);
+  assert.ok(names(own.body).some(([n, g]) => n === 'Mo' && g === 'mo-example'));
+  for (const answer of [
+    await onStudio(get('people'), mo),
+    await call(get('people'), mo),
+    await call(get('people')),
+  ]) {
+    assert.equal(answer.status, 200);
+    assert.ok(
+      names(answer.body).every(([, g]) => g === null),
+      JSON.stringify(answer.body),
+    );
+  }
+  // A person answer on a client's host too: the owner's revoke there names no username.
+  const revoked = await call(post({ op: 'people.revoke', id: mo.id }));
+  assert.equal(revoked.body.person.github, undefined);
+});
+
+test('with no owner set, no session reads or sets a username or the GitHub changes, a Studio person included', async () => {
+  const keys = { ...studio, id: KEY_HOLDER };
+  const mo = await review.addStudioPerson(keys, { name: 'Mo', team: 'Studio', github: 'mo-example' });
+  const NO_OWNER = 'The studio has no owner right now. Ask whoever deploys the studio to set one.';
+  assert.deepEqual(await onStudio(get('github.waiting'), mo), {
+    status: 403,
+    body: { error: NO_OWNER, problems: [] },
+  });
+  const set = await onStudio(post({ op: 'people.github', id: studio.id, github: 'evil-name' }), mo);
+  assert.deepEqual([set.status, set.body.error], [403, NO_OWNER]);
+  const add = await onStudio(
+    post({ op: 'people.add', name: 'Oz', kind: 'studio', github: 'oz-example' }),
+    mo,
+  );
+  assert.deepEqual([add.status, add.body.error], [403, NO_OWNER]);
+  const listed = await onStudio(get('people'), mo);
+  assert.ok((listed.body.people as { github?: string }[]).every((p) => p.github === undefined));
+  // The key holder still does: the studio folder's commands.
+  assert.equal((await review.setGithub(STUDIO_SITE, keys, mo.id, 'mo-other')).github, 'mo-other');
 });

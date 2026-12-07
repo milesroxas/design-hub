@@ -9,6 +9,7 @@
 import type { Checks } from '../core/checks.ts';
 import { SLUG } from '../core/feature.ts';
 import { hostName, isProjectSlug } from '../core/prototype.ts';
+import { changeText } from '../core/review/github.ts';
 import {
   type Client,
   isAdded,
@@ -58,8 +59,19 @@ const json = (status: number, body: unknown, extra: Record<string, string> = {})
     headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...extra },
   });
 
-/** What the browser, or a Mac, may see of a person: everything but the session epoch. */
-export const visible = ({ epoch: _epoch, ...p }: Person) => p;
+/** A person as an answer carries them: never the session epoch, and the GitHub username only for some (withGithub). */
+export type Shown = Omit<Person, 'epoch' | 'github'> & { github?: string | null };
+
+/** What the browser, or a Mac, may see of a person: everything but the session epoch and the GitHub username. */
+export const visible = ({ epoch: _epoch, github: _github, ...p }: Person): Shown => p;
+
+/** The same with the GitHub username, for those who run the studio's GitHub side (seesGithub). */
+const withGithub = ({ epoch: _epoch, ...p }: Person): Shown => p;
+
+/** How a people answer shows a person to this actor: with their username for the key holder or the owner, else without (M6). */
+export async function shownTo(review: Review, actor: Person | null): Promise<(p: Person) => Shown> {
+  return (await review.seesGithub(actor)) ? withGithub : visible;
+}
 
 export const str = (v: unknown) => (typeof v === 'string' ? v : '');
 export function prototypeOf(v: unknown): string {
@@ -183,15 +195,17 @@ export type PeopleContext = {
   review: Review;
   actor: Person | null;
   at: HostScope;
-  link: (r: Issued) => { person: ReturnType<typeof visible>; link: string };
+  link: (r: Issued) => { person: Shown; link: string };
   invites: Invites;
+  /** How a person answer shows them: on a client's host never with a username (visible). */
+  show?: (p: Person) => Shown;
 };
 
 /** Studio's commands over people, their links and how long they keep access; the Mac door's too (server/mac.ts). */
 export async function peopleCommand(
   op: string,
   b: Record<string, unknown>,
-  { review, actor, at, link, invites }: PeopleContext,
+  { review, actor, at, link, invites, show = visible }: PeopleContext,
 ): Promise<unknown> {
   switch (op) {
     case 'people.add': {
@@ -210,12 +224,15 @@ export async function peopleCommand(
     case 'people.signOut':
       return link(await review.signOutEverywhere(at, actor, str(b.id)));
     case 'people.revoke':
-      return { person: visible(await review.revoke(at, actor, str(b.id))) };
+      return { person: show(await review.revoke(at, actor, str(b.id))) };
     case 'people.access':
-      return { person: visible(await review.setAccess(at, actor, str(b.id), b.access)) };
+      return { person: show(await review.setAccess(at, actor, str(b.id), b.access)) };
     case 'people.email':
       // `email` must be sent: an address sets or changes it, null or empty clears it.
-      return { person: visible(await review.setEmail(at, actor, str(b.id), b.email)) };
+      return { person: show(await review.setEmail(at, actor, str(b.id), b.email)) };
+    case 'people.github':
+      // The owner's alone: a username sets or changes a Studio person's, null or empty clears it.
+      return { person: show(await review.setGithub(at, actor, str(b.id), b.github)) };
     default:
       return undefined;
   }
@@ -380,6 +397,7 @@ const PEOPLE_COMMANDS: readonly string[] = [
   'people.revoke',
   'people.access',
   'people.email',
+  'people.github',
 ];
 
 /**
@@ -403,12 +421,14 @@ const studioOps = (review: Review, actor: Person, host: string, mailer: Mailer |
     const w = await where(client);
     // The host a person signs in on: a Client's from their client's record, never this request's; a Studio person's this one.
     const homeOf = (p: Person) => (p.client === null ? host : w.host);
+    const show = await shownTo(review, actor);
     return {
       review,
       actor,
       at: w.at,
-      link: (r) => ({ person: visible(r.person), link: `https://${homeOf(r.person)}/invite/${r.token}` }),
+      link: (r) => ({ person: show(r.person), link: `https://${homeOf(r.person)}/invite/${r.token}` }),
       invites: { mailer, homeOf },
+      show,
     };
   };
   return {
@@ -421,6 +441,13 @@ const studioOps = (review: Review, actor: Person, host: string, mailer: Mailer |
       // A Studio person's Macs: their own, or (the owner's alone) another person's, by `person`, or every person's (`person=*`).
       if (op === 'devices.list')
         return { devices: await review.listDevices(actor, params.get('person') ?? undefined) };
+      // How many repos each Studio person waits for GitHub access to (M6): the owner's alone.
+      if (op === 'github.waiting')
+        return {
+          waiting: await review.githubWaiting(actor),
+          // Each change in the words the session hook uses, for the panel that gives them now.
+          changes: (await review.githubPending(actor)).changes.map(changeText),
+        };
       if (op !== 'people' && op !== 'access') return undefined;
       const { at } = await where(params.get('client'));
       if (op === 'access')
@@ -431,7 +458,8 @@ const studioOps = (review: Review, actor: Person, host: string, mailer: Mailer |
         };
       // A client's section lists its own people; the Studio people have a section of their own.
       const listed = await review.listPeople(at, actor);
-      return { people: listed.filter((p) => at === STUDIO_SITE || p.client !== null).map(visible) };
+      const show = await shownTo(review, actor);
+      return { people: listed.filter((p) => at === STUDIO_SITE || p.client !== null).map(show) };
     },
     async command(op, body) {
       // Allow on the connect page, and Remove Mac: only here, behind the session cookie (M15).

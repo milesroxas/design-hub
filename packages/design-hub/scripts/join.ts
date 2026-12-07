@@ -20,7 +20,9 @@
 // never re-pointed.
 import { spawnSync } from 'node:child_process';
 import { hostname } from 'node:os';
+import { isGithub } from '../core/review/model.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
+import { type Gh, realGh, signedIn } from './lib/gh.ts';
 import { deleteItem, readItem, type Security, security, TOKEN, writeItem } from './lib/keychain.ts';
 import { type MacAnswer, macCall, macToken, studioAddress } from './lib/mac.ts';
 import {
@@ -69,6 +71,8 @@ export type JoinDeps = {
   home: string;
   sleep: (ms: number) => Promise<void>;
   now: () => number;
+  /** The GitHub username `gh` on this Mac is signed in as, or null: no gh, signed out, or GitHub not answering. */
+  githubLogin: () => string | null;
 };
 
 const realDeps = (): JoinDeps => ({
@@ -83,7 +87,18 @@ const realDeps = (): JoinDeps => ({
   home: homeDir(),
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   now: () => Date.now(),
+  githubLogin: () => ghLogin(realGh),
 });
+
+/** Who `gh` is signed in as, by GitHub's rule, or null for anything that stops it: join never stops for GitHub. */
+function ghLogin(gh: Gh): string | null {
+  try {
+    const login = signedIn(gh);
+    return isGithub(login) ? login : null;
+  } catch {
+    return null;
+  }
+}
 
 /** How often the second step asks whether Allow was pressed. */
 const POLL_MS = 2000;
@@ -168,7 +183,9 @@ async function collect(host: string, seconds: number, deps: JoinDeps) {
   // address this Mac joined that studio at: never to another.
   const held =
     joinedOf(deps.home, studio)?.address === host ? readItem(deps.security, 'token', studio) : null;
-  const sent = held ? { secret, earlier: held } : { secret };
+  // The GitHub username gh reports here (section 3): the studio keeps it for a person who has none.
+  const github = deps.githubLogin();
+  const sent = { secret, ...(held ? { earlier: held } : {}), ...(github ? { github } : {}) };
   const deadline = deps.now() + seconds * 1000;
   for (;;) {
     const answer = await macCall(deps.fetch, host, 'devices.collect', sent);

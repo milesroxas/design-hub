@@ -630,6 +630,7 @@
 .rv-email-edit .rv-row { gap: 4px; }
 /* A refusal, under the field it names, at the hint's size: a one-line refusal swaps for the hint and moves nothing. */
 .rv-form-error { font-size: 12px; line-height: 16px; color: var(--rv-danger); }
+.rv-form-hint { margin: 0; font-size: 12px; line-height: 16px; }
 .rv .input[aria-invalid="true"] { border-color: var(--rv-danger); }
 /* A focused field says so with its edge alone, one step brighter (4.7:1 against the resting edge), no ring: the
    ring stays on buttons and menu items, where the keyboard reaches. Asked for more contrast, fields get it too;

@@ -14,7 +14,10 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { readEnv } from '../server/env.ts';
 import { ROOT } from '../server/paths.ts';
+import { githubAsk } from './github.ts';
 import type { Args, CommandSpec } from './lib/cli.ts';
+import { securityWithin } from './lib/keychain.ts';
+import { realProjectDeps } from './lib/linked.ts';
 import { isStudioFolder } from './lib/studios.ts';
 import {
   type Cached,
@@ -174,16 +177,28 @@ const nowOn = (f: Facts, outcome: Outcome | null) =>
 /**
  * SessionStart: says nothing unless something changed or is waiting, or the
  * project still has its own deployment files, which it says every session
- * until they are gone. In a studio folder it does nothing and says nothing:
- * a studio upgrades by `studio deploy`, never by this hook.
+ * until they are gone. On the owner's Mac, in a project linked to their
+ * studio, it also names the GitHub changes waiting (githubAsk). In a studio
+ * folder it does nothing and says nothing: a studio upgrades by `studio
+ * deploy`, never by this hook.
  */
+/** How long the session hook waits for the Keychain. */
+const KEYCHAIN_WITHIN = 2000;
+
 export async function upgradeHook(): Promise<void> {
   if (isStudioFolder(ROOT)) return;
+  // Asked beside the upgrade, never after it, with a short wait of its own: it can never slow a session.
+  // Its Keychain read stops after KEYCHAIN_WITHIN too: a locked keychain never holds a session start.
+  const github = (async () => {
+    const deps = realProjectDeps();
+    return githubAsk({ ...deps, mac: { ...deps.mac, security: securityWithin(KEYCHAIN_WITHIN) } });
+  })().catch(() => null);
   const { f, outcome } = await attempt(false, false);
   const left = ownDeploymentIn();
   const said = [
     outcome ? report(outcome) : null,
     left.length ? ownDeployment(left, nowOn(f, outcome)) : null,
+    await github,
   ].filter((r) => r !== null);
   if (!said.length) return;
   console.log(

@@ -1,0 +1,372 @@
+// The studio's GitHub side (M5, M6, M19), over the storage port, as part of
+// the review service (createReview spreads these in). The studio has a home
+// on GitHub, an org or a personal account, set by `design-hub github home` in
+// the studio folder, which reads GitHub with the owner's sign-in and records
+// here what the site needs: the home's name, its kind, whether its members
+// may create repos, and on an org the studio's one team. The site holds no
+// GitHub token (M6): it answers a list of changes for the owner's Mac to
+// make with `design-hub github run`. The list is never stored: it is worked
+// out on each read from the studio as it is now, less what the owner's Mac
+// reported done, so no event has to remember to add to it. A change waits
+// while a live studio member has a username and a project's repo is in the
+// home, recorded by the owner (or the studio folder's key holder): a repo a
+// member recorded gives nobody access until the owner records it. On a
+// personal home, the member as a collaborator on that repo; on an org, the
+// member in the studio's team, and the team with write on the repo. A repo
+// anywhere else (a client's org) never waits. Every name in a change is
+// checked by GitHub's rules before the site lists it, and again on the Mac
+// before it runs. The store keeps only what the Mac reported: a change done,
+// or its invite sent.
+import {
+  isGithub,
+  KEY_HOLDER,
+  type Person,
+  type RecordedRepo,
+  type Repo,
+  repoName,
+  repoOf,
+} from './model.ts';
+import { type KV, keyOf } from './store.ts';
+
+/** What the studio's GitHub home is: an organization, or one person's own account. */
+export type HomeKind = 'org' | 'user';
+
+/**
+ * The studio's GitHub home as the site keeps it (`settings.githubHome`):
+ * the account's name, its kind, whether its members may create repos (always
+ * false for a personal account), the studio's one team on an org (null on a
+ * personal account), and when it was set.
+ */
+export type GithubHome = { login: string; kind: HomeKind; create: boolean; team: string | null; at: string };
+
+/** A team's slug as GitHub makes one: lower-case letters, digits and single hyphens, never first or last. */
+const isTeamSlug = (v: unknown): v is string =>
+  typeof v === 'string' && /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,99}$/.test(v);
+
+/** The studio's team on an org home: one per studio, named after its slug. */
+export const teamOf = (studioSlug: string): string => `${studioSlug}-studio`;
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === 'object' && !Array.isArray(v);
+
+function parse(json: string | null | undefined): unknown {
+  try {
+    return json == null ? null : JSON.parse(json);
+  } catch {
+    return null;
+  }
+}
+
+/** A home as given or stored, every name checked; null for anything else. */
+export function checkHome(v: unknown): Omit<GithubHome, 'at'> | null {
+  if (!isRecord(v) || !isGithub(v.login) || (v.kind !== 'org' && v.kind !== 'user')) return null;
+  const team = v.kind === 'org' && isTeamSlug(v.team) ? v.team : null;
+  if ((v.kind === 'org') !== (team !== null) || (v.kind === 'user' && v.team !== null)) return null;
+  return { login: v.login, kind: v.kind, create: v.kind === 'org' && v.create === true, team };
+}
+
+/** The stored home, well formed, or null. */
+function readHome(json: string | null): GithubHome | null {
+  const v = parse(json);
+  const home = checkHome(v);
+  return home && isRecord(v) && typeof v.at === 'string' ? { ...home, at: v.at } : null;
+}
+
+/** Whether a repo is in the home: its owner is the home's account. GitHub compares names with no regard to case. */
+const inHome = (home: Pick<GithubHome, 'login'>, repo: Pick<Repo, 'owner'>): boolean =>
+  repo.owner.toLowerCase() === home.login.toLowerCase();
+
+/**
+ * One change for the owner's Mac (M19). `person` is the studio person a
+ * change gives access, by id, so the studio page counts what they wait for.
+ */
+export type Change =
+  | { kind: 'collaborator'; repo: string; user: string; person: string }
+  | { kind: 'member'; org: string; team: string; user: string; person: string }
+  | { kind: 'team-repo'; org: string; team: string; repo: string };
+
+/**
+ * A change as the list answers it: its id (one per change) and whether
+ * GitHub sent an invite for it that is not accepted yet: an invited change
+ * stays on the list, and each run checks it again, until the access is real.
+ */
+export type Pending = Change & { id: string; invited: boolean };
+
+const isPersonId = (v: unknown): v is string => typeof v === 'string' && /^[\w-]{1,64}$/.test(v);
+
+/** The id a change is kept under: what it does, to what, for whom, in lower case. */
+export function changeId(c: Change): string {
+  const id =
+    c.kind === 'collaborator'
+      ? `collaborator:${c.repo}:${c.user}`
+      : c.kind === 'member'
+        ? `member:${c.org}/${c.team}:${c.user}`
+        : `team-repo:${c.org}/${c.team}:${c.repo}`;
+  return id.toLowerCase();
+}
+
+/** The checks of each kind of change: every name by GitHub's rules, a team's repo in the team's own org. */
+const CHANGE_RULES: Record<Change['kind'], (c: Record<string, unknown>) => boolean> = {
+  collaborator: (c) => !!repoOf(c.repo) && isGithub(c.user) && isPersonId(c.person),
+  member: (c) => isGithub(c.org) && isTeamSlug(c.team) && isGithub(c.user) && isPersonId(c.person),
+  'team-repo': (c) => {
+    const repo = repoOf(c.repo);
+    return isGithub(c.org) && isTeamSlug(c.team) && !!repo && inHome({ login: String(c.org) }, repo);
+  },
+};
+
+/**
+ * A change with every name checked (M19), as the site lists it and the
+ * owner's Mac reads it, holding only its own fields; null for anything else:
+ * a name GitHub would not take, an unknown kind, a field missing.
+ */
+export function checkChange(v: unknown): Change | null {
+  if (!isRecord(v) || typeof v.kind !== 'string' || !Object.hasOwn(CHANGE_RULES, v.kind)) return null;
+  if (!CHANGE_RULES[v.kind as Change['kind']](v)) return null;
+  const c = v as Change;
+  if (c.kind === 'collaborator') return { kind: c.kind, repo: c.repo, user: c.user, person: c.person };
+  if (c.kind === 'member') return { kind: c.kind, org: c.org, team: c.team, user: c.user, person: c.person };
+  return { kind: c.kind, org: c.org, team: c.team, repo: c.repo };
+}
+
+/** A pending change as the door answers it and the Mac reads it: checked, its id its own, or null. */
+export function checkPending(v: unknown): Pending | null {
+  const c = checkChange(v);
+  if (!c || !isRecord(v) || v.id !== changeId(c)) return null;
+  return { ...c, id: v.id, invited: v.invited === true };
+}
+
+/** Whether a change is about the home as it is now: a home moved elsewhere leaves its old changes behind. */
+export function ofHome(home: Pick<GithubHome, 'login' | 'kind' | 'team'>, c: Change): boolean {
+  if (c.kind === 'collaborator') return home.kind === 'user' && inHome(home, repoOf(c.repo) ?? { owner: '' });
+  return home.kind === 'org' && c.org.toLowerCase() === home.login.toLowerCase() && c.team === home.team;
+}
+
+/** Someone a change can give access: a studio person by id, with their username. */
+type Member = { id: string; github: string };
+
+/**
+ * Every change the home asks for, given its members with a username and its
+ * projects' repos in it: on a personal home each member on each repo; on an
+ * org each member in the team and the team on each repo. No repo, no change.
+ */
+function changesFor(home: GithubHome, members: Member[], repos: Repo[]): Change[] {
+  if (!repos.length) return [];
+  if (home.kind === 'user')
+    return members.flatMap((m) =>
+      repos.map((r): Change => ({ kind: 'collaborator', repo: repoName(r), user: m.github, person: m.id })),
+    );
+  const team = home.team as string;
+  return [
+    ...members.map((m): Change => ({ kind: 'member', org: home.login, team, user: m.github, person: m.id })),
+    ...repos.map((r): Change => ({ kind: 'team-repo', org: home.login, team, repo: repoName(r) })),
+  ];
+}
+
+/**
+ * How many repos each person waits for GitHub access to, by id: on a
+ * personal home, the repos of their pending changes; on an org, every repo
+ * in the home while they wait to join the team, else each repo the team
+ * waits for write on. `repos` are the home's, each once.
+ */
+export function waitingOf(pending: Pending[], members: Member[], repos: Repo[]): Record<string, number> {
+  const teamWaits = pending.filter((c) => c.kind === 'team-repo').length;
+  const counts: Record<string, number> = {};
+  for (const m of members) {
+    const own = pending.filter((c) => c.kind !== 'team-repo' && c.person === m.id);
+    const n = own.some((c) => c.kind === 'member') ? repos.length : own.length + teamWaits;
+    if (n) counts[m.id] = n;
+  }
+  return counts;
+}
+
+/** What a change does, in a few plain words that name its username. */
+export function changeText(c: Change): string {
+  if (c.kind === 'collaborator') return `${c.user} gets write access to ${c.repo}`;
+  if (c.kind === 'member') return `${c.user} is invited to ${c.org} and its ${c.team} team`;
+  return `the ${c.team} team gets write access to ${c.repo}`;
+}
+
+/** What the service gives this part of it: its store and clock, and its own reads and checks. */
+export type GithubDeps = {
+  kv: KV;
+  now: () => Date;
+  /** The actor, signed in and Studio who sees every client; throws otherwise. */
+  studioActor: (actor: Person | null) => Person;
+  /**
+   * The check of every GitHub op: the key holder, or the studio's owner once
+   * one is set (never every Studio person, as the older ops allow while none
+   * is), naming what only the owner can do.
+   */
+  allowGithub: (actor: Person, task: string) => Promise<void>;
+  /** The studio's owner, a person's id, or null while none is set. */
+  ownerId: () => Promise<string | null>;
+  /** Every live Studio person who sees every client. */
+  studioPeople: () => Promise<Person[]>;
+  /** The repo of every project of every live client, as recorded, with who recorded it. */
+  projectRepos: () => Promise<RecordedRepo[]>;
+  /** A refusal the adapters answer by its code. */
+  refuse: (code: 'invalid', message: string, problems: string[]) => Error;
+};
+
+/** What the store keeps of a change, by its id: an invite sent and not accepted yet, or when it was done. */
+type Mark = { invited: boolean; doneAt: string | null };
+
+function readMark(json: string): Mark {
+  const v = parse(json);
+  return isRecord(v)
+    ? { invited: v.invited === true, doneAt: typeof v.doneAt === 'string' ? v.doneAt : null }
+    : { invited: false, doneAt: null };
+}
+
+/** Why a username cannot be a studio person's, as a problem the add and change forms show under the field. */
+const GITHUB_HOME_PROBLEM = 'github: That is the studio’s account. Type theirs.';
+const GITHUB_TAKEN_PROBLEM = 'github: Someone here already has that username.';
+
+/** The most ids one `github.done` call takes: a run reports each change as it goes. */
+const DONE_MAX = 200;
+
+export function githubOps({
+  kv,
+  now,
+  studioActor,
+  allowGithub,
+  ownerId,
+  studioPeople,
+  projectRepos,
+  refuse,
+}: GithubDeps) {
+  const settings = keyOf('studio', 'settings');
+  const list = keyOf('studio', 'github');
+  const home = async () => readHome(await kv.hget(settings, 'githubHome'));
+  const RUN = 'run the studio’s GitHub changes';
+
+  /** The home's members who can be given access: live, with a username, not the owner, not the home's own account. */
+  async function membersOf(h: GithubHome): Promise<Member[]> {
+    const owner = await ownerId();
+    return (await studioPeople())
+      .filter((p) => p.github && p.id !== owner && p.github.toLowerCase() !== h.login.toLowerCase())
+      .map((p) => ({ id: p.id, github: p.github as string }));
+  }
+
+  /**
+   * The repos in the home that the owner or the key holder recorded, each
+   * once: a member's choice gives nobody access. With no owner set, every
+   * studio person is the owner (roleOf), as in `design-hub dev`; no Mac can
+   * run a change then (the door asks for the owner's own Mac).
+   */
+  async function reposIn(h: GithubHome): Promise<Repo[]> {
+    const owner = await ownerId();
+    const byOwner = (r: RecordedRepo) => owner === null || r.by?.id === KEY_HOLDER || r.by?.id === owner;
+    const trusted = (await projectRepos()).filter((r) => inHome(h, r) && byOwner(r));
+    const names = trusted.map((r) => repoName(r).toLowerCase());
+    return trusted
+      .filter((_, i) => names.indexOf(names[i]) === i)
+      .map(({ host, owner: o, name }) => ({ host, owner: o, name }));
+  }
+
+  /**
+   * Every change the studio as it is now asks for and the owner's Mac has
+   * not reported done, in a fixed order, every name checked (M19): a live
+   * member with a username, a repo a project names and the owner recorded,
+   * the current home.
+   */
+  async function pendingIn(h: GithubHome): Promise<Pending[]> {
+    const marks = await kv.hgetall(list);
+    return changesFor(h, await membersOf(h), await reposIn(h))
+      .flatMap((c) => checkChange(c) ?? [])
+      .map((c) => {
+        const id = changeId(c);
+        const mark = Object.hasOwn(marks, id) ? readMark(marks[id]) : null;
+        return { pending: { ...c, id, invited: mark?.invited === true }, done: !!mark?.doneAt };
+      })
+      .filter((c) => !c.done)
+      .map((c) => c.pending)
+      .sort((a, b) => a.id.localeCompare(b.id));
+  }
+
+  /**
+   * Why `name` cannot be a username for the person `except` (null: someone
+   * new): it is the home's own account, or another live studio person holds
+   * it. Null when it can.
+   */
+  async function githubRefusal(name: string, except: string | null): Promise<string | null> {
+    const lower = name.toLowerCase();
+    if ((await home())?.login.toLowerCase() === lower) return GITHUB_HOME_PROBLEM;
+    const held = (await studioPeople()).some((p) => p.id !== except && p.github?.toLowerCase() === lower);
+    return held ? GITHUB_TAKEN_PROBLEM : null;
+  }
+
+  return {
+    githubRefusal,
+
+    /**
+     * Sets the studio's GitHub home, as `design-hub github home` read it on
+     * GitHub, and answers how many changes wait in it (`waiting`). Every
+     * name is checked; anything else is refused with nothing written.
+     * Changing it moves no repo: the list is the new home's from then on.
+     * The owner's alone.
+     */
+    async setGithubHome(actor: Person | null, input: unknown): Promise<GithubHome & { waiting: number }> {
+      const by = studioActor(actor);
+      await allowGithub(by, 'set the studio’s GitHub home');
+      const checked = checkHome(input);
+      if (!checked)
+        throw refuse('invalid', 'That is not a GitHub home.', [
+          'home: a GitHub account, org or user, by GitHub’s rules; an org with its team',
+        ]);
+      const h: GithubHome = { ...checked, at: now().toISOString() };
+      await kv.hset(settings, 'githubHome', JSON.stringify(h));
+      return { ...h, waiting: (await pendingIn(h)).length };
+    },
+
+    /** The home and every change pending in it, for the owner's Mac to run (github run). The owner's alone. */
+    async githubPending(actor: Person | null): Promise<{ home: GithubHome | null; changes: Pending[] }> {
+      const by = studioActor(actor);
+      await allowGithub(by, RUN);
+      const h = await home();
+      return { home: h, changes: h ? await pendingIn(h) : [] };
+    },
+
+    /**
+     * What the owner's Mac made: `ids` done for good, `invited` sent an
+     * invite that waits to be accepted, so it stays on the list, marked. Only
+     * a change pending now (pendingIn) is marked: one the studio stopped
+     * asking for since the Mac read the list (a person revoked, a username
+     * changed, a repo cleared, the home moved) gets no mark, so it waits
+     * again when it is true again. An id in both is invited: an invite is
+     * never done. Answers the ids it changed. The owner's alone.
+     */
+    async githubDone(actor: Person | null, ids: unknown, invited?: unknown): Promise<string[]> {
+      const by = studioActor(actor);
+      await allowGithub(by, RUN);
+      const h = await home();
+      const pending = new Set(h ? (await pendingIn(h)).map((c) => c.id) : []);
+      const listed = (v: unknown) =>
+        Array.isArray(v) ? v.filter((i): i is string => typeof i === 'string').slice(0, DONE_MAX) : [];
+      const sent = new Set(listed(invited));
+      const marks = [
+        ...listed(ids)
+          .filter((id) => !sent.has(id))
+          .map((id) => ({ id, doneAt: now().toISOString(), invited: false })),
+        ...[...sent].map((id) => ({ id, doneAt: null, invited: true })),
+      ];
+      const changed: string[] = [];
+      for (const { id, ...mark } of marks) {
+        if (!pending.has(id)) continue;
+        await kv.hset(list, id, JSON.stringify(mark satisfies Mark));
+        changed.push(id);
+      }
+      return changed;
+    },
+
+    /** How many repos each studio person waits for GitHub access to, by id, for the studio page. The owner's alone. */
+    async githubWaiting(actor: Person | null): Promise<Record<string, number>> {
+      const by = studioActor(actor);
+      await allowGithub(by, 'see the studio’s GitHub changes');
+      const h = await home();
+      if (!h) return {};
+      return waitingOf(await pendingIn(h), await membersOf(h), await reposIn(h));
+    },
+  };
+}

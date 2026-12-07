@@ -74,6 +74,8 @@ async function site() {
     /** The studio made again at the same address: a new store marks a new id. */
     remark: (id: string) => opened.open().hset(keyOf('studio', 'mark'), 'id', id),
     allow: (code: string) => r.approveDevice(max, code),
+    /** Max's GitHub username as the studio keeps it. */
+    github: async () => (await r.listPeople('studio', cli)).find((p) => p.id === max.id)?.github ?? null,
     whoami: (token: string) =>
       call(
         new Request(`https://${STUDIO}/api/mac`, {
@@ -141,6 +143,7 @@ function joinWorld(s: Site, onSleep: () => Promise<void> = async () => {}) {
     home,
     sleep: onSleep,
     now: () => clock,
+    githubLogin: () => null,
   };
   const run = (flags: Record<string, unknown>, d: JoinDeps = deps): Promise<Record<string, unknown>> =>
     joinMain({ flags: flags as never, positionals: [] }, d);
@@ -449,4 +452,28 @@ test('the Keychain write refuses a value that could run a second command', () =>
     assert.throws(() => writeItem(sec, 'token', STUDIO_ID, bad), /not a token/);
   assert.throws(() => writeItem(sec, 'token', 'acme\nrm', 'a'.repeat(43)), /not a studio id/);
   assert.equal(argvs.length, 0);
+});
+
+test('join sends the username gh reports, and the studio keeps it only for a person who has none; no gh, and join still works', async () => {
+  const s = await site();
+  const joinWith = async (login: string | null) => {
+    const w = joinWorld(s);
+    const deps: JoinDeps = { ...w.deps, githubLogin: () => login };
+    const begun = await w.run({ studio: STUDIO }, deps);
+    await s.allow(String(begun.code).replace('-', ''));
+    const done = await w.run({ studio: STUDIO, wait: 10 }, deps);
+    rmSync(w.home, { recursive: true, force: true });
+    return done;
+  };
+  // A Mac without gh joins as before, and sends no username.
+  assert.equal((await joinWith(null)).joined, true);
+  assert.equal(await s.github(), null);
+  // A name GitHub would not take is never kept.
+  assert.equal((await joinWith('-not-a-name')).joined, true);
+  assert.equal(await s.github(), null);
+  assert.equal((await joinWith('max-example')).joined, true);
+  assert.equal(await s.github(), 'max-example');
+  // A person who has one keeps it: another Mac signed in as someone else changes nothing.
+  assert.equal((await joinWith('someone-else')).joined, true);
+  assert.equal(await s.github(), 'max-example');
 });

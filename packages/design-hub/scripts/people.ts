@@ -34,9 +34,9 @@ export const spec = {
     {
       name: 'action',
       description:
-        'list (default): everyone. add: a new person and their link. link <id>: another one-time link, for another device. sign-out <id>: ends every session and unused link, and gives one new link. revoke <id>: ends their access everywhere. email <id>: sets or changes their address with --email, or clears it with --clear. access [id]: with an id and --access, sets that person’s access from now; without an id, reads the default a new Client gets (in a project the client’s own, else the studio’s; in the studio folder or with --studio the studio’s), or sets it with --access.',
+        'list (default): everyone. add: a new person and their link. link <id>: another one-time link, for another device. sign-out <id>: ends every session and unused link, and gives one new link. revoke <id>: ends their access everywhere. email <id>: sets or changes their address with --email, or clears it with --clear. github <id>: in the studio folder or with --studio, sets or changes a Studio person’s GitHub username with --github, or clears it with --clear; their waiting GitHub changes for the old name are dropped. access [id]: with an id and --access, sets that person’s access from now; without an id, reads the default a new Client gets (in a project the client’s own, else the studio’s; in the studio folder or with --studio the studio’s), or sets it with --access.',
     },
-    { name: 'id', description: 'The person, for link, sign-out, revoke, email and access' },
+    { name: 'id', description: 'The person, for link, sign-out, revoke, email, github and access' },
   ],
   flags: {
     name: { type: 'string', description: 'For add: their name as it shows on comments.' },
@@ -62,9 +62,15 @@ export const spec = {
       description:
         'For add and email: the address they sign in with by email, kept lower case. Optional: without one they sign in by link only. Within one client, or the studio’s own people, one person holds an address.',
     },
+    github: {
+      type: 'string',
+      description:
+        'For add and github, Studio people only (the studio folder or --studio): their GitHub username, so the studio gives them write access to its repos. Optional on add: absent, it is filled from gh on their Mac when they join. Never the studio’s own GitHub account or another person’s.',
+    },
     clear: {
       type: 'boolean',
-      description: 'For email: removes their address, so they sign in by link only.',
+      description:
+        'For email: removes their address, so they sign in by link only. For github: removes their username.',
     },
     'no-mail': {
       type: 'boolean',
@@ -202,6 +208,23 @@ async function access({ review, own, at, actor, flags, id }: Context) {
   };
 }
 
+/**
+ * Sets or changes a Studio person's GitHub username with --github, or clears
+ * it with --clear (the studio folder or --studio, as the owner). Their
+ * waiting changes for the old name leave the list; the new name's wait.
+ */
+async function github({ own, actor, flags, id }: Context) {
+  const person = needId('github', id);
+  if (!own) throw new CliError('A GitHub username is set in the studio folder, or with --studio.');
+  if ((flags.github === undefined) === !flags.clear)
+    throw new CliError('Give --github <username> or --clear.', {
+      fix: 'pnpm people github <id> --github max-example, or pnpm people github <id> --clear.',
+    });
+  return {
+    person: shown(await own.setGithub(STUDIO_SITE, actor, person, flags.clear ? null : flags.github)),
+  };
+}
+
 /** Sets or changes one person's address with --email, or clears it with --clear; never both, never neither. */
 async function email({ review, at, actor, flags, id }: Context) {
   const person = needId('email', id);
@@ -228,6 +251,7 @@ const ACTIONS: Record<string, (c: Context) => Promise<Record<string, unknown>>> 
       kind: c.flags.kind ?? (c.at === STUDIO_SITE ? 'studio' : 'client'),
       access: c.flags.access,
       email: c.flags.email,
+      ...(c.flags.github === undefined ? {} : { github: c.flags.github }),
     }),
   link: (c) => c.issue.link(needId('link', c.id)),
   'sign-out': (c) => c.issue.signOut(needId('sign-out', c.id)),
@@ -235,6 +259,7 @@ const ACTIONS: Record<string, (c: Context) => Promise<Record<string, unknown>>> 
     person: shown(await review.revoke(at, actor, needId('revoke', id))),
   }),
   email,
+  github,
   access,
 };
 
@@ -347,7 +372,7 @@ export async function run(
   const act = Object.hasOwn(ACTIONS, action) ? ACTIONS[action] : undefined;
   if (!act)
     throw new CliError(`Unknown action ${action}.`, {
-      fix: 'list, add, link, sign-out, revoke, email or access',
+      fix: 'list, add, link, sign-out, revoke, email, github or access',
     });
   // The studio's own people: named by --studio, or the studio folder this runs in.
   const own =

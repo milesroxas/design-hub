@@ -223,8 +223,7 @@ function answered(project: unknown, repo: Repo | null): Shown {
  */
 async function withRepo(door: { call: DoorCall }, made: Shown, repo: Repo | null | undefined) {
   if (repo === undefined) return { project: made };
-  const recorded = repoOf(made.repo);
-  if (sameRepo(recorded, repo)) return { project: made, repo: 'kept' };
+  // Always asked, a repo already recorded too: the owner's link takes over one a member recorded (setRepo).
   const set = await door.call('projects.repo', { project: made.slug, repo: repo && repoName(repo) });
   if (set.record !== 'set' && set.record !== 'kept') throw siteTooOld(null);
   return { project: answered(set.project, repo), repo: set.record };

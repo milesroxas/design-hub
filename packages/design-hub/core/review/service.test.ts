@@ -1331,6 +1331,14 @@ const STUDIO_WIDE: [string, (actor: Person | null) => Promise<unknown>][] = [
   ['approveDevice', (a) => review.approveDevice(a, 'BCDFGHJK')],
   ['listDevices', (a) => review.listDevices(a)],
   ['revokeDevice', (a) => review.revokeDevice(a, 'nope')],
+  [
+    'setGithubHome',
+    (a) => review.setGithubHome(a, { login: 'acme-studio', kind: 'user', create: false, team: null }),
+  ],
+  ['githubPending', (a) => review.githubPending(a)],
+  ['githubDone', (a) => review.githubDone(a, ['nope'])],
+  ['githubWaiting', (a) => review.githubWaiting(a)],
+  ['setGithub', (a) => review.setGithub(STUDIO_SITE, a, 'nope', 'max-example')],
 ];
 /** The ops that name an id, whose answer to an unknown one is what out of scope must match. */
 const BY_ID = new Set([
@@ -1368,11 +1376,15 @@ const ACTORLESS = [
   'studioProofAnswer',
   // The actor's own role: it refuses nobody, and answers null for nobody signed in.
   'role',
+  // Whether a people answer carries usernames for the actor: it refuses nobody, and answers false for nobody signed in.
+  'seesGithub',
   // A Mac asking to join, collecting its token by its secret, and each later call by its token (M3), and the store's mark.
   'startDevice',
   'collectDevice',
   'deviceActor',
   'studioId',
+  // Whether a username is free for a person: read by add, change and join, by no person.
+  'githubRefusal',
 ];
 
 test('every op of the review service is in the cross-client test or named as having no actor', () => {

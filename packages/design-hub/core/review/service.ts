@@ -14,6 +14,7 @@ import { type ControlKind, controlField, type Marks, readMarks } from '../contro
 import { isBuildId } from '../files.ts';
 import { hostName, isClientSlug, isProjectSlug, isPrototypeSlug } from '../prototype.ts';
 import { deviceOps } from './devices.ts';
+import { githubOps } from './github.ts';
 import {
   type Access,
   type Anchor,
@@ -48,9 +49,11 @@ import {
   HOST_SECONDS,
   hasAccess,
   isAdded,
+  isGithub,
   isProfile,
   isRoot,
   isStudioClient,
+  KEY_HOLDER,
   LINK_DAYS,
   type Link,
   LOCAL_CLIENT,
@@ -240,6 +243,8 @@ const tooSoon = (seconds: number) =>
 /** What an op answers when what it names is not there, or is outside the actor's scope. */
 const NO_COMMENT = 'No such comment.';
 const NO_PERSON = 'No such person.';
+/** Why an owner-only op is refused while the studio has no owner (`settings.owner` unset, or revoked or ended). */
+const NO_OWNER = 'The studio has no owner right now. Ask whoever deploys the studio to set one.';
 const NO_PROTOTYPE = 'No such prototype.';
 export const NO_CLIENT = 'No such client.';
 export const NO_PROJECT = 'No such project.';
@@ -350,12 +355,37 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     if (at === STUDIO_SITE ? ownsStudio(ranked) : can(ranked, at, 'studio')) return;
     // An owner revoked or past their end date is no one to ask: the next `studio deploy` sets another.
     const p = owner === null ? null : await personAt('studio', owner);
-    throw new ReviewError(
-      'forbidden',
-      active(p)
-        ? `Only ${p.name} can ${task}. Ask ${p.name}.`
-        : 'The studio has no owner right now. Ask whoever deploys the studio to set one.',
-    );
+    throw new ReviewError('forbidden', active(p) ? `Only ${p.name} can ${task}. Ask ${p.name}.` : NO_OWNER);
+  }
+
+  /**
+   * Whether the actor runs the studio's GitHub side, which names usernames
+   * and the changes made for them: the studio folder's key holder, or the
+   * owner once one is set. While none is set nobody does, though every
+   * Studio person passes the older owner-only ops then.
+   */
+  async function runsGithub(actor: Person): Promise<boolean> {
+    if (actor.id === KEY_HOLDER) return true;
+    const owner = await ownerId();
+    return owner !== null && actor.id === owner && !actor.revokedAt && isStudioWide(actor);
+  }
+
+  /** The check of every GitHub op (runsGithub): a member is told who to ask, `task` what only the owner can do. */
+  async function allowGithub(actor: Person, task: string): Promise<void> {
+    if (await runsGithub(actor)) return;
+    if ((await ownerId()) !== null) await allowOwner(STUDIO_SITE, actor, task);
+    throw new ReviewError('forbidden', NO_OWNER);
+  }
+
+  /**
+   * A GitHub username given, changed or cleared: on the studio's own host by
+   * its owner, or by the key holder. Never from a client's host, where a
+   * prototype runs on the same origin as its API.
+   */
+  async function allowUsername(at: HostScope, actor: Person): Promise<void> {
+    if (at !== STUDIO_SITE && actor.id !== KEY_HOLDER)
+      throw new ReviewError('forbidden', 'A GitHub username is set on the studio’s own site.');
+    await allowGithub(actor, 'change a GitHub username');
   }
 
   /**
@@ -733,6 +763,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       revokedAt: null,
       epoch: 0,
     };
+    if (p.github) await refuseGithub(p.github, null);
     await saveNew(p);
     return p;
   }
@@ -955,23 +986,77 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       : null;
   }
 
+  const studioActor = (actor: Person | null): Person => {
+    allowStudio(actor);
+    return actor;
+  };
+
+  const devices = deviceOps({
+    kv,
+    now: () => deps.now(),
+    random: (n) => deps.random(n),
+    newId,
+    studioPerson: (id) => personAt('studio', id),
+    active,
+    studioActor,
+    allowOwner,
+    refuse: (code, message) => new ReviewError(code, message),
+  });
+
+  const github = githubOps({
+    kv,
+    now: () => deps.now(),
+    studioActor,
+    allowGithub,
+    ownerId,
+    studioPeople: async () => (await peopleAt('studio')).filter((p) => active(p) && isStudioWide(p)),
+    projectRepos,
+    refuse: (code, message, problems) => new ReviewError(code, message, problems),
+  });
+
+  /** The repo of every project of every live client, as recorded: who recorded it decides whether it gives access. */
+  async function projectRepos(): Promise<RecordedRepo[]> {
+    const clients = Object.values(await kv.hgetall(keyOf('studio', 'clients')))
+      .map(readClient)
+      .filter((c): c is Client => c !== null && c.archivedAt === null);
+    return (await Promise.all(clients.map((c) => projectsOf(c.slug)))).flat().flatMap((p) => p.repo ?? []);
+  }
+
+  /** Refuses a username that is the home's own account or another live studio person's (`except`: the person it is for). */
+  async function refuseGithub(name: string, except: string | null): Promise<void> {
+    const problem = await github.githubRefusal(name, except);
+    if (problem) throw new ReviewError('invalid', problem.slice(problem.indexOf(':') + 2), [problem]);
+  }
+
+  /**
+   * A Studio person's GitHub username as their Mac's `gh` reports it at
+   * `join`: kept only when it passes GitHub's rule and they have none. Never the home's own account or
+   * another live studio person's. Anything else changes nothing.
+   */
+  async function fillGithub(id: string, name: unknown): Promise<void> {
+    if (!isGithub(name)) return;
+    const p = await personAt('studio', id);
+    if (!active(p) || p.github !== null || (await github.githubRefusal(name, id))) return;
+    await savePerson({ ...p, github: name });
+  }
+
   return {
     person,
 
-    ...deviceOps({
-      kv,
-      now: () => deps.now(),
-      random: (n) => deps.random(n),
-      newId,
-      studioPerson: (id) => personAt('studio', id),
-      active,
-      studioActor: (actor) => {
-        allowStudio(actor);
-        return actor;
-      },
-      allowOwner,
-      refuse: (code, message) => new ReviewError(code, message),
-    }),
+    ...devices,
+
+    /**
+     * collectDevice (devices.ts), and, once the Mac has its token, the
+     * username `gh` on it reports (`github`), for a person who has none.
+     */
+    async collectDevice(secret: unknown, earlier?: unknown, githubName?: unknown) {
+      const collected = await devices.collectDevice(secret, earlier);
+      if (collected?.state === 'done' && githubName !== undefined)
+        await fillGithub(collected.person.id, githubName);
+      return collected;
+    },
+
+    ...github,
 
     ...shareOps({
       kv,
@@ -1388,7 +1473,14 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       const repo = valid(checkRepo(input));
       const p = await projectAt(scope);
       if (!p) throw new ReviewError('not_found', NO_PROJECT);
-      if (sameRepo(p.repo, repo)) return { project: p, record: 'kept' };
+      if (sameRepo(p.repo, repo)) {
+        // The owner linking a repo a member recorded makes it the owner's: its access waits from then on.
+        if (!p.repo || p.repo.by?.id === by.id || !(await runsGithub(by)))
+          return { project: p, record: 'kept' };
+        const kept: Project = { ...p, repo: { ...p.repo, by: authorOf(by), at: now() } };
+        await saveProject(kept);
+        return { project: kept, record: 'kept' };
+      }
       if (p.repo !== null && p.repo.by?.id !== by.id) await mayMoveRepo(by, p.repo);
       const next: Project = { ...p, repo: repo && { ...repo, by: authorOf(by), at: now() } };
       await saveProject(next);
@@ -1518,6 +1610,10 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
         revokedAt: null,
         epoch: 0,
       };
+      if (p.github) {
+        await allowUsername(at, by);
+        await refuseGithub(p.github, null);
+      }
       await saveNew(p);
       return { person: p, token: await issueLink(p) };
     },
@@ -1570,7 +1666,14 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       const p = await needPerson(scope, id);
       if (p.kind === 'studio') await allowOwner(scope, by);
       if (p.revokedAt) throw new ReviewError('invalid', 'That person is revoked; add them again.');
-      await savePerson({ ...p, accessEndsAt: accessEnd(length, deps.now()) });
+      // Ended, they held their username no more: if another live person holds it now, theirs is cleared.
+      const ended = p.accessEndsAt !== null && p.accessEndsAt <= now();
+      const freed = ended && p.github !== null && (await github.githubRefusal(p.github, p.id)) !== null;
+      await savePerson({
+        ...p,
+        accessEndsAt: accessEnd(length, deps.now()),
+        ...(freed ? { github: null } : {}),
+      });
       // Read back, so the answer carries a revocation or epoch that landed meanwhile.
       return (await personAt(homeOf(p), id)) as Person;
     },
@@ -1597,6 +1700,30 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       await releaseEmail(p, p.email);
       await kv.hdel(keyOf(homeOf(p), 'codes'), id);
       return (await personAt(homeOf(p), id)) as Person;
+    },
+
+    /**
+     * Sets, changes or clears (null, or empty) a live Studio person's GitHub
+     * username. Refused for the home's own account or another live studio
+     * person's. The waiting list follows: it lists only what the studio asks
+     * for now. The
+     * owner's alone: nobody else changes anyone's, their own included.
+     */
+    async setGithub(at: HostScope, actor: Person | null, id: string, input: unknown): Promise<Person> {
+      const by = studioActor(actor);
+      await allowUsername(at, by);
+      const name = typeof input === 'string' ? input.trim() || null : (input ?? null);
+      if (name !== null && !isGithub(name))
+        throw new ReviewError('invalid', 'Type their username, such as max-example.', [
+          'github: Type their username, such as max-example.',
+        ]);
+      const p = await needPerson(STUDIO_SITE, id);
+      if (p.kind !== 'studio' || !active(p))
+        throw new ReviewError('invalid', 'That person is not in the studio.');
+      if (name !== null) await refuseGithub(name, p.id);
+      if (name === p.github) return p;
+      await savePerson({ ...p, github: name });
+      return (await personAt('studio', id)) as Person;
     },
 
     /** How long a new Client of the scope's client keeps access unless Studio says otherwise: the client's default, else the studio's. */
@@ -1630,6 +1757,9 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     async addStudioPerson(actor: Person | null, input: unknown): Promise<Person> {
       allowStudio(actor);
       await allowOwner(STUDIO_SITE, actor);
+      const given = (input as { github?: unknown } | null)?.github;
+      if (given != null && !(typeof given === 'string' && !given.trim()))
+        await allowGithub(actor, 'change a GitHub username');
       return newStudioPerson(input);
     },
 
@@ -1655,6 +1785,15 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       const length = valid(checkAccess(access));
       await kv.hset(keyOf('studio', 'settings'), 'access', length);
       return length;
+    },
+
+    /**
+     * Whether a people answer carries GitHub usernames for this actor
+     * (runsGithub): the key holder, or the owner once one is set. The
+     * adapters ask it on the studio's host and the owner's own Mac only.
+     */
+    async seesGithub(actor: Person | null): Promise<boolean> {
+      return !!actor && actor.kind === 'studio' && runsGithub(actor);
     },
 
     /** The actor's role (M13), read from the studio's owner: null for a Client or nobody signed in. */

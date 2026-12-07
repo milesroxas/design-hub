@@ -595,6 +595,7 @@ test('people in a linked project are its client’s, and each link is on the cli
     'access',
     'clear',
     'email',
+    'github',
     'kind',
     'local',
     'name',

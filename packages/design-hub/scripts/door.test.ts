@@ -355,7 +355,7 @@ test('project link --repo: from a copy of that repo only; set where none is, kep
   assert.deepEqual(made.project, { slug: 'rebrand', name: 'Rebrand', repo: 'acme/rebrand' });
   const stored = (await m.review.projectOf(scope))?.repo;
   assert.deepEqual([stored?.owner, stored?.name, stored?.by?.name], ['acme', 'rebrand', 'Max']);
-  // What a person pastes: the address, or .git on the end. Kept, with one call.
+  // What a person pastes: the address, or .git on the end. Kept, and the site is still asked: the owner's link takes over a member's.
   const sent = m.door.seen.length;
   for (const repo of [
     'Acme/Rebrand',
@@ -364,7 +364,10 @@ test('project link --repo: from a copy of that repo only; set where none is, kep
     'https://github.com/acme/rebrand.git',
   ])
     assert.equal((await m.link({ repo })).repo, 'kept', repo);
-  assert.deepEqual(new Set(m.door.seen.slice(sent).map((c) => c.op)), new Set(['projects.create']));
+  assert.deepEqual(
+    new Set(m.door.seen.slice(sent).map((c) => c.op)),
+    new Set(['projects.create', 'projects.repo']),
+  );
   // No --repo: the recorded one stays.
   assert.equal((await m.link()).project.repo, 'acme/rebrand');
   // Anything GitHub would not take is refused before anything is sent.

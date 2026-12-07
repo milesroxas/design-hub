@@ -8,6 +8,8 @@ const mac = (id: string): Device => ({ id, person: 'p', name: id, createdAt: '',
 /** The Macs ops over a fake site: what each call answers, and every call it got. */
 function world(answers: Record<string, (params?: Record<string, string>) => unknown>) {
   let devices: Device[] | null = null;
+  let waiting: Record<string, number> | null = null;
+  let changes: string[] | null = null;
   const calls: [string, Record<string, string> | undefined][] = [];
   let signedOut = false;
   const ops = macOps({
@@ -19,11 +21,22 @@ function world(answers: Record<string, (params?: Record<string, string>) => unkn
     setDevices: (d) => {
       devices = d;
     },
+    setWaiting: (w, c) => {
+      waiting = w;
+      changes = c;
+    },
     onSignedOut: () => {
       signedOut = true;
     },
   });
-  return { ops, calls, list: () => devices, signedOut: () => signedOut };
+  return {
+    ops,
+    calls,
+    list: () => devices,
+    waiting: () => waiting,
+    changes: () => changes,
+    signedOut: () => signedOut,
+  };
 }
 const fails = (status: number) => () => {
   throw Object.assign(new Error('x'), { status });
@@ -79,5 +92,20 @@ test('a failed load shows none; a 401 signs out', async () => {
   assert.deepEqual(w.list(), []);
   const out = world({ 'devices.list': fails(401) });
   await out.ops.load(false);
+  assert.equal(out.signedOut(), true);
+});
+
+test('the owner’s GitHub waits load by person; a failure shows none, and a 401 signs out', async () => {
+  const w = world({
+    'github.waiting': () => ({ waiting: { max: 2 }, changes: ['max-example gets write access to a/b'] }),
+  });
+  await w.ops.loadWaiting();
+  assert.deepEqual(w.waiting(), { max: 2 });
+  assert.deepEqual(w.changes(), ['max-example gets write access to a/b']);
+  const down = world({ 'github.waiting': fails(403) });
+  await down.ops.loadWaiting();
+  assert.deepEqual(down.waiting(), {});
+  const out = world({ 'github.waiting': fails(401) });
+  await out.ops.loadWaiting();
   assert.equal(out.signedOut(), true);
 });

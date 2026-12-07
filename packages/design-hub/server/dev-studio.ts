@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import type { Plugin } from 'vite';
 import { HANDOFF_START } from '../core/prototype.ts';
 import { EVERYONE } from '../core/review/devices.ts';
-import type { Person } from '../core/review/model.ts';
+import { KEY_HOLDER, type Person } from '../core/review/model.ts';
 import { createReview, type Review } from '../core/review/service.ts';
 import { type KV, keyOf } from '../core/review/store.ts';
 import { API_PATH, handleReview, handleStudioReview } from './api.ts';
@@ -55,7 +55,7 @@ type Sample = {
   name: string;
   /** Proven: added and open. Otherwise still waiting for its address, as a half-run `client add` leaves it. */
   proven: boolean;
-  projects: { slug: string; name: string; built: boolean }[];
+  projects: { slug: string; name: string; built: boolean; repo?: string }[];
   people: { name: string; email: string | null }[];
 };
 
@@ -66,8 +66,8 @@ export const SAMPLE_CLIENTS: Sample[] = [
     name: 'Northwind Health',
     proven: true,
     projects: [
-      { slug: 'portal', name: 'Patient portal', built: true },
-      { slug: 'site', name: 'Marketing site', built: true },
+      { slug: 'portal', name: 'Patient portal', built: true, repo: 'studio-example/portal' },
+      { slug: 'site', name: 'Marketing site', built: true, repo: 'studio-example/site' },
       { slug: 'brand', name: 'Brand refresh', built: false },
     ],
     people: [
@@ -97,7 +97,7 @@ async function seedClient(review: Review, actor: Person, c: Sample): Promise<voi
   const at = { client: c.slug };
   await review.endProof(at, actor);
   for (const p of c.projects) {
-    await review.addProject(at, actor, { slug: p.slug, name: p.name });
+    await review.addProject(at, actor, { slug: p.slug, name: p.name, repo: p.repo ?? null });
     if (!p.built) continue;
     const scope = { ...at, project: p.slug };
     const build = sampleBuild(c.slug, p.slug);
@@ -113,7 +113,13 @@ export async function seedDevStudio(review: Review, actor: Person): Promise<void
   for (const c of SAMPLE_CLIENTS) await seedClient(review, actor, c);
   for (const person of SAMPLE_STUDIO_PEOPLE)
     await review.addStudioPerson(actor, { ...person, kind: 'studio', team: actor.team });
+  // The studio's GitHub home, as the studio folder's `github home` sets it: its repos above are in it, so a
+  // studio person with a username waits for access.
+  await review.setGithubHome({ ...actor, id: KEY_HOLDER }, SAMPLE_GITHUB_HOME);
 }
+
+/** The sample studio's GitHub home, a personal account: nothing in dev reaches GitHub. */
+const SAMPLE_GITHUB_HOME = { login: 'studio-example', kind: 'user', create: false, team: null };
 
 const DAY = 86_400_000;
 /** When each sample project was last shared, in days before now, and by which of the studio's people (0 is whoever runs dev). */
@@ -123,10 +129,11 @@ const SAMPLE_SHARES: Record<string, { days: number; by: number }> = {
   'acme/driver-app': { days: 19, by: 1 },
 };
 /** The Macs the sample people work from, by the same index. */
-const SAMPLE_MACS: { name: string; of: number }[] = [
+const SAMPLE_MACS: { name: string; of: number; github?: string }[] = [
   { name: 'MacBook Pro', of: 0 },
   { name: 'Studio Mac mini', of: 0 },
-  { name: 'Dana’s MacBook Air', of: 1 },
+  // The username gh reports on Dana's Mac when it joins, as `join` sends it.
+  { name: 'Dana’s MacBook Air', of: 1, github: 'dana-lee' },
 ];
 
 /**
@@ -156,7 +163,7 @@ async function seedDevWork(kv: KV, review: Review, actor: Person): Promise<void>
   for (const mac of SAMPLE_MACS) {
     const { code, secret } = await review.startDevice(mac.name);
     await review.approveDevice(who(mac.of), code);
-    await review.collectDevice(secret);
+    await review.collectDevice(secret, undefined, mac.github);
   }
 }
 
@@ -255,6 +262,8 @@ export function devStudio(): Plugin {
       // The local Studio person is among the studio's people, so Studio people lists them.
       const ready = kv
         .hset(keyOf('studio', 'people'), actor.id, JSON.stringify(actor))
+        // And the studio's owner, as `studio deploy` makes whoever runs it: the GitHub side answers no one while none is set.
+        .then(() => review.setOwner(actor, actor.id))
         .then(() => seedDevStudio(review, actor))
         .then(() => seedDevWork(kv, review, actor))
         // A sample that does not go in leaves the pages emptier, never the dev server down.

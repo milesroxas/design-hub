@@ -1,10 +1,11 @@
 // What the studio page shows before slice 4 of docs/plans/studio-members.md
 // builds the work behind it: Work on this, New project, a project someone
-// asked for, and what a person waits for on GitHub. `SOON` is true in
+// asked for. `SOON` is true in
 // `design-hub dev` only, where Vite sets DEV; a built studio drops every
 // branch behind it, so none of this reaches a deployed studio. Slice 4
 // replaces each sample here with the studio's own answer and deletes the file.
 import type { Role } from '../../core/review/model';
+import { SKILL } from './prompts';
 
 export const SOON: boolean = import.meta.env.DEV;
 
@@ -15,9 +16,6 @@ export const previewRole = (role: Role | null): Role | null => (asked('as') === 
 export const firstVisit = (): boolean => asked('as') === 'member';
 
 export const CLAUDE_CODE = 'https://claude.com/claude-code';
-
-const SKILL =
-  'Use the miles-design-hub skill. If it is not installed globally, install it first: npx skills add milesroxas/design-hub --skill miles-design-hub -g -y';
 
 /** What a person pastes to Claude to work on a project: it names the studio and the project, and holds no secret (M8). */
 export const workPrompt = (host: string, client: string, project: string) =>
@@ -47,7 +45,3 @@ export const createProjectPrompt = (host: string, client: string, name: string) 
 export type Request = { name: string; by: string };
 export const requestsOf = (client: { slug: string }, first: string | undefined): Request[] =>
   SOON && client.slug === first ? [{ name: 'Rebrand', by: 'Dana Lee' }] : [];
-
-/** How many repos a person waits for GitHub access to: the sample is 2, for whoever is not you. */
-export const waitingOf = (person: { id: string }, me: { id: string } | null): number =>
-  SOON && person.id !== me?.id ? 2 : 0;

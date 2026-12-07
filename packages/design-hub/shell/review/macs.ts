@@ -11,11 +11,13 @@ export function macOps({
   call,
   devices,
   setDevices,
+  setWaiting,
   onSignedOut,
 }: {
   call: Call;
   devices: () => Device[] | null;
   setDevices: (devices: Device[] | null) => void;
+  setWaiting: (waiting: Record<string, number>, changes: string[]) => void;
   /** A 401: the session ended, and the panel signs out. */
   onSignedOut: () => void;
 }) {
@@ -53,5 +55,20 @@ export function macOps({
     }
     setDevices(devices()?.filter((d) => d.id !== id) ?? null);
   };
-  return { load, remove };
+  /**
+   * How many repos each Studio person waits for GitHub access to, by id
+   * (M6), and each waiting change in words: the owner's alone to ask. A
+   * load that fails, or a site older than it, shows none: the rows are as
+   * they were.
+   */
+  const loadWaiting = async () => {
+    try {
+      const answer = await call<{ waiting?: Record<string, number>; changes?: string[] }>('github.waiting');
+      setWaiting(answer.waiting ?? {}, answer.changes ?? []);
+    } catch (error) {
+      if ((error as Failure).status === 401) onSignedOut();
+      else setWaiting({}, []);
+    }
+  };
+  return { load, remove, loadWaiting };
 }

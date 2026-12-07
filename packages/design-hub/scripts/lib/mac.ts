@@ -49,8 +49,8 @@ const notAnswered = (host: string) =>
 
 /**
  * One call to the studio at `host`: the op, this CLI's API number and the
- * fields, and the token when there is one. Stops when either side is too
- * old for the other, a site without the Mac door included (a 404 with no
+ * fields, and the token when there is one; `within`, how long it waits.
+ * Stops when either side is too old for the other, a site without the Mac door included (a 404 with no
  * range: a studio not deployed on this version yet), or when the studio
  * does not answer. A redirect is never followed (M16): it would send the
  * body, a join's secret included, on to wherever it points.
@@ -60,7 +60,11 @@ export async function macCall(
   host: string,
   op: string,
   fields: Record<string, unknown> = {},
-  { token, owner = null }: { token?: string; owner?: string | null } = {},
+  {
+    token,
+    owner = null,
+    within = ANSWER_WITHIN,
+  }: { token?: string; owner?: string | null; within?: number } = {},
 ): Promise<MacAnswer> {
   let response: Response;
   try {
@@ -72,7 +76,7 @@ export async function macCall(
       },
       body: JSON.stringify({ ...fields, op, api: MAC_API }),
       redirect: 'manual',
-      signal: AbortSignal.timeout(ANSWER_WITHIN),
+      signal: AbortSignal.timeout(within),
     });
   } catch {
     throw notAnswered(host);

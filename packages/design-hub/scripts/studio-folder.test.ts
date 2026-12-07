@@ -93,6 +93,7 @@ const addStudioPerson = (deps: ReturnType<typeof south>['deps']) =>
         kind: undefined,
         access: undefined,
         email: undefined,
+        github: undefined,
         clear: false,
         'no-mail': false,
         studio: undefined,

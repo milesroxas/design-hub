@@ -12,6 +12,7 @@ import { agoText, headActionOf, macsAsked, managesStudio, sharedText } from '../
 import { Sidebar } from '../Sidebar';
 import '../index.css';
 import { type HubLoaded, HubPage, hit, NoMatch, useHubData } from './page';
+import { githubPrompt } from './prompts';
 import {
   CLAUDE_CODE,
   createProjectPrompt,
@@ -21,7 +22,6 @@ import {
   type Request,
   requestsOf,
   SOON,
-  waitingOf,
   workPrompt,
 } from './soon';
 
@@ -342,19 +342,26 @@ function PeopleBody({
  */
 function StudioPeople({ store, me, role }: { store: PeopleStore; me: Me | null; role: Role | null }) {
   const { busy, failed, load } = usePeopleLoad(store);
-  const { devices } = useReviewState(store);
+  const { devices, waiting, githubChanges } = useReviewState(store);
   const everyone = macsAsked(role);
+  // What each person waits for on GitHub, and the prompt that gives it now: the owner's alone (M6).
+  const owner = role === 'owner';
   useEffect(() => {
     void load();
     void store.loadDevices(everyone);
-  }, [load, store, everyone]);
+    if (owner) void store.loadWaiting();
+  }, [load, store, everyone, owner]);
   const macs = useMemo<Macs>(
     () => ({
-      devices,
+      // Held until the owner's GitHub waits arrive too, so no row grows under the reader.
+      devices: owner && waiting === null ? null : devices,
       remove: store.removeDevice,
-      waiting: SOON ? (p: Me) => waitingOf(p, me) : undefined,
+      waiting: owner ? (p: Me) => waiting?.[p.id] ?? 0 : undefined,
+      githubPrompt: owner ? githubPrompt(location.host) : undefined,
+      githubChanges: owner ? githubChanges : undefined,
+      removesGithub: SOON,
     }),
-    [devices, store, me],
+    [devices, waiting, githubChanges, store, owner],
   );
   return (
     <div className="studio-people is-page">
@@ -366,6 +373,7 @@ function StudioPeople({ store, me, role }: { store: PeopleStore; me: Me | null; 
         onRetry={() => {
           void load();
           void store.loadDevices();
+          if (owner) void store.loadWaiting();
         }}
         manages={managesStudio(role)}
         macs={macs}

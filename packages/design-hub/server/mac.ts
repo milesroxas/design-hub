@@ -11,7 +11,8 @@
 // files and the budget and starts the build (core/review/shares.ts), makes
 // one upload permit per file, and once the Mac has uploaded, checks the file
 // store holds the build as listed, claims the swap and moves the pointer.
-// Each of those runs as the person the token belongs to, through the same
+// `github.pending` and `github.done` are `github run`'s, and the owner's Mac
+// alone passes them (githubOp). Each of those runs as the person the token belongs to, through the same
 // service method the panel and `/api/review` call, so the service's own
 // scope and owner-only checks decide, in the client and project the request
 // names, checked against the store as the studio hub checks a client. Nothing
@@ -36,7 +37,17 @@ import {
   UNKNOWN_OP,
 } from '../core/review/model.ts';
 import { NO_PROJECT, type Review, ReviewError } from '../core/review/service.ts';
-import { hostSite, peopleCommand, prototypeOf, readJson, STATUS, str, studioReview, visible } from './api.ts';
+import {
+  hostSite,
+  peopleCommand,
+  prototypeOf,
+  readJson,
+  STATUS,
+  shownTo,
+  str,
+  studioReview,
+  visible,
+} from './api.ts';
 import { blobFiles, blobPermits, isReadWriteToken, type Permits } from './blob.ts';
 import type { HostLookup } from './hosts.ts';
 import { chooseMailer, type Mailer } from './mailer.ts';
@@ -238,8 +249,9 @@ const PROJECT_OPS: Record<string, (at: At) => Promise<unknown>> = {
       states: body.states,
     }),
   }),
+  // With usernames for the owner's own Mac alone (shownTo).
   'people.list': async ({ review, actor, client }) => ({
-    people: (await review.listPeople({ client: client.slug }, actor)).map(visible),
+    people: (await review.listPeople({ client: client.slug }, actor)).map(await shownTo(review, actor)),
   }),
   'people.add': people('people.add'),
   'people.link': people('people.link'),
@@ -291,30 +303,36 @@ async function projectOp(review: Review, request: Request, body: Record<string, 
 /** What the site gives every op: its own host, its mailer, and its file store for shares. */
 type Site = { host: string; mailer: Mailer | null; share: ShareSite | null };
 
-async function op(
-  review: Review,
-  request: Request,
-  body: Record<string, unknown>,
-  from: MacFrom,
-  site: Site,
-) {
-  switch (body.op) {
-    case 'devices.start': {
-      if (!(await within(review, 'join', from))) return tooMany();
+/** The ops a Mac runs before it holds a token, and `whoami`, each behind its own rate limit. */
+const MAC_OPS: Record<
+  string,
+  {
+    limit: 'join' | 'mac';
+    run: (review: Review, request: Request, body: Record<string, unknown>) => Promise<Response>;
+  }
+> = {
+  'devices.start': {
+    limit: 'join',
+    run: async (review, _request, body) => {
       const studio = await review.studioId();
       if (!studio) return json(503, { error: 'This studio is not set up yet.' });
       const started = await review.startDevice(body.name);
       return json(200, { ...started, code: showCode(started.code), studio });
-    }
-    case 'devices.collect': {
-      if (!(await within(review, 'mac', from))) return tooMany();
+    },
+  },
+  'devices.collect': {
+    limit: 'mac',
+    run: async (review, _request, body) => {
       // `earlier`: the token this Mac already holds for this studio, whose row the new one replaces.
-      const collected = await review.collectDevice(body.secret, body.earlier);
+      // `github`: the username `gh` on the Mac reports, kept for a person who has none.
+      const collected = await review.collectDevice(body.secret, body.earlier, body.github);
       if (!collected) return json(404, { error: 'This code no longer works. Run design-hub join again.' });
       return json(collected.state === 'waiting' ? 202 : 200, collected);
-    }
-    case 'whoami': {
-      if (!(await within(review, 'mac', from))) return tooMany();
+    },
+  },
+  whoami: {
+    limit: 'mac',
+    run: async (review, request) => {
       const held = await review.deviceActor(tokenOf(request));
       if (!held) return json(401, { error: NOT_LET_IN });
       const { person, device } = held;
@@ -323,10 +341,47 @@ async function op(
         role: await review.role(person),
         mac: { id: device.id, name: device.name, lastUsedAt: device.lastUsedAt },
       });
-    }
-    default:
-      return projectOp(review, request, body, site);
-  }
+    },
+  },
+  'github.pending': { limit: 'mac', run: (review, request, body) => githubOp(review, request, body) },
+  'github.done': { limit: 'mac', run: (review, request, body) => githubOp(review, request, body) },
+};
+
+async function op(
+  review: Review,
+  request: Request,
+  body: Record<string, unknown>,
+  from: MacFrom,
+  site: Site,
+) {
+  const mac = typeof body.op === 'string' && Object.hasOwn(MAC_OPS, body.op) ? MAC_OPS[body.op] : null;
+  if (!mac) return projectOp(review, request, body, site);
+  if (!(await within(review, mac.limit, from))) return tooMany();
+  return mac.run(review, request, body);
+}
+
+/** What a Mac other than the owner's is told when it asks for the GitHub changes. */
+const NOT_OWNER = {
+  error: 'Only the studio’s owner runs its GitHub changes.',
+  code: 'not_owner',
+  fix: 'Nothing to do on this Mac: they run on the owner’s Mac.',
+};
+
+/**
+ * The GitHub changes (M6): the one place a Mac reaches something
+ * owner-only, so it has a check of its own, narrower than the owner-only
+ * ops of the browser's door: the token holds, and its person is the owner
+ * the store names. While no owner is set, no Mac passes. Nothing else a Mac
+ * calls is owner-only (M15): no Mac approves a Mac or adds a studio person.
+ */
+async function githubOp(review: Review, request: Request, body: Record<string, unknown>) {
+  const held = await review.deviceActor(tokenOf(request));
+  if (!held) return json(401, { error: NOT_LET_IN });
+  const actor = held.person;
+  if ((await review.owner(actor)) !== actor.id) return json(403, NOT_OWNER);
+  if (body.op === 'github.done')
+    return json(200, { done: await review.githubDone(actor, body.ids, body.invited) });
+  return json(200, await review.githubPending(actor));
 }
 
 /**

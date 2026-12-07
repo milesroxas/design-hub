@@ -271,7 +271,7 @@ export function stateBadge(
 }
 
 /** What a person's row can do. */
-export type RowAction = 'link' | 'email' | 'access' | 'signOut' | 'revoke';
+export type RowAction = 'link' | 'email' | 'access' | 'signOut' | 'revoke' | 'github' | 'username';
 
 /**
  * A row's menu, in order: a new link, their address, access, sign out

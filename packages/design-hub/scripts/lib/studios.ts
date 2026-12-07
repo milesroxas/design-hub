@@ -11,6 +11,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { SLUG } from '../../core/feature.ts';
 import { hostName, RESERVED_CLIENTS } from '../../core/prototype.ts';
+import { isGithub } from '../../core/review/model.ts';
 import type { StoreKind } from '../../server/stores/index.ts';
 import { CliError } from './cli.ts';
 
@@ -45,6 +46,12 @@ export type StudioConfig = {
   owner: string | null;
   /** The database's kind, chosen at `studio create` (`--kv`), and the host the adapter is picked by (host.ts, hostFor). */
   providers: { kv: StoreKind; files: 'vercel-blob'; host: string };
+  /**
+   * The studio's GitHub home (M5, answer 4): the org or account new repos go
+   * to, set by `design-hub github home`, which also records it in the
+   * studio's store. Changing it moves no repo. Absent until it is set.
+   */
+  github?: string;
 };
 
 export const STUDIO_FILE = 'studio.json';
@@ -90,6 +97,7 @@ export function studioProblems(c: Partial<StudioConfig> | null): string[] {
   if (!isVercelName(c.vercel?.project)) problems.push('vercel.project: the Vercel project name');
   if (!KV_PROVIDERS.includes(c.providers?.kv as StoreKind))
     problems.push(`providers.kv: one of ${KV_PROVIDERS.join(', ')}`);
+  if (c.github !== undefined && !isGithub(c.github)) problems.push('github: a GitHub org or account name');
   return [...problems, ...dnsProblems(c.dns)];
 }
 

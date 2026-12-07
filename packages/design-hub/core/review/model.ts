@@ -140,9 +140,9 @@ export const clientsOf = (kind: PersonKind, stored: unknown): 'all' | null =>
  * A GitHub username by GitHub's own rule: 1 to 39 letters, digits and
  * hyphens, no hyphen first or last, and never two together.
  */
-const isGithub = (v: unknown): v is string =>
+export const isGithub = (v: unknown): v is string =>
   typeof v === 'string' && /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i.test(v);
-const GITHUB_PROBLEM = 'github: a GitHub username, such as max-example';
+const GITHUB_PROBLEM = 'github: Type their username, such as max-example.';
 
 /**
  * A GitHub repo's name by GitHub's own rule: 1 to 100 letters, digits, `.`,

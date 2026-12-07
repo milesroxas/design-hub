@@ -16,6 +16,7 @@ import * as dev from './dev.ts';
 import * as elyx from './elyx.ts';
 import * as exportCmd from './export.ts';
 import * as fixturesPull from './fixtures-pull.ts';
+import * as github from './github.ts';
 import * as guard from './guard.ts';
 import { HOOKS, runHook } from './hook.ts';
 import * as join from './join.ts';
@@ -53,6 +54,7 @@ const COMMANDS: Record<string, Command> = {
   preflight,
   signin,
   join,
+  github,
   share,
   people,
   studio,

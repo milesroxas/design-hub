@@ -244,6 +244,9 @@ body.has-page { overflow: hidden; }
 .studio-people .rv-email-edit .rv-row { gap: 8px; }
 /* A refusal, under the field it names, at the hint's size. */
 .studio-people .rv-form-error { font-size: 13px; line-height: 18px; color: var(--text-error-primary); }
+.studio-people .rv-form-hint { font-size: 13px; line-height: 18px; }
+/* What Give GitHub access now will change, one line each, before the prompt. */
+.studio-people .rv-changes { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
 .studio-people .input[aria-invalid="true"] { border-color: var(--border-error); }
 /* A focused field says so with its edge alone: the border steps up to the ring's own grey (light 3.2:1 against the
    resting border and 4.7:1 against the field; dark 4.9:1 and 7.6:1), no ring. kit/ui draws the ring on every

@@ -25,7 +25,15 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { type Access, type Device, LIMITS, LINK_DAYS, type PersonKind } from '../../core/review/model';
+import {
+  type Access,
+  type Device,
+  isGithub,
+  LIMITS,
+  LINK_DAYS,
+  type PersonKind,
+} from '../../core/review/model';
+import { AgentPrompt } from '../AgentPrompt';
 import { isPhone, useVisibleArea } from '../viewport';
 import { AskDialog } from './Ask';
 import { Action } from './Card';
@@ -82,7 +90,7 @@ function accessOptions(kind: PersonKind, clientDefault: Access | null) {
 /** The People ops the card calls: the review store's, wherever it runs. */
 type PeopleStore = Pick<
   ReviewStore,
-  'addPerson' | 'newLink' | 'signOut' | 'setAccess' | 'setEmail' | 'revoke' | 'clearError'
+  'addPerson' | 'newLink' | 'signOut' | 'setAccess' | 'setEmail' | 'setGithub' | 'revoke' | 'clearError'
 >;
 
 /** What an email field leaves empty: links only. */
@@ -276,7 +284,7 @@ function AddressCheck({
 const draftOf = (f: FormData): Draft => ({ name: String(f.get('name') ?? ''), email: emailValue(f) ?? '' });
 
 /** Who a new person is, besides their name and address: their kind, and their access (null takes the default). */
-type Choice = { kind: PersonKind; access: Access | null };
+type Choice = { kind: PersonKind; access: Access | null; github: string | null };
 
 /** Where focus goes when the form shows again: the address, to change it, or Create link, which opened the check. */
 type FocusTo = { to: 'address' | 'create' };
@@ -313,9 +321,14 @@ function useAdd(store: PeopleStore, onLink: (link: Link) => void) {
     failed.clear();
     act(
       store
-        .addPerson(d.name, choice.kind, choice.access, d.email || null, mailIt)
+        .addPerson(d.name, choice.kind, choice.access, d.email || null, mailIt, choice.github)
         .then(({ href, mailed }) => onLink({ name: d.name, href, mailed, kind: choice.kind }))
-        .catch((error: unknown) => toForm(failed.caught(error) ? 'address' : 'create'))
+        .catch((error: unknown) => {
+          const shown = failed.caught(error);
+          // A refused username shows under its own field, which takes focus (useGithubInput): the address keeps none.
+          if (formFailure(error as Failure)?.field === 'github') setChecking(false);
+          else toForm(shown ? 'address' : 'create');
+        })
         .finally(() => setBusy(false)),
     );
   };
@@ -325,6 +338,29 @@ function useAdd(store: PeopleStore, onLink: (link: Link) => void) {
     setChecking(check);
   };
   return { draft, checking, busy, failed, email, create, toForm, send, keep };
+}
+
+/**
+ * Focus when the add form first opens: the name. Back from the address
+ * check, focus goes to the address instead. On touch the form takes focus,
+ * so a screen reader lands on it without the keyboard being thrown up over it.
+ */
+function useFirstFocus(first: boolean) {
+  const name = useRef<HTMLInputElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!first) return;
+    if (matchMedia('(pointer: fine)').matches) name.current?.focus();
+    else form.current?.focus({ preventScroll: true });
+  }, [first]);
+  return { name, form };
+}
+
+/** Where the add form shows a refusal: under the address, under the username (its own field does), or above the buttons. */
+function refusalAt(failure: Shown | null): 'email' | 'github' | 'form' | null {
+  if (!failure) return null;
+  if (failure.field === 'email' || failure.field === 'github') return failure.field;
+  return 'form';
 }
 
 /**
@@ -352,18 +388,10 @@ function AddFields({
   onSubmit: (e: FormEvent<HTMLFormElement>) => void;
   onCancel: () => void;
 }) {
-  const name = useRef<HTMLInputElement>(null);
+  const { name, form } = useFirstFocus(draft === null);
   const errorId = useId();
-  // Only when the form first opens: back from the address check, focus goes to the address. On touch the form takes
-  // focus instead of the name, so a screen reader lands on it without the keyboard being thrown up over it.
-  const form = useRef<HTMLFormElement>(null);
-  const first = draft === null;
-  useEffect(() => {
-    if (!first) return;
-    if (matchMedia('(pointer: fine)').matches) name.current?.focus();
-    else form.current?.focus({ preventScroll: true });
-  }, [first]);
-  const onEmail = failure?.field === 'email';
+  const at = refusalAt(failure);
+  const onEmail = at === 'email';
   return (
     <form
       ref={form}
@@ -399,7 +427,7 @@ function AddFields({
         below={onEmail && failure ? <FormError id={errorId} text={failure.text} /> : null}
       />
       {options}
-      {failure && !onEmail ? <FormError id={errorId} text={failure.text} /> : null}
+      {at === 'form' && failure ? <FormError id={errorId} text={failure.text} /> : null}
       <div className="rv-row rv-form-actions">
         <Button ref={createRef} type="submit" kind="primary" size={null} label="Create link" busy={busy} />
         <Action label="Cancel" onClick={onCancel} />
@@ -437,11 +465,18 @@ function AddForm({
   const [access, setAccess] = useState('default');
   const [invite, setInvite] = useState(true);
   const add = useAdd(store, onLink);
-  const choice: Choice = { kind, access: access === 'default' ? null : (access as Access) };
+  // A GitHub username, on the studio page alone: a Studio person's.
+  const failure = add.failed.failure;
+  const github = useGithubInput(only === 'studio', failure?.field === 'github' ? failure.text : null);
+  const choice: Choice = {
+    kind,
+    access: access === 'default' ? null : (access as Access),
+    github: github.username,
+  };
   const mailable = mailsHere(mail, kind, only);
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (add.busy) return;
+    if (add.busy || github.refused()) return;
     const d = draftOf(new FormData(e.currentTarget));
     const check = mailable && invite && d.email !== '';
     add.keep(d, check);
@@ -477,9 +512,125 @@ function AddForm({
           clientDefault={clientDefault}
           invite={mailable ? invite : null}
           onInvite={setInvite}
+          github={github.input}
         />
       }
     />
+  );
+}
+
+/** What a username field says when the name breaks GitHub's rule, before anything is sent. */
+const GITHUB_ERROR = 'Type their username, such as max-example.';
+/** A username refusal from the site, as a sentence: its problem without the field's name. */
+const githubSentence = (text: string) => text.replace(/^github: /, '');
+
+/** What every GitHub username input takes: one name, never autofilled, never corrected. */
+const GITHUB_INPUT = {
+  className: 'input',
+  name: 'github',
+  maxLength: 39,
+  autoComplete: 'off',
+  autoCapitalize: 'none',
+  spellCheck: false,
+  'data-1p-ignore': '',
+  'data-lpignore': 'true',
+} as const;
+
+/**
+ * The GitHub username field's value, what it says when refused (null when
+ * it is not), its input, its change, and how many times it was refused:
+ * each refusal opens Options and moves focus to it once (`claim`).
+ */
+type GithubInput = {
+  value: string;
+  error: string | null;
+  ref: RefObject<HTMLInputElement | null>;
+  onChange: (value: string) => void;
+  tries: number;
+  claim: () => boolean;
+};
+
+/**
+ * The GitHub username field's state, where the form has one (`on`): what it
+ * sends (null when empty), its input, and `refused`, which checks it by
+ * GitHub's rule before anything is sent and on a bad one marks the field.
+ * `serverText`: what the site said when it refused the name.
+ */
+function useGithubInput(on: boolean, serverText: string | null) {
+  const [value, setValue] = useState('');
+  const [bad, setBad] = useState(false);
+  const [tries, setTries] = useState(0);
+  const claimed = useRef(0);
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (serverText) setTries((t) => t + 1);
+  }, [serverText]);
+  const username = on ? value.trim() : '';
+  const refused = () => {
+    if (!username || isGithub(username)) return false;
+    setBad(true);
+    setTries((t) => t + 1);
+    return true;
+  };
+  const onChange = (v: string) => {
+    setValue(v);
+    setBad(false);
+  };
+  const claim = () => {
+    if (tries <= claimed.current) return false;
+    claimed.current = tries;
+    return true;
+  };
+  const error = bad ? GITHUB_ERROR : serverText ? githubSentence(serverText) : null;
+  const input: GithubInput | null = on ? { value, error, ref, onChange, tries, claim } : null;
+  return { username: username || null, input, refused };
+}
+
+/** Whether a disclosure is open: closed at first, and opened each time `opens` counts up. */
+function useOpenWhen(opens: number) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (opens > 0) setOpen(true);
+  }, [opens]);
+  return [open, setOpen] as const;
+}
+
+/**
+ * A Studio person's GitHub username, optional: its hint, or, once refused,
+ * the sentence that says how to fix it, in the hint's place.
+ */
+function GithubField({ input }: { input: GithubInput | null }) {
+  const id = useId();
+  const below = useId();
+  // Each refusal moves focus here once, also when it opened Options to show it.
+  const tries = input?.tries ?? 0;
+  useEffect(() => {
+    if (tries && input?.claim()) input.ref.current?.focus();
+  });
+  if (!input) return null;
+  const { value, error, ref, onChange } = input;
+  return (
+    <div className="field">
+      <label className="field-label" htmlFor={id}>
+        GitHub username <span className="rv-optional">(optional)</span>
+      </label>
+      <input
+        {...GITHUB_INPUT}
+        id={id}
+        ref={ref}
+        value={value}
+        onChange={(e) => onChange(e.currentTarget.value)}
+        aria-describedby={below}
+        aria-invalid={error ? true : undefined}
+      />
+      {error ? (
+        <FormError id={below} text={error} />
+      ) : (
+        <p id={below} className="field-hint rv-form-hint">
+          Left empty, their Mac adds it when they join.
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -496,6 +647,7 @@ function AddOptions({
   clientDefault,
   invite,
   onInvite,
+  github,
 }: {
   kind: PersonKind;
   onKind: ((k: PersonKind) => void) | null;
@@ -504,8 +656,11 @@ function AddOptions({
   clientDefault: Access | null;
   invite: boolean | null;
   onInvite: (on: boolean) => void;
+  /** A Studio person's GitHub username, on the studio page; null elsewhere. */
+  github: GithubInput | null;
 }) {
-  const [open, setOpen] = useState(false);
+  // Each refusal of the username opens Options, so its sentence shows under it.
+  const [open, setOpen] = useOpenWhen(github?.tries ?? 0);
   const menu = useContext(MenuClass);
   const accessLabel = useId();
   const id = useId();
@@ -537,6 +692,7 @@ function AddOptions({
               onChange={onAccess}
             />
           </div>
+          <GithubField input={github} />
           {invite === null ? null : (
             <label className="rv-check-row">
               <Checkbox checked={invite} onChange={(e) => onInvite(e.currentTarget.checked)} />
@@ -717,6 +873,117 @@ function ShareLink({ link, onDone }: { link: Link; onDone: () => void }) {
   );
 }
 
+/**
+ * Giving the GitHub access that waits, now, in place of the row's controls:
+ * each change first, in the session hook's words, so every username and
+ * repo is read before anything runs; then one line, and the prompt to copy
+ * for Claude on the owner's Mac, which takes focus. It names only the
+ * studio's address.
+ */
+function GithubNow({ prompt, changes, onDone }: { prompt: string; changes: string[]; onDone: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => box.current?.querySelector<HTMLButtonElement>('button')?.focus(), []);
+  return (
+    <div ref={box} className="rv-share">
+      <ul className="rv-changes" aria-label="What changes on GitHub">
+        {changes.map((c) => (
+          <li key={c}>{c}</li>
+        ))}
+      </ul>
+      <p>Paste the prompt to Claude on your Mac.</p>
+      <div className="rv-row">
+        <AgentPrompt prompt={prompt} label="Copy prompt" copiedLabel="Copied" size={null} />
+        <Action label="Done" onClick={onDone} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * What a row's inline editor keeps: whether it is sending, its refusal, its
+ * field (focused where a mouse opened it, never on touch, where it would
+ * raise the keyboard) and the id of the line under the field.
+ */
+function useInlineEditor(store: PeopleStore) {
+  const [busy, setBusy] = useState(false);
+  const refusal = useFailure(store);
+  const field = useRef<HTMLInputElement>(null);
+  const below = useId();
+  useEffect(() => {
+    if (matchMedia('(pointer: fine)').matches) field.current?.focus();
+  }, []);
+  return { busy, setBusy, ...refusal, field, below };
+}
+
+/**
+ * Sets, changes or clears a Studio person's GitHub username, the owner's
+ * alone, built as the email editor is: the field, its hint or the refusal in
+ * the hint's place, Save and Cancel. Their waiting GitHub changes for the
+ * old name are dropped and the new name's wait.
+ */
+function UsernameEditor({ person, store, onDone }: { person: Me; store: PeopleStore; onDone: () => void }) {
+  const { busy, setBusy, failure, caught, clear, field, below } = useInlineEditor(store);
+  const [bad, setBad] = useState(false);
+  const id = useId();
+  const save = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (busy) return;
+    const name = String(new FormData(e.currentTarget).get('github') ?? '').trim();
+    if (name && !isGithub(name)) {
+      setBad(true);
+      field.current?.focus();
+      return;
+    }
+    setBusy(true);
+    clear();
+    act(
+      store
+        .setGithub(person.id, name || null)
+        .then(onDone, (error: unknown) => {
+          caught(error);
+          field.current?.focus();
+        })
+        .finally(() => setBusy(false)),
+    );
+  };
+  const error = bad ? GITHUB_ERROR : failure ? githubSentence(failure.text) : null;
+  return (
+    <form
+      className="rv-email-edit"
+      onSubmit={save}
+      onInput={() => {
+        setBad(false);
+        if (failure) clear();
+      }}
+    >
+      <div className="field">
+        <label className="field-label" htmlFor={id}>
+          GitHub username
+        </label>
+        <input
+          {...GITHUB_INPUT}
+          id={id}
+          ref={field}
+          defaultValue={person.github ?? ''}
+          aria-describedby={below}
+          aria-invalid={error ? true : undefined}
+        />
+        {error ? (
+          <FormError id={below} text={error} />
+        ) : (
+          <p id={below} className="rv-muted rv-disclosure">
+            Leave it empty to remove it.
+          </p>
+        )}
+      </div>
+      <div className="rv-row">
+        <Button type="submit" size={null} label="Save username" busy={busy} />
+        <Action label="Cancel" onClick={onDone} />
+      </div>
+    </form>
+  );
+}
+
 const ended = (p: Me) => p.accessEndsAt !== null && p.accessEndsAt <= new Date().toISOString();
 
 function AccessPicker({ person, store, onDone }: { person: Me; store: PeopleStore; onDone: () => void }) {
@@ -752,13 +1019,7 @@ function AccessPicker({ person, store, onDone }: { person: Me; store: PeopleStor
  * takes the hint's place under the field, so the editor keeps its height.
  */
 function EmailEditor({ person, store, onDone }: { person: Me; store: PeopleStore; onDone: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const { failure, caught, clear } = useFailure(store);
-  const field = useRef<HTMLInputElement>(null);
-  const below = useId();
-  useEffect(() => {
-    if (matchMedia('(pointer: fine)').matches) field.current?.focus();
-  }, []);
+  const { busy, setBusy, failure, caught, clear, field, below } = useInlineEditor(store);
   const save = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (busy) return;
@@ -798,14 +1059,16 @@ function EmailEditor({ person, store, onDone }: { person: Me; store: PeopleStore
 }
 
 /** What each action is called in a row's menu. */
-const ACTION_LABEL: Record<Exclude<RowAction, 'email'>, string> = {
+const ACTION_LABEL: Record<Exclude<RowAction, 'email' | 'username'>, string> = {
   link: 'New link',
+  github: 'Give GitHub access now',
   access: 'Change access',
   signOut: 'Sign out everywhere',
   revoke: 'Revoke',
 };
 const labelOf = (a: RowAction, person: Me) => {
   if (a === 'email') return person.email ? 'Change email' : 'Add email';
+  if (a === 'username') return person.github ? 'Change GitHub username' : 'Add GitHub username';
   // One of the studio's own people is removed from the studio (M11); a Client's access is revoked.
   return a === 'revoke' && person.kind === 'studio' ? 'Remove from studio' : ACTION_LABEL[a];
 };
@@ -893,19 +1156,39 @@ function RowMenu({
   );
 }
 
-type Mode = 'idle' | 'email' | 'access' | 'link';
+type Mode = 'idle' | 'email' | 'access' | 'link' | 'github' | 'username';
 
 /** The studio hub's Macs, for its people's rows: those loaded (null until then), and how one is removed. */
 export type Macs = {
   devices: Device[] | null;
   remove: (id: string) => Promise<void>;
   /**
-   * How many repos a person still waits for GitHub access to (M6). Nothing
-   * records it before slice 4: the studio hub passes it in `design-hub dev`
-   * only, from samples.
+   * How many repos a person still waits for GitHub access to (M6): the
+   * owner's to see, so the studio hub passes it to the owner alone.
    */
   waiting?: (person: Me) => number;
+  /** The prompt that makes every waiting GitHub change at once, on the owner's Mac: the owner's alone. */
+  githubPrompt?: string;
+  /** Each waiting GitHub change in the session hook's words, listed before the prompt: the owner's alone. */
+  githubChanges?: string[];
+  /** Whether Remove from studio says their GitHub access goes too: not until that removal is queued. */
+  removesGithub?: boolean;
 };
+
+/** The line of a person's Macs that says what they wait for on GitHub. The owner reads whose username it is (`name`), a name a Mac filled at join too. */
+function GithubWait({ name, waiting }: { name: string; waiting: number }) {
+  return (
+    <li className="rv-mac">
+      <span className="rv-mac-name">
+        <Icon name="clock" size={16} />
+        <span>{name}</span>
+      </span>
+      <span className="rv-mac-used" title="Given the next time the owner opens Claude in a project">
+        Waiting for access to {waiting === 1 ? '1 repo' : `${waiting} repos`}
+      </span>
+    </li>
+  );
+}
 
 /** A person's Macs, under their name: each Mac's name and when it was last used; then what they wait for on GitHub. Nothing for a person with neither. */
 function MacList({ person, macs, macsOf }: { person: Me; macs: Device[]; macsOf?: Macs }) {
@@ -915,15 +1198,7 @@ function MacList({ person, macs, macsOf }: { person: Me; macs: Device[]; macsOf?
   return (
     <ul className="rv-macs" aria-label={`${person.name}’s Macs`}>
       {waiting ? (
-        <li className="rv-mac">
-          <span className="rv-mac-name">
-            <Icon name="clock" size={16} />
-            <span>GitHub</span>
-          </span>
-          <span className="rv-mac-used" title="Given the next time the owner opens Claude in a project">
-            Waiting for access to {waiting === 1 ? '1 repo' : `${waiting} repos`}
-          </span>
-        </li>
+        <GithubWait name={(macsOf?.githubPrompt && person.github) || 'GitHub'} waiting={waiting} />
       ) : null}
       {macs.map((m) => (
         <li key={m.id} className="rv-mac">
@@ -987,17 +1262,25 @@ function RowOpened({
   store,
   link,
   idle,
+  macsOf,
 }: {
   mode: Exclude<Mode, 'idle'>;
   person: Me;
   store: PeopleStore;
   link: Link | null;
   idle: () => void;
+  /** The studio hub's Macs: on the owner's, the prompt that makes every waiting GitHub change at once. */
+  macsOf?: Macs;
 }) {
   const views: Record<Exclude<Mode, 'idle'>, () => ReactNode> = {
     email: () => <EmailEditor person={person} store={store} onDone={idle} />,
     access: () => <AccessPicker person={person} store={store} onDone={idle} />,
     link: () => (link ? <ShareLink key={link.href} link={link} onDone={idle} /> : null),
+    github: () =>
+      macsOf?.githubPrompt ? (
+        <GithubNow prompt={macsOf.githubPrompt} changes={macsOf.githubChanges ?? []} onDone={idle} />
+      ) : null,
+    username: () => <UsernameEditor person={person} store={store} onDone={idle} />,
   };
   return (
     <fieldset className="rv-inline" aria-label={person.name} onKeyDown={escapeTo(idle)}>
@@ -1020,9 +1303,23 @@ function Who({ person, editing }: { person: Me; editing: boolean }) {
   );
 }
 
-/** A row's menu: none for someone revoked; else the actions this person may take on it, and its Macs. */
-const rowEntries = (person: Me, own: boolean, manages: boolean, macs: Device[]): Entry[] =>
-  person.revokedAt ? [] : entriesOf(person, menuActions({ own, ended: ended(person), manages }), macs);
+/**
+ * A row's menu: none for someone revoked; else the actions this person may
+ * take on it, then, for the owner while this person waits for GitHub access,
+ * giving it now, and its Macs.
+ */
+function rowEntries(person: Me, own: boolean, manages: boolean, macs: Device[], macsOf?: Macs): Entry[] {
+  if (person.revokedAt) return [];
+  // The owner's alone: a Studio person's GitHub username, and giving the access they wait for.
+  const owner = Boolean(macsOf?.githubPrompt) && person.kind === 'studio';
+  const waits = owner && Boolean(macsOf?.waiting?.(person));
+  const actions: RowAction[] = [
+    ...menuActions({ own, ended: ended(person), manages }),
+    ...(owner ? (['username'] as const) : []),
+    ...(waits ? (['github'] as const) : []),
+  ];
+  return entriesOf(person, actions, macsOf ? macs : []);
+}
 
 /**
  * One person: the name, the address under it, their badges, the one menu,
@@ -1071,7 +1368,7 @@ function PersonRow({
     );
   };
   const live = !person.revokedAt;
-  const entries = rowEntries(person, own, manages, macsOf ? macs : []);
+  const entries = rowEntries(person, own, manages, macs, macsOf);
   return (
     <li ref={row} tabIndex={-1} data-revoked={live ? undefined : ''}>
       <Who person={person} editing={mode === 'email'} />
@@ -1081,7 +1378,7 @@ function PersonRow({
       ) : null}
       {live ? <MacList person={person} macs={macs} macsOf={macsOf} /> : null}
       {mode === 'idle' ? null : (
-        <RowOpened mode={mode} person={person} store={store} link={link} idle={idle} />
+        <RowOpened mode={mode} person={person} store={store} link={link} idle={idle} macsOf={macsOf} />
       )}
       {asking.dialog}
     </li>
@@ -1140,7 +1437,7 @@ function useRowAsk({
       setAsk({
         kind: value,
         name: person.name,
-        studio: { macs: macs.length, github: Boolean(macsOf.waiting) },
+        studio: { macs: macs.length, github: Boolean(macsOf.removesGithub) },
       });
     else if (value === 'revoke' || value === 'signOut') setAsk({ kind: value, name: person.name });
     else return false;

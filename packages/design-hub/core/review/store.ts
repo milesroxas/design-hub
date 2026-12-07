@@ -51,7 +51,11 @@ const PREFIX = 'hub4:';
  * `studio deploy` last read, `free` or `paid` (absent reads as free, so the
  * file budget holds). `usage`: the files the site permitted shares to
  * upload, by UTC day, `<yyyy-mm-dd>` to a count raised by HINCRBY, the free
- * plan's budget summed over 32 of them (core/review/shares.ts). `proof`: while a command waits for the studio's own
+ * plan's budget summed over 32 of them (core/review/shares.ts).
+ * `githubHome`, in settings: the studio's GitHub home as `github home` read
+ * it (core/review/github.ts). `github`: what the owner's Mac reported of the
+ * GitHub changes it makes (M6, M19), a change's id to `{ invited, doneAt }`;
+ * the waiting list itself is never stored (core/review/github.ts). `proof`: while a command waits for the studio's own
  * host, one field, hex(sha256(ask)) to the answer the gate gives there.
  * `mark`, one field, `id`: the id of the one studio
  * this database serves (its studio.json `id`), set once by `studio create`
@@ -85,7 +89,8 @@ type StudioName =
   | 'connect'
   | 'devices'
   | 'seen'
-  | 'usage';
+  | 'usage'
+  | 'github';
 
 /**
  * The studio's clients, outside every scope: `clients`, a client's slug to

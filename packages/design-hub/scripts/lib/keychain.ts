@@ -15,14 +15,28 @@ import { STUDIO_ID } from './studios.ts';
 /** How a command runs /usr/bin/security: its arguments, and what goes to its stdin. Tests give their own. */
 export type Security = (args: string[], input?: string) => { status: number | null; stdout: string };
 
-export const security: Security = (args, input) => {
-  const run = spawnSync('/usr/bin/security', args, { input, encoding: 'utf8' });
-  if (run.error)
-    throw new CliError('This Mac has no Keychain to keep the token in.', {
-      fix: 'Run design-hub join on a Mac.',
-    });
-  return { status: run.status, stdout: run.stdout ?? '' };
-};
+/**
+ * /usr/bin/security, stopped after `within` ms: a locked login keychain can
+ * hold a read until someone unlocks it, and the session hook must never wait
+ * on that. Past the limit it stops as a Keychain that did not answer.
+ */
+export const securityWithin =
+  (within: number): Security =>
+  (args, input) => {
+    const run = spawnSync('/usr/bin/security', args, { input, encoding: 'utf8', timeout: within });
+    if ((run.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT')
+      throw new CliError('The Keychain did not answer.', {
+        fix: 'Unlock the login keychain in Keychain Access, then run this again.',
+      });
+    if (run.error)
+      throw new CliError('This Mac has no Keychain to keep the token in.', {
+        fix: 'Run design-hub join on a Mac.',
+      });
+    return { status: run.status, stdout: run.stdout ?? '' };
+  };
+
+/** The Keychain as commands use it: a minute is long enough for someone to unlock it. */
+export const security: Security = securityWithin(60_000);
 
 /** Where an item lives: the Mac's token for a studio, or the secret of a join still waiting. */
 const ITEMS = {

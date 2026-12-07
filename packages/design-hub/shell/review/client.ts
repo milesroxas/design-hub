@@ -50,6 +50,10 @@ type State = {
   mail: MailState | null;
   /** The Macs the studio hub shows on its people's rows (loadDevices); null until they load, or where none can. */
   devices: Device[] | null;
+  /** How many repos each Studio person waits for GitHub access to, by id: the owner's to see (loadWaiting); null until loaded. */
+  waiting: Record<string, number> | null;
+  /** Each waiting GitHub change in words, for the panel that gives them now: the owner's (loadWaiting). */
+  githubChanges: string[];
   error: string | null;
 };
 
@@ -141,6 +145,8 @@ export function createReviewStore(prototype: string, client?: string) {
     access: null,
     mail: null,
     devices: null,
+    waiting: null,
+    githubChanges: [],
     error: null,
   };
   const listeners = new Set<() => void>();
@@ -205,6 +211,7 @@ export function createReviewStore(prototype: string, client?: string) {
     call,
     devices: () => state.devices,
     setDevices: (devices) => set({ devices }),
+    setWaiting: (waiting, githubChanges) => set({ waiting, githubChanges }),
     onSignedOut: () => set(signedOutState()),
   });
 
@@ -302,12 +309,14 @@ export function createReviewStore(prototype: string, client?: string) {
       access: Access | null,
       email: string | null,
       mail: boolean,
+      github: string | null = null,
     ) => {
       const pending = call<{ person: Me; link: string; mailed: Mailed }>('people.add', {
         name,
         kind,
         ...(access ? { access } : {}),
         ...(email ? { email, mail } : {}),
+        ...(github ? { github } : {}),
         ...at,
       });
       const href = await linkOf(pending);
@@ -328,6 +337,12 @@ export function createReviewStore(prototype: string, client?: string) {
       attempt(async () =>
         mergePerson((await call<{ person: Me }>('people.email', { id, email, ...at })).person),
       ),
+    /** The owner's: sets, changes or clears a Studio person's GitHub username, then reads what waits again. */
+    setGithub: (id: string, github: string | null) =>
+      attempt(async () => {
+        mergePerson((await call<{ person: Me }>('people.github', { id, github, ...at })).person);
+        await macs.loadWaiting();
+      }),
     revoke: (id: string) =>
       attempt(async () => mergePerson((await call<{ person: Me }>('people.revoke', { id, ...at })).person)),
     clearError: () => set({ error: null }),
@@ -335,6 +350,8 @@ export function createReviewStore(prototype: string, client?: string) {
     /** The studio hub's Macs (macs.ts): `loadDevices(everyone)`, again as last asked with no argument; `removeDevice(id)`. */
     loadDevices: macs.load,
     removeDevice: macs.remove,
+    /** The owner's: how many repos each Studio person waits for GitHub access to (macs.ts). */
+    loadWaiting: macs.loadWaiting,
   };
 }
 

@@ -93,5 +93,17 @@ test('people add --email keeps an address; people email <id> sets, changes and c
 test('an unknown action names every action people has, email included', () => {
   const refused = people(project(), ['nope'], { local: false });
   assert.match(String(refused.error), /Unknown action nope/);
-  assert.equal(refused.fix, 'list, add, link, sign-out, revoke, email or access');
+  assert.equal(refused.fix, 'list, add, link, sign-out, revoke, email, github or access');
+});
+
+test('--github gives a Studio person their GitHub username, by GitHub’s rule, and never a Client person', () => {
+  const added = people(project(), ['add'], { ...base, kind: 'studio', github: 'max-example' });
+  assert.equal((added.person as { github?: string }).github, 'max-example');
+  assert.match(String(people(project(), ['add'], { ...base, kind: 'studio', github: '-max' }).error), /./);
+  assert.match(String(people(project(), ['add'], { ...base, github: 'rae-example' }).error), /./);
+});
+
+test('people github changes a username in the studio folder alone: elsewhere it says where', () => {
+  const out = people(project(), ['github', 'someone'], { github: 'max-example' });
+  assert.match(String(out.error), /set in the studio folder, or with --studio/);
 });
