@@ -1,6 +1,6 @@
 # Studio members: join a studio and start contributing
 
-Status: slices 1 to 3 shipped. Slice 3: every project command, share included, runs through the studio site as the signed-in person; a share is claimed, names who sent it and from which commit, and for a project with a repo comes only from the pushed tip. No project command reads the studio's keys. The studio page's design is on main. Slice 4 is being built in four parts: the GitHub home, usernames and pending changes (on main); Work on this (on main); New project; Remove from studio's GitHub side and Miles's own walkthrough on a second Mac (answer 9).
+Status: slices 1 to 3 shipped. Slice 3: every project command, share included, runs through the studio site as the signed-in person; a share is claimed, names who sent it and from which commit, and for a project with a repo comes only from the pushed tip. No project command reads the studio's keys. The studio page's design is on main. Slice 4 is being built in four parts: the GitHub home, usernames and pending changes (on main); Work on this (on main); New project (on main); Remove from studio's GitHub side and Miles's own walkthrough on a second Mac (answer 9).
 
 Read before building: `AGENTS.md` (root and `packages/design-hub/`), and the code that holds what a studio, a client and a project are and how the studio site serves them: `core/review/` (model, policy, store, service), `server/session.ts`, `server/gate.ts`, `server/api.ts`, `scripts/lib/builds.ts`, `scripts/lib/linked.ts`. This plan changes how a person's Mac talks to the studio; it does not repeat those. Earlier plans are shipped and deleted; `README.md` here says how to read one.
 
@@ -152,6 +152,13 @@ On main: slice 4 part 2 (Work on this: `design-hub work`, the door's `projects.g
 - A copy is looked for in `projects.json`, then by its link file five folders below `--into` (default `~/Developer`) and below `~/Design`. A clone goes to `<into>/<repo name>`, never over a folder that is there.
 - The studio page's project list says only whether a project has a repo, never its name. Work on this shows only on a project with one.
 - The page has had no browser check yet: it gets the UI gate with parts 3 and 4, before the walkthrough.
+
+On main: slice 4 part 3 (New project: `design-hub project new` and `project drop`, requests per client, the door's `projects.plan`, `requests.add`, `requests.remove`, the page's New project, request rows and Create it). Decided beyond this plan:
+- A new repo is named `<client>-<project>`, private, in the studio's home (Miles). `project new` is safe to run again: each step is skipped when done, and an empty private repo of that name recorded on no other project is carried on with.
+- A request stores its id, name, who asked and when; one per name per client, 20 at most. Create it's prompt carries the request's id, never the name a member typed. A request is removed by id, by the owner or whoever asked, with `project drop --request`; the page has no decline control.
+- On an org home every member waits to join the team, with or without a repo; the team gets write only on repos the owner recorded, and on one a member made, from that member at creation. The owner's `project new` gives the team write itself and marks it done.
+- On a personal home the owner's `project new` adds no collaborator: the waiting list holds one change per member, and `next` says to run `github run`.
+- Copied prompts run `@latest`: before the publish, the walkthrough Mac needs Claude pointed at the tarball.
 
 Shipped: slice 3, in three parts (comments, people and project link; share; the git rules). Decided beyond this plan:
 - A Mac never adds or changes the studio's own people, the owner's Mac included: that is the studio page, or `people --studio` in the studio folder with the keys. "Sign out everywhere" ends browsers only (Miles). Six store reads a call stay. `devices.collect` and `whoami` are capped at 120 a minute per address.
