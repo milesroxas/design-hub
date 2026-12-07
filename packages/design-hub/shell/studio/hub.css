@@ -260,6 +260,9 @@ body.has-page { overflow: hidden; }
 .studio-people .btn:focus-visible { box-shadow: var(--focus-ring), var(--shadow-xs); }
 /* Dark sets --shadow-xs to none, which would void the list above and the ring with it. */
 .dark-mode .studio-people .btn:focus-visible { box-shadow: var(--focus-ring); }
+/* The same for the page's own buttons and a home's foot: Open hub, New client, Open, Work on this. */
+.hub .btn:focus-visible, .ix-modal-foot .btn:focus-visible { box-shadow: var(--focus-ring), var(--shadow-xs); }
+.dark-mode .hub .btn:focus-visible, .dark-mode .ix-modal-foot .btn:focus-visible { box-shadow: var(--focus-ring); }
 /* 16px on a touch screen or a phone, as kit/base.css sets every input, so iOS does not zoom into a field. */
 @media (pointer: coarse), (max-width: 767px) { .studio-people .input { font-size: 16px; } }
 .studio-people .btn.rv-act { height: 32px; padding: 0 10px; color: var(--text-tertiary); font-weight: 500; }
@@ -280,7 +283,7 @@ body.has-page { overflow: hidden; }
 /* In a client's home its heading names them, and the reading column is their frame. */
 .studio-people.is-home { margin: 8px 0 0; padding: 0; border: 0; border-radius: 0; }
 
-/* New project and the prompts in a home. Shown in `design-hub dev` only until slice 4 (soon.ts). */
+/* New project and the prompts in a home. */
 .btn.btn-tertiary.studio-new { color: var(--text-tertiary); font-weight: 500; }
 @media (hover: hover) and (pointer: fine) { .btn.btn-tertiary.studio-new:hover, .btn.btn-tertiary.studio-work:hover { color: var(--text-primary); } }
 /* A focused field says so with its edge, as the people's fields do: no ring, except when more contrast is asked for. */

@@ -583,6 +583,8 @@
 .rv-mail-failing { color: var(--utility-warning-700); }
 .rv-share { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 10px; background: var(--rv-fill); }
 .rv-share-row { display: flex; gap: 6px; }
+/* Copy prompt keeps its width when it says Copied, so Done beside it stays under the pointer. */
+.rv-share .rv-row .agent-prompt > .btn { min-width: 112px; justify-content: center; }
 .rv-share-row .input { flex: 1; min-width: 0; }
 /* Copy and Copied are one width, so the row holds still when the word changes. */
 .rv .btn.rv-copy { flex: none; width: 68px; padding: 0; }

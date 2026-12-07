@@ -7,7 +7,7 @@ const SKILL =
 /** What the owner pastes to Claude to make every waiting GitHub change at once (M6, M19), with their own gh sign-in. */
 export const githubPrompt = (host: string) =>
   [
-    `Give the people of my Design Hub studio at ${host} the GitHub access they are waiting for.`,
+    `Make the GitHub access changes my Design Hub studio at ${host} is waiting for.`,
     `Run: npx -y @milesroxas/design-hub@latest github run --studio ${host}`,
     'Tell me in one line what changed, naming each username. If it stops, tell me what it says to fix.',
     SKILL,
