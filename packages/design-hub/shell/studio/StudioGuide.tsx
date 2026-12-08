@@ -4,6 +4,7 @@
 // words are guide.ts; this draws them. It reads as a walkthrough does
 // (../Guide.tsx): the title, then the sections, with On this page in a rail at
 // the right that follows the reader, above the text on a narrow screen. The
+// detail a first read can skip folds under its section (More). The
 // diagrams are plain HTML, so they reflow to one column on a phone and take
 // the theme like the rest of the page. Every prompt is a card that copies it.
 import { Icon, type IconName } from '@kit/Icon';
@@ -91,88 +92,98 @@ export function StudioGuide({ host }: { host: string }) {
           id="roles"
           lede="The owner runs the studio. Everyone else in it is a member. Clients review."
         >
-          <div className="sg-table-wrap">
-            <table className="sg-table">
-              <thead>
-                <tr>
-                  <th scope="col">
-                    <span className="sr-only">What</span>
-                  </th>
-                  <th scope="col">Owner</th>
-                  <th scope="col">Member</th>
-                  <th scope="col">Client</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ROLES.map((r) => (
-                  <tr key={r.what}>
-                    <th scope="row">{r.what}</th>
-                    <Cell can={r.owner} />
-                    <Cell can={r.member} />
-                    <Cell can={r.client} />
+          <More label="See what each can do">
+            <div className="sg-table-wrap">
+              <table className="sg-table">
+                <thead>
+                  <tr>
+                    <th scope="col">
+                      <span className="sr-only">What</span>
+                    </th>
+                    <th scope="col">Owner</th>
+                    <th scope="col">Member</th>
+                    <th scope="col">Client</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="sg-note">{ROLES_NOTE}</p>
+                </thead>
+                <tbody>
+                  {ROLES.map((r) => (
+                    <tr key={r.what}>
+                      <th scope="row">{r.what}</th>
+                      <Cell can={r.owner} />
+                      <Cell can={r.member} />
+                      <Cell can={r.client} />
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="sg-note">{ROLES_NOTE}</p>
+          </More>
         </Section>
 
         <Section
           id="start"
           lede="New project, New client and Work on this each copy a prompt. Paste it into Claude."
         >
-          <ul className="sg-cards">
-            {STARTS.map((s) => (
-              <li key={s.title} className="sg-card">
-                <div className="sg-card-head">
-                  <h4>{s.title}</h4>
-                  <span className="sg-badge">{s.who}</span>
-                </div>
-                <ol className="sg-list">
-                  {s.steps.map((step) => (
-                    <li key={step}>{step}</li>
-                  ))}
-                </ol>
-              </li>
-            ))}
-          </ul>
+          <More label="See the steps">
+            <ul className="sg-cards">
+              {STARTS.map((s) => (
+                <li key={s.title} className="sg-card">
+                  <div className="sg-card-head">
+                    <h4>{s.title}</h4>
+                    <span className="sg-badge">{s.who}</span>
+                  </div>
+                  <ol className="sg-list">
+                    {s.steps.map((step) => (
+                      <li key={step}>{step}</li>
+                    ))}
+                  </ol>
+                </li>
+              ))}
+            </ul>
+          </More>
         </Section>
 
         <Section id="share" lede={`One prompt takes it from your Mac to ${hosts.client}/<project>/.`}>
-          <Flow label="A share, step by step" steps={SHARE_FLOW} />
           <Gate />
           <Rules lines={SHARE_RULES} />
+          <More label="See a share step by step">
+            <Flow label="A share, step by step" steps={SHARE_FLOW} />
+          </More>
         </Section>
 
         <Section id="where" lede="Your Mac never holds a studio key. Claude works through the studio as you.">
-          <ul className="sg-cards is-two">
-            {PLACES.map((p) => (
-              <li key={p.title} className="sg-card">
-                <div className="sg-card-head">
-                  <h4>{p.title}</h4>
-                  <span className="sg-badge">{p.where}</span>
-                </div>
-                <p>{p.holds}</p>
-              </li>
-            ))}
-          </ul>
+          <More label="See all four">
+            <ul className="sg-cards is-two">
+              {PLACES.map((p) => (
+                <li key={p.title} className="sg-card">
+                  <div className="sg-card-head">
+                    <h4>{p.title}</h4>
+                    <span className="sg-badge">{p.where}</span>
+                  </div>
+                  <p>{p.holds}</p>
+                </li>
+              ))}
+            </ul>
+          </More>
         </Section>
 
         <Section id="updates" lede="A release reaches projects and the studio site by two roads.">
-          <div className="sg-lanes">
-            {UPDATE_LANES.map((lane) => (
-              <div key={lane.title} className="sg-lane">
-                <h4>{lane.title}</h4>
-                <Flow label={`How a release reaches ${lane.title.toLowerCase()}`} steps={lane.steps} />
-              </div>
-            ))}
-          </div>
           <Rules lines={UPDATE_RULES} />
-          <div className="sg-lane">
-            <h4>The owner updates the studio with</h4>
-            <PromptCard prompt={UPDATE_PROMPT} />
-          </div>
+          <More label="See how a release arrives">
+            <div className="sg-lanes">
+              {UPDATE_LANES.map((lane) => (
+                <div key={lane.title} className="sg-lane">
+                  <h4>{lane.title}</h4>
+                  <Flow label={`How a release reaches ${lane.title.toLowerCase()}`} steps={lane.steps} />
+                </div>
+              ))}
+            </div>
+            <div className="sg-lane">
+              <h4>The owner updates the studio with</h4>
+              <PromptCard prompt={UPDATE_PROMPT} />
+            </div>
+          </More>
         </Section>
 
         <Section id="say" lede="Plain words work. Press a card to copy it, then fill in the grey parts.">
@@ -207,6 +218,23 @@ function Section({ id, lede, children }: { id: SectionId; lede?: string; childre
       {lede ? <p className="sg-lede">{lede}</p> : null}
       {children}
     </section>
+  );
+}
+
+/**
+ * Detail a reader can skip on a first read, folded under its section: a
+ * native disclosure, so the keyboard, a screen reader and find in page all
+ * work, and it opens at once, with no height animation to wait through.
+ */
+function More({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <details className="sg-more">
+      <summary>
+        <Icon name="chevron-right" size={14} />
+        {label}
+      </summary>
+      <div className="sg-more-body">{children}</div>
+    </details>
   );
 }
 

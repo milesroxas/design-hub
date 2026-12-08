@@ -26,7 +26,7 @@
 .sg h4 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; text-wrap: pretty; }
 .sg-lede { max-width: 680px; font-size: 15px; line-height: 24px; color: var(--text-secondary); text-wrap: pretty; }
 .sg-section { display: flex; flex-direction: column; gap: 8px; }
-.sg-section > :is(ol, ul, div, figure, button):nth-child(n + 2) { margin-top: 12px; }
+.sg-section > :is(ol, ul, div, figure, button, details):nth-child(n + 2) { margin-top: 12px; }
 .sg-section > .sg-lede + * { margin-top: 16px; }
 /* Above the text, On this page starts on the content's left edge: its words line up with the headings. */
 @media (max-width: 1119px) { .sg-body { grid-row: auto; } .sg .doc-toc { margin-inline-start: -14px; } }
@@ -209,10 +209,29 @@
 .sg-lane { display: flex; flex-direction: column; gap: 10px; }
 .sg-lane > h4 { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--text-tertiary); }
 /* A lane holding a prompt card stands off the rules above it, as a new block does. */
-.sg-section > .sg-lane:has(> .sg-prompt) { margin-top: 24px; }
+.sg-more-body > .sg-lane:has(> .sg-prompt) { margin-top: 12px; }
 
 /* ── What to say ── each group, then its lines. */
 .sg-phrases { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 32px; }
 .sg-phrase-group { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .sg-phrase-group > h4 { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--text-tertiary); }
 .sg-phrase-group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+
+/* ── More ── detail a first read can skip, folded under its section. The toggle is a quiet line of text with a
+   chevron that turns to point down when open; under the pointer it takes a light fill. The body opens at once. */
+.sg-more > summary {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; margin-left: -8px; padding: 4px 10px 4px 8px;
+  border-radius: var(--radius-md); list-style: none; cursor: pointer;
+  font-size: 13px; line-height: 20px; font-weight: 500; color: var(--text-secondary);
+  transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out);
+  -webkit-tap-highlight-color: transparent;
+}
+.sg-more > summary::-webkit-details-marker { display: none; }
+.sg-more > summary > svg { flex: none; color: var(--fg-quaternary); transition: rotate 150ms var(--ease-out); }
+.sg-more[open] > summary > svg { rotate: 90deg; }
+.sg-more > summary:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+@media (hover: hover) and (pointer: fine) {
+  .sg-more > summary:hover { background-color: var(--bg-secondary); color: var(--text-primary); }
+}
+:root[data-motion="reduce"] .sg-more > summary > svg { transition: none; }
+.sg-more-body { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; }
