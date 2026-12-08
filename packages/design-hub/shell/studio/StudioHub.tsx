@@ -13,6 +13,7 @@ import { Sidebar } from '../Sidebar';
 import '../index.css';
 import { type HubLoaded, HubPage, hit, NoMatch, useHubData } from './page';
 import { CLAUDE_CODE, createProjectPrompt, githubPrompt, newProjectPrompt, workPrompt } from './prompts';
+import { StudioGuide } from './StudioGuide';
 
 /**
  * What the studio hub shows of a project and a client: the server sends no
@@ -47,7 +48,7 @@ const projectId = (client: string, project: string) => `${client}/${project}`;
 
 type Loaded = HubLoaded<{ clients: ListedClient[] }>;
 
-/** The studio hub's two views: its clients, and its own people on a page of their own. */
+/** The studio hub's three views: its clients, its own people on a page of their own, and the Guide to how it all works. */
 const VIEWS = {
   clients: {
     href: '#/',
@@ -58,6 +59,11 @@ const VIEWS = {
     href: '#/people',
     title: 'Team',
     icon: 'users-01',
+  },
+  guide: {
+    href: '#/guide',
+    title: 'Guide',
+    icon: 'help-circle',
   },
 } as const;
 type View = keyof typeof VIEWS;
@@ -74,10 +80,10 @@ function shownOf(client: Client, q: string): Client | null {
   return projects.length ? { ...client, projects } : null;
 }
 
-/** What the hash names: `#/people` is Team, `#/c/<client>` that client's home over Clients, anything else Clients. The tab's title follows it. */
+/** What the hash names: `#/people` is Team, `#/guide` the Guide, `#/c/<client>` that client's home over Clients, anything else Clients. The tab's title follows it. */
 function useRoute(): { view: View; home: string | null } {
   const { path } = useHashRoute();
-  const view: View = path === VIEWS.people.href ? 'people' : 'clients';
+  const view: View = path === VIEWS.people.href ? 'people' : path === VIEWS.guide.href ? 'guide' : 'clients';
   useEffect(() => {
     document.title = VIEWS[view].title;
   }, [view]);
@@ -109,7 +115,7 @@ export function StudioHub() {
   // The studio's people, held here so the page's head knows how sign-in mail stands.
   const people = useMemo(() => createReviewStore(''), []);
   const { mail, devices } = useReviewState(people);
-  // Search finds clients and projects: typing on Team goes to Clients, where the matches are.
+  // Search finds clients and projects: typing on Team or the Guide goes to Clients, where the matches are.
   const onType = () => {
     if (view !== 'clients') location.hash = VIEWS.clients.href;
   };
@@ -144,7 +150,7 @@ export function StudioHub() {
   );
 }
 
-/** The sidebar's views: Clients with a jump to each client, and Team. A search with no match there dims the view. */
+/** The sidebar's views: Clients with a jump to each client, Team and the Guide. A search dims every view it finds nothing in. */
 const viewsOf = (view: View, q: string, clients: Client[], none: boolean) =>
   (Object.keys(VIEWS) as View[]).map((v) => ({
     key: v,
@@ -152,7 +158,7 @@ const viewsOf = (view: View, q: string, clients: Client[], none: boolean) =>
     href: VIEWS[v].href,
     icon: VIEWS[v].icon,
     current: v === view,
-    empty: Boolean(q) && (v === 'people' || none),
+    empty: Boolean(q) && (v !== 'clients' || none),
     jumps:
       v === 'clients'
         ? clients.map((c) => ({ key: c.slug, label: c.name, hits: Boolean(shownOf(c, q)) }))
@@ -229,6 +235,8 @@ function Body({
   people: PeopleStore;
 }) {
   const [folds, setFolds] = useStoredState<Record<string, boolean>>('studio-folds', {});
+  // The Guide needs nothing from the server: it shows at once, whatever the list is doing.
+  if (view === 'guide') return <StudioGuide host={location.host} />;
   if (loaded.status === 'loading') return <Loading />;
   if (loaded.status === 'error') return <Failed signedOut={loaded.signedOut} />;
   if (view === 'people') return <StudioPeople store={people} me={loaded.me} role={loaded.role} />;
@@ -655,6 +663,7 @@ const newClientPrompt = (host: string) =>
 
 /** The page's head action (headActionOf): the owner's, so a member sees none. */
 const headAction = (view: View, loaded: Loaded, mail: MailState | null) => {
+  if (view === 'guide') return undefined;
   const ready = loaded.status === 'ready';
   const action = headActionOf(view, {
     loading: loaded.status === 'loading',

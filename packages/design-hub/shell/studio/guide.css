@@ -1,0 +1,194 @@
+/* The studio page's Guide (StudioGuide.tsx): one reading column in the panel, on the hub's neutral system look.
+   The diagrams are boxes and arrows in HTML, laid out by the column's own width (a container query), so they run
+   across in the panel and down on a phone. Only system tokens: both themes come free. The one colour is the
+   amber that marks Internal everywhere else in the hub. */
+.sg { container-type: inline-size; display: flex; flex-direction: column; gap: 48px; max-width: 880px; padding: 16px 12px 0; }
+.sg p { margin: 0; }
+.sg h2 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em; text-wrap: balance; }
+.sg h3 { font-size: 16px; line-height: 24px; font-weight: 600; letter-spacing: -0.005em; text-wrap: balance; scroll-margin-top: 16px; }
+.sg h3:focus { outline: none; }
+.sg h4 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; text-wrap: pretty; }
+.sg-intro { display: flex; flex-direction: column; gap: 8px; }
+.sg-intro > p, .sg-lede { max-width: 64ch; font-size: 14px; line-height: 22px; color: var(--text-secondary); text-wrap: pretty; }
+.sg-section { display: flex; flex-direction: column; gap: 8px; }
+.sg-section > :is(ol, ul, div, figure, table):first-of-type { margin-top: 8px; }
+
+/* On this page: the sections as quiet text links, navigation and not actions, so nothing on the page competes
+   with the reading. Each is 32px tall, reaching 44px to the touch. */
+.sg-toc { display: flex; flex-wrap: wrap; gap: 2px 4px; margin: 8px 0 0 -8px; }
+.sg-toc-link {
+  position: relative; height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-md);
+  background: none; color: var(--text-tertiary); font: inherit; font-size: 13px; line-height: 18px; font-weight: 500;
+  cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--dur-hover) var(--ease-hover), color var(--dur-hover) var(--ease-hover);
+}
+.sg-toc-link::before { content: ''; position: absolute; inset: -6px 0; }
+.sg-toc-link:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+@media (hover: hover) and (pointer: fine) { .sg-toc-link:hover { background: var(--bg-primary_hover); color: var(--text-primary); } }
+/* On a phone the links make one row that scrolls sideways, out to the screen's edges, so they never stack. */
+@container (max-width: 639px) {
+  .sg-toc { flex-wrap: nowrap; margin-inline: -12px; padding: 6px 4px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+  .sg-toc::-webkit-scrollbar { display: none; }
+  .sg-toc-link { flex: none; }
+}
+
+/* A badge: where a step happens, who a card is for, where a place is. */
+.sg-badge {
+  flex: none; display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: var(--radius-full);
+  background: var(--bg-tertiary); color: var(--text-secondary); font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap;
+}
+
+/* Something to say to Claude: the words, a step brighter than the text around them, behind a quiet speech mark. */
+.sg-say { display: flex; align-items: flex-start; gap: 8px; color: var(--text-primary); font-size: 14px; line-height: 22px; text-wrap: pretty; }
+.sg-say > svg { flex: none; margin-top: 4px; color: var(--fg-quaternary); }
+.sg-say q { quotes: '“' '”'; }
+
+/* ── The map ── GitHub over your Mac, then across: Mac, studio, client. On a phone, one column, top to bottom. */
+.sg-map {
+  display: grid; margin: 0; gap: 0;
+  grid-template-columns: minmax(0, 1fr) 96px minmax(0, 1fr) 96px minmax(0, 1fr);
+  grid-template-areas: "gh . . . ." "l0 . . . ." "mac l1 studio l2 client";
+}
+.sg-node {
+  display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 14px;
+  border-radius: var(--radius-xl); background: var(--bg-primary); outline: 1px solid var(--border-secondary); outline-offset: -1px;
+  box-shadow: var(--shadow-xs);
+}
+.sg-node-icon { display: grid; place-items: center; width: 28px; height: 28px; margin-bottom: 6px; border-radius: var(--radius-md); background: var(--bg-tertiary); color: var(--fg-secondary); }
+.sg-node-title { font-size: 14px; line-height: 20px; font-weight: 600; }
+.sg-node-where { font-family: var(--sys-font-mono); font-size: 12px; line-height: 18px; color: var(--text-tertiary); overflow-wrap: anywhere; }
+.sg-node-body { font-size: 13px; line-height: 20px; color: var(--text-secondary); text-wrap: pretty; }
+
+/* An arrow: its words over a hairline with a head at the end it points to. Across, what goes ahead points right
+   and what comes back points left; down, ahead points down and back points up. */
+.sg-link { display: flex; flex-direction: column; justify-content: center; gap: 14px; min-width: 0; padding: 8px 6px; color: var(--text-tertiary); }
+.sg-link-line { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; font-weight: 500; text-align: center; }
+.sg-link-line::after { content: ''; align-self: stretch; height: 1px; background: var(--border-primary); }
+.sg-link-line::before {
+  content: ''; position: absolute; bottom: -3px; width: 7px; height: 7px; box-sizing: border-box;
+  border: solid var(--border-primary); border-width: 1px 1px 0 0;
+}
+.sg-link-line.is-ahead::before { right: 0; rotate: 45deg; }
+.sg-link-line.is-back::before { left: 0; rotate: -135deg; }
+/* Down: the words beside a vertical hairline, centred in the column, the line as tall as the gap needs. */
+.sg-link[data-vertical] { flex-direction: row; justify-content: flex-start; gap: 24px; padding: 6px 0 6px 28px; }
+.sg-link[data-vertical] .sg-link-line { flex-direction: row-reverse; align-items: stretch; gap: 10px; min-height: 40px; }
+.sg-link[data-vertical] .sg-link-line > span { align-self: center; }
+.sg-link[data-vertical] .sg-link-line::after { width: 1px; height: auto; }
+.sg-link[data-vertical] .sg-link-line::before { left: -3px; right: auto; bottom: auto; }
+.sg-link[data-vertical] .sg-link-line.is-ahead::before { bottom: 0; rotate: 135deg; }
+/* Pull and push go both ways along one line: a head at each end. */
+.sg-link[data-vertical] .sg-link-line.is-ahead:only-child::before { top: 0; bottom: auto; rotate: -45deg; }
+.sg-link[data-vertical] .sg-link-line.is-ahead:only-child > span::after {
+  content: ''; position: absolute; left: -3px; bottom: 0; width: 7px; height: 7px; box-sizing: border-box;
+  border: solid var(--border-primary); border-width: 1px 1px 0 0; rotate: 135deg;
+}
+.sg-link[data-vertical] .sg-link-line.is-back::before { top: 0; rotate: -45deg; }
+
+@container (max-width: 639px) {
+  .sg-map { grid-template-columns: minmax(0, 1fr); grid-template-areas: "gh" "l0" "mac" "l1" "studio" "l2" "client"; }
+  .sg-map .sg-link:not([data-vertical]) { flex-direction: row; justify-content: flex-start; gap: 24px; padding: 6px 0 6px 28px; }
+  .sg-map .sg-link:not([data-vertical]) .sg-link-line { flex-direction: row-reverse; align-items: stretch; gap: 10px; min-height: 40px; }
+  .sg-map .sg-link:not([data-vertical]) .sg-link-line > span { align-self: center; }
+  .sg-map .sg-link:not([data-vertical]) .sg-link-line::after { width: 1px; height: auto; }
+  .sg-map .sg-link:not([data-vertical]) .sg-link-line::before { left: -3px; right: auto; bottom: auto; }
+  .sg-map .sg-link:not([data-vertical]) .sg-link-line.is-ahead::before { top: auto; bottom: 0; rotate: 135deg; }
+  .sg-map .sg-link:not([data-vertical]) .sg-link-line.is-back::before { top: 0; bottom: auto; rotate: -45deg; }
+}
+
+/* ── A day ── numbered steps on a rail: the number in a ring, a hairline down to the next. */
+.sg-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.sg-step { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 14px; padding-bottom: 24px; }
+.sg-step:last-child { padding-bottom: 0; }
+.sg-step:not(:last-child)::before { content: ''; position: absolute; top: 32px; bottom: 4px; left: 13.5px; width: 1px; background: var(--border-secondary); }
+.sg-step-n {
+  display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+  outline: 1px solid var(--border-primary); outline-offset: -1px; background: var(--bg-primary);
+  font-size: 13px; line-height: 1; font-weight: 600; color: var(--text-secondary); font-variant-numeric: tabular-nums;
+}
+.sg-step-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-top: 3px; }
+.sg-step-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.sg-step-body > p:not(.sg-say) { max-width: 64ch; font-size: 14px; line-height: 22px; color: var(--text-secondary); text-wrap: pretty; }
+.sg-step-body > .sg-say { margin-top: 2px; }
+
+/* ── Who can do what ── a plain table: what on the left, a column per kind of person. */
+.sg-table-wrap { overflow-x: auto; }
+.sg-table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 20px; }
+.sg-table th, .sg-table td { padding: 10px 12px; border-bottom: 1px solid var(--border-secondary); text-align: center; vertical-align: middle; }
+.sg-table thead th { padding-top: 0; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--text-tertiary); width: 96px; }
+.sg-table tbody th { padding-left: 0; text-align: left; font-weight: 400; color: var(--text-primary); text-wrap: pretty; }
+.sg-table thead th:first-child { width: auto; }
+.sg-table tbody tr:last-child > * { border-bottom: 0; }
+.sg-can { display: inline-block; vertical-align: middle; }
+.sg-can.is-yes { color: var(--fg-primary); }
+.sg-can.is-no { width: 12px; height: 2px; border-radius: 1px; background: var(--fg-quaternary); }
+.sg-can.is-some { font-size: 13px; line-height: 18px; color: var(--text-secondary); white-space: nowrap; }
+.sg-note { max-width: 64ch; margin-top: 4px !important; font-size: 13px; line-height: 20px; color: var(--text-tertiary); text-wrap: pretty; }
+@container (max-width: 479px) {
+  .sg-table th, .sg-table td { padding: 10px 6px; }
+  .sg-table thead th { width: 64px; }
+}
+
+/* ── Cards ── the three things to start, and the four places things live. */
+.sg-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 12px; }
+.sg-cards.is-two { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+.sg-card {
+  display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 16px;
+  border-radius: var(--radius-xl); outline: 1px solid var(--border-secondary); outline-offset: -1px;
+}
+.sg-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.sg-card > p { font-size: 14px; line-height: 22px; color: var(--text-secondary); text-wrap: pretty; }
+.sg-card > p.sg-card-who { margin-top: auto; font-size: 13px; line-height: 18px; color: var(--text-tertiary); }
+.sg-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; line-height: 22px; color: var(--text-secondary); }
+.sg-list li { padding-left: 2px; text-wrap: pretty; }
+.sg-list li::marker { color: var(--text-quaternary); font-variant-numeric: tabular-nums; }
+
+/* ── A flow ── steps across, joined by arrows; down on a phone. */
+.sg-flow { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 28px; }
+.sg-flow-step {
+  position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 14px;
+  border-radius: var(--radius-lg); background: var(--bg-secondary); outline: 1px solid var(--border-secondary); outline-offset: -1px;
+}
+.sg-flow-step:not(:last-child)::after {
+  content: ''; position: absolute; top: 50%; right: -18px; width: 8px; height: 8px; box-sizing: border-box;
+  border: solid var(--fg-quinary); border-width: 1.5px 1.5px 0 0; translate: 0 -50%; rotate: 45deg;
+}
+.sg-flow-title { font-size: 13px; line-height: 18px; font-weight: 600; color: var(--text-primary); }
+.sg-flow-body { font-size: 13px; line-height: 20px; color: var(--text-secondary); text-wrap: pretty; }
+@container (max-width: 639px) {
+  .sg-flow { grid-auto-flow: row; gap: 20px; }
+  .sg-flow-step:not(:last-child)::after { top: auto; right: auto; bottom: -15px; left: 50%; translate: -50% 0; rotate: 135deg; }
+}
+
+/* After a share: internal in the hub's amber, then client-facing. They sit on the flow's four columns, two each,
+   so their edges are the boxes' above, joined by the flow's own chevron. */
+.sg-gate { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px; margin-top: 20px; }
+.sg-gate-side { position: relative; grid-column: span 2; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px; border-radius: var(--radius-lg); outline: 1px solid var(--border-secondary); outline-offset: -1px; }
+.sg-gate-side > p { font-size: 13px; line-height: 20px; color: var(--text-secondary); text-wrap: pretty; }
+.sg-gate-tag { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: var(--radius-full); background: var(--bg-tertiary); color: var(--text-primary); font-size: 12px; line-height: 16px; font-weight: 600; }
+.sg-gate-side.is-internal .sg-gate-tag { background: var(--sys-internal); color: var(--sys-on-internal); }
+.sg-gate-side.is-internal::after {
+  content: ''; position: absolute; top: 50%; right: -18px; width: 8px; height: 8px; box-sizing: border-box;
+  border: solid var(--fg-quinary); border-width: 1.5px 1.5px 0 0; translate: 0 -50%; rotate: 45deg;
+}
+@container (max-width: 639px) {
+  .sg-gate { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .sg-gate-side { grid-column: auto; }
+  .sg-gate-side.is-internal::after { top: auto; right: auto; bottom: -15px; left: 50%; translate: -50% 0; rotate: 135deg; }
+}
+
+/* What to know: short lines, each on a quiet dot. */
+.sg-rules { list-style: none; margin: 16px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; max-width: 68ch; }
+.sg-rules li { position: relative; padding-left: 18px; font-size: 14px; line-height: 22px; color: var(--text-secondary); text-wrap: pretty; }
+.sg-rules li::before { content: ''; position: absolute; left: 4px; top: 9px; width: 5px; height: 5px; border-radius: 50%; background: var(--fg-quinary); }
+
+/* ── Updates ── two lanes, each a titled flow. */
+.sg-lanes { display: flex; flex-direction: column; gap: 20px; }
+.sg-lane { display: flex; flex-direction: column; gap: 10px; }
+.sg-lane > h4 { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--text-tertiary); }
+
+/* ── What to say ── each group, then its lines. */
+.sg-phrases { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 24px 32px; }
+.sg-phrase-group { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.sg-phrase-group > h4 { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--text-tertiary); }
+.sg-phrase-group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
