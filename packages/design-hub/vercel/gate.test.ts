@@ -1034,6 +1034,21 @@ test('studio: a file with a fingerprinted name is kept by the browser, and a pag
   }
 });
 
+test('studio: a page costs one store fetch, the build’s index.html, with no look for a file of its name first', async () => {
+  const site = studioSite();
+  await twoClients(site);
+  const { cookie } = await signInAt(site, ACME, 'acme');
+  const asked: string[] = [];
+  const get = site.files.get.bind(site.files);
+  site.files.get = (path) => {
+    asked.push(path);
+    return get(path);
+  };
+  const r = await site.fn.fetch(direct(ACME, '/rebrand/open-plan', { cookie }));
+  assert.equal(await r.text(), 'acme page');
+  assert.deepEqual(asked, [filePath(REBRAND, BUILD_A, ['index.html'])]);
+});
+
 test('studio: a file is sent private, no-store, with no ETag, from the gate’s rewrite and from the function alone', async () => {
   const site = studioSite();
   await twoClients(site);

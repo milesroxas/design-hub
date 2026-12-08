@@ -37,13 +37,13 @@ const isFileName = (file: string[]) => (file.at(-1) ?? '').includes('.');
 /**
  * The file a request names in the project's current build. A page of the
  * project (no file name) is the build's `index.html`, as the hub's own
- * routes are; a file that is not in this build is not there, whichever
- * build once held it.
+ * routes are, read straight away: a build holds no file without an
+ * extension, so looking for one first is a store fetch that never finds
+ * anything. A file that is not in this build is not there, whichever build
+ * once held it.
  */
-async function read(files: Files, scope: Scope, build: string, file: string[]): Promise<StoredFile | null> {
-  const found = file.length ? await files.get(filePath(scope, build, file)) : null;
-  if (found || isFileName(file)) return found;
-  return files.get(filePath(scope, build, ['index.html']));
+function read(files: Files, scope: Scope, build: string, file: string[]): Promise<StoredFile | null> {
+  return files.get(filePath(scope, build, file.length && isFileName(file) ? file : ['index.html']));
 }
 
 async function serve(files: Files, hosts: HostLookup, ctx: Ctx): Promise<Response> {
