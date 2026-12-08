@@ -237,10 +237,21 @@ test('cloned: a Mac with no copy clones the repo into --into with gh, records th
   const out = await s.run();
   const folder = join(s.into, 'rebrand');
   assert.deepEqual(
-    { ...out, next: undefined },
-    { studio: ADDRESS, client: 'acme', project: 'rebrand', folder, state: 'cloned', next: undefined },
+    { ...out, session: undefined, next: undefined },
+    {
+      studio: ADDRESS,
+      client: 'acme',
+      project: 'rebrand',
+      folder,
+      state: 'cloned',
+      session: undefined,
+      next: undefined,
+    },
   );
   assert.match(String(out.next), /pnpm install in .*rebrand, then start it there with pnpm dev --open/);
+  // No app named: started here, and the user is told to open the folder as a new session.
+  assert.equal((out.session as { how: string }).how, 'by_hand');
+  assert.match(String(out.next), /open .*rebrand as a new Claude session/);
   assert.deepEqual(
     s.w.calls.find((a) => a[0] === 'repo'),
     ['repo', 'clone', 'miles-example/rebrand', folder],
@@ -322,6 +333,55 @@ test('an ignored local file the latest would bring is never overwritten', async 
   assert.equal(out.state, 'not_updated');
   assert.equal(readFileSync(join(folder, 'local.env'), 'utf8'), 'SECRET=mine');
   assert.equal(git(folder, 'rev-parse', 'HEAD'), before);
+});
+
+test('the work goes on in a session started in the project’s folder, opened by the app Claude runs in', async () => {
+  const s = await aStudio();
+  s.onGithub('miles-example/rebrand');
+  s.w.reach.add('miles-example/rebrand');
+  const folder = join(s.into, 'rebrand');
+  type Session = { how: string; url?: string; prompt: string };
+  const session = async (entrypoint: string | undefined, cwd = s.into) => {
+    Object.assign(s.deps, { entrypoint, cwd });
+    const out = await s.run();
+    return { session: out.session as Session, next: String(out.next) };
+  };
+
+  const desktop = await session('claude-desktop');
+  assert.equal(desktop.session.how, 'desktop');
+  const url = new URL(String(desktop.session.url));
+  assert.equal(`${url.protocol}//${url.host}${url.pathname}`, 'claude://code/new');
+  assert.equal(url.searchParams.get('folder'), folder);
+  assert.equal(url.searchParams.get('q'), desktop.session.prompt);
+  assert.match(
+    desktop.session.prompt,
+    /Start the Design Hub project rebrand for the client acme: run pnpm install/,
+  );
+  assert.ok(desktop.next.includes(`open '${desktop.session.url}'`));
+  // A quoted shell word: the link holds no quote of its own.
+  assert.doesNotMatch(String(desktop.session.url), /'/);
+
+  const terminal = await session('cli');
+  assert.equal(terminal.session.how, 'terminal');
+  const cli = new URL(String(terminal.session.url));
+  assert.equal(cli.protocol, 'claude-cli:');
+  assert.equal(cli.searchParams.get('cwd'), folder);
+  assert.match(terminal.next, /press Enter there/);
+
+  const t3 = await session('t3-code');
+  assert.deepEqual([t3.session.how, t3.session.url], ['t3', undefined]);
+  assert.match(t3.next, /t3_project_create \(workspaceRoot .*rebrand, title rebrand\)/);
+  assert.match(t3.next, /t3_thread_launch/);
+
+  // An app with no link: started here, and the user opens the folder.
+  assert.equal((await session('claude-vscode')).session.how, 'by_hand');
+
+  // Already in the project's folder, or below it: this session goes on.
+  for (const cwd of [folder, join(folder, 'prototypes')]) {
+    const here = await session('claude-desktop', cwd);
+    assert.equal(here.session.how, 'here');
+    assert.match(here.next, /^Run pnpm install in /);
+  }
 });
 
 test('a copy five folders below ~/Developer, or in ~/Design where the setup app puts projects, is found: never a second copy', async () => {

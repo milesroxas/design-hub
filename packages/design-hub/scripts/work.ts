@@ -10,7 +10,7 @@
 // goes through repoOf, the client and project through their slug checks.
 import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { isProjectSlug } from '../core/prototype.ts';
 import { isGithub, isStudioClient, type Repo, repoName, repoOf, sameRepo } from '../core/review/model.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
@@ -47,11 +47,15 @@ export const spec = {
     },
   },
   output:
-    '{ ok, studio, client, project, folder (the project’s folder: where its link file is), state: found (it was here and is up to date) | not_updated (it was here and is left as it was; next says why and what to offer) | cloned, next }. A stop: { ok: false, error, code, fix }, code one of bad_name, not_joined, no_repo, no_repo_access, folder_exists, clone_failed, no_git, gh_missing, gh_signed_out, github_down, studio_outdated, studio_down, mac_refused, client_unknown, project_unknown.',
+    '{ ok, studio, client, project, folder (the project’s folder: where its link file is), state: found (it was here and is up to date) | not_updated (it was here and is left as it was; next says why and what to offer) | cloned, session: { how: here (this session is already in the folder) | t3 (a new T3 Code thread) | desktop (a claude:// link for the Claude app) | terminal (a claude-cli:// link for a new terminal window) | by_hand (no link for this app: the user opens the folder), url (desktop and terminal), prompt (what the new session is given) }, next }. A stop: { ok: false, error, code, fix }, code one of bad_name, not_joined, no_repo, no_repo_access, folder_exists, clone_failed, no_git, gh_missing, gh_signed_out, github_down, studio_outdated, studio_down, mac_refused, client_unknown, project_unknown.',
 } as const satisfies CommandSpec;
 
-/** What work reaches: a Mac's, gh, which tests replace with a fake GitHub, and the person's home folder. */
-export type WorkDeps = ProjectDeps & { gh: Gh; userHome: string };
+/**
+ * What work reaches: a Mac's, gh, which tests replace with a fake GitHub, the
+ * person's home folder, and the app Claude runs in (CLAUDE_CODE_ENTRYPOINT),
+ * which picks how the new session in the project's folder opens.
+ */
+export type WorkDeps = ProjectDeps & { gh: Gh; userHome: string; entrypoint?: string };
 
 /** How long a clone may take: under the two minutes Claude gives a command. */
 const CLONE_WITHIN = 100_000;
@@ -202,6 +206,57 @@ function cloneInto(deps: WorkDeps, into: string, repo: Repo, home: Home, owner: 
 const START = (folder: string) =>
   `Run pnpm install in ${folder}, then start it there with pnpm dev --open in the background: it opens the project’s Prototypes page.`;
 
+/** A link's query value: encodeURIComponent, with the characters it leaves that a quoted shell word or a URL parser may not. */
+const enc = (s: string) =>
+  encodeURIComponent(s).replace(/['()!*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+
+type Where = { client: string; project: string };
+
+/** What the new session in the project's folder is given: start it, then ask what to work on. */
+const sessionPrompt = (w: Where) =>
+  `Start the Design Hub project ${w.project} for the client ${w.client}: run pnpm install, then pnpm dev --open in the background, which opens its Prototypes page. Then ask me what to work on.`;
+
+const WHY = 'The project’s own instructions, skills and hook load only in a session started in its folder.';
+
+/**
+ * How the work goes on in a session started in the project's folder: this
+ * one when it is already there, else a new one by the app Claude runs in (a
+ * T3 Code thread, a claude:// or claude-cli:// link), else by hand.
+ */
+function handoff(deps: WorkDeps, folder: string, w: Where) {
+  const prompt = sessionPrompt(w);
+  const inside = relative(folder, resolve(deps.cwd));
+  if (inside === '' || (!inside.startsWith('..') && !inside.startsWith('/')))
+    return { session: { how: 'here', prompt }, next: START(folder) };
+  const fallback = `If it does not open, tell the user to open ${folder} as a new session and paste: ${prompt}`;
+  switch (deps.entrypoint) {
+    case 't3-code':
+      return {
+        session: { how: 't3', prompt },
+        next: `Carry on in a new T3 Code thread in ${folder}. ${WHY} Find the project for ${folder} with t3_project_list, or register it with t3_project_create (workspaceRoot ${folder}, title ${w.project}). Then t3_thread_launch in that project with session.prompt as its message. Give the user the thread’s link, say the project starts there, and stop here. ${fallback}`,
+      };
+    case 'claude-desktop': {
+      const url = `claude://code/new?folder=${enc(folder)}&q=${enc(prompt)}`;
+      return {
+        session: { how: 'desktop', url, prompt },
+        next: `Carry on in a new Claude session in ${folder}. ${WHY} Run: open '${url}'. The Claude app starts that session and it starts the project. Tell the user to carry on there, and stop here. ${fallback}`,
+      };
+    }
+    case 'cli': {
+      const url = `claude-cli://open?cwd=${enc(folder)}&q=${enc(prompt)}`;
+      return {
+        session: { how: 'terminal', url, prompt },
+        next: `Carry on in a new Claude session in ${folder}. ${WHY} Run: open '${url}'. It opens a terminal window with Claude in that folder and the prompt filled in. Tell the user to press Enter there and carry on in that window, and stop here. ${fallback}`,
+      };
+    }
+    default:
+      return {
+        session: { how: 'by_hand', prompt },
+        next: `${START(folder)} Then tell the user to open ${folder} as a new Claude session for the work itself. ${WHY}`,
+      };
+  }
+}
+
 /** The copy this Mac has: the folder projects.json records while it holds the link, else one moved below a folder of `tops`. */
 function findCopy(home: string, tops: string[], want: Omit<ProjectLink, 'studio'>): string | null {
   const recorded = recordedFolder(home, want);
@@ -214,13 +269,15 @@ function findCopy(home: string, tops: string[], want: Omit<ProjectLink, 'studio'
 }
 
 /** A copy found: brought up to date, or left as it was with why and what Claude offers. */
-function updated(folder: string, repo: Repo) {
+function updated(deps: WorkDeps, folder: string, repo: Repo, w: Where) {
   const latest = getLatest(folder, repo);
-  if (latest.state === 'found') return { folder, state: 'found', next: START(folder) };
+  const { session, next } = handoff(deps, folder, w);
+  if (latest.state === 'found') return { folder, state: 'found', session, next };
   return {
     folder,
     state: 'not_updated',
-    next: `It was left as it was: ${latest.why} Tell the user in plain words, and offer to ${latest.offer}. Then: ${START(folder)}`,
+    session,
+    next: `It was left as it was: ${latest.why} Tell the user in plain words, and offer to ${latest.offer}. Then: ${next}`,
   };
 }
 
@@ -238,17 +295,28 @@ export async function run({ flags }: Args<typeof spec>, deps: WorkDeps) {
   const found = findCopy(deps.home, tops, want);
   if (found) {
     recordFolder(deps.home, want, found);
-    return { ...where, ...updated(found, repo) };
+    return { ...where, ...updated(deps, found, repo, where) };
   }
   const clone = cloneInto(deps, into, repo, home, owner);
   // The project's folder is where its link file is: the repo's top, or a folder inside it.
   const folder = findBelow(clone, want);
   if (folder) recordFolder(deps.home, want, folder);
-  const next = folder
-    ? START(folder)
-    : `The repo has no link to this project yet: in ${clone}, run design-hub project link --studio ${door.address} --client ${flags.client} --project ${flags.project}, then commit .design-hub/studio.json. Then: ${START(clone)}`;
-  return { ...where, folder: folder ?? clone, state: 'cloned', next };
+  const { session, next } = handoff(deps, folder ?? clone, where);
+  return {
+    ...where,
+    folder: folder ?? clone,
+    state: 'cloned',
+    session,
+    next: folder
+      ? next
+      : `The repo has no link to this project yet: in ${clone}, run design-hub project link --studio ${door.address} --client ${flags.client} --project ${flags.project}, then commit .design-hub/studio.json. Then: ${next}`,
+  };
 }
 
 export const main = (args: Args<typeof spec>) =>
-  run(args, { ...realProjectDeps(), gh: realGh, userHome: homedir() });
+  run(args, {
+    ...realProjectDeps(),
+    gh: realGh,
+    userHome: homedir(),
+    entrypoint: process.env.CLAUDE_CODE_ENTRYPOINT,
+  });

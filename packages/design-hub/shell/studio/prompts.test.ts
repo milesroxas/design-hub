@@ -9,7 +9,10 @@ test('Work on this: the prompt names the work command with the three flags, join
     /npx -y @milesroxas\/design-hub@latest work --studio studio\.north\.test --client acme --project rebrand/,
   );
   assert.match(prompt, /npx -y @milesroxas\/design-hub@latest join --studio studio\.north\.test/);
-  assert.match(prompt, /install the project, start it and open its Prototypes page/);
+  assert.match(
+    prompt,
+    /a new session in the project’s folder, which installs the project, starts it and opens its Prototypes page/,
+  );
   // No token, secret, code or key: only the address and the two slugs.
   assert.doesNotMatch(prompt, /token|secret|password|key|Bearer|--wait/i);
   assert.doesNotMatch(prompt, /\b[a-f0-9]{32}\b/);
