@@ -99,10 +99,11 @@
 .sg-prompt:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 @media (hover: hover) and (pointer: fine) {
   .sg-prompt:hover { transform: translateY(-1px); background-color: var(--bg-primary); --sg-cut: var(--fg-quaternary); box-shadow: var(--sg-lift); }
+  .sg-prompt:hover .sg-prompt-text { color: var(--text-primary); }
   .sg-prompt:hover .sg-prompt-act { color: var(--text-primary); transform: translateX(-2px); }
 }
 .sg-prompt:active { transform: none; scale: 0.985; transition-duration: 90ms, var(--dur-press-in), 150ms, 150ms, 150ms; }
-.sg-prompt-text { min-width: 0; font-size: 14px; line-height: 22px; text-wrap: pretty; overflow-wrap: anywhere; }
+.sg-prompt-text { min-width: 0; font-size: 13px; line-height: 20px; color: var(--text-secondary); transition: color 150ms var(--ease-out); text-wrap: pretty; overflow-wrap: anywhere; }
 /* A part to fill in: a quiet chip the width of its words, no wider, so the sentence around it keeps its spacing. */
 .sg-slot { padding: 1px 2px; margin-inline-end: -1px; border-radius: var(--radius-xs); background: var(--bg-tertiary); color: var(--text-tertiary); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 /* Copy, at the card's right edge: quiet at rest, brighter under the pointer, and Copied once it has. */
@@ -184,7 +185,7 @@
 .sg-step-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-top: 3px; }
 .sg-step-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .sg-step-body > p { max-width: 64ch; font-size: 14px; line-height: 22px; color: var(--text-secondary); text-wrap: pretty; }
-.sg-step-body > .sg-prompt { max-width: 560px; margin-top: 6px; }
+.sg-step-body > .sg-prompt { max-width: 560px; margin-block: 14px 8px; }
 
 /* ── Who can do what ── a plain table: what on the left, a column per kind of person. */
 .sg-table-wrap { overflow-x: auto; }
@@ -260,9 +261,12 @@
 .sg-lanes { display: flex; flex-direction: column; gap: 20px; }
 .sg-lane { display: flex; flex-direction: column; gap: 10px; }
 .sg-lane > h4 { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--text-tertiary); }
+/* A prompt card in a lane keeps clear of the heading over it and the block before it. */
+.sg-lane > .sg-prompt { margin-top: 6px; }
+.sg-section > .sg-lane:has(> .sg-prompt) { margin-top: 28px; }
 
 /* ── What to say ── each group, then its lines. */
-.sg-phrases { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 24px 32px; }
-.sg-phrase-group { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.sg-phrases { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 40px 40px; }
+.sg-phrase-group { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .sg-phrase-group > h4 { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--text-tertiary); }
-.sg-phrase-group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.sg-phrase-group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 20px; }
