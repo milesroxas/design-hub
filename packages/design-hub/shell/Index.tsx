@@ -20,6 +20,7 @@ import {
   type Milestone,
   milestonesOf,
   type Order,
+  recentRows,
   startsFolded,
   statusLabel,
   waits,
@@ -493,7 +494,13 @@ function IndexRail({
       }))}
       jumpsLabel="Jump to a milestone"
       onJump={onJump}
-      recent={recent.map((e) => ({ key: e.slug, label: e.title, href: hrefOf(e), onOpen: () => onOpen(e) }))}
+      recent={recentRows(recent, (id) => all.find((m) => m.id === id)?.title).map(({ entry: e, hint }) => ({
+        key: e.slug,
+        label: e.title,
+        hint,
+        href: hrefOf(e),
+        onOpen: () => onOpen(e),
+      }))}
       who={hub.me}
     />
   );

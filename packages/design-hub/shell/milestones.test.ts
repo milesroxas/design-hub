@@ -6,6 +6,7 @@ import {
   fmtShort,
   type Item,
   milestonesOf,
+  recentRows,
   startsFolded,
   statusLabel,
   waits,
@@ -147,6 +148,21 @@ test('a presented take is dated by the day it was shown; a settled milestone sta
 test('recent keeps the newest first, each once, five at most', () => {
   assert.deepEqual(withRecent(['a', 'b'], 'b'), ['b', 'a']);
   assert.equal(withRecent(['a', 'b', 'c', 'd', 'e'], 'f').length, 5);
+});
+
+test('recent names the milestone only where two rows share a title', () => {
+  const rows = recentRows(
+    [
+      { title: 'Flows', feature: 'onboarding' },
+      { title: 'Flows', feature: 'reports' },
+      { title: 'Guide', feature: 'reports' },
+    ],
+    (id) => id.toUpperCase(),
+  );
+  assert.deepEqual(
+    rows.map((r) => r.hint),
+    ['ONBOARDING', 'REPORTS', undefined],
+  );
 });
 
 test('a date reads short, with its year only when it is another year', () => {
