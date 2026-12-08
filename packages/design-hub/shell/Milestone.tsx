@@ -29,7 +29,7 @@ export function MilestoneHome({ m, studio, guide, hrefOf, onOpen, audience }: Ho
           {m.summary ? <p className="ix-read-summary">{m.summary}</p> : null}
           {m.question ? (
             <section className="ix-read-question" aria-labelledby="ix-question-label">
-              <h3 id="ix-question-label">The question</h3>
+              <h3 id="ix-question-label">What we're testing</h3>
               <p>{m.question}</p>
             </section>
           ) : null}

@@ -150,7 +150,9 @@
 .ix-read-summary { margin-top: 8px; max-width: 60ch; font-size: 14px; line-height: 22px; color: var(--text-secondary); text-wrap: pretty; }
 .ix-read-question { margin-top: 28px; }
 .ix-read-question h3 { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-quaternary); }
-.ix-read-question p { margin-top: 6px; max-width: 46ch; font: 400 18px/27px var(--font-voice); letter-spacing: -0.01em; color: var(--text-primary); text-wrap: pretty; }
+/* The milestone's question is the studio's goal, not one for the reader: labelled "What we're testing" and set as
+   body text, so it never reads as a prompt to answer. */
+.ix-read-question p { margin-top: 6px; max-width: 60ch; font-size: 14px; line-height: 22px; color: var(--text-secondary); text-wrap: pretty; }
 
 .ix-home-group { margin-top: 28px; }
 .ix-home-group h3 { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-quaternary); }
