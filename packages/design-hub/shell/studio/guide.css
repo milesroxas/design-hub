@@ -132,7 +132,7 @@
 .sg-step-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-top: 3px; }
 .sg-step-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .sg-step-body > p { max-width: 64ch; font-size: 14px; line-height: 22px; color: var(--text-secondary); text-wrap: pretty; }
-.sg-step-body > .sg-prompt { max-width: 560px; margin-block: 14px 8px; }
+.sg-step-body > .sg-prompt { max-width: 560px; margin-top: 6px; }
 
 /* ── Who can do what ── a plain table: what on the left, a column per kind of person. */
 .sg-table-wrap { overflow-x: auto; }
@@ -208,12 +208,11 @@
 .sg-lanes { display: flex; flex-direction: column; gap: 20px; }
 .sg-lane { display: flex; flex-direction: column; gap: 10px; }
 .sg-lane > h4 { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--text-tertiary); }
-/* A prompt card in a lane keeps clear of the heading over it and the block before it. */
-.sg-lane > .sg-prompt { margin-top: 6px; }
-.sg-section > .sg-lane:has(> .sg-prompt) { margin-top: 28px; }
+/* A lane holding a prompt card stands off the rules above it, as a new block does. */
+.sg-section > .sg-lane:has(> .sg-prompt) { margin-top: 24px; }
 
 /* ── What to say ── each group, then its lines. */
-.sg-phrases { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 40px 40px; }
-.sg-phrase-group { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.sg-phrases { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 32px; }
+.sg-phrase-group { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .sg-phrase-group > h4 { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--text-tertiary); }
-.sg-phrase-group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 20px; }
+.sg-phrase-group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
