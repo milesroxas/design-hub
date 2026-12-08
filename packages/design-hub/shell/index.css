@@ -162,18 +162,14 @@
 @media (hover: hover) and (pointer: fine) { .ix-home-row:hover { background: var(--bg-primary_hover); } }
 
 /* A milestone's prototypes (Milestone.tsx): a section of its own, set off by a hairline, with a heading in the read's
-   voice that names what follows and says what opening one does. A row each: Main as a small eyebrow over its name,
+   voice that names what follows. A row each: Main as a small eyebrow over its name,
    the name, its summary on one line, an exploration's status, and an arrow on hover that says the row opens. What
-   the client saw and the archive follow under a label of their own. */
+   the client saw and the archive follow under a quiet label of their own. */
 .ix-mp { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--border-secondary); }
-.ix-mp-head { display: flex; flex-direction: column; gap: 4px; }
-.ix-mp-title { display: flex; align-items: baseline; gap: 8px; font-size: 16px; line-height: 24px; font-weight: 600; color: var(--text-primary); }
-.ix-mp-count { font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text-quaternary); }
-.ix-mp-lede { font-size: 13px; line-height: 20px; color: var(--text-tertiary); }
-.ix-mp-list { list-style: none; margin: 12px -12px 0; padding: 0; display: grid; gap: 2px; }
+.ix-mp-title { font-size: 16px; line-height: 24px; font-weight: 600; color: var(--text-primary); }
+.ix-mp-list { list-style: none; margin: 8px -12px 0; padding: 0; display: grid; gap: 2px; }
 .ix-mp-group { margin-top: 20px; }
-.ix-mp-group-title { display: flex; align-items: center; gap: 10px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-quaternary); }
-.ix-mp-group-title::after { content: ""; flex: 1; height: 1px; background: var(--border-secondary); }
+.ix-mp-group-title { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-quaternary); }
 .ix-mp-group .ix-mp-list { margin-top: 6px; }
 .ix-mp-row { display: flex; align-items: center; gap: 4px; border-radius: var(--radius-md); transition: background-color var(--dur-hover) var(--ease-hover); }
 /* One width whatever its word (Internal or Client-facing), so every row's status and arrow line up. */
