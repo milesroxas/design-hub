@@ -399,20 +399,64 @@ a.hub-pile:focus-visible .hub-sheet::after { opacity: 1; }
 /* Copied by hand, the prompt takes the grid's whole width. */
 .ix-read .hub-tile-by-hand { grid-column: 1 / -1; display: block; margin-top: 0; }
 
-/* A project's prototypes in its home: quiet rows, each a button that opens that prototype on the client's site. */
-.ix-protos { margin-top: 28px; }
+/* A project's prototypes in its home, as the index lists (../index.css): one grid, so title, milestone and status run
+   down a column each, and a row a prototype that opens it on the client's site in a new tab (the arrow says so on
+   hover). Filter and its chips sit over the list; a long list shows its first rows and View more. */
+.ix-protos { margin-top: 28px; transition: opacity 150ms var(--ease-out); }
+@starting-style { .ix-protos { opacity: 0; } }
+.ix-protos-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; margin-right: -12px; }
 .ix-protos-title { display: flex; align-items: baseline; gap: 6px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-quaternary); }
-.ix-protos-count { font-variant-numeric: tabular-nums; color: var(--text-quaternary); }
+.ix-protos-count { font-variant-numeric: tabular-nums; }
 .ix-protos-note { margin-top: 8px; font-size: 13px; line-height: 20px; color: var(--text-tertiary); }
-.ix-protos-list { margin: 8px -10px 0; padding: 0; list-style: none; display: grid; gap: 2px; }
-.ix-proto { display: block; margin: 0; }
+.ix-protos .ix-chips { margin-top: 8px; }
+/* The section's buttons are the bar's size: 32px, reaching 44px to the touch. */
+.ix-protos-head .btn, .ix-protos-more.btn { position: relative; height: 32px; padding-block: 6px; font-size: 13px; }
+.ix-protos-head .btn::before, .ix-protos-more.btn::before { content: ''; position: absolute; inset: -6px 0; }
+
+.ix-protos-rows { list-style: none; margin: 6px -12px 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) 136px 16px; column-gap: 16px; }
+.ix-protos-rows > li, .ix-proto, .ix-proto-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; }
+.ix-proto { margin: 0; }
 .ix-proto-row {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 2px; width: 100%;
-  padding: 8px 10px; border: 0; border-radius: 8px; background: none; font: inherit; text-align: left; cursor: pointer;
+  height: 40px; padding: 0 12px; border: 0; border-radius: var(--radius-md); background: none;
+  font: inherit; font-size: 14px; line-height: 20px; text-align: left; color: inherit; cursor: pointer;
   transition: background-color var(--dur-hover) var(--ease-hover);
 }
-@media (hover: hover) and (pointer: fine) { .ix-proto-row:hover { background: var(--bg-primary_hover); } }
-.ix-proto-row:focus-visible { background: var(--bg-primary_hover); outline: 2px solid transparent; box-shadow: var(--focus-ring); }
-.ix-proto-title { font-size: 14px; line-height: 20px; font-weight: 500; color: var(--text-primary); overflow-wrap: anywhere; }
-.ix-proto-status { font-size: 12px; line-height: 20px; color: var(--text-tertiary); white-space: nowrap; }
-.ix-proto-summary { grid-column: 1 / -1; max-width: 60ch; font-size: 13px; line-height: 20px; color: var(--text-secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ix-proto-row:focus-visible { outline: 2px solid var(--fg-brand-primary); outline-offset: -2px; box-shadow: none; }
+.ix-proto-row:active { background: var(--bg-active); }
+.ix-proto-lead { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+.ix-proto-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--text-primary); }
+/* The summary takes what the title leaves and gives way first. */
+.ix-proto-summary { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text-quaternary); }
+.ix-proto-milestone { grid-column: -4; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text-tertiary); }
+.ix-proto-row .ix-status { grid-column: -3; }
+.ix-proto-cue { grid-column: -2; color: var(--fg-quaternary); opacity: 0; transition: opacity var(--dur-hover) var(--ease-hover); }
+.ix-proto-row:focus-visible .ix-proto-cue { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .ix-proto-row:hover { background: var(--bg-primary_hover); }
+  .ix-proto-row:hover .ix-proto-cue { opacity: 1; }
+}
+/* With room, a project of several milestones names each row's; narrower, the summary goes and then the milestone. */
+.ix-protos-rows .ix-proto-milestone { display: none; }
+@container (min-width: 880px) {
+  .ix-protos-rows[data-milestones] { grid-template-columns: minmax(0, 1fr) 160px 136px 16px; }
+  .ix-protos-rows[data-milestones] .ix-proto-milestone { display: block; }
+}
+@container (max-width: 720px) { .ix-proto-summary { display: none; } }
+@container (max-width: 600px) {
+  .ix-protos-rows { grid-template-columns: minmax(0, 1fr) auto; }
+  .ix-proto-row .ix-status { grid-column: -2; }
+  .ix-proto-cue { display: none; }
+}
+
+/* View more: the rows it adds fade in under the first ones, a beat apart, and the chevron turns to say Show fewer. */
+.ix-protos-more.btn { margin: 4px 0 0 -12px; }
+.ix-protos-more .icon { transition: transform 200ms var(--ease-out); }
+.ix-protos-more[data-more] .icon { transform: rotate(180deg); }
+.ix-protos-rows > li[data-more] { transition: opacity 200ms var(--ease-out), translate 200ms var(--ease-out); transition-delay: calc(min(var(--i), 8) * 25ms); }
+@starting-style { .ix-protos-rows > li[data-more] { opacity: 0; translate: 0 -4px; } }
+@media (pointer: coarse) {
+  .ix-proto-row { height: 48px; }
+  .ix-proto-cue { display: none; }
+}
+:root[data-motion="reduce"] .ix-protos-rows > li[data-more] { transition-property: opacity; transition-delay: 0s; }
+:root[data-motion="reduce"] .ix-protos-more .icon { transition: none; }

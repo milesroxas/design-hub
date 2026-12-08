@@ -138,8 +138,14 @@
 .ix-modal-close { margin-left: 8px; }
 .ix-modal-tools .btn[aria-disabled="true"] { opacity: 0.4; cursor: default; pointer-events: none; }
 
-.ix-modal-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 220px; overflow-y: auto; overscroll-behavior: contain; }
-.ix-read { padding: 28px 32px 32px; }
+/* Two scroll areas, not one: the read scrolls on its own and the facts stay where they are, so the scrollbar runs
+   beside what it moves and never down the facts' edge. The read keeps its gutter, so a list that grows long enough
+   to scroll (View more) never shifts it sideways. */
+.ix-modal-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 220px; grid-template-rows: minmax(0, 1fr); overflow: hidden; }
+.ix-read { min-height: 0; padding: 28px 32px 32px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+/* The hub's scroll areas wear a thin thumb on no track, so a scrollbar that always shows (a mouse on macOS,
+   Windows) reads as part of the panel, not a strip of system chrome across it. */
+.ix-read, .ix-facts, .ix-modal-body, .ix-cmd-list, .shell-scroll { scrollbar-width: thin; scrollbar-color: var(--border-primary) transparent; }
 .ix-read-title { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em; color: var(--text-primary); text-wrap: balance; overflow-wrap: anywhere; }
 .ix-read-summary { margin-top: 8px; max-width: 60ch; font-size: 14px; line-height: 22px; color: var(--text-secondary); text-wrap: pretty; }
 .ix-read-question { margin-top: 28px; }
@@ -155,7 +161,7 @@
 .ix-home-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (hover: hover) and (pointer: fine) { .ix-home-row:hover { background: var(--bg-primary_hover); } }
 
-.ix-facts { display: flex; flex-direction: column; gap: 20px; margin: 0; padding: 28px 20px 28px 24px; background: var(--bg-secondary_subtle); font-size: 13px; line-height: 20px; }
+.ix-facts { display: flex; flex-direction: column; gap: 20px; min-height: 0; margin: 0; padding: 28px 20px 28px 24px; overflow-y: auto; overscroll-behavior: contain; background: var(--bg-secondary_subtle); font-size: 13px; line-height: 20px; }
 .ix-facts dt { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-quaternary); }
 .ix-facts dd { margin: 6px 0 0; color: var(--text-primary); }
 .ix-facts .ix-status { color: var(--text-primary); }
@@ -170,7 +176,8 @@
 /* Full page: the same home with the whole screen, for a milestone with a long list. */
 .ix-overlay[data-full] { padding: 0; }
 .ix-overlay[data-full] .ix-modal { width: 100%; height: 100%; max-height: none; border-radius: 0; box-shadow: none; }
-.ix-overlay[data-full] .ix-read { width: min(720px, 100%); justify-self: center; }
+/* The read's measure stays 720px, centred by its padding, so its scrollbar still runs down the column's edge. */
+.ix-overlay[data-full] .ix-read { padding-inline: max(32px, calc((100% - 656px) / 2)); }
 /* On a phone the peek is a page of its own: the whole screen, no corners or edge, as tall as what the keyboard
    leaves (--vv-height, viewport.ts). It rises on the drawer curve and leaves faster than it came; the keyboard
    path ([data-instant]) still skips the motion. */
@@ -184,9 +191,10 @@
 @container (max-width: 600px) {
   .ix-modal-bar { padding-left: 16px; }
   /* The facts sit under the read, and spare height goes to the read, never to an empty facts block. */
-  .ix-modal-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto; }
-  .ix-read { padding: 20px 16px 24px; }
-  .ix-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 16px; }
+  .ix-modal-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto; overflow-y: auto; overscroll-behavior: contain; }
+  /* Stacked, read and facts scroll as one. */
+  .ix-read, .ix-overlay[data-full] .ix-read { padding: 20px 16px 24px; overflow: visible; scrollbar-gutter: auto; }
+  .ix-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 16px; overflow: visible; }
   .ix-kbd-on, .ix-crumb, .ix-modal-tools [aria-label="Full page"] { display: none; }
   .ix-modal-bar { justify-content: flex-end; }
   .ix-open { padding-right: 12px; }

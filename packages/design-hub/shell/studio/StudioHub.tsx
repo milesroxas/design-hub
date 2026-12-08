@@ -2,10 +2,13 @@ import { builtAt, version } from 'virtual:design-hub/build';
 import { useHashRoute, useStoredState } from '@kit/hooks';
 import { Icon } from '@kit/Icon';
 import { Button } from '@kit/ui';
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { featureTitle } from '../../core/feature';
 import { HANDOFF_START, type Listed } from '../../core/prototype';
 import type { Role } from '../../core/review/model';
 import { AgentPrompt, ByHand, usePromptCopy } from '../AgentPrompt';
+import { Chips, type Facet, type Filters, filtering, matches, useFilterMenu } from '../filters';
+import { statusLabel } from '../milestones';
 import { CenterPeek, HomeLink, useHome } from '../Peek';
 import { call, createReviewStore, type MailState, type Me, useReviewState } from '../review/client';
 import { type Macs, People } from '../review/People';
@@ -826,7 +829,12 @@ function ProjectHome({ at: { client, project }, newcomer }: { at: ProjectAt; new
           </h2>
           {open ? null : <p className="ix-read-summary">Not shared yet, so the client cannot open it.</p>}
           {work ? newcomer ? <FirstVisit /> : null : <NoRepo />}
-          <Prototypes client={client.slug} project={project.slug} shared={open} />
+          <Prototypes
+            key={`${client.slug}/${project.slug}`}
+            client={client.slug}
+            project={project.slug}
+            shared={open}
+          />
         </article>
         <dl className="ix-facts" aria-label="Details">
           <div>
@@ -888,31 +896,159 @@ function Prototypes({ client, project, shared }: { client: string; project: stri
   }, [client, project, shared]);
   if (!shared || listing.status !== 'ready') return null;
   const { prototypes } = listing;
+  if (prototypes?.length) return <PrototypeTable client={client} project={project} list={prototypes} />;
   return (
     <section className="ix-protos" aria-labelledby="ix-protos-title">
-      <h3 id="ix-protos-title" className="ix-protos-title">
-        Prototypes{prototypes?.length ? <span className="ix-protos-count">{prototypes.length}</span> : null}
-      </h3>
-      {prototypes === null ? (
-        <p className="ix-protos-note">Share it again to list its prototypes here.</p>
-      ) : prototypes.length === 0 ? (
-        <p className="ix-protos-note">This share has no prototypes.</p>
-      ) : (
-        <ul className="ix-protos-list">
-          {prototypes.map((p) => (
-            <li key={p.slug}>
-              <Opener client={client} project={project} prototype={p.slug} className="ix-proto">
-                <button type="submit" className="ix-proto-row">
-                  <span className="ix-proto-title">{p.title}</span>
-                  {p.status ? <span className="ix-proto-status">{p.status}</span> : null}
-                  {p.summary ? <span className="ix-proto-summary">{p.summary}</span> : null}
-                </button>
-              </Opener>
-            </li>
+      <ProtosHead />
+      <p className="ix-protos-note">
+        {prototypes === null
+          ? 'Share it again to list its prototypes here.'
+          : 'This share has no prototypes.'}
+      </p>
+    </section>
+  );
+}
+
+type ProtoFilters = Filters<'feature' | 'status'>;
+const NO_PROTO_FILTERS: ProtoFilters = { feature: [], status: [] };
+/** Rows a long list shows before View more: a list two longer than this shows whole. */
+const FIRST_ROWS = 6;
+const milestoneOf = (feature: string) => (feature ? featureTitle(feature) : 'No milestone');
+
+/** What a project's prototypes can be narrowed by: their milestones and statuses, each offered only when there are two or more. */
+function protoFacets(list: Listed[]): Facet<keyof ProtoFilters>[] {
+  const features = [...new Set(list.map((p) => p.feature))];
+  const statuses = [...new Set(list.map((p) => p.status).filter(Boolean))];
+  const facets: Facet<keyof ProtoFilters>[] = [
+    { key: 'feature', label: 'Milestone', values: features.map((f) => [f, milestoneOf(f)]) },
+    { key: 'status', label: 'Status', values: statuses.map((s) => [s, statusLabel(s, true)]) },
+  ];
+  return facets.filter((f) => f.values.length > 1);
+}
+
+/**
+ * The index's list, for one project: a row a prototype, its title and summary, its milestone (when it has
+ * more than one) and its status, with Filter and its chips over it. A long list shows its first rows and
+ * View more; what View more adds fades in under them.
+ */
+function PrototypeTable({ client, project, list }: { client: string; project: string; list: Listed[] }) {
+  const [filters, setFilters] = useState<ProtoFilters>(NO_PROTO_FILTERS);
+  const [more, setMore] = useState(false);
+  const facets = protoFacets(list);
+  const filter = useFilterMenu(facets, filters, setFilters);
+  const matched = list.filter((p) => matches(filters, (k) => p[k]));
+  const folds = matched.length > FIRST_ROWS + 2;
+  const milestones = new Set(list.map((p) => p.feature)).size > 1;
+  return (
+    <section className="ix-protos" aria-labelledby="ix-protos-title">
+      <ProtosHead
+        count={filtering(filters) ? `${matched.length} of ${list.length}` : list.length}
+        filter={facets.length ? filter : null}
+      />
+      <Chips
+        facets={facets}
+        filters={filters}
+        onFilters={setFilters}
+        onClear={() => setFilters(NO_PROTO_FILTERS)}
+      />
+      {filter.menu}
+      {matched.length ? (
+        <ul className="ix-protos-rows" data-milestones={milestones || undefined}>
+          {(folds && !more ? matched.slice(0, FIRST_ROWS) : matched).map((p, i) => (
+            <PrototypeRow key={p.slug} at={{ client, project }} p={p} i={i} milestone={milestones} />
           ))}
         </ul>
+      ) : (
+        <p className="ix-protos-note">No prototypes match these filters.</p>
       )}
+      {folds ? <ViewMore more={more} hidden={matched.length - FIRST_ROWS} onMore={setMore} /> : null}
     </section>
+  );
+}
+
+/** Under a long list: View more, and once it is open, Show fewer. The chevron turns with it. */
+function ViewMore({
+  more,
+  hidden,
+  onMore,
+}: {
+  more: boolean;
+  hidden: number;
+  onMore: (more: boolean) => void;
+}) {
+  return (
+    <Button
+      kind="tertiary"
+      size="sm"
+      className="ix-protos-more"
+      label={more ? 'Show fewer' : `View ${hidden} more`}
+      trailing={<Icon name="chevron-down" size={16} />}
+      data-more={more || undefined}
+      onClick={() => onMore(!more)}
+    />
+  );
+}
+
+/** The list's head: its name, how many it holds, and Filter when there is something to narrow by. */
+function ProtosHead({
+  count,
+  filter,
+}: {
+  count?: ReactNode;
+  filter?: ReturnType<typeof useFilterMenu> | null;
+}) {
+  return (
+    <div className="ix-protos-head">
+      <h3 id="ix-protos-title" className="ix-protos-title">
+        Prototypes
+        {count == null ? null : <span className="ix-protos-count">{count}</span>}
+      </h3>
+      {filter ? (
+        <Button
+          kind="tertiary"
+          size="sm"
+          icon="filter-lines"
+          iconSize={16}
+          label="Filter"
+          aria-label="Filter"
+          {...filter.triggerProps}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** One prototype, opening on the client's site. A row View more added carries its place after the first ones, for its fade. */
+function PrototypeRow({
+  at: { client, project },
+  p,
+  i,
+  milestone,
+}: {
+  at: { client: string; project: string };
+  p: Listed;
+  i: number;
+  milestone: boolean;
+}) {
+  return (
+    <li
+      data-more={i >= FIRST_ROWS || undefined}
+      style={{ '--i': Math.max(0, i - FIRST_ROWS) } as CSSProperties}
+    >
+      <Opener client={client} project={project} prototype={p.slug} className="ix-proto">
+        <button type="submit" className="ix-proto-row" title={p.summary || undefined}>
+          <span className="ix-proto-lead">
+            <span className="ix-proto-title">{p.title}</span>
+            {p.summary ? <span className="ix-proto-summary">{p.summary}</span> : null}
+          </span>
+          {milestone ? <span className="ix-proto-milestone">{milestoneOf(p.feature)}</span> : null}
+          <span className="ix-status" data-status={p.status}>
+            {statusLabel(p.status, true)}
+          </span>
+          <Icon name="arrow-up-right" size={16} className="ix-proto-cue" />
+        </button>
+      </Opener>
+    </li>
   );
 }
 

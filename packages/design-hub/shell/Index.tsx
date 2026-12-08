@@ -12,6 +12,7 @@ import { AUDIENCE_LABEL, audienceIn, emptyState, lensOf, withAudience } from './
 import { BACK } from './back';
 import { ClientViewNote } from './ClientViewNote';
 import { type CommandItem, CommandMenu } from './Command';
+import { Chips, type Facet as FacetOf, type Filters as FiltersOf, useFilterMenu } from './filters';
 import { type Hub, loadHub, saveAudience } from './hub';
 import { MilestoneHome } from './Milestone';
 import {
@@ -237,9 +238,8 @@ type AudienceControls = {
   saving: ReadonlySet<string>;
 } | null;
 
-type Filters = { track: string[]; status: string[] };
+type Filters = FiltersOf<'track' | 'status'>;
 const NO_FILTERS: Filters = { track: [], status: [] };
-const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 const passes = (filters: Filters) => (m: Milestone) =>
   (!filters.track.length || filters.track.includes(m.track)) &&
   (!filters.status.length || filters.status.includes(m.status));
@@ -646,7 +646,7 @@ function commandItems({
   ];
 }
 
-type Facet = { key: keyof Filters; label: string; values: [string, string][] };
+type Facet = FacetOf<keyof Filters>;
 
 /** What the list can be narrowed by: the tracks and statuses its milestones have, each offered only when there are two or more. */
 function facetsOf(milestones: Milestone[], studio: boolean): Facet[] {
@@ -657,23 +657,6 @@ function facetsOf(milestones: Milestone[], studio: boolean): Facet[] {
     { key: 'status', label: 'Status', values: statuses.map((s) => [s, statusLabel(s, studio)]) },
   ];
   return facets.filter((f) => f.values.length > 1);
-}
-
-function useFilterMenu(facets: Facet[], filters: Filters, onFilters: (f: Filters) => void) {
-  return useMenu({
-    sheet: true,
-    label: 'Filter',
-    align: 'end',
-    width: 220,
-    items: facets.flatMap((f) => [
-      { heading: f.label },
-      ...f.values.map(([value, label]) => ({
-        label,
-        checked: filters[f.key].includes(value),
-        onClick: () => onFilters({ ...filters, [f.key]: toggle(filters[f.key], value) }),
-      })),
-    ]),
-  });
 }
 
 function useDisplayMenu(
@@ -734,7 +717,14 @@ function Toolbar({
           <ClientViewAction sep={listing} onClientView={onClientView} />
         </div>
       </div>
-      {listing ? <Chips facets={facets} filters={filters} onFilters={onFilters} /> : null}
+      {listing ? (
+        <Chips
+          facets={facets}
+          filters={filters}
+          onFilters={onFilters}
+          onClear={() => onFilters(NO_FILTERS)}
+        />
+      ) : null}
       {filter.menu}
       {display.menu}
     </header>
@@ -787,42 +777,6 @@ function ListActions({ filter, display }: { filter: MenuHandle | null; display: 
         {...display.triggerProps}
       />
     </>
-  );
-}
-
-/** Each filter in use, as a chip that removes it. */
-function Chips({
-  facets,
-  filters,
-  onFilters,
-}: {
-  facets: Facet[];
-  filters: Filters;
-  onFilters: (f: Filters) => void;
-}) {
-  const active = facets.filter((f) => filters[f.key].length);
-  if (!active.length) return null;
-  const labelOf = (f: Facet, v: string) => f.values.find(([value]) => value === v)?.[1] ?? v;
-  return (
-    <div className="ix-chips">
-      {active.map((f) => (
-        <span key={f.key} className="ix-chip">
-          <span className="ix-chip-facet">{f.label}</span>
-          {filters[f.key].map((v) => labelOf(f, v)).join(', ')}
-          <button
-            type="button"
-            className="ix-chip-x"
-            aria-label={`Remove the ${f.label.toLowerCase()} filter`}
-            onClick={() => onFilters({ ...filters, [f.key]: [] })}
-          >
-            <Icon name="x-close" size={14} />
-          </button>
-        </span>
-      ))}
-      <button type="button" className="ix-chips-clear" onClick={() => onFilters(NO_FILTERS)}>
-        Clear
-      </button>
-    </div>
   );
 }
 
