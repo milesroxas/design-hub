@@ -298,7 +298,13 @@ body.has-page { overflow: hidden; }
 @media (prefers-contrast: more) { .studio-name > input:focus-visible { box-shadow: var(--focus-ring); } }
 .studio-name > input[aria-busy="true"] { opacity: 0.6; }
 .studio-name > input[aria-invalid="true"] { box-shadow: inset 0 0 0 1px var(--border-error); }
-@media (hover: hover) { .studio-name > button:hover { background: var(--bg-primary_hover); } }
+/* The pencil says the name can be changed: there on hover and for the keyboard, always where nothing hovers.
+   It keeps its place when hidden, so the name never moves. */
+.studio-name .icon { display: inline-block; margin-left: 8px; vertical-align: -1px; color: var(--text-quaternary); transition: opacity var(--dur-hover) var(--ease-hover); }
+@media (hover: hover) {
+  .studio-name > button:hover { background: var(--bg-primary_hover); }
+  .studio-name > button:not(:hover, :focus-visible) .icon { opacity: 0; }
+}
 /* Under the field, over the gap below it, so nothing moves when it shows. */
 .studio-name-error { position: absolute; top: 100%; left: 8px; margin-top: 6px; font-size: 12px; line-height: 16px; font-weight: 400; letter-spacing: 0; color: var(--text-error-primary); }
 /* A finger gets 44px of the name's height without the row growing. */

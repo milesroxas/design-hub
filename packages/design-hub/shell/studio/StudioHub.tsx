@@ -969,6 +969,7 @@ function ProjectName(props: Renaming) {
       <h2 id="ix-peek-title" className="ix-read-title studio-name">
         <button ref={title} type="button" title="Rename" aria-label={`${r.name}, rename`} onClick={r.open}>
           {r.name}
+          <Icon name="edit-02" size={16} />
         </button>
       </h2>
     );
