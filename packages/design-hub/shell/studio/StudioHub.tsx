@@ -4,7 +4,6 @@ import { Icon } from '@kit/Icon';
 import { Button } from '@kit/ui';
 import {
   type CSSProperties,
-  type FormEvent,
   type ReactNode,
   useCallback,
   useEffect,
@@ -898,52 +897,28 @@ function ProjectHome({
   );
 }
 
+type Renaming = { client: string; project: ListedProject; onChanged: () => void };
+
 /**
- * A project's name, the home's title, with Rename beside it: the name turns
- * into a field, Enter or Save keeps it, Escape or Cancel leaves it. The
- * studio changes the name alone; the address under it stays. The new name
- * shows at once, and the list behind is read again.
+ * Renaming a project where its name stands: the name as last saved here,
+ * whether its field is open, and the save. A name left empty or as it was
+ * closes the field; a refusal keeps it open and says why.
  */
-function ProjectName({
-  client,
-  project,
-  onChanged,
-}: {
-  client: string;
-  project: ListedProject;
-  onChanged: () => void;
-}) {
+function useRename({ client, project, onChanged }: Renaming) {
   // The name as last saved here, until the list read again carries it.
   const [saved, setSaved] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const field = useRef<HTMLInputElement>(null);
-  const rename = useRef<HTMLButtonElement>(null);
-  const errorId = useId();
   const name = saved ?? project.name;
-  useEffect(() => {
-    if (!editing) return;
-    field.current?.focus();
-    field.current?.select();
-  }, [editing]);
-  const leave = () => {
-    // A save under way finishes first: its answer closes the field or says why not.
-    if (busy) return;
+  const close = () => {
     setEditing(false);
     setError('');
-    // Focus goes back to where it came from, once the button is on the page again.
-    requestAnimationFrame(() => rename.current?.focus());
   };
-  const save = async (e: FormEvent) => {
-    e.preventDefault();
-    const next = field.current?.value.trim() ?? '';
+  const save = async (typed: string) => {
+    const next = typed.trim();
     if (busy) return;
-    if (!next) {
-      field.current?.focus();
-      return setError('Type a name.');
-    }
-    if (next === name) return leave();
+    if (!next || next === name) return close();
     setBusy(true);
     try {
       const done = await call<{ project: { name: string } }>('project.rename', {
@@ -953,57 +928,92 @@ function ProjectName({
       });
       setSaved(done.project.name);
       onChanged();
-      setBusy(false);
-      setEditing(false);
-      requestAnimationFrame(() => rename.current?.focus());
+      close();
     } catch (failure) {
-      setBusy(false);
       setError(failure instanceof Error ? failure.message : 'The name was not saved. Try again.');
-      field.current?.focus();
     }
+    setBusy(false);
   };
-  if (!editing)
+  return { name, editing, busy, error, open: () => setEditing(true), close, save, clear: () => setError('') };
+}
+
+/**
+ * A project's name, the home's title, renamed in place: a press on it turns
+ * it into a field of the same type on the same spot. Enter, or leaving the
+ * field, keeps the name; Escape leaves it as it was. The studio changes the
+ * name alone; the address under it stays.
+ */
+function ProjectName(props: Renaming) {
+  const r = useRename(props);
+  const field = useRef<HTMLInputElement>(null);
+  const title = useRef<HTMLButtonElement>(null);
+  const errorId = useId();
+  const was = useRef(false);
+  // Escape leaves the name as it was, whatever the field's last blur carries.
+  const left = useRef(false);
+  // Focus follows the field: into it when it opens, selected to type over; back to the name when it closes.
+  useEffect(() => {
+    if (r.editing) {
+      left.current = false;
+      field.current?.focus();
+      field.current?.select();
+    } else if (was.current) title.current?.focus();
+    was.current = r.editing;
+  }, [r.editing]);
+  // A refusal puts the caret back in the field it is about.
+  useEffect(() => {
+    if (r.error) field.current?.focus();
+  }, [r.error]);
+  if (!r.editing)
     return (
-      <div className="studio-name">
-        <h2 id="ix-peek-title" className="ix-read-title">
-          {name}
-        </h2>
-        <Button ref={rename} kind="tertiary" size="sm" label="Rename" onClick={() => setEditing(true)} />
-      </div>
+      <h2 id="ix-peek-title" className="ix-read-title studio-name">
+        <button ref={title} type="button" title="Rename" aria-label={`${r.name}, rename`} onClick={r.open}>
+          {r.name}
+        </button>
+      </h2>
     );
   return (
     <form
-      className="studio-name"
-      data-editing=""
-      onSubmit={save}
+      className="ix-read-title studio-name"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void r.save(field.current?.value ?? '');
+      }}
       onKeyDown={(e) => {
-        // Escape leaves the field, not the project's home.
+        // Escape leaves the field, not the project's home; a save under way finishes first.
         if (e.key !== 'Escape') return;
         e.stopPropagation();
-        leave();
+        if (r.busy) return;
+        left.current = true;
+        r.close();
       }}
     >
       <h2 id="ix-peek-title" className="sr-only">
-        {name}
+        {r.name}
       </h2>
       <input
         ref={field}
-        className="input"
         name="name"
         aria-label="Project name"
-        aria-describedby={error ? errorId : undefined}
-        aria-invalid={error ? true : undefined}
-        defaultValue={name}
+        aria-describedby={r.error ? errorId : undefined}
+        aria-invalid={r.error ? true : undefined}
+        aria-busy={r.busy || undefined}
+        readOnly={r.busy}
+        defaultValue={r.name}
         maxLength={LIMITS.name}
+        enterKeyHint="done"
         autoComplete="off"
+        spellCheck={false}
         data-1p-ignore=""
-        onChange={() => error && setError('')}
+        onChange={() => r.error && r.clear()}
+        // Leaving the field keeps what was typed, as Enter does; after a refusal it stays open.
+        onBlur={(e) => {
+          if (!r.error && !left.current) void r.save(e.currentTarget.value);
+        }}
       />
-      <Button type="submit" kind="secondary" size="sm" label="Save" busy={busy} />
-      <Button kind="tertiary" size="sm" label="Cancel" onClick={leave} />
-      {error ? (
+      {r.error ? (
         <p id={errorId} className="studio-name-error" role="alert">
-          {error}
+          {r.error}
         </p>
       ) : null}
     </form>
