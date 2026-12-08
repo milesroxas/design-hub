@@ -43,11 +43,13 @@ pnpm new <slug> --app --sprint --feature <feature>   # the feature's one primary
 pnpm new <slug> --app --alternate --feature <feature>   # another take on the primary
 pnpm new <slug> --app --track website ... # with several tracks, name the one it belongs to
 pnpm new <slug> --track brand --feature <feature>   # brand collateral: a Board of artboards
+pnpm rename <slug> --title "New title"   # a prototype's title; its folder and address stay
 pnpm guide <feature>                      # the feature's walkthrough, docs/sprints/<feature>/guide.md
 pnpm export <slug>                        # brand artboards to exports/<slug>/: PNG for posts, PDF for slides and print (miles-brand)
 pnpm check                                # TypeScript and Biome; must pass before you report done
 pnpm fix                                  # Biome format and safe fixes
 pnpm project link --studio <s> --client <c> --project <p>   # put the project in a client of a studio, once (miles-deploy)
+pnpm project rename --studio <s> --client <c> --project <p> --name "New name"   # the project's name in the studio and on the client's hub; its address stays (miles-deploy)
 pnpm preflight                            # every check a share link needs (miles-deploy)
 pnpm share                                # preflight, build, upload into the studio, print the address (miles-deploy)
 pnpm people add --name <n>                # a person's own sign-in link, on the client's address (miles-deploy)
