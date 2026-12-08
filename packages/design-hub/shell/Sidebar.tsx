@@ -7,6 +7,8 @@ import { Icon, type IconName } from '@kit/Icon';
 import { setAppearance, useAppearance } from '@kit/prefs';
 import { Button, useMenu } from '@kit/ui';
 import { type RefObject, useEffect, useRef, useSyncExternalStore } from 'react';
+import { ByHand, usePromptCopy } from './AgentPrompt';
+import { isBehind, updatePromptFor, useLatestRelease } from './release.ts';
 import './sidebar.css';
 
 /** A jump under a view: to a group on that view's page. Without hits while searching, it dims. */
@@ -118,8 +120,13 @@ export function Sidebar({
   );
 }
 
-/** Which Design Hub a page was built with (vite/build-info.ts), and when; builtAt is null on a dev server. */
-type Build = { version: string; builtAt: string | null };
+/**
+ * Which Design Hub a page was built with (vite/build-info.ts), and when;
+ * builtAt is null on a dev server. `upgrade`: the reader can move the studio
+ * to a newer release (its owner), so the foot checks npm and, when the studio
+ * is behind, offers the prompt that does it.
+ */
+type Build = { version: string; builtAt: string | null; upgrade?: boolean };
 
 const BUILT = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -164,17 +171,54 @@ function RailFoot({
           <span className="btn-label">Back to studio</span>
         </a>
       ) : null}
-      {build ? (
-        <p className="index-rail-build">
-          <span>Design Hub {build.version}</span>
-          {/* A dev server has no build time; Local under the name already says where this runs. */}
-          {build.builtAt ? (
-            <span>
-              Built <time dateTime={build.builtAt}>{BUILT.format(new Date(build.builtAt))}</time>
-            </span>
-          ) : null}
-        </p>
-      ) : null}
+      {build ? <BuildLine build={build} /> : null}
+    </div>
+  );
+}
+
+/** How long Copy update prompt says Copied. */
+const COPIED_MS = 1600;
+
+/** The build line: the version and when it was built, and for the owner of a studio that is behind, the newer version and its prompt. */
+function BuildLine({ build }: { build: Build }) {
+  const latest = useLatestRelease(Boolean(build.upgrade));
+  const newer = latest && isBehind(build.version, latest) ? latest : null;
+  return (
+    <div className="index-rail-build">
+      <p>
+        <span>Design Hub {build.version}</span>
+        {/* A dev server has no build time; Local under the name already says where this runs. */}
+        {build.builtAt ? (
+          <span>
+            Built <time dateTime={build.builtAt}>{BUILT.format(new Date(build.builtAt))}</time>
+          </span>
+        ) : null}
+      </p>
+      {newer ? <UpdatePrompt latest={newer} /> : null}
+    </div>
+  );
+}
+
+/** A newer release is out: one button copies the prompt that moves the studio to it; a refused clipboard shows it to copy by hand. */
+function UpdatePrompt({ latest }: { latest: string }) {
+  const prompt = updatePromptFor(location.host, latest);
+  const [copied, copy] = usePromptCopy(prompt, COPIED_MS);
+  return (
+    <div className="index-rail-update">
+      <p>Design Hub {latest} is out.</p>
+      {copied === 'by hand' ? (
+        <ByHand prompt={prompt} />
+      ) : (
+        <Button
+          kind="secondary"
+          size="sm"
+          icon={copied === 'yes' ? 'check' : 'copy-01'}
+          iconSize={14}
+          label={copied === 'yes' ? 'Copied' : 'Copy update prompt'}
+          aria-description="Copies a prompt to paste into Claude"
+          onClick={copy}
+        />
+      )}
     </div>
   );
 }

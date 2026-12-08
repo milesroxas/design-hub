@@ -127,6 +127,8 @@ export function StudioHub() {
     if (member) void people.loadDevices(false);
   }, [member, people]);
   const newcomer = member && devices?.length === 0;
+  // Only the owner can move the studio to a newer Design Hub, so only their foot checks for one.
+  const owns = loaded.status === 'ready' && loaded.role === 'owner';
   const sidebar = (
     <Sidebar
       label="Search clients and projects"
@@ -135,7 +137,7 @@ export function StudioHub() {
       views={viewsOf(view, q, clients, !shown.length)}
       jumpsLabel="Open a client"
       onJump={(slug) => home.show(slug, true)}
-      build={{ version, builtAt }}
+      build={{ version, builtAt, upgrade: owns }}
     />
   );
   return (

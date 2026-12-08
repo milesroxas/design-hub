@@ -1,3 +1,4 @@
+import { builtAt, version } from 'virtual:design-hub/build';
 import { Button } from '@kit/ui';
 import { useState } from 'react';
 import { Sidebar } from '../Sidebar';
@@ -17,6 +18,17 @@ function studioHref(loaded: Loaded): string | null {
   return loaded.status === 'ready' && loaded.studio ? `https://${loaded.studio}/` : null;
 }
 
+/**
+ * Which Design Hub serves this client's address, for Studio only: every
+ * client's address is the studio's one site, so it is the studio's build. A
+ * Client sees none. The owner, who alone can deploy the studio, also gets the
+ * newer release when there is one, and its prompt.
+ */
+function buildOf(loaded: Loaded) {
+  if (loaded.status !== 'ready' || !loaded.role) return undefined;
+  return { version, builtAt, upgrade: loaded.role === 'owner' };
+}
+
 export function ClientHub() {
   const loaded = useHubData<Answer>('projects');
   const [query, setQuery] = useState('');
@@ -26,6 +38,7 @@ export function ClientHub() {
       search={loaded.status === 'ready' ? { query, setQuery } : undefined}
       who={loaded.status === 'ready' ? loaded.me : null}
       studio={studioHref(loaded)}
+      build={buildOf(loaded)}
       views={[{ key: 'projects', label: 'Projects', href: '#/', icon: 'grid-01', current: true }]}
     />
   );

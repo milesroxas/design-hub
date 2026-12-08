@@ -88,7 +88,14 @@
 .index-rail-who-name { font-weight: 500; color: var(--text-secondary); overflow-wrap: anywhere; }
 .index-rail-who-team { color: var(--text-tertiary); overflow-wrap: anywhere; }
 /* Which Design Hub built the page, and when: the quietest line in the sidebar, the last thing in it. */
-.index-rail-build { display: flex; flex-direction: column; gap: 2px; margin: 0; padding-inline: 8px; font-size: 11px; line-height: 14px; color: var(--text-quaternary); font-variant-numeric: tabular-nums; }
+.index-rail-build { display: flex; flex-direction: column; gap: 8px; }
+/* The words line up with the name above; the button runs the foot's full width, as Back to studio does. */
+.index-rail-build p { padding-inline: 8px; }
+.index-rail-build > p { display: flex; flex-direction: column; gap: 2px; margin: 0; font-size: 11px; line-height: 14px; color: var(--text-quaternary); font-variant-numeric: tabular-nums; }
+/* A newer release, for the owner: one quiet line that names it, then the button that copies the update prompt. */
+.index-rail-update { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.index-rail-update > p { margin: 0; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-secondary); }
+.index-rail-update .btn { width: 100%; }
 @media (max-width: 1023px) {
   .index-frame { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; background: var(--bg-primary); }
   /* Under the top bar the panel fills the width with no frame, and the page scrolls as a whole. */

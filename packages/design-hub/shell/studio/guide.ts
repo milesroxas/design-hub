@@ -206,8 +206,8 @@ export const UPDATE_RULES = [
   'Claude says the studio needs updating? Ask the owner.',
 ];
 
-/** What the owner says to Claude to move the studio to the newest release. */
-export const UPDATE_PROMPT = 'Move my studio to the newest Design Hub.';
+/** What the owner says to Claude to move the studio to the newest release (../release.ts, which the sidebar's foot shares). */
+export { UPDATE_PROMPT } from '../release.ts';
 
 export type Phrase = { group: string; lines: string[] };
 
