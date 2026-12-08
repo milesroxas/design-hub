@@ -9,6 +9,8 @@ import {
   SECTIONS,
   SHARE_RULES,
   STARTS,
+  slotsOf,
+  UPDATE_PROMPT,
   UPDATE_RULES,
 } from './guide.ts';
 
@@ -43,9 +45,22 @@ test('no line of the Guide has an em dash', () => {
     ...ROLES.map((r) => r.what),
     ...STARTS.flatMap((s) => [s.title, s.who, ...s.steps]),
     ...SHARE_RULES,
-    ...PLACES.flatMap((p) => [p.title, p.where, p.holds, p.who]),
+    ...PLACES.flatMap((p) => [p.title, p.where, p.holds]),
+    UPDATE_PROMPT,
     ...UPDATE_RULES,
     ...PHRASES.flatMap((p) => [p.group, ...p.lines]),
   ];
   for (const line of lines) assert.doesNotMatch(line, /—/, line);
+});
+
+test('a prompt marks the parts to fill in, and copies as written', () => {
+  const parts = slotsOf('Add [name] from [client] as a client.');
+  assert.deepEqual(
+    parts.filter((p) => p.slot).map((p) => p.text),
+    ['[name]', '[client]'],
+  );
+  assert.equal(parts.map((p) => p.text).join(''), 'Add [name] from [client] as a client.');
+  assert.deepEqual(slotsOf('Share this with the client.'), [
+    { text: 'Share this with the client.', slot: false },
+  ]);
 });
