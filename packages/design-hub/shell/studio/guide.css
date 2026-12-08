@@ -4,19 +4,16 @@
    prompt cards, on the hub's neutral system look. The diagrams lay out by the column's own width (a container
    query), across in the panel and down on a phone. The one colour is the amber that marks Internal elsewhere.
 
-   Surfaces: a prompt card, the one thing here that can be pressed, is a cut-out, drawn like the cut line on a
-   paper template: sparse dashes that stop short of each corner, a small + crop mark on every corner, no fill, no solid line. Under
-   the pointer it lifts off the page: a fill, a soft drop shadow and 1px of rise. Everything that only shows (a map node, a card, a
+   Surfaces: a prompt card, the one thing here that can be pressed, is a small filled card with small rounded
+   corners; under the pointer its fill steps a shade darker, and nothing moves. Everything that only shows (a map node, a card, a
    flow step, the gate) is a well: a step-off fill with an inset ring. A line that separates (table rows, the step
    rail) stays a border, a hairline on a dense screen. */
 :root {
-  --sg-lift: 0 8px 18px -10px oklch(0 0 0 / 0.16);
   --sg-well: inset 0 0 0 1px oklch(0 0 0 / 0.06);
   --sg-hairline: 1px;
 }
 @media (min-resolution: 2dppx) { :root { --sg-hairline: 0.5px; } }
 .dark-mode {
-  --sg-lift: 0 8px 18px -10px oklch(0 0 0 / 0.6);
   --sg-well: inset 0 0 0 1px oklch(1 0 0 / 0.08);
 }
 
@@ -46,78 +43,28 @@
 
 /* ── A prompt card ── the whole card copies its prompt. The words lead; the parts to fill in sit in a quiet chip;
    Copy waits at the right edge and says Copied once it has.
-
-   Motion, all of it feedback to the pointer and the press, none on arrival:
-   - hover: the card lifts 1px and takes its fill and shadow while the cut line darkens, and Copy steps 2px
-     toward the words, 150ms on the strong ease-out, so it answers as the pointer lands. Leaving runs the same
-     transition back; a transition, not keyframes, so a pointer that crosses the card mid-way never jumps.
-   - press: the card settles back to the page and squeezes to 0.985, in at 90ms, out at 160ms.
-   - copied: the check comes in from 0.6 and transparent, 160ms ease-out, once.
-   Only transform and opacity move; colour, fill and shadow only change tone. Hover is for real pointers only. Reduced
-   motion keeps the tones and drops every move. */
+   The only motion: under a real pointer the fill steps a shade darker, 150ms. Nothing moves or scales. */
 .sg-prompt {
   display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 44px;
   margin: 0; padding: 10px 12px 10px 14px;
-  border: 0; border-radius: 0; background-color: transparent;
-  position: relative;
+  border: 0; border-radius: var(--radius-md); background-color: var(--bg-secondary);
   color: var(--text-primary); font: inherit; text-align: left; cursor: pointer;
   touch-action: manipulation; -webkit-tap-highlight-color: transparent;
-  transition:
-    transform 150ms var(--ease-out), scale var(--dur-press-out) var(--ease-press),
-    background-color 150ms var(--ease-out), --sg-cut 150ms var(--ease-out), box-shadow 150ms var(--ease-out);
+  transition: background-color 150ms var(--ease-out);
 }
-/* The cut line, never solid: 6px dashes 10px apart, one dash centred in each 16px tile, the tiles stretched a
-   little (repeat: round) so a whole number fits each edge. The first and last tile of each edge are masked away
-   so the line stops short of the corner, where a small + crop mark sits instead, 7px across, drawn on a layer 3px
-   larger than the card so the mark crosses the corner point. */
-.sg-prompt::after, .sg-prompt::before { content: ''; position: absolute; pointer-events: none; }
-.sg-prompt::after {
-  --sg-dash-x: linear-gradient(to right, transparent 5px, var(--sg-cut) 5px 11px, transparent 11px);
-  --sg-dash-y: linear-gradient(to bottom, transparent 5px, var(--sg-cut) 5px 11px, transparent 11px);
-  inset: 0;
-  background-image: var(--sg-dash-x), var(--sg-dash-x), var(--sg-dash-y), var(--sg-dash-y);
-  background-size: 16px 1px, 16px 1px, 1px 16px, 1px 16px;
-  background-position: left top, left bottom, left top, right top;
-  background-repeat: round no-repeat, round no-repeat, no-repeat round, no-repeat round;
-  mask-image:
-    linear-gradient(to right, transparent 12px, #000 12px calc(100% - 12px), transparent 0),
-    linear-gradient(to bottom, transparent 12px, #000 12px calc(100% - 12px), transparent 0);
-}
-.sg-prompt::before {
-  --sg-mark: linear-gradient(var(--sg-cut), var(--sg-cut));
-  inset: -3px;
-  background-image: var(--sg-mark), var(--sg-mark), var(--sg-mark), var(--sg-mark), var(--sg-mark), var(--sg-mark), var(--sg-mark), var(--sg-mark);
-  background-size: 7px 1px, 1px 7px, 7px 1px, 1px 7px, 7px 1px, 1px 7px, 7px 1px, 1px 7px;
-  background-position:
-    left 0 top 3px, left 3px top 0, right 0 top 3px, right 3px top 0,
-    left 0 bottom 3px, left 3px bottom 0, right 0 bottom 3px, right 3px bottom 0;
-  background-repeat: no-repeat;
-}
-/* The cut line's colour, registered so it can ease between rest and hover like any other colour. */
-@property --sg-cut { syntax: '<color>'; inherits: true; initial-value: oklch(0.708 0 0); }
-.sg-prompt { --sg-cut: var(--fg-quinary); }
 .sg-prompt:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 @media (hover: hover) and (pointer: fine) {
-  .sg-prompt:hover { transform: translateY(-1px); background-color: var(--bg-primary); --sg-cut: var(--fg-quaternary); box-shadow: var(--sg-lift); }
-  .sg-prompt:hover .sg-prompt-text { color: var(--text-primary); }
-  .sg-prompt:hover .sg-prompt-act { color: var(--text-primary); transform: translateX(-2px); }
+  .sg-prompt:hover { background-color: color-mix(in oklch, var(--bg-secondary), var(--bg-tertiary) 55%); }
 }
-.sg-prompt:active { transform: none; scale: 0.985; transition-duration: 90ms, var(--dur-press-in), 150ms, 150ms, 150ms; }
-.sg-prompt-text { min-width: 0; font-size: 13px; line-height: 20px; color: var(--text-secondary); transition: color 150ms var(--ease-out); text-wrap: pretty; overflow-wrap: anywhere; }
+.sg-prompt-text { min-width: 0; font-size: 13px; line-height: 20px; color: var(--text-secondary); text-wrap: pretty; overflow-wrap: anywhere; }
 /* A part to fill in: a quiet chip the width of its words, no wider, so the sentence around it keeps its spacing. */
 .sg-slot { padding: 1px 2px; margin-inline-end: -1px; border-radius: var(--radius-xs); background: var(--bg-tertiary); color: var(--text-tertiary); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
-/* Copy, at the card's right edge: quiet at rest, brighter under the pointer, and Copied once it has. */
+/* Copy, at the card's right edge: quiet at rest, Copied once it has. */
 .sg-prompt-act {
   flex: none; display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 60px;
   font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-quaternary);
-  transition: color 150ms var(--ease-out), transform 150ms var(--ease-out);
 }
 .sg-prompt:focus-visible .sg-prompt-act, .sg-prompt[data-copied] .sg-prompt-act { color: var(--text-primary); }
-.sg-prompt[data-copied] .sg-prompt-act > svg { animation: sg-copied 160ms var(--ease-out); }
-@keyframes sg-copied { from { opacity: 0; scale: 0.6; } }
-:root[data-motion="reduce"] .sg-prompt, :root[data-motion="reduce"] .sg-prompt-act { transition-property: background-color, --sg-cut, box-shadow, color; }
-:root[data-motion="reduce"] .sg-prompt:hover, :root[data-motion="reduce"] .sg-prompt:hover .sg-prompt-act, :root[data-motion="reduce"] .sg-prompt:active { transform: none; scale: none; }
-:root[data-motion="reduce"] .sg-prompt[data-copied] .sg-prompt-act > svg { animation: none; }
 .sg-prompt-by-hand { max-width: 560px; }
 
 /* ── The map ── GitHub over your Mac, then across: Mac, studio, client. On a phone, one column, top to bottom. */
