@@ -1,4 +1,3 @@
-import { Icon } from '@kit/Icon';
 import { Button } from '@kit/ui';
 import { useState } from 'react';
 import { Sidebar } from '../Sidebar';
@@ -38,35 +37,78 @@ export function ClientHub() {
 }
 
 function Body({ loaded, query }: { loaded: Loaded; query: string }) {
-  if (loaded.status === 'loading')
-    return (
-      <ul className="hub-list" aria-busy="true" aria-label="Loading projects">
-        <li className="hub-skeleton" />
-        <li className="hub-skeleton" />
-      </ul>
-    );
+  if (loaded.status === 'loading') return <Loading />;
   if (loaded.status === 'error') return <Failed signedOut={loaded.signedOut} />;
-  if (!loaded.projects.length)
-    return (
-      <section className="hub-empty">
-        <h2>Nothing shared yet</h2>
-        <p>When the studio shares a project with you, it shows here.</p>
-      </section>
-    );
+  if (!loaded.projects.length) return <Empty />;
   const q = query.trim().toLowerCase();
   const shown = loaded.projects.filter((p) => hit(q, p.name, p.slug));
   if (!shown.length) return <NoMatch query={query} />;
   return (
-    <ul className="hub-list">
+    <ul className="hub-pile-grid">
       {shown.map((p) => (
         <li key={p.slug}>
           {/* Relative: the hub is at the host's root, so this is /<project>/ there, and under dev's /_clients/<client>/ too. */}
-          <a className="hub-row" href={`${p.slug}/`}>
-            <span className="hub-name">{p.name}</span>
-            <Icon name="arrow-right" size={16} className="hub-arrow" />
+          <a className="hub-card hub-pile" href={`${p.slug}/`}>
+            <Pile />
+            <span className="hub-pile-foot">
+              <span className="hub-pile-name">{p.name}</span>
+            </span>
           </a>
         </li>
       ))}
+    </ul>
+  );
+}
+
+/** How many sheets a pile holds. The same for every project: the server sends no count of its prototypes. */
+const SHEETS = [2, 1, 0];
+
+/** A project as a pile of blank sheets, front sheet last so it paints on top. Decoration: the name says what it is. */
+function Pile() {
+  return (
+    <span className="hub-pile-tray" aria-hidden="true">
+      {SHEETS.map((j) => (
+        <span key={j} className="hub-sheet" data-j={j} />
+      ))}
+    </span>
+  );
+}
+
+/** Two cards' shape while the list loads, so the page keeps its shape. */
+function Loading() {
+  return (
+    <ul className="hub-pile-grid" aria-busy="true" aria-label="Loading projects">
+      {[0, 1].map((i) => (
+        <li key={i}>
+          <span className="hub-card hub-pile is-loading">
+            <span className="hub-pile-tray" />
+            <span className="hub-pile-foot">
+              <span className="hub-pile-skeleton" />
+            </span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** No projects yet: one card's room, a dashed sheet where the first will land, and what will fill it. */
+function Empty() {
+  return (
+    <ul className="hub-pile-grid">
+      <li>
+        <section className="hub-card hub-pile is-empty" aria-labelledby="hub-empty-title">
+          <span className="hub-pile-tray" aria-hidden="true">
+            <span className="hub-sheet is-empty" data-j={0} />
+          </span>
+          <span className="hub-pile-foot">
+            <h2 id="hub-empty-title" className="hub-pile-name">
+              Nothing shared yet
+            </h2>
+            <p className="hub-pile-line">When the studio shares a project with you, it shows here.</p>
+          </span>
+        </section>
+      </li>
     </ul>
   );
 }

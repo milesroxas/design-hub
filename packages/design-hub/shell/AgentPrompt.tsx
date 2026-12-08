@@ -3,6 +3,28 @@ import { Button } from '@kit/ui';
 import { useEffect, useRef, useState } from 'react';
 
 /**
+ * Copying a prompt: not yet, copied, or by hand where the clipboard is out of reach. With `revert`, copied goes
+ * back to not yet after that many ms, for a control that can be pressed again.
+ */
+export function usePromptCopy(prompt: string, revert?: number): ['no' | 'yes' | 'by hand', () => void] {
+  const [copied, setCopied] = useState<'no' | 'yes' | 'by hand'>('no');
+  useEffect(() => {
+    if (copied !== 'yes' || !revert) return;
+    const t = setTimeout(() => setCopied('no'), revert);
+    return () => clearTimeout(t);
+  }, [copied, revert]);
+  // Through a promise, so a missing clipboard API lands in the same fallback as a refusal.
+  const copy = () =>
+    Promise.resolve()
+      .then(() => navigator.clipboard.writeText(prompt))
+      .then(
+        () => setCopied('yes'),
+        () => setCopied('by hand'),
+      );
+  return [copied, copy];
+}
+
+/**
  * A setup step the hub cannot take itself, as a prompt Studio copies and
  * pastes to Claude: one button copies it, and says so. Where the clipboard
  * is out of reach (no secure context, or the browser refuses), the prompt
@@ -37,16 +59,8 @@ export function AgentPrompt({
   buttonClassName?: string;
   fieldClassName?: string;
 }) {
-  const [copied, setCopied] = useState<'no' | 'yes' | 'by hand'>('no');
+  const [copied, copy] = usePromptCopy(prompt);
   const done = copied === 'yes';
-  // Through a promise, so a missing clipboard API lands in the same fallback as a refusal.
-  const copy = () =>
-    Promise.resolve()
-      .then(() => navigator.clipboard.writeText(prompt))
-      .then(
-        () => setCopied('yes'),
-        () => setCopied('by hand'),
-      );
   if (copied === 'by hand')
     return (
       <div className="agent-prompt" aria-live="polite">
@@ -77,7 +91,7 @@ const nameOf = (label: string, about: string | undefined, done: boolean) =>
   about && !done ? `${label}: ${about}` : undefined;
 
 /** The prompt whole, in a field that takes focus with its text selected, to copy by hand. */
-function ByHand({ prompt, className }: { prompt: string; className?: string }) {
+export function ByHand({ prompt, className }: { prompt: string; className?: string }) {
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     field.current?.focus();

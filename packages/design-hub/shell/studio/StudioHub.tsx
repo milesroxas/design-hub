@@ -4,7 +4,7 @@ import { Button } from '@kit/ui';
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { HANDOFF_START } from '../../core/prototype';
 import type { Role } from '../../core/review/model';
-import { AgentPrompt } from '../AgentPrompt';
+import { AgentPrompt, ByHand, usePromptCopy } from '../AgentPrompt';
 import { CenterPeek, HomeLink, useHome } from '../Peek';
 import { createReviewStore, type MailState, type Me, useReviewState } from '../review/client';
 import { type Macs, People } from '../review/People';
@@ -209,7 +209,8 @@ function HomeBody({
   newcomer: boolean;
 }) {
   if (isProject(at)) return <ProjectHome at={at} newcomer={newcomer} />;
-  return <ClientHome client={at} me={me} requests={at.requests ?? []} creates={creates} />;
+  // Only the owner makes a project someone asked for, so only the owner sees the request.
+  return <ClientHome client={at} me={me} requests={creates ? (at.requests ?? []) : []} />;
 }
 
 function Body({
@@ -240,13 +241,15 @@ function Body({
       </section>
     );
   if (!shown.length) return <NoMatch query={query} />;
+  // Only the owner makes a project someone asked for, so only the owner sees the requests; a search hides them.
+  const asks = !query.trim() && managesStudio(loaded.role);
   return (
     <div className="ix-scope studio-clients">
       {shown.map((c) => (
         <ClientGroup
           key={c.slug}
           client={c}
-          requests={query.trim() ? [] : (c.requests ?? [])}
+          requests={asks ? (c.requests ?? []) : []}
           currentId={home.open ? home.current?.id : undefined}
           onProject={(slug, byKeyboard) => home.show(projectId(c.slug, slug), byKeyboard)}
           // A search shows why a client matched: its projects stay in view.
@@ -439,32 +442,79 @@ function WorkOn({ client, project, name }: { client: string; project: string; na
   );
 }
 
-/** New project, for a client the studio already has (M1, M5): the prompt that makes it, or asks the owner for it. */
-function NewProject({ client }: { client: string }) {
+/** How long a tile says Copied before it can be pressed again. */
+const COPIED_MS = 1600;
+const PROMPT_HINT = 'Copies a prompt to paste into a new Claude session';
+
+/** A tile's two lines: the name, then one quiet detail and what a press does (the arrow, unless the tile says). */
+function TileBody({ name, detail, action }: { name: string; detail: string; action?: ReactNode }) {
   return (
-    <AgentPrompt
-      prompt={newProjectPrompt(location.host, client)}
-      kind="tertiary"
-      icon="plus"
-      label="New project"
-      hint="Copies a prompt to paste into a new Claude session"
-      buttonClassName="studio-new"
-    />
+    <>
+      <span className="hub-tile-name">{name}</span>
+      <span className="hub-tile-foot">
+        <span className="hub-meta">{detail}</span>
+        {action ?? <Icon name="arrow-right" size={16} className="hub-tile-arrow" />}
+      </span>
+    </>
   );
 }
 
-/** The owner's answer to a project someone asked for: the prompt that makes it, by the request's id. */
-function CreateIt({ client, request }: { client: string; request: Request }) {
+/** The owner's answer to a project someone asked for: the whole tile copies the prompt that makes it, by the request's id. */
+function AskedTile({ client, request }: { client: string; request: Request }) {
+  const [copied, copy] = usePromptCopy(createProjectPrompt(location.host, client, request.id), COPIED_MS);
+  if (copied === 'by hand')
+    return (
+      <li className="hub-tile-by-hand agent-prompt">
+        <ByHand prompt={createProjectPrompt(location.host, client, request.id)} />
+      </li>
+    );
   return (
-    <AgentPrompt
-      prompt={createProjectPrompt(location.host, client, request.id)}
-      kind="tertiary"
-      label="Create it"
-      copiedLabel="Copied"
-      about={request.name}
-      hint="Copies a prompt to paste into a new Claude session"
-      buttonClassName="studio-work"
-    />
+    <li>
+      <button
+        type="button"
+        className="hub-card hub-tile is-button"
+        title={PROMPT_HINT}
+        aria-label={`Start ${request.name}, asked for by ${request.by}`}
+        aria-description={PROMPT_HINT}
+        onClick={copy}
+      >
+        <TileBody
+          name={request.name}
+          detail={`Asked by ${request.by}`}
+          action={
+            <span className="hub-tile-act" aria-live="polite">
+              {copied === 'yes' ? 'Copied' : 'Start'}
+              <Icon name={copied === 'yes' ? 'check' : 'arrow-right'} size={16} className="hub-tile-arrow" />
+            </span>
+          }
+        />
+      </button>
+    </li>
+  );
+}
+
+/** New project, the last tile, for a client the studio already has (M1, M5): the prompt that makes it, or asks the owner for it. */
+function NewTile({ client }: { client: string }) {
+  const [copied, copy] = usePromptCopy(newProjectPrompt(location.host, client), COPIED_MS);
+  if (copied === 'by hand')
+    return (
+      <li className="hub-tile-by-hand agent-prompt">
+        <ByHand prompt={newProjectPrompt(location.host, client)} />
+      </li>
+    );
+  return (
+    <li>
+      <button
+        type="button"
+        className="hub-card hub-tile-new"
+        title={PROMPT_HINT}
+        aria-description={PROMPT_HINT}
+        onClick={copy}
+      >
+        <Icon name={copied === 'yes' ? 'check' : 'plus'} size={20} />
+        <span aria-live="polite">{copied === 'yes' ? 'Prompt copied' : 'New project'}</span>
+      </button>
+    </li>
   );
 }
 
@@ -492,7 +542,7 @@ function ClientGroup({
   onProject,
 }: {
   client: Client;
-  /** Projects someone asked for (M5): each a still row, until the owner makes it from the client's home. */
+  /** Projects someone asked for (M5), the owner's alone to see: each a still row, until the owner makes it from the client's home. */
   requests: Request[];
   folded: boolean;
   current: boolean;
@@ -653,17 +703,7 @@ const finishClientPrompt = (client: Client) =>
  * The list shows only the projects; the people are here. The one primary
  * opens the client's hub.
  */
-function ClientHome({
-  client,
-  me,
-  requests,
-  creates,
-}: {
-  client: Client;
-  me: Me | null;
-  requests: Request[];
-  creates: boolean;
-}) {
+function ClientHome({ client, me, requests }: { client: Client; me: Me | null; requests: Request[] }) {
   return (
     <>
       <div className="ix-modal-body">
@@ -679,7 +719,7 @@ function ClientHome({
           ) : null}
           <section className="ix-home-group" aria-labelledby="studio-home-projects">
             <h3 id="studio-home-projects">Projects</h3>
-            <HomeProjects client={client} requests={requests} creates={creates} />
+            <HomeProjects client={client} requests={requests} />
           </section>
           {/* A client still waiting for its address has no people op to run: its host is not proven yet. */}
           {client.waiting ? null : (
@@ -722,46 +762,24 @@ function ClientHome({
   );
 }
 
-function HomeProjects({
-  client,
-  requests,
-  creates,
-}: {
-  client: Client;
-  requests: Request[];
-  creates: boolean;
-}) {
+/** A client's projects, in its home: a tile each, then the owner's requests, then New project. */
+function HomeProjects({ client, requests }: { client: Client; requests: Request[] }) {
+  if (client.waiting && !client.projects.length && !requests.length)
+    return <p className="studio-none">No projects yet.</p>;
   return (
-    <>
-      {client.projects.length || requests.length ? (
-        <ul>
-          {client.projects.map((p) => (
-            <li key={p.slug} className="ix-home-row">
-              <a className="ix-home-link" href={homeHash(projectId(client.slug, p.slug))}>
-                <span className="ix-home-title">{p.name}</span>
-                <span className="ix-note">{noteOf(client, p, true)}</span>
-              </a>
-            </li>
-          ))}
-          {requests.map((q) => (
-            <li key={q.id} className="ix-home-row">
-              <div className="ix-home-link is-static">
-                <span className="ix-home-title">{q.name}</span>
-                <span className="ix-note">{q.by} asked for this</span>
-              </div>
-              {creates ? <CreateIt client={client.slug} request={q} /> : null}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="studio-none">No projects yet.</p>
-      )}
-      {client.waiting ? null : (
-        <div className="studio-home-new">
-          <NewProject client={client.slug} />
-        </div>
-      )}
-    </>
+    <ul className="hub-tile-grid">
+      {client.projects.map((p) => (
+        <li key={p.slug}>
+          <a className="hub-card hub-tile" href={homeHash(projectId(client.slug, p.slug))}>
+            <TileBody name={p.name} detail={noteOf(client, p, true)} />
+          </a>
+        </li>
+      ))}
+      {requests.map((q) => (
+        <AskedTile key={q.id} client={client.slug} request={q} />
+      ))}
+      {client.waiting ? null : <NewTile client={client.slug} />}
+    </ul>
   );
 }
 

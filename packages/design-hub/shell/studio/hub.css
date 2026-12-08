@@ -31,16 +31,7 @@ body { background: var(--bg-primary); }
 @media (max-width: 1023px) { .hub-body { padding: 8px 4px 64px; } }
 
 .hub-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.hub-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; padding: 12px; border-radius: var(--radius-md); color: var(--text-primary); text-decoration: none; transition: background-color var(--dur-hover) var(--ease-hover), transform var(--dur-press-out) var(--ease-press); }
-.hub-name { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
-.hub-arrow { color: var(--fg-quaternary); transition: color var(--dur-hover) var(--ease-hover), translate var(--dur-hover) var(--ease-out); }
-@media (hover: hover) and (pointer: fine) {
-  .hub-row:not(.is-static):hover { background: var(--bg-primary_hover); }
-  .hub-row:hover .hub-arrow { color: var(--fg-secondary); translate: 2px 0; }
-}
-.hub-row:not(.is-static):active { transform: scale(0.97); transition-duration: var(--dur-hover), var(--dur-press-in); }
-
-/* Two rows' worth while the list loads, so the page keeps its shape. Tertiary, so it reads on the page in both modes. */
+/* Two rows' worth while the studio's list loads, so the page keeps its shape. Tertiary, so it reads on the page in both modes. */
 .hub-skeleton { height: 56px; border-radius: var(--radius-md); background: var(--bg-tertiary); }
 
 .hub-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 56px; }
@@ -53,9 +44,6 @@ body { background: var(--bg-primary); }
 /* The 32px button reaches 44px to the touch; nothing sits within 6px of it. */
 .hub-empty .btn::before { content: ''; position: absolute; inset: -6px 0; }
 
-
-:root[data-motion="reduce"] .hub-row:not(.is-static):active { transform: none; }
-:root[data-motion="reduce"] .hub-row:hover .hub-arrow { translate: none; }
 
 /* The studio hub: the index's rows (../index.css). A client is the row with a
    home, which it opens (../Peek.tsx); its projects hang under it as quick
@@ -283,14 +271,11 @@ body.has-page { overflow: hidden; }
 /* In a client's home its heading names them, and the reading column is their frame. */
 .studio-people.is-home { margin: 8px 0 0; padding: 0; border: 0; border-radius: 0; }
 
-/* New project and the prompts in a home. */
-.btn.btn-tertiary.studio-new { color: var(--text-tertiary); font-weight: 500; }
-@media (hover: hover) and (pointer: fine) { .btn.btn-tertiary.studio-new:hover, .btn.btn-tertiary.studio-work:hover { color: var(--text-primary); } }
+/* The prompts in a home. */
+@media (hover: hover) and (pointer: fine) { .btn.btn-tertiary.studio-work:hover { color: var(--text-primary); } }
 /* A focused field says so with its edge, as the people's fields do: no ring, except when more contrast is asked for. */
 .hub .agent-prompt-field:focus-visible { box-shadow: var(--shadow-xs); border-color: var(--border-brand); }
 @media (prefers-contrast: more) { .hub .agent-prompt-field:focus-visible { box-shadow: var(--focus-ring), var(--shadow-xs); } }
-/* On a phone a row with an action in a client's home gives its note way to it. */
-@media (max-width: 640px) { .ix-home-row:has(> .agent-prompt) :is(.studio-open, .ix-home-link) .ix-note { display: none; } }
 /* A project has a home of its own: its row opens it, as a client's does, the cue in the note's place. */
 .studio-rows .studio-homed > .ix-row:focus-visible .ix-note { opacity: 0; }
 .studio-rows .studio-homed > .ix-row:focus-visible .ix-cue { opacity: 1; }
@@ -299,11 +284,117 @@ body.has-page { overflow: hidden; }
   .studio-rows .studio-homed > .ix-row:hover .ix-cue { opacity: 1; }
 }
 .ix-read-summary a { display: inline-flex; align-items: center; gap: 2px; color: var(--text-primary); text-decoration: underline; text-decoration-color: var(--border-primary); text-underline-offset: 3px; white-space: nowrap; }
-/* In a home: the steps to work on a project, and New project under a client's projects, its plus on their names' edge. */
-.studio-home-new { margin: 4px 0 0 -12px; }
-.ix-read .ix-home-row > .agent-prompt, .ix-read .studio-home-new > .agent-prompt { flex: none; align-self: center; margin-top: 0; }
-.ix-home-row .btn.btn-tertiary.studio-work { min-width: 110px; padding: 0 10px; justify-content: flex-end; color: var(--text-secondary); font-weight: 500; }
 /* Work on this in a project's foot keeps its width when it says Copied, so Open beside it stays under the pointer. */
 .ix-modal-foot .btn.studio-work { min-width: 110px; justify-content: center; }
-/* To a finger an action in a home is 44px tall. */
-@media (pointer: coarse) { .ix-home-row .btn, .studio-home-new .btn { min-height: 44px; } }
+
+/* ── Cards ──────────────────────────────────────────────────
+   A project is a card: a pile on the client hub, a tile in a client's home on the studio hub. One surface for both:
+   outlined, pressed with a quiet squeeze, ringed for the keyboard. */
+.hub-card {
+  position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0;
+  border-radius: var(--radius-xl); background: var(--bg-primary); color: var(--text-primary); text-decoration: none;
+  outline: 1px solid var(--border-secondary); outline-offset: -1px;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  transition: outline-color var(--dur-hover) var(--ease-hover), box-shadow var(--dur-hover) var(--ease-hover), scale var(--dur-press-out) var(--ease-press);
+}
+.hub-card:active { scale: 0.985; transition-duration: var(--dur-hover), var(--dur-hover), var(--dur-press-in); }
+.hub-card:focus-visible { box-shadow: var(--focus-ring); }
+@media (hover: hover) and (pointer: fine) { .hub-card:hover { outline-color: var(--border-primary); } }
+:root[data-motion="reduce"] .hub-card:active { scale: none; }
+
+/* The client hub: piles, in equal columns no narrower than 300px that fill the row: three on a laptop, one on a
+   phone. The name's left edge is the page title's. */
+.hub-pile-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; }
+.hub-pile-grid > li { display: flex; min-width: 0; }
+.hub-pile-tray { position: relative; aspect-ratio: 16 / 10; margin: 6px 6px 0; overflow: hidden; isolation: isolate; border-radius: calc(var(--radius-xl) - 6px); }
+.hub-pile-foot { display: flex; flex-direction: column; gap: 2px; padding: 18px 12px 22px; }
+.hub-pile-name {
+  font-size: 16px; line-height: 22px; font-weight: 500; letter-spacing: -0.01em; text-wrap: pretty; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+/* The pile: blank sheets of paper. The front sheet sits dead centre of the tray, so front sheets line up across a
+   row; the sheets behind stack upward from it. Each sheet back is 12px narrower a side (set, not scaled, so every
+   edge stays 1px), its corners smaller in step with its width, its edge one step quieter. At rest 10px of each
+   shows; hover and the keyboard's focus open that to 14px and lift the front sheet 4px. Moves are transforms only. */
+.hub-sheet {
+  --edge: var(--border-secondary); --delay: 0ms;
+  position: absolute; top: 25%; left: 27%; right: 27%; height: 50%;
+  border-radius: var(--r); background: var(--bg-primary);
+  outline: 1px solid var(--edge); outline-offset: -1px;
+  transition: transform 220ms var(--ease-out) var(--delay), outline-color 220ms var(--ease-out) var(--delay);
+}
+.hub-sheet[data-j="0"] { --r: 6px; }
+.hub-sheet[data-j="1"] { --r: 5.2px; left: calc(27% + 12px); right: calc(27% + 12px); transform: translateY(-10px); outline-color: color-mix(in oklch, var(--edge), var(--bg-primary) 25%); }
+.hub-sheet[data-j="2"] { --r: 4.4px; left: calc(27% + 24px); right: calc(27% + 24px); transform: translateY(-20px); outline-color: color-mix(in oklch, var(--edge), var(--bg-primary) 50%); }
+/* Light: each nearer sheet casts a soft contact shadow up onto the strip behind it, which parts the layers; each
+   face is a hair off white, one small step per sheet back, so a 1px white line just inside its top edge shows as
+   light on the paper's thickness. That line is an inset shadow on a layer 1px in, so it follows the corners. */
+:root:not(.dark-mode) .hub-sheet[data-j="0"] { background: oklch(0.996 0 0); box-shadow: 0 1px 2px oklch(0 0 0 / 0.04), 0 2px 4px -2px oklch(0 0 0 / 0.03), 0 -1px 2px oklch(0 0 0 / 0.025), 0 -3px 6px -3px oklch(0 0 0 / 0.045); }
+:root:not(.dark-mode) .hub-sheet[data-j="1"] { background: oklch(0.993 0 0); box-shadow: 0 -1px 2px oklch(0 0 0 / 0.015), 0 -3px 6px -3px oklch(0 0 0 / 0.03); }
+:root:not(.dark-mode) .hub-sheet[data-j="2"] { background: oklch(0.99 0 0); }
+:root:not(.dark-mode) .hub-sheet:not(.is-empty)::before { content: ''; position: absolute; inset: 1px; border-radius: calc(var(--r) - 1px); box-shadow: inset 0 1px 0 oklch(1 0 0); pointer-events: none; }
+/* The lift: under the front sheet a long shadow, tight near the sheet and falling off below, fades in by opacity on
+   the move's own curve (no box-shadow repaint per frame). Dark has no shadows, so there the edges step up instead. */
+:root:not(.dark-mode) .hub-sheet[data-j="0"]:not(.is-empty)::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;
+  box-shadow: 0 1px 2px oklch(0 0 0 / 0.025), 0 4px 8px -2px oklch(0 0 0 / 0.03), 0 12px 20px -8px oklch(0 0 0 / 0.045), 0 24px 40px -16px oklch(0 0 0 / 0.055);
+  transition: opacity 220ms var(--ease-out) var(--delay);
+}
+/* On hover the pile fans from the front, each sheet behind 25ms after the one before; leaving, and the keyboard,
+   move them together, so the card never lags the pointer. */
+@media (hover: hover) and (pointer: fine) {
+  a.hub-pile:hover .hub-sheet[data-j="0"] { transform: translateY(-4px); }
+  a.hub-pile:hover .hub-sheet[data-j="1"] { transform: translateY(-18px); --delay: 25ms; }
+  a.hub-pile:hover .hub-sheet[data-j="2"] { transform: translateY(-32px); --delay: 50ms; }
+  a.hub-pile:hover .hub-sheet::after { opacity: 1; }
+  .dark-mode a.hub-pile:hover .hub-sheet { --edge: var(--border-primary); }
+}
+a.hub-pile:focus-visible .hub-sheet[data-j="0"] { transform: translateY(-4px); }
+a.hub-pile:focus-visible .hub-sheet[data-j="1"] { transform: translateY(-18px); }
+a.hub-pile:focus-visible .hub-sheet[data-j="2"] { transform: translateY(-32px); }
+a.hub-pile:focus-visible .hub-sheet::after { opacity: 1; }
+.dark-mode a.hub-pile:focus-visible .hub-sheet { --edge: var(--border-primary); }
+/* Reduced motion: no fan, no lift; the shadow and the edge still answer, at once. */
+:root[data-motion="reduce"] .hub-sheet { --delay: 0ms !important; transform: none !important; transition: outline-color 150ms var(--ease-out); }
+:root[data-motion="reduce"] .hub-sheet[data-j="1"] { transform: translateY(-10px) !important; }
+:root[data-motion="reduce"] .hub-sheet[data-j="2"] { transform: translateY(-20px) !important; }
+:root[data-motion="reduce"] .hub-sheet::after { transition-duration: 0ms; }
+/* Nothing shared yet: one dashed sheet where the first project will land. The card is no link, so it holds still. */
+.hub-pile.is-empty:active, .hub-pile.is-loading:active { scale: none; }
+@media (hover: hover) and (pointer: fine) { .hub-pile.is-empty:hover { outline-color: var(--border-secondary); } }
+.hub-sheet.is-empty { background: none; box-shadow: none; outline-style: dashed; outline-color: var(--border-primary); }
+.hub-pile.is-empty .hub-pile-foot { gap: 4px; }
+.hub-pile-line { margin: 0; font-size: 13px; line-height: 18px; color: var(--text-tertiary); text-wrap: pretty; }
+/* Loading: the card's shape with nothing in it, in the skeleton's tone. */
+.hub-pile.is-loading { pointer-events: none; }
+.hub-pile.is-loading .hub-pile-tray { background: var(--bg-tertiary); }
+.hub-pile-skeleton { display: block; width: 40%; height: 12px; margin: 5px 0; border-radius: 4px; background: var(--bg-tertiary); }
+
+/* A client's home on the studio hub: its projects as tiles, the pile's light kin. The name, then one quiet line of
+   detail with what a press does at its end. Their outer edges are the heading's. */
+.ix-home-group .hub-tile-grid { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 10px; }
+.hub-tile-grid > li { display: flex; min-width: 0; }
+.hub-tile { justify-content: space-between; gap: 10px; min-height: 112px; padding: 14px; box-shadow: var(--shadow-xs); }
+.hub-tile-name { font-size: 13px; line-height: 18px; font-weight: 500; text-wrap: pretty; overflow-wrap: anywhere; }
+.hub-tile-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; }
+.hub-meta { font-size: 13px; line-height: 18px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hub-tile-arrow { margin-inline-start: auto; color: var(--fg-quaternary); transition: translate 200ms var(--ease-out), color var(--dur-hover) var(--ease-hover); }
+@media (hover: hover) and (pointer: fine) { .hub-tile:hover .hub-tile-arrow { color: var(--fg-secondary); translate: 2px 0; } }
+.hub-tile:focus-visible .hub-tile-arrow { color: var(--fg-secondary); translate: 2px 0; }
+:root[data-motion="reduce"] .hub-tile .hub-tile-arrow { translate: none; }
+/* A project someone asked for: the whole tile is the action, Start in the arrow's place, a step brighter than an arrow. */
+.hub-tile.is-button, .hub-tile-new { width: 100%; border: 0; font: inherit; text-align: left; cursor: pointer; }
+.hub-tile-act { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: auto; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--text-secondary); white-space: nowrap; }
+.hub-tile .hub-tile-act .hub-tile-arrow { color: inherit; }
+@media (hover: hover) and (pointer: fine) { .hub-tile:hover .hub-tile-act { color: var(--text-primary); } }
+.hub-tile:focus-visible .hub-tile-act { color: var(--text-primary); }
+/* New project: the last tile, dashed, as tall as its row. */
+.hub-tile-new {
+  align-items: center; justify-content: center; gap: 6px; min-height: 112px;
+  outline-style: dashed; outline-color: var(--border-primary); background: none;
+  font-size: 13px; font-weight: 500; color: var(--text-secondary);
+}
+@media (hover: hover) and (pointer: fine) { .hub-tile-new:hover { background: var(--bg-primary_hover); color: var(--text-primary); } }
+/* Copied by hand, the prompt takes the grid's whole width. */
+.ix-read .hub-tile-by-hand { grid-column: 1 / -1; display: block; margin-top: 0; }
