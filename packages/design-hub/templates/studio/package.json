@@ -9,7 +9,7 @@
     "build": "node build.mjs"
   },
   "dependencies": {
-    "@milesroxas/design-hub": "0.18.12",
+    "@milesroxas/design-hub": "0.18.13",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   }
