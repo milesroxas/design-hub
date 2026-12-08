@@ -15,6 +15,6 @@ test('a version is behind only when an older major, minor or patch', () => {
 test('the prompt names the site and the version', () => {
   assert.equal(
     updatePromptFor('acme.example.com', '0.18.9'),
-    'Move the studio behind acme.example.com to Design Hub 0.18.9.',
+    'Update the studio behind acme.example.com to Design Hub 0.18.9.',
   );
 });

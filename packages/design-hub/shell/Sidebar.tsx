@@ -205,7 +205,7 @@ function UpdatePrompt({ latest }: { latest: string }) {
   const [copied, copy] = usePromptCopy(prompt, COPIED_MS);
   return (
     <div className="index-rail-update">
-      <p>Design Hub {latest} is out.</p>
+      <p>{latest} is ready.</p>
       {copied === 'by hand' ? (
         <ByHand prompt={prompt} />
       ) : (
