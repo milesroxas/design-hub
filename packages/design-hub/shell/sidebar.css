@@ -80,7 +80,6 @@
 /* The foot: who is signed in, then Studio's way back on a line of its own, the sidebar's full width. */
 .index-rail-foot { margin-top: auto; display: flex; flex-direction: column; gap: 12px; padding-top: 16px; }
 .index-rail-who { display: flex; flex-direction: column; gap: 2px; padding-inline: 8px; font-size: 13px; line-height: 18px; }
-.index-rail-studio { width: 100%; }
 /* Who is signed in, with Settings (the theme) at the row's end. */
 .index-rail-me { display: flex; align-items: center; gap: 8px; }
 .index-rail-me .index-rail-who { flex: 1; min-width: 0; }
@@ -118,14 +117,13 @@
   .index-rail-sub { display: none; }
   .index-search-open { flex: 1 1 100%; order: 1; }
   .index-search { flex: 1 1 100%; order: 1; }
-  /* In the top bar the foot is one row again, the way back sized to its label. */
+  /* In the top bar the foot is one row again. */
   .index-rail-foot { order: 0; flex-direction: row; align-items: center; gap: 8px; margin: 0 0 0 auto; padding: 0; border: 0; }
   /* A phone's top bar keeps to the way back, the views and Settings: the name moves into the Settings sheet
      (and stays for a screen reader),
      and a lone view is the page's own title, so its tab steps out. */
   .index-rail-me .index-rail-who { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .index-rail-nav:has(> .index-rail-item:only-child) { display: none; }
-  .index-rail-studio { width: auto; }
   /* No room for build details in the top bar; the wide sidebar keeps them. */
   .index-rail-build { display: none; }
 }

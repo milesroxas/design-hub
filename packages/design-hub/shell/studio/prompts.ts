@@ -30,7 +30,7 @@ export const workPrompt = (host: string, client: string, project: string) =>
     `Get me working on the project ${project} for the client ${client} in the Design Hub studio at ${host}.`,
     `Run: npx -y @milesroxas/design-hub@latest work --studio ${host} --client ${client} --project ${project}`,
     joinFirst(host, 'work'),
-    'Then do what its answer says next: install the project, start it and open its Prototypes page. If it stops, tell me in plain words what it says to fix.',
+    'Then do what its answer says next: it carries on in a new session in the project’s folder, which installs the project, starts it and opens its Prototypes page. If it stops, tell me in plain words what it says to fix.',
     SKILL,
   ].join('\n\n');
 

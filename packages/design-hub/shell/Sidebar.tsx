@@ -1,6 +1,6 @@
 // The sidebar every hub page docks to its left edge: the prototype index
-// (Index.tsx), a walkthrough (Guide.tsx), the studio hub and a client's hub (studio/). Under it, the way
-// back; then Search; then the page's views, each with its jumps nested under
+// (Index.tsx), a walkthrough (Guide.tsx), the studio hub and a client's hub (studio/). At its top, the way
+// back (on a client's hub, for Studio, back to the studio); then Search; then the page's views, each with its jumps nested under
 // it; at its foot, who is signed in and Settings. The page says what is searched, what each view holds and where a jump
 // lands; the sidebar only draws them. Its look is sidebar.css.
 import { Icon, type IconName } from '@kit/Icon';
@@ -41,7 +41,6 @@ export function Sidebar({
   jumpsLabel,
   onJump,
   who,
-  studio,
   onSearch,
   noSearch,
   build,
@@ -55,13 +54,11 @@ export function Sidebar({
   onJump?: (key: string) => void;
   /** Who is signed in, at the sidebar's foot, once known. */
   who?: { name: string; team: string } | null;
-  /** Where Studio goes back to every client, beside who is signed in: it is about who they are, not the page. Only on a client's hub, only for Studio. */
-  studio?: string | null;
   /** Search as a button that opens the page's own search (the index's command menu), in place of the field. */
   onSearch?: () => void;
   /** A page with nothing to search (a walkthrough) leaves Search out. */
   noSearch?: boolean;
-  /** Which Design Hub built the page and when, under who is signed in. Only the studio's own page. */
+  /** Which Design Hub built the page and when, under who is signed in. For Studio only, on the studio's page and a client's hub. */
   build?: Build;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -115,7 +112,7 @@ export function Sidebar({
           </div>
         ))}
       </nav>
-      <RailFoot who={who} studio={studio} build={build} />
+      <RailFoot who={who} build={build} />
     </aside>
   );
 }
@@ -130,20 +127,8 @@ type Build = { version: string; builtAt: string | null; upgrade?: boolean };
 
 const BUILT = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-/**
- * The sidebar's foot: who is signed in with Settings beside it, then for
- * Studio on a client's hub the way back to the studio, and on the studio's
- * own page which Design Hub built it and when.
- */
-function RailFoot({
-  who,
-  studio,
-  build,
-}: {
-  who?: { name: string; team: string } | null;
-  studio?: string | null;
-  build?: Build;
-}) {
+/** The sidebar's foot: who is signed in, with Settings beside it, then for Studio which Design Hub built the page and when. */
+function RailFoot({ who, build }: { who?: { name: string; team: string } | null; build?: Build }) {
   const settings = useSettingsMenu(who);
   return (
     <div className="index-rail-foot">
@@ -166,11 +151,6 @@ function RailFoot({
         />
         {settings.menu}
       </div>
-      {studio ? (
-        <a className="btn btn-secondary btn-sm index-rail-studio" href={studio}>
-          <span className="btn-label">Back to studio</span>
-        </a>
-      ) : null}
       {build ? <BuildLine build={build} /> : null}
     </div>
   );
