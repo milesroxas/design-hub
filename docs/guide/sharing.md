@@ -8,7 +8,7 @@ Claude checks the work, puts it on your studio's private site, and writes you a 
 
 A studio is one private site for all your clients. Each client gets an address of its own, such as `acme.example.com`, and every project you share with that client sits below it, such as `acme.example.com/rebrand/`. A client signs in once on their address and sees every project you have shared with them. They never see another client's anything.
 
-You and your team sign in at `studio.example.com`. Its **Clients** page lists every client with its projects. A project's row takes you into it with one click, already signed in, in a new tab. Click a client to open its page: its projects, its people, and **Open hub**, which takes you to the client's own address the same way. On a client's address, **Back to studio**, under your name at the bottom of the sidebar, takes you back here. Your clients never see it. You manage people there too: each client's, and your studio's own under **Studio people**. A client never reaches this page.
+You and your team sign in at `studio.example.com`. Its **Clients** page lists every client with its projects. A project's row takes you into it with one click, already signed in, in a new tab. Click a client to open its page: its projects, its people, and **Open hub**, which takes you to the client's own address the same way. On a client's address, **Back to studio**, under your name at the bottom of the sidebar, takes you back here. Your clients never see it. You manage people there too: each client's, and your studio's own under **Team**. A client never reaches this page.
 
 You set up a studio once. Claude needs from you:
 
@@ -131,9 +131,9 @@ To turn it off, ask Claude: "Turn off email sign-in." Links work as before.
 Setting up the studio gives you your first link, for `studio.example.com`. It signs in one device, like everyone's. Your own row on the studio page has no **New link**, so you cannot make yourself a link there. For another device, or if you lost it:
 
 - **Ask Claude:** "A new studio link for me." Claude makes one from your computer and gives it to you. It finds you in your studio's list of people (your id is also `owner` in the studio folder's `studio.json`).
-- **Ask someone else in your studio:** on the studio page they open **Studio people** in the sidebar, then **⋯** and **New link** on your row.
+- **Ask someone else in your studio:** on the studio page they open **Team** in the sidebar, then **⋯** and **New link** on your row.
 
-Your studio's people are added the same way, on **Studio people** in the sidebar. They sign in at `studio.example.com` and see every client, so add only people from your own studio there. Someone from a client is added under that client.
+Your studio's people are added the same way, on **Team** in the sidebar. They sign in at `studio.example.com` and see every client, so add only people from your own studio there. Someone from a client is added under that client.
 
 ## Updating the link
 
