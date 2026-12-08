@@ -23,7 +23,7 @@ The skill asks every setup question before it creates anything.
 
 Working on Design Hub itself? Run `pnpm skill:link` once in your clone instead. It replaces the global copy with a link to `packages/design-hub/skills/miles-design-hub`, so every edit and every `git pull` reaches Claude with no reinstall. Do not run `npx skills add` or `npx skills update` for this skill afterwards: either one replaces the link with a fixed copy.
 
-**A new studio.** You set one up once, before your first client. Open Claude Code in any Design Hub project (the studio's own folder is made outside it) and paste this, with your domain:
+**A new studio.** You set one up once, before your first client. Open Claude Code in any Design Hub project, since the skill that sets it up ships in every project. Claude makes the studio's own folder outside the project, since it holds the studio's secrets. Paste this, with your domain:
 
 ```text
 Set up my Design Hub studio at studio.<apex>, on my Vercel account.
