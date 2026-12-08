@@ -62,10 +62,9 @@ test('built, the module names no prototype: it fetches _p/all.js and each _p/<sl
   assert.doesNotMatch(source, /README|index\.tsx/);
   assert.match(source, /export const allSlugs = \(\) => at\("\/_p\/all\.js"\)\.then\(\(m\) => m\.slugs\)/);
   assert.match(source, /const dir = "\/_p\/";/);
-  assert.match(source, /const path = dir \+ slug \+ "\/entry\.js";/);
-  // Asked first through the tested probe (core/prototype.ts), then imported.
-  assert.match(source, /import \{ probeEntry \} from ".*\/core\/prototype\.ts";/);
-  assert.match(source, /return \(await probeEntry\(path, fetch\)\) \? at\(path\) : null;/);
+  // Imported with no check first; a failed import goes through the tested probe (core/prototype.ts).
+  assert.match(source, /import \{ openEntry \} from ".*\/core\/prototype\.ts";/);
+  assert.match(source, /entryOf = \(slug\) => openEntry\(dir \+ slug \+ "\/entry\.js", at, fetch\);/);
   assert.match(source, /import\(\/\* @vite-ignore \*\/ path\)/);
   // Walkthroughs are still in the main bundle (left in the backlog).
   assert.match(source, /"sample": \(\) => import/);

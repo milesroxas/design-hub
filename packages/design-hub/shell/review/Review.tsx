@@ -8,7 +8,7 @@
 import { useStoredState } from '@kit/hooks';
 import { areCommentsHidden, isClientView, setClientView, setCommentsHidden } from '@kit/prefs';
 import { Button, toast } from '@kit/ui';
-import { type Dispatch, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { type Dispatch, lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { type Anchor, type Audience, type Comment, isRoot } from '../../core/review/model';
 import { can, viewOf } from '../../core/review/policy';
 import {
@@ -29,7 +29,6 @@ import { Card } from './Card';
 import { createReviewStore, pageScope, type ReviewStore, useReviewState } from './client';
 import { Field } from './Field';
 import { Launcher } from './Launcher';
-import { People } from './People';
 import { describe, draftPoint, PickLayer } from './PickLayer';
 import { Pins } from './Pins';
 import { DEFAULT_SPOT, isSpot, type Spot } from './snap';
@@ -352,6 +351,9 @@ function Commenting({ store, s: real, v, dispatch, url, where, states, roots }: 
   );
 }
 
+// Only Studio opens People, so its code loads when the card opens, never with the panel.
+const People = lazy(() => import('./People').then((m) => ({ default: m.People })));
+
 function PeopleCard({ store, s, onClose }: { store: ReviewStore; s: State; onClose: () => void }) {
   return (
     <Card at={null} by=".rv-bar-more" label="People" onDismiss={onClose}>
@@ -367,7 +369,9 @@ function PeopleCard({ store, s, onClose }: { store: ReviewStore; s: State; onClo
           onClick={onClose}
         />
       </header>
-      <People store={store} me={s.me} people={s.people} access={s.access} mail={s.mail} />
+      <Suspense fallback={null}>
+        <People store={store} me={s.me} people={s.people} access={s.access} mail={s.mail} />
+      </Suspense>
     </Card>
   );
 }

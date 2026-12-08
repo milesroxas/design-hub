@@ -108,12 +108,9 @@ export function registrySource(root: string, mode: Mode = 'serve', base = '/'): 
       'const at = (path) => import(/* @vite-ignore */ path);',
       `export const allSlugs = () => at(${JSON.stringify(base + ALL_FILE)}).then((m) => m.slugs);`,
       // The gate answers 404 for a prototype this person may not open, and the host its page for one not built: neither is there.
-      `import { probeEntry } from ${JSON.stringify(PROBE)};`,
+      `import { openEntry } from ${JSON.stringify(PROBE)};`,
       `const dir = ${JSON.stringify(`${base}${PROTOTYPE_DIR}/`)};`,
-      'export const entryOf = async (slug) => {',
-      '  const path = dir + slug + "/entry.js";',
-      '  return (await probeEntry(path, fetch)) ? at(path) : null;',
-      '};',
+      'export const entryOf = (slug) => openEntry(dir + slug + "/entry.js", at, fetch);',
       guideDocs,
       '',
     ].join('\n');

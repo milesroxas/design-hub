@@ -326,3 +326,23 @@ export async function probeEntry(path: string, fetcher: typeof fetch): Promise<b
   if (head.status !== 200) throw new Error(`${path} answered ${head.status}.`);
   return /javascript/.test(head.headers.get('content-type') ?? '');
 }
+
+/**
+ * A prototype's entry, loaded straight away with no check first: the index
+ * asks for slugs the server just named, so nearly every one is there, and a
+ * check per prototype is a request spent for nothing. Only when the load
+ * fails is the entry probed, to tell "not there" (null) from an outage,
+ * which throws as before.
+ */
+export async function openEntry<T>(
+  path: string,
+  load: (path: string) => Promise<T>,
+  fetcher: typeof fetch,
+): Promise<T | null> {
+  try {
+    return await load(path);
+  } catch (error) {
+    if (await probeEntry(path, fetcher)) throw error;
+    return null;
+  }
+}

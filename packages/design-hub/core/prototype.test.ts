@@ -8,6 +8,7 @@ import {
   isFingerprinted,
   isProjectSlug,
   isPrototypeSlug,
+  openEntry,
   probeEntry,
   RESERVED,
   RESERVED_CLIENTS,
@@ -280,4 +281,25 @@ test('isFingerprinted: only a hashed name in assets/ or a prototype folder', () 
     'assets/deep/index-BRDk38bD.js',
   ])
     assert.equal(isFingerprinted(file.split('/')), false, file);
+});
+
+test('openEntry: loads with no check first, and probes only a failed load', async () => {
+  let probes = 0;
+  const answer = (status: number, type = 'text/javascript') =>
+    (async () => {
+      probes++;
+      return new Response(null, { status, headers: { 'content-type': type } });
+    }) as unknown as typeof fetch;
+  const broken = async () => {
+    throw new Error('load failed');
+  };
+  assert.equal(await openEntry('/_p/a/entry.js', async () => 'entry', answer(500)), 'entry');
+  assert.equal(probes, 0);
+  // Not there: the gate's 404, or the host's page for an entry never built.
+  assert.equal(await openEntry('/_p/a/entry.js', broken, answer(404)), null);
+  assert.equal(await openEntry('/_p/a/entry.js', broken, answer(200, 'text/html')), null);
+  // An outage, or a file that is there and does not load, is an error and never "not there".
+  await assert.rejects(openEntry('/_p/a/entry.js', broken, answer(503)), /answered 503/);
+  await assert.rejects(openEntry('/_p/a/entry.js', broken, answer(200)), /load failed/);
+  assert.equal(probes, 4);
 });

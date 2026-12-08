@@ -1,4 +1,3 @@
-import * as dials from '@kit/dials';
 import '@kit/tokens.css';
 import '@kit/base.css';
 import './system.css';
@@ -79,6 +78,7 @@ function HiddenInClientView({ name }: { name: string }) {
 }
 
 let page: ReactNode;
+let afterRender: (() => void) | undefined;
 // Hub pages wear the neutral system look; a prototype keeps the project's tokens.
 if (!slug || slug === 'guide') document.documentElement.classList.add('sys');
 if (slug === 'guide') {
@@ -89,8 +89,10 @@ if (slug === 'guide') {
   );
 } else if (slug) {
   // The controls' audience is read beside the entry, so the first render already has it.
-  const [{ entry, hidden }] = await Promise.all([
+  // The dials load here, beside the entry: the index shows none and never asks for them.
+  const [{ entry, hidden }, dials] = await Promise.all([
     pageEntry(slug),
+    import('@kit/dials'),
     exporting ? exportControls() : loadControls(slug),
   ]);
   // A tool is listed under Tools, not on the index: the way back out of it goes there.
@@ -110,12 +112,19 @@ if (slug === 'guide') {
       {exporting ? null : <PrototypeClientView />}
     </>
   );
-  if (entry && !exporting) {
-    const { mountReview } = await import('./review/mount');
-    mountReview({ prototype: slug, feature: entry.feature, states: (entry.states ?? []).map((s) => s.name) });
-  }
+  // The comment panel loads after the prototype is on the page, never before its first paint.
+  if (entry && !exporting)
+    afterRender = () =>
+      void import('./review/mount').then(({ mountReview }) =>
+        mountReview({
+          prototype: slug,
+          feature: entry.feature,
+          states: (entry.states ?? []).map((s) => s.name),
+        }),
+      );
 } else {
   page = <Index />;
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode>{page}</StrictMode>);
+afterRender?.();

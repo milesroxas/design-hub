@@ -18,8 +18,11 @@ export type Hub = HubAnswer & { me: Me | null; entries: Entry[]; failed: number 
  */
 export async function readHub(viewAs?: PersonKind): Promise<HubAnswer & { me: Me | null }> {
   try {
-    const { person } = await call<{ person: Me | null }>('me');
-    const answer = await call<HubAnswer>('prototypes', undefined, viewAs ? { viewAs } : {});
+    // Asked together: neither answer needs the other.
+    const [{ person }, answer] = await Promise.all([
+      call<{ person: Me | null }>('me'),
+      call<HubAnswer>('prototypes', undefined, viewAs ? { viewAs } : {}),
+    ]);
     return { me: person, ...answer };
   } catch (error) {
     if (noApi(error)) return { me: null, view: 'studio', clientFacing: [] };
