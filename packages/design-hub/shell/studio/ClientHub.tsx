@@ -20,12 +20,13 @@ function studioHref(loaded: Loaded): string | null {
 export function ClientHub() {
   const loaded = useHubData<Answer>('projects');
   const [query, setQuery] = useState('');
+  const studio = studioHref(loaded);
   const sidebar = (
     <Sidebar
+      back={studio ? { href: studio, label: 'Studio' } : undefined}
       label="Search projects"
       search={loaded.status === 'ready' ? { query, setQuery } : undefined}
       who={loaded.status === 'ready' ? loaded.me : null}
-      studio={studioHref(loaded)}
       views={[{ key: 'projects', label: 'Projects', href: '#/', icon: 'grid-01', current: true }]}
     />
   );
