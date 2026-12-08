@@ -5,6 +5,7 @@ import {
   entryFile,
   hostName,
   isClientSlug,
+  isFingerprinted,
   isProjectSlug,
   isPrototypeSlug,
   probeEntry,
@@ -260,4 +261,23 @@ test('on the studio’s own host only its hub, its bundle, its API, a link, the 
   // A client host never reaches the studio hub's files.
   for (const path of [STUDIO_PAGE, '/_studio/studio-abc.js'])
     assert.equal(routeOf('acme.example.com', path).kind, 'none', path);
+});
+
+test('isFingerprinted: only a hashed name in assets/ or a prototype folder', () => {
+  for (const file of [
+    'assets/index-BRDk38bD.js',
+    'assets/mount--xn4-5-j.css',
+    '_p/sample/sample-_21PxMhA.js',
+  ])
+    assert.equal(isFingerprinted(file.split('/')), true, file);
+  for (const file of [
+    'index.html',
+    'report-20240101.pdf',
+    'assets/app.js',
+    '_p/all.js',
+    '_p/sample/entry.js',
+    'docs/brand-Template.png',
+    'assets/deep/index-BRDk38bD.js',
+  ])
+    assert.equal(isFingerprinted(file.split('/')), false, file);
 });

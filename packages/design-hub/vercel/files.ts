@@ -3,9 +3,12 @@
 // `/<project>/<file>` here as `/api/files?path=/<project>/<file>`, but this
 // trusts nothing the gate did or set (S5): it finds the host's client, checks
 // the session and the boundary itself with the gate's own code (`admit`), and
-// answers a refused request exactly as the gate would. Every file goes out
-// `private, no-store` with no ETag, so every view reads it fresh.
+// answers a refused request exactly as the gate would. A file whose name
+// carries a hash of its content goes out `private, immutable`, so a browser
+// keeps it and a second visit asks only for the page and what changed; every
+// other file goes out `private, no-store`. Nothing has an ETag: no 304.
 import { type Files, filePath, type StoredFile } from '../core/files.ts';
+import { isFingerprinted } from '../core/prototype.ts';
 import type { Scope } from '../core/review/model.ts';
 import { blobFiles } from '../server/blob.ts';
 import {
@@ -60,15 +63,18 @@ async function serve(files: Files, hosts: HostLookup, ctx: Ctx): Promise<Respons
     console.error('[files]', error);
     return storeDown(request);
   }
-  return file ? sent(request, file) : notFound(request);
+  return file ? sent(request, file, isFingerprinted(route.file)) : notFound(request);
 }
 
-function sent(request: Request, { body, type }: StoredFile): Response {
+/** How long a browser keeps a fingerprinted file: a year, the longest a cache honours. */
+const KEPT = 'private, max-age=31536000, immutable';
+
+function sent(request: Request, { body, type }: StoredFile, kept: boolean): Response {
   if (request.method === 'HEAD' && body instanceof ReadableStream) void body.cancel();
   return new Response(request.method === 'HEAD' ? null : body, {
     headers: {
       'content-type': type,
-      'cache-control': 'private, no-store',
+      'cache-control': kept ? KEPT : 'private, no-store',
       'x-content-type-options': 'nosniff',
       'x-robots-tag': 'noindex, nofollow',
     },

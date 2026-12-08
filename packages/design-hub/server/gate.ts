@@ -43,6 +43,7 @@ import {
   GATE_FONT,
   handoffPath,
   hostName,
+  isFingerprinted,
   isPrototypeSlug,
   PROOF_PATH,
   type Route,
@@ -1003,7 +1004,8 @@ function onward(url: URL, route: Route, cookie: string | undefined): Decision {
     return {
       pass: 'rewrite',
       to: new URL(`/api/files?path=${encodeURIComponent(url.pathname)}`, url),
-      headers,
+      // A fingerprinted file's caching is the files function's to say: a header set here would be laid over its own.
+      headers: isFingerprinted(route.file) ? (cookie ? { 'set-cookie': cookie } : {}) : headers,
     };
   if (route.kind !== 'api' || route.project === null) return { pass: 'next', headers };
   const to = new URL(`/api/review${url.search}`, url);

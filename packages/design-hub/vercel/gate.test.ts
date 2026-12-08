@@ -128,6 +128,8 @@ async function twoClients(site: ReturnType<typeof studioSite>) {
   await put(REBRAND, OLD_A, 'index.html', 'old page');
   await put(REBRAND, BUILD_A, 'index.html', 'acme page');
   await put(REBRAND, BUILD_A, 'assets/app.js', 'acme app');
+  await put(REBRAND, BUILD_A, 'assets/app-BRDk38bD.js', 'acme hashed');
+  await put(REBRAND, BUILD_A, '_p/open-plan/open-plan-CLQJ2bfl.css', 'open sheet');
   await put(REBRAND, BUILD_A, '_p/open-plan/entry.js', 'open');
   await put(REBRAND, BUILD_A, '_p/secret-plan/entry.js', 'secret');
   await put(LAUNCH, BUILD_B, 'index.html', 'bravo page');
@@ -993,6 +995,43 @@ test('studio: the review function alone reads the session first, so a project th
   // The command reaches the service in launch (which refuses its empty body), and nowhere in a project there is not.
   assert.equal((await site.api.fetch(command(BRAVO, 'launch', { cookie: bravo }))).status, 422);
   assert.equal((await site.api.fetch(command(BRAVO, 'nope', { cookie: bravo }))).status, 404);
+});
+
+test('studio: a file with a fingerprinted name is kept by the browser, and a page, an entry and a refusal never are', async () => {
+  const site = studioSite();
+  await twoClients(site);
+  const { cookie } = await signInAt(site, ACME, 'acme');
+  const kept = 'private, max-age=31536000, immutable';
+  for (const path of ['/rebrand/assets/app-BRDk38bD.js', '/rebrand/_p/open-plan/open-plan-CLQJ2bfl.css']) {
+    // The gate's rewrite sets no cache-control of its own over the function's.
+    assert.equal((await site.gate(at(ACME, path, { cookie }))).headers.get('cache-control'), null);
+    for (const r of [
+      await site.through(at(ACME, path, { cookie })),
+      await site.fn.fetch(direct(ACME, path, { cookie })),
+    ]) {
+      assert.equal(r.status, 200);
+      assert.equal(r.headers.get('cache-control'), kept);
+      assert.equal(r.headers.get('etag'), null);
+    }
+  }
+  for (const path of [
+    '/rebrand/',
+    '/rebrand/open-plan',
+    '/rebrand/assets/app.js',
+    '/rebrand/_p/open-plan/entry.js',
+  ]) {
+    const r = await site.through(at(ACME, path, { cookie }));
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('cache-control'), 'private, no-store');
+  }
+  // A fingerprinted name that is not in the build, or asked for signed out, is refused and never kept.
+  for (const r of [
+    await site.through(at(ACME, '/rebrand/assets/gone-BRDk38bD.js', { cookie })),
+    await site.fn.fetch(direct(ACME, '/rebrand/assets/app-BRDk38bD.js')),
+  ]) {
+    assert.notEqual(r.status, 200);
+    assert.match(r.headers.get('cache-control') ?? '', /no-store/);
+  }
 });
 
 test('studio: a file is sent private, no-store, with no ETag, from the gate’s rewrite and from the function alone', async () => {

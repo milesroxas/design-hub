@@ -28,6 +28,20 @@ export const RESERVED_CLIENTS = ['studio', 'www', 'api', 'mail'] as const;
  * has no underscore.
  */
 export const PROTOTYPE_DIR = '_p';
+
+const FINGERPRINT = /-[\w-]{8}\.[a-z0-9]+$/i;
+/**
+ * Whether a build file's name carries a hash of its content
+ * (`assets/index-BRDk38bD.js`, `_p/<slug>/<name>-CLQJ2bfl.css`), so the same
+ * address never holds other bytes and a browser may keep it. Only the two
+ * folders the build writes hashed names into count: a page, `_p/all.js` and
+ * each `entry.js` keep their names from build to build and are never kept.
+ */
+export function isFingerprinted(file: readonly string[]): boolean {
+  const inAssets = file.length === 2 && file[0] === 'assets';
+  const inPrototype = file.length === 3 && file[0] === PROTOTYPE_DIR;
+  return (inAssets || inPrototype) && FINGERPRINT.test(file[file.length - 1]);
+}
 export const ALL_FILE = `${PROTOTYPE_DIR}/all.js`;
 export const entryFile = (slug: string) => `${PROTOTYPE_DIR}/${slug}/entry.js`;
 
