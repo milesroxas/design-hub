@@ -728,7 +728,7 @@ test('no Mac adds or changes a Studio person, the owner’s included, and none r
       assert.equal(r.status, 403, `${who.person.name} ${op}`);
       assert.match(
         r.body.error,
-        /^A Mac cannot add or change the studio’s own people\. The owner does that under Studio people on studio\.studio\.test\.$/,
+        /^A Mac cannot add or change the studio’s own people\. The owner does that under Team on studio\.studio\.test\.$/,
       );
     }
   }

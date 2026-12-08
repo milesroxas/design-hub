@@ -56,7 +56,7 @@ const VIEWS = {
   },
   people: {
     href: '#/people',
-    title: 'Studio people',
+    title: 'Team',
     icon: 'users-01',
   },
 } as const;
@@ -74,7 +74,7 @@ function shownOf(client: Client, q: string): Client | null {
   return projects.length ? { ...client, projects } : null;
 }
 
-/** What the hash names: `#/people` is Studio people, `#/c/<client>` that client's home over Clients, anything else Clients. The tab's title follows it. */
+/** What the hash names: `#/people` is Team, `#/c/<client>` that client's home over Clients, anything else Clients. The tab's title follows it. */
 function useRoute(): { view: View; home: string | null } {
   const { path } = useHashRoute();
   const view: View = path === VIEWS.people.href ? 'people' : 'clients';
@@ -109,7 +109,7 @@ export function StudioHub() {
   // The studio's people, held here so the page's head knows how sign-in mail stands.
   const people = useMemo(() => createReviewStore(''), []);
   const { mail, devices } = useReviewState(people);
-  // Search finds clients and projects: typing on Studio people goes to Clients, where the matches are.
+  // Search finds clients and projects: typing on Team goes to Clients, where the matches are.
   const onType = () => {
     if (view !== 'clients') location.hash = VIEWS.clients.href;
   };
@@ -144,7 +144,7 @@ export function StudioHub() {
   );
 }
 
-/** The sidebar's views: Clients with a jump to each client, and Studio people. A search with no match there dims the view. */
+/** The sidebar's views: Clients with a jump to each client, and Team. A search with no match there dims the view. */
 const viewsOf = (view: View, q: string, clients: Client[], none: boolean) =>
   (Object.keys(VIEWS) as View[]).map((v) => ({
     key: v,
@@ -670,7 +670,7 @@ const headAction = (view: View, loaded: Loaded, mail: MailState | null) => {
 const MAIL_PROMPT =
   'Turn on email sign-in for my Design Hub studio, so people with an email can sign in with a code. Use the miles-deploy skill. Ask me first for the sender’s name and address, a file holding a full-access Resend API key, and an address for the test mail.';
 
-/** Studio people's action while email sign-in is off: the prompt that turns it on, as New client hands over its own. */
+/** Team's action while email sign-in is off: the prompt that turns it on, as New client hands over its own. */
 function MailPrompt() {
   return (
     <AgentPrompt

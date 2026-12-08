@@ -287,7 +287,7 @@ export function menuActions({
 }: {
   own: boolean;
   ended: boolean;
-  /** False for a studio member on Studio people (M13): each of these is the owner's, and would answer 403. */
+  /** False for a studio member on Team (M13): each of these is the owner's, and would answer 403. */
   manages?: boolean;
 }): RowAction[] {
   if (!manages) return [];
@@ -308,7 +308,7 @@ export const managesStudio = (role: 'owner' | 'member' | null | undefined) => ro
 export const macsAsked = (role: 'owner' | 'member' | null | undefined) => role === 'owner';
 
 /**
- * The studio hub's head action: Turn on email sign-in on Studio people while
+ * The studio hub's head action: Turn on email sign-in on Team while
  * mail is off, New client on Clients (held while the list loads, so it does
  * not move; with no client yet the empty list holds it). Both are the
  * owner's (M1): a member sees neither.

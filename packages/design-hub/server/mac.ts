@@ -107,7 +107,7 @@ const within = async (review: Review, kind: 'join' | 'mac', from: MacFrom) =>
 
 /** What a Mac is told it cannot do here: the studio's own people are the browser's (M15). */
 const studioPeople = (host: string) =>
-  `A Mac cannot add or change the studio’s own people. The owner does that under Studio people on ${host}.`;
+  `A Mac cannot add or change the studio’s own people. The owner does that under Team on ${host}.`;
 
 /** Where a project op runs, once the store agrees: the person, the client live and added, and the scope. */
 type At = {

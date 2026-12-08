@@ -1675,7 +1675,7 @@ function MailLines({ mail }: { mail: MailState | null }) {
  * `only` fixes the kind the form adds, for a list that holds one kind (the
  * studio hub's sections); `menuClassName` is the class of every select's
  * and menu's popup, the review panel's harness material unless a page gives
- * its own. `manages` false (a studio member on Studio people, M13) leaves out
+ * its own. `manages` false (a studio member on Team, M13) leaves out
  * Add person and every row's owner-only actions. `macs`, the studio hub's,
  * lists each person's Macs on their row, with Remove in its menu.
  */
