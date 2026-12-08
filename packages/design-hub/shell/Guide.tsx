@@ -1,10 +1,11 @@
 import { Icon } from '@kit/Icon';
 import '@kit/ui/ui.css';
 import { isClientView } from '@kit/prefs';
-import { Suspense, use, useEffect, useState } from 'react';
+import { Suspense, use, useEffect } from 'react';
 import { featureTitle, guideHref } from '../core/feature';
 import { BACK } from './back';
 import type { Doc } from './doc';
+import { useCurrentHeading } from './heading';
 import { type Hub, loadHub } from './hub';
 import { AwayRail } from './Index';
 import { Boundary, Notice } from './Notice';
@@ -94,43 +95,14 @@ function GuidePage({ feature }: { feature: string }) {
   const { html, meta, title, toc } = use(docOf(feature));
   const hub = use(hubOnce());
   const prototype = hub ? featureEntry(hub.entries, feature) : undefined;
-  const [current, setCurrent] = useState<string | null>(null);
+  // The contents follow the reader.
+  const current = useCurrentHeading('.doc-body :is(h2, h3)');
 
   useEffect(() => {
     document.title = `${title} · Milestones`;
     if (location.hash)
       document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: 'instant' });
   }, [title]);
-
-  // The contents follow the reader: the last heading above the top third of
-  // the viewport is the current one.
-  useEffect(() => {
-    const heads = Array.from(document.querySelectorAll<HTMLElement>('.doc-body :is(h2, h3)'));
-    if (!heads.length) return;
-    let frame = 0;
-    const update = () => {
-      frame = 0;
-      const line = innerHeight / 3;
-      let found: string | null = null;
-      for (const h of heads) {
-        if (h.getBoundingClientRect().top <= line) found = h.id;
-        else break;
-      }
-      setCurrent(found);
-    };
-    const onScroll = () => {
-      if (!frame) frame = requestAnimationFrame(update);
-    };
-    update();
-    // Captured, so the panel's own scroll counts as well as the page's (under 1024px the page scrolls).
-    document.addEventListener('scroll', onScroll, { passive: true, capture: true });
-    addEventListener('resize', onScroll);
-    return () => {
-      document.removeEventListener('scroll', onScroll, { capture: true });
-      removeEventListener('resize', onScroll);
-      if (frame) cancelAnimationFrame(frame);
-    };
-  }, []);
 
   const index = import.meta.env.BASE_URL;
   return (

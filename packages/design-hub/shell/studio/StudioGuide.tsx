@@ -8,8 +8,9 @@
 // diagrams are plain HTML, so they reflow to one column on a phone and take
 // the theme like the rest of the page. Every prompt is a card that copies it.
 import { Icon, type IconName } from '@kit/Icon';
-import { type MouseEvent, type ReactNode, useEffect, useState } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import { ByHand, usePromptCopy } from '../AgentPrompt';
+import { useCurrentHeading } from '../heading';
 import {
   type Can,
   DAY,
@@ -238,41 +239,7 @@ function More({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/**
- * The heading the reader is in, as the walkthrough works it out: the last
- * one above the top third of the viewport. Captured, so the panel's own
- * scroll counts as well as the page's (under 1024px the page scrolls).
- */
-function useCurrentSection(): string | null {
-  const [current, setCurrent] = useState<string | null>(null);
-  useEffect(() => {
-    const heads = Array.from(document.querySelectorAll<HTMLElement>('.sg-section > h3'));
-    if (!heads.length) return;
-    let frame = 0;
-    const update = () => {
-      frame = 0;
-      const line = innerHeight / 3;
-      let found: string | null = null;
-      for (const h of heads) {
-        if (h.getBoundingClientRect().top <= line) found = h.id;
-        else break;
-      }
-      setCurrent(found);
-    };
-    const onScroll = () => {
-      if (!frame) frame = requestAnimationFrame(update);
-    };
-    update();
-    document.addEventListener('scroll', onScroll, { passive: true, capture: true });
-    addEventListener('resize', onScroll);
-    return () => {
-      document.removeEventListener('scroll', onScroll, { capture: true });
-      removeEventListener('resize', onScroll);
-      if (frame) cancelAnimationFrame(frame);
-    };
-  }, []);
-  return current;
-}
+const useCurrentSection = () => useCurrentHeading('.sg-section > h3');
 
 /**
  * A line of On this page: scrolls to its section in the panel that scrolls.
