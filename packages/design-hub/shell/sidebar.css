@@ -57,10 +57,12 @@
 @media (pointer: coarse) { .index-search-open { height: 44px; } }
 /* A long name ends in an ellipsis; the link never wraps to a second line. */
 .index-rail-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* What was opened last: plain links under their own quiet heading. */
-.index-rail-recent ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.index-rail-recent .index-rail-link { min-height: 28px; padding: 4px 8px; font-weight: 400; color: var(--text-tertiary); }
-.index-rail-hint { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-quaternary); }
+/* What was opened last: a short stack of compact cards under their own quiet heading. Depth comes from the card's shadow, so only the shadow and the text change on hover. */
+.index-rail-recent ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.index-rail-recent .index-rail-link { padding: 6px 10px; border-radius: var(--radius-md); background: var(--bg-card); box-shadow: var(--elevation-card); font-weight: 400; color: var(--text-secondary); transition: box-shadow var(--dur-hover) var(--ease-hover), color var(--dur-hover) var(--ease-hover); }
+@media (hover: hover) and (pointer: fine) { .index-rail-recent li .index-rail-link:hover { background: var(--bg-card); box-shadow: var(--elevation-card-hover); } }
+.index-rail-recent li .index-rail-link:active { background: var(--bg-card); box-shadow: var(--elevation-card-hover); }
+.index-rail-hint { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-quaternary); }
 .index-rail-heading { padding: 0 8px 4px; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--text-quaternary); }
 .index-rail-link { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 6px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; font: inherit; font-weight: 500; text-align: left; color: var(--text-secondary); text-decoration: none; cursor: pointer; transition: background-color var(--dur-hover) var(--ease-hover), color var(--dur-hover) var(--ease-hover); }
 /* Under a base, the way back to the client's hub sits above Search, a step quieter than the views. */
