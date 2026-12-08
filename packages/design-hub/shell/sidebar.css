@@ -43,7 +43,7 @@
 /* A finger gets 44px: the clear button's area grows, and every sidebar link stands 44px tall. */
 @media (pointer: coarse) {
   .index-search-clear::before { inset: -10px; }
-  .index-rail-link, .index-rail-sub .index-rail-link, .index-rail-recent .index-rail-link { min-height: 44px; }
+  .index-rail-link, .index-rail-sub .index-rail-link { min-height: 44px; }
 }
 @media (hover: hover) and (pointer: fine) { .index-search-clear:hover { background: var(--bg-primary_hover); color: var(--fg-secondary); } }
 /* A coarse pointer has no keyboard to press /, and iOS zooms into any field under 16px. */
@@ -57,11 +57,6 @@
 @media (pointer: coarse) { .index-search-open { height: 44px; } }
 /* A long name ends in an ellipsis; the link never wraps to a second line. */
 .index-rail-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* What was opened last: one small panel, drawn like the main panel (hairline edge, the faintest shadow), with flat rows inside. Its 2px inset and the rows' 6px padding put each title on the same 8px line as the heading and the views. */
-.index-rail-recent ul { list-style: none; margin: 0; padding: 2px; display: flex; flex-direction: column; border-radius: var(--radius-md); background: var(--bg-primary); box-shadow: 0 0 0 1px var(--border-secondary), var(--shadow-xs); }
-.index-rail-recent .index-rail-link { min-height: 28px; padding: 4px 6px; border-radius: var(--radius-sm); font-weight: 400; color: var(--text-secondary); }
-.index-rail-hint { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-quaternary); }
-.index-rail-heading { padding: 0 8px 4px; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--text-quaternary); }
 .index-rail-link { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 6px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; font: inherit; font-weight: 500; text-align: left; color: var(--text-secondary); text-decoration: none; cursor: pointer; transition: background-color var(--dur-hover) var(--ease-hover), color var(--dur-hover) var(--ease-hover); }
 /* Under a base, the way back to the client's hub sits above Search, a step quieter than the views. */
 .index-rail-back { color: var(--text-tertiary); font-weight: 400; }
@@ -102,7 +97,7 @@
   .index-rail-back { width: auto; margin-right: auto; }
   .index-rail-nav { flex-direction: row; }
   .index-rail-nav .index-rail-link { width: auto; }
-  .index-rail-sub, .index-rail-recent { display: none; }
+  .index-rail-sub { display: none; }
   .index-search-open { flex: 1 1 100%; order: 1; }
   .index-search { flex: 1 1 100%; order: 1; }
   /* In the top bar the foot is one row again, the way back sized to its label. */

@@ -42,7 +42,6 @@ export function Sidebar({
   studio,
   onSearch,
   noSearch,
-  recent,
 }: {
   back?: { href: string; label: string };
   /** What Search searches, for a screen reader: "Search clients and projects". */
@@ -59,8 +58,6 @@ export function Sidebar({
   onSearch?: () => void;
   /** A page with nothing to search (a walkthrough) leaves Search out. */
   noSearch?: boolean;
-  /** What was opened last, under the views: each a link. */
-  recent?: { key: string; label: string; hint?: string; href: string; onOpen?: () => void }[];
 }) {
   const input = useRef<HTMLInputElement>(null);
   return (
@@ -113,23 +110,6 @@ export function Sidebar({
           </div>
         ))}
       </nav>
-      {recent?.length ? (
-        <section className="index-rail-recent" aria-labelledby="index-rail-recent">
-          <h2 id="index-rail-recent" className="index-rail-heading">
-            Recent
-          </h2>
-          <ul>
-            {recent.map((r) => (
-              <li key={r.key}>
-                <a className="index-rail-link" href={r.href} onClick={r.onOpen}>
-                  <span className="index-rail-label">{r.label}</span>
-                  {r.hint ? <span className="index-rail-hint">{r.hint}</span> : null}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
       <RailFoot who={who} studio={studio} />
     </aside>
   );

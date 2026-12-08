@@ -20,7 +20,6 @@ import {
   type Milestone,
   milestonesOf,
   type Order,
-  recentRows,
   startsFolded,
   statusLabel,
   waits,
@@ -363,14 +362,7 @@ function IndexList({
     <>
       <div className="index-frame ix-frame">
         <div className="ix-behind" inert={home.open || cmd || undefined}>
-          <IndexRail
-            {...shared}
-            all={all}
-            tools={tools}
-            recent={recent}
-            onSearch={() => setCmd(true)}
-            onJump={jump}
-          />
+          <IndexRail {...shared} all={all} tools={tools} onSearch={() => setCmd(true)} onJump={jump} />
           <main className="ix-main">
             <Toolbar
               tab={tab}
@@ -439,10 +431,8 @@ export function AwayRail({ hub }: { hub: Hub }) {
       <IndexRail
         hub={hub}
         route={{ tab: 'milestones', home: null }}
-        onOpen={onOpen}
         all={all}
         tools={hub.entries.filter((e) => e.kind === 'tool')}
-        recent={recent}
         at={import.meta.env.BASE_URL}
         onSearch={() => setCmd(true)}
         onJump={toHome}
@@ -457,21 +447,18 @@ const HOME_AT = { row: rowId, href: homeHash, closed: VIEWS.milestones.href };
 type Home = ReturnType<typeof useHome<Milestone<Entry>>>;
 type Shared = { hub: Hub; route: Route; onOpen: (e: Entry) => void };
 
-/** The sidebar: Search opens the command menu, each milestone is a jump, and what was opened last follows. */
+/** The sidebar: Search opens the command menu, and each milestone is a jump. */
 function IndexRail({
   hub,
   route,
-  onOpen,
   all,
   tools,
-  recent,
   onSearch,
   onJump,
   at = '',
-}: Shared & {
+}: Omit<Shared, 'onOpen'> & {
   all: Milestone[];
   tools: Entry[];
-  recent: Entry[];
   onSearch: () => void;
   onJump: (id: string) => void;
   /** Where the index is, for a page that is not it: its views' links go there. */
@@ -494,13 +481,6 @@ function IndexRail({
       }))}
       jumpsLabel="Jump to a milestone"
       onJump={onJump}
-      recent={recentRows(recent, (id) => all.find((m) => m.id === id)?.title).map(({ entry: e, hint }) => ({
-        key: e.slug,
-        label: e.title,
-        hint,
-        href: hrefOf(e),
-        onOpen: () => onOpen(e),
-      }))}
       who={hub.me}
     />
   );

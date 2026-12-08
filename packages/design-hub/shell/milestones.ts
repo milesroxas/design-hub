@@ -128,19 +128,9 @@ export const byOrder =
 /** Until someone folds or unfolds it, a settled milestone starts folded and an open one does not. */
 export const startsFolded = (m: Pick<Milestone, 'status'>) => m.status === 'decided';
 
-/** The most recent slugs first, each once, at most five: the sidebar's Recent. */
+/** The most recent slugs first, each once, at most five: the command menu's Recent. */
 export const withRecent = (recent: readonly string[], slug: string) =>
   [slug, ...recent.filter((s) => s !== slug)].slice(0, 5);
-
-/** Recent's rows: a title two of them share carries its milestone's name, so the rows can be told apart. */
-export const recentRows = <E extends { title: string; feature: string }>(
-  recent: readonly E[],
-  milestone: (id: string) => string | undefined,
-) =>
-  recent.map((e) => ({
-    entry: e,
-    hint: recent.some((o) => o !== e && o.title === e.title) ? milestone(e.feature) : undefined,
-  }));
 
 /** An ISO date as "2 Oct", with the year only when it is not this one; empty for an empty string. Noon, so no timezone moves the day. */
 export function fmtShort(iso: string, now = new Date()) {
