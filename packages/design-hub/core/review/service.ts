@@ -1517,6 +1517,29 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       return { project: next, record: 'set' };
     },
 
+    /**
+     * Renames the scope's project: its name in the studio and on its
+     * client's hub. Its slug, and so its address, its repo and its builds,
+     * stay as they are. The name is checked as a new project's is; the same
+     * name again keeps the record. Studio only.
+     */
+    async renameProject(
+      scope: Scope,
+      actor: Person | null,
+      input: unknown,
+    ): Promise<{ project: Project; record: 'renamed' | 'kept' }> {
+      await allow(scope, actor, 'setup', NO_PROJECT);
+      const p = await projectAt(scope);
+      if (!p) throw new ReviewError('not_found', NO_PROJECT);
+      const { name } = valid(checkProjectInput({ slug: p.slug, name: input }));
+      if (name === p.name) return { project: p, record: 'kept' };
+      // Read again just before the write: a share or a repo set that lands in the few calls between is
+      // still written over, as setBuild's is; the next share or link puts it right.
+      const next: Project = { ...((await projectAt(scope)) ?? p), name };
+      await saveProject(next);
+      return { project: next, record: 'renamed' };
+    },
+
     /*
      * startBuild and setBuild move the pointer with no claim (M17). They are
      * kept for `design-hub dev`'s sample studio (server/dev-studio.ts) and for

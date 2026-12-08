@@ -30,7 +30,7 @@ import { LINK_FILE, readLink, writeLink } from './lib/linked.ts';
 import { readStudio } from './lib/studios.ts';
 import { run as people, spec as peopleSpec } from './people.ts';
 import { studioGate } from './preflight.ts';
-import { run as project } from './project.ts';
+import { run as project, rename as renameProject } from './project.ts';
 import { type ShareDeps, run as share } from './share.ts';
 import { run as studio, spec as studioSpec } from './studio.ts';
 
@@ -207,6 +207,42 @@ test('project link makes the project under its client and writes a committed lin
   assert.equal((await p.review.projectOf(scope))?.name, 'Rebrand');
   // No deployment, domain or DNS change: a project has none of its own.
   assert.deepEqual(p.fake.calls, []);
+});
+
+test('project rename changes the name in the studio and nothing else, and sends nothing for a name that cannot be one', async () => {
+  const p = await aProject();
+  await p.link();
+  const before = readFileSync(join(p.root, LINK_FILE), 'utf8');
+  const rename = (given: Record<string, string | undefined> = {}) =>
+    renameProject(
+      {
+        studio: 'north',
+        client: 'acme',
+        project: 'rebrand',
+        name: 'Rebrand design',
+        repo: undefined,
+        request: undefined,
+        ...given,
+      } as never,
+      p.deps,
+    );
+  const done = await rename();
+  assert.deepEqual(
+    { project: done.project, record: done.record, was: done.was, address: done.address },
+    {
+      project: { slug: 'rebrand', name: 'Rebrand design' },
+      record: 'renamed',
+      was: 'Rebrand',
+      address: 'https://acme.example.com/rebrand/',
+    },
+  );
+  assert.equal((await p.review.projectOf(scope))?.name, 'Rebrand design');
+  assert.equal(readFileSync(join(p.root, LINK_FILE), 'utf8'), before);
+  assert.equal((await rename()).record, 'kept');
+  for (const bad of [{ name: undefined }, { name: ' ' }, { name: 'x'.repeat(81) }, { project: undefined }])
+    await assert.rejects(rename(bad), code('bad_name'));
+  await assert.rejects(rename({ project: 'atlas' }), code('project_unknown'));
+  assert.equal((await p.review.projectOf(scope))?.name, 'Rebrand design');
 });
 
 test('project link refuses a reserved name, an unknown client and a link elsewhere, and changes nothing', async () => {

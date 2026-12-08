@@ -16,22 +16,32 @@ export type HubLoaded<T extends object> =
   | { status: 'error'; signedOut: boolean }
   | ({ status: 'ready'; me: Me | null; role: Role | null } & T);
 
-/** Who is signed in and their role, and the answer to `op`, the page's one list. */
-export function useHubData<T extends object>(op: string): HubLoaded<T> {
+/**
+ * Who is signed in and their role, and the answer to `op`, the page's one list.
+ * A new `tick` reads both again, the page keeping what it shows until the answer comes.
+ */
+export function useHubData<T extends object>(op: string, tick = 0): HubLoaded<T> {
   const [loaded, setLoaded] = useState<HubLoaded<T>>({ status: 'loading' });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new tick asks for a new read
   useEffect(() => {
     let current = true;
     Promise.all([call<{ person: Me | null; role?: Role | null }>('me'), call<T>(op)]).then(
       ([{ person, role = null }, data]) =>
         current && setLoaded({ status: 'ready', me: person, role, ...data }),
       // By status, not body: the review API's 401 is JSON, the gate's in front of it is text.
+      // A read again that fails (a rename's) keeps what the page shows, unless the session ended.
       (error: { status?: number }) =>
-        current && setLoaded({ status: 'error', signedOut: error.status === 401 }),
+        current &&
+        setLoaded((was) =>
+          was.status === 'ready' && error.status !== 401
+            ? was
+            : { status: 'error', signedOut: error.status === 401 },
+        ),
     );
     return () => {
       current = false;
     };
-  }, [op]);
+  }, [op, tick]);
   return loaded;
 }
 

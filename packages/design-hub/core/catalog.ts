@@ -69,3 +69,37 @@ export function placeLabel(m: Pick<Meta, 'context' | 'track'>): string {
   if (m.context !== 'app') return 'Space';
   return m.track === 'website' ? 'Site shell' : 'App shell';
 }
+
+/** What a title may be: plain words on one line, 80 characters at most. A problem in words, or null. */
+export function titleProblem(title: string): string | null {
+  if (!title) return 'title: plain words, such as "Checkout flow"';
+  if ([...title].length > 80) return 'title: 80 characters at most';
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what this refuses.
+  if (/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(title))
+    return 'title: one line, no control characters';
+  return null;
+}
+
+/**
+ * A README with its title changed: the frontmatter's `title` line (added
+ * when it has none), and the first `# ` heading when it still says the old
+ * title. Null for a README with no frontmatter. A title that starts or ends
+ * with a quote is wrapped in quotes, so the reader's stripping leaves it whole.
+ */
+export function retitled(readme: string, title: string): string | null {
+  const block = readme.match(/^---\n([\s\S]*?)\n---\n?/);
+  if (!block) return null;
+  const old = frontmatter(readme).data.title ?? '';
+  const line = `title: ${/^["']|["']$/.test(title) ? `"${title}"` : title}`;
+  // The reader trims keys and takes the last one, so every title line goes and one takes the first's place.
+  const isTitle = (l: string) => /^\s*title\s*:/.test(l);
+  const all = block[1].split('\n');
+  const at = all.findIndex(isTitle);
+  const lines = all.filter((l, i) => i === at || !isTitle(l)).map((l) => (isTitle(l) ? line : l));
+  if (at < 0) lines.unshift(line);
+  const body = readme.slice(block[0].length);
+  const heading = old
+    ? body.replace(/^# (.*)$/m, (all, h: string) => (h.trim() === old ? `# ${title}` : all))
+    : body;
+  return `---\n${lines.join('\n')}\n---\n${heading}`;
+}

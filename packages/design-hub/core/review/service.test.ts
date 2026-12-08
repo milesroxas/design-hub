@@ -1281,6 +1281,7 @@ const OPS: [string, (s: Scope, actor: Person, ids: Ids) => Promise<unknown>][] =
   ['listProjects', (s, a) => review.listProjects(s, a)],
   ['addProject', (s, a) => review.addProject(s, a, { slug: 'next', name: 'Next' })],
   ['setRepo', (s, a) => review.setRepo(s, a, 'acme/next')],
+  ['renameProject', (s, a) => review.renameProject(s, a, 'Next')],
   ['newProjectPlan', (s, a) => review.newProjectPlan(s, a, { name: 'Next' })],
   ['fileRequest', (s, a) => review.fileRequest(s, a, 'Next')],
   ['listRequests', (s, a) => review.listRequests(s, a)],
@@ -3594,4 +3595,39 @@ test('a repo records who set it and when; they or the owner may change or clear 
   assert.equal((await review.setRepo(at, ola, 'acme/atlas')).project.repo?.by?.name, 'Ola');
   await rejects(review.setRepo(at, studio, null), 'forbidden');
   assert.equal((await review.setRepo(at, ola, null)).project.repo, null);
+});
+
+const A_PRODUCT = { client: 'acme', project: 'product' };
+
+test('renameProject changes the name alone, for any Studio person, and refuses a Client and a name that cannot be one', async () => {
+  const r = createReview(suiteKV());
+  const keys = { ...studio, id: 'cli' };
+  const ed = await r.addStudioPerson(keys, { name: 'Ed', team: 'Studio' });
+  const mo = await r.addStudioPerson(keys, { name: 'Mo', team: 'Studio' });
+  await r.setOwner(keys, ed.id);
+  await r.addClient(ed, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
+  const made = await r.addProject({ client: 'acme' }, ed, {
+    slug: 'product',
+    name: 'Product',
+    repo: 'acme/product',
+  });
+  // A member renames it: only the name moves.
+  const done = await r.renameProject(A_PRODUCT, mo, '  Product design ');
+  assert.equal(done.record, 'renamed');
+  assert.deepEqual(done.project, { ...made, name: 'Product design' });
+  assert.deepEqual(await r.projectOf(A_PRODUCT), done.project);
+  assert.equal((await r.renameProject(A_PRODUCT, ed, 'Product design')).record, 'kept');
+  const rae = (await r.addPerson({ client: 'acme' }, ed, { name: 'Rae', team: 'Acme' })).person;
+  await assert.rejects(r.renameProject(A_PRODUCT, rae, 'Mine'), (e: ReviewError) => e.code === 'forbidden');
+  await assert.rejects(
+    r.renameProject(A_PRODUCT, null, 'Mine'),
+    (e: ReviewError) => e.code === 'unauthorized',
+  );
+  for (const bad of ['', '   ', 'x'.repeat(81), 'a\u202eb', 7])
+    await assert.rejects(r.renameProject(A_PRODUCT, ed, bad), (e: ReviewError) => e.code === 'invalid');
+  await assert.rejects(
+    r.renameProject({ client: 'acme', project: 'none' }, ed, 'X'),
+    (e: ReviewError) => e.code === 'not_found',
+  );
+  assert.equal((await r.projectOf(A_PRODUCT))?.name, 'Product design');
 });

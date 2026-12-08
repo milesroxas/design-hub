@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { byIndexOrder, isLive, isOpen, placeLabel, readMeta } from './catalog.ts';
+import { byIndexOrder, isLive, isOpen, placeLabel, readMeta, retitled, titleProblem } from './catalog.ts';
 import { frontmatter } from './frontmatter.ts';
 
 const readme = (fm: string, body = '') => `---\n${fm}\n---\n\n# X\n${body}`;
@@ -77,4 +77,27 @@ test('the track is read when known, and names the shell a prototype stands in', 
   assert.equal(placeLabel({ context: 'app', track: '' }), 'App shell');
   assert.equal(placeLabel({ context: 'space', track: 'website' }), 'Space');
   assert.equal(placeLabel({ context: 'board', track: 'brand' }), 'Artboards');
+});
+
+test('retitled changes the title line and the heading that repeats it, and nothing else', () => {
+  const before =
+    '---\ntitle: Old one\nsummary: A: b\nkind: sprint\n---\n\n# Old one\n\n## Question\n\nWhy?\n';
+  const after = retitled(before, 'New: one') ?? '';
+  assert.equal(after, before.replace('title: Old one', 'title: New: one').replace('# Old one', '# New: one'));
+  assert.equal(readMeta('x', after).title, 'New: one');
+  // A heading the author changed stays; a README without a title line gets one; quotes at the edges survive the reader.
+  assert.match(retitled(before.replace('# Old one', '# Mine'), 'New') ?? '', /\n# Mine\n/);
+  assert.equal(readMeta('x', retitled('---\nkind: sprint\n---\n# X\n', 'Added') ?? '').title, 'Added');
+  for (const edge of ['"Quoted" title', "It's 'this'", '"a\''])
+    assert.equal(readMeta('x', retitled(before, edge) ?? '').title, edge);
+  assert.equal(
+    readMeta('x', retitled('---\n title: A\nkind: sprint\ntitle: B\n---\n# B\n', 'One') ?? '').title,
+    'One',
+  );
+  assert.equal(retitled('# No frontmatter', 'New'), null);
+});
+
+test('titleProblem refuses an empty title, a long one and control characters', () => {
+  assert.equal(titleProblem('Checkout flow'), null);
+  for (const bad of ['', 'x'.repeat(81), 'a\nb', 'a\u202eb']) assert.ok(titleProblem(bad), bad);
 });

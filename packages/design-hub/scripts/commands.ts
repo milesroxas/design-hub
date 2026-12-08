@@ -21,6 +21,7 @@ import * as people from './people.ts';
 import * as preflight from './preflight.ts';
 import * as project from './project.ts';
 import * as releaseCheck from './release-check.ts';
+import * as rename from './rename.ts';
 import * as share from './share.ts';
 import * as signin from './signin.ts';
 import * as skillHint from './skill-hint.ts';
@@ -45,6 +46,7 @@ export const COMMANDS: CommandSpec[] = [
   dev.previewSpec,
   dev.openSpec,
   create.spec,
+  rename.spec,
   check.spec,
   guard.spec,
   preflight.spec,

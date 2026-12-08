@@ -152,6 +152,7 @@ const PROJECT_OPS = [
   'access.set',
   'projects.create',
   'projects.repo',
+  'projects.rename',
 ];
 const ACME_REBRAND = { client: 'acme', project: 'rebrand' };
 
@@ -701,6 +702,15 @@ test('a Mac’s project ops run as its person, in the client and project named, 
   });
   assert.deepEqual((await review().projectOf({ client: 'acme', project: 'atlas' }))?.createdBy, max);
   assert.equal((await macOp(s, token, 'projects.create', { project: 'atlas' })).body.record, 'kept');
+  // Renamed through the door: the name alone, the slug and the host as they were.
+  const renamed = await macOp(s, token, 'projects.rename', { project: 'atlas', name: 'Atlas design' });
+  assert.deepEqual(renamed.body, {
+    project: { slug: 'atlas', name: 'Atlas design', repo: null },
+    record: 'renamed',
+    host: ACME,
+    api: MAC_APIS,
+  });
+  assert.equal((await macOp(s, token, 'projects.rename', { project: 'atlas', name: '' })).status, 422);
   // The client's default, not the studio's.
   assert.equal((await macOp(s, token, 'access.set', { access: '6m' })).body.access, '6m');
   assert.equal((await macOp(s, token, 'access.get')).body.access, '6m');
@@ -751,6 +761,7 @@ test('a removed Mac, or one whose person is revoked, is refused on its next call
     'access.set': { access: '6m' },
     'projects.create': { project: 'atlas' },
     'projects.repo': { repo: 'acme/rebrand' },
+    'projects.rename': { name: 'Renamed' },
   };
   assert.equal((await macOp(s, token, 'comments.list')).status, 200);
   const mine = (await (await whoami(s, token)).json()).mac.id;

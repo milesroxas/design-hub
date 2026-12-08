@@ -18,6 +18,10 @@
 // org gives the studio's team write; anyone else leaves a request for the
 // owner, and nothing is made. `project drop` removes a request. The free-text
 // name never reaches gh: only the slug it makes, checked, does.
+//
+// `project rename` changes a project's name in the studio and on its
+// client's hub (`projects.rename`), from any Mac that joined the studio. The
+// slug, and so the address, the repo and the link file, stay as they are.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -56,13 +60,13 @@ import { findStudio, joinedAt, joinedOf, listedById } from './lib/studios.ts';
 export const spec = {
   name: 'project',
   summary:
-    'A studio’s projects. link: link this project to a client of a studio, which makes the project in the studio and writes .design-hub/studio.json, which share, people and comments then act through. new: New project for a client, from the studio page: makes its GitHub repo and the project, or asks the studio’s owner for it. drop: removes a project someone asked for.',
+    'A studio’s projects. link: link this project to a client of a studio, which makes the project in the studio and writes .design-hub/studio.json, which share, people and comments then act through. new: New project for a client, from the studio page: makes its GitHub repo and the project, or asks the studio’s owner for it. drop: removes a project someone asked for. rename: changes a project’s name; its slug and address stay.',
   positionals: [
     {
       name: 'action',
       required: true,
       description:
-        'link: the project in the studio under --client, and .design-hub/studio.json naming it. Run again with the same flags, on any Mac that joined the studio, it keeps both. new: with --name, or --request; the studio says what this person may do. The owner, or a member on an org GitHub home whose members may create repos, gets a private repo named <client>-<project> in the studio’s home, made with their own gh, and the project recorded with it; on an org the studio’s team gets write. Anyone else leaves a request on the studio page, and nothing is made. Run again after a stop, new carries on from what it made. drop: with --request, removes a request; the person who asked or the owner may.',
+        'link: the project in the studio under --client, and .design-hub/studio.json naming it. Run again with the same flags, on any Mac that joined the studio, it keeps both. new: with --name, or --request; the studio says what this person may do. The owner, or a member on an org GitHub home whose members may create repos, gets a private repo named <client>-<project> in the studio’s home, made with their own gh, and the project recorded with it; on an org the studio’s team gets write. Anyone else leaves a request on the studio page, and nothing is made. Run again after a stop, new carries on from what it made. drop: with --request, removes a request; the person who asked or the owner may. rename: with --project and --name, gives the project that name in the studio and on its client’s hub, at once, with no share; any Studio person may. Its slug, its address and its repo stay as they are.',
     },
   ],
   flags: {
@@ -75,12 +79,12 @@ export const spec = {
     client: { type: 'string', required: true, description: 'The client the project is for, by slug.' },
     project: {
       type: 'string',
-      description: `The project’s slug, its path on the client’s host (/<project>/) and, for new, its repo’s name after the client’s slug (<client>-<project>): kebab-case, never ${RESERVED.filter((r) => !r.includes('.')).join(', ')}. Required for link. For new, absent, the name makes it.`,
+      description: `The project’s slug, its path on the client’s host (/<project>/) and, for new, its repo’s name after the client’s slug (<client>-<project>): kebab-case, never ${RESERVED.filter((r) => !r.includes('.')).join(', ')}. Required for link and rename. For new, absent, the name makes it.`,
     },
     name: {
       type: 'string',
       description:
-        'The project’s name in the client’s hub: for link, absent, the slug. For new, what the user calls it, plain words, 80 characters at most.',
+        'The project’s name in the client’s hub: for link, absent, the slug. For new, what the user calls it, plain words, 80 characters at most. For rename, the new name, the same rule.',
     },
     request: {
       type: 'string',
@@ -94,7 +98,7 @@ export const spec = {
     },
   },
   output:
-    'link: { ok, studio, client, project: { slug, name, repo (<owner>/<name> or null) }, record: created | kept, repo?: set | kept (with --repo), file, gitignore: added | kept | unknown | ignored, fix? (with ignored: the .gitignore rule to change), address, next }; studio is the slug the link names. On a Mac that has not joined the studio: { ok: false, code: not_joined, join?, fix }. A --repo that is not <owner>/<name> by GitHub’s rules: { ok: false, code: repo_invalid, fix }, nothing sent. new: { ok, studio (its address), client, state: created | requested (created again, the same, when run again after a stop), project: { slug, name }, repo (created only), request ({ id, name }, requested only), created (what was made, in words), access (who got access now, in words), waiting (access github run gives next, in words), next }. drop: { ok, studio, client, removed: { id, name }, next }. A stop: { ok: false, error, code, fix, created? (what was made before it stopped; the same command run again carries on) }, code one of bad_name, not_joined, no_home, project_exists, repo_exists, github_refused, gh_missing, gh_signed_out, gh_wrong_account, org_base_permission, github_down, request_unknown, already_asked, too_many_requests, not_owner, client_unknown, mac_refused, studio_down.',
+    'link: { ok, studio, client, project: { slug, name, repo (<owner>/<name> or null) }, record: created | kept, repo?: set | kept (with --repo), file, gitignore: added | kept | unknown | ignored, fix? (with ignored: the .gitignore rule to change), address, next }; studio is the slug the link names. On a Mac that has not joined the studio: { ok: false, code: not_joined, join?, fix }. A --repo that is not <owner>/<name> by GitHub’s rules: { ok: false, code: repo_invalid, fix }, nothing sent. new: { ok, studio (its address), client, state: created | requested (created again, the same, when run again after a stop), project: { slug, name }, repo (created only), request ({ id, name }, requested only), created (what was made, in words), access (who got access now, in words), waiting (access github run gives next, in words), next }. drop: { ok, studio, client, removed: { id, name }, next }. rename: { ok, studio (its address), client, project: { slug, name }, record: renamed | kept (it had that name already), was (the name before), address, next }; a name that cannot be one: { ok: false, code: bad_name, problems, fix }, nothing sent. A stop: { ok: false, error, code, fix, created? (what was made before it stopped; the same command run again carries on) }, code one of bad_name, not_joined, no_home, project_exists, repo_exists, github_refused, gh_missing, gh_signed_out, gh_wrong_account, org_base_permission, github_down, request_unknown, already_asked, too_many_requests, not_owner, client_unknown, mac_refused, studio_down.',
 } as const satisfies CommandSpec;
 
 const PROJECT_SLUG = `project: kebab-case, and not ${RESERVED.join(', ')}`;
@@ -643,9 +647,46 @@ export async function drop(flags: Flags, deps: ProjectDeps) {
   };
 }
 
-/** project link; new and drop answer in shapes of their own (newProject, drop), which main runs. */
+/** A project's name changed (projects.rename): the name checked here first, so nothing that fails is sent. */
+export async function rename(flags: Flags, deps: ProjectDeps) {
+  const fix =
+    'Ask the user for the project’s new name in plain words, 80 characters at most, then run this again with --project <its slug> --name "<the name>".';
+  if (!isStudioClient(flags.client))
+    throw badName(
+      `${flags.client} cannot be a client.`,
+      [STUDIO_CLIENT_SLUG],
+      'Name the client by its slug.',
+    );
+  const checked = checkProjectInput({ name: flags.name, slug: flags.project });
+  if (!checked.ok) throw badName('That cannot be a project’s slug or name.', checked.problems, fix);
+  const { slug, name } = checked.value;
+  const before = readLink(deps.root);
+  const studio = named(flags.studio, before, deps);
+  const door = openDoor(deps, studio.id, { client: flags.client, project: slug });
+  // The name before, for the answer; a site without projects.rename answers an unknown op, which the door names.
+  const was = ((await door.call('projects.get')).project as Partial<Shown> | null)?.name;
+  const done = await door.call('projects.rename', { name });
+  const project = done.project as Partial<Shown> | null;
+  if (typeof project?.name !== 'string' || (done.record !== 'renamed' && done.record !== 'kept'))
+    throw siteTooOld(null);
+  return {
+    studio: door.address,
+    client: flags.client,
+    project: { slug, name: project.name },
+    record: done.record,
+    was: typeof was === 'string' ? was : null,
+    address: `https://${done.host}/${slug}/`,
+    next:
+      done.record === 'kept'
+        ? `Tell the user the project is already named ${project.name}.`
+        : `Tell the user the project is now named ${project.name} on the studio page and on the client’s hub, with no share needed. Its address is the same.`,
+  };
+}
+
+/** project link; new, drop and rename answer in shapes of their own, which main runs. */
 export async function run({ positionals: [action], flags }: Args<typeof spec>, deps: ProjectDeps) {
-  if (action !== 'link') throw new CliError(`Unknown action ${action}.`, { fix: 'link, new or drop' });
+  if (action !== 'link')
+    throw new CliError(`Unknown action ${action}.`, { fix: 'link, new, drop or rename' });
   return link(flags, deps);
 }
 
@@ -654,5 +695,6 @@ export const main = (args: Args<typeof spec>) => {
   const [action] = args.positionals;
   if (action === 'new') return newProject(args.flags, deps);
   if (action === 'drop') return drop(args.flags, deps);
+  if (action === 'rename') return rename(args.flags, deps);
   return run(args, deps);
 };

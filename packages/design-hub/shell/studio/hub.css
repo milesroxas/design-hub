@@ -284,6 +284,19 @@ body.has-page { overflow: hidden; }
   .studio-rows .studio-homed > .ix-row:hover .ix-cue { opacity: 1; }
 }
 .ix-read-summary a { display: inline-flex; align-items: center; gap: 2px; color: var(--text-primary); text-decoration: underline; text-decoration-color: var(--border-primary); text-underline-offset: 3px; white-space: nowrap; }
+/* A project's name with Rename beside it; as a field it takes the row, the error under it. */
+.studio-name { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 36px; }
+.studio-name .ix-read-title { min-width: 0; }
+/* The field holds the name where the title held it: the same type, its text on the title's left edge. */
+.studio-name[data-editing] .input { flex: 1; min-width: 180px; height: 36px; margin-left: -13px; font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em; }
+.studio-name .input[aria-invalid="true"] { border-color: var(--border-error); }
+/* Under the field, over the gap below it, so nothing moves when it shows. */
+.studio-name-error { position: absolute; top: 100%; left: 0; margin-top: 4px; font-size: 12px; line-height: 16px; color: var(--text-error-primary); }
+@media (pointer: coarse) {
+  .studio-name { min-height: 44px; }
+  .studio-name .btn, .studio-name[data-editing] .input { min-height: 44px; }
+}
+
 /* Work on this in a project's foot keeps its width when it says Copied, so Open beside it stays under the pointer. */
 .ix-modal-foot .btn.studio-work { min-width: 110px; justify-content: center; }
 

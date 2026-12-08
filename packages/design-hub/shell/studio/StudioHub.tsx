@@ -2,10 +2,20 @@ import { builtAt, version } from 'virtual:design-hub/build';
 import { useHashRoute, useStoredState } from '@kit/hooks';
 import { Icon } from '@kit/Icon';
 import { Button } from '@kit/ui';
-import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  type CSSProperties,
+  type FormEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { featureTitle } from '../../core/feature';
 import { HANDOFF_START, type Listed } from '../../core/prototype';
-import type { Role } from '../../core/review/model';
+import { LIMITS, type Role } from '../../core/review/model';
 import { AgentPrompt, ByHand, usePromptCopy } from '../AgentPrompt';
 import { Chips, type Facet, type Filters, filtering, matches, useFilterMenu } from '../filters';
 import { statusLabel } from '../milestones';
@@ -94,8 +104,15 @@ function useRoute(): { view: View; home: string | null } {
   return { view, home: path.startsWith(HOME) ? path.slice(HOME.length) : null };
 }
 
+/** The page's list, and a way to read it again: after a rename, so every row carries the new name. */
+function useClients(): { loaded: Loaded; reload: () => void } {
+  const [tick, setTick] = useState(0);
+  const reload = useCallback(() => setTick((t) => t + 1), []);
+  return { loaded: useHubData<{ clients: ListedClient[] }>('clients', tick), reload };
+}
+
 export function StudioHub() {
-  const loaded: Loaded = useHubData<{ clients: ListedClient[] }>('clients');
+  const { loaded, reload } = useClients();
   const route = useRoute();
   const { view } = route;
   const [query, setQuery] = useState('');
@@ -151,7 +168,9 @@ export function StudioHub() {
         </HubPage>
       </div>
       <HomePeek home={home} order={order}>
-        {(at) => <HomeBody key={at.id} at={at} me={me} creates={creates} newcomer={newcomer} />}
+        {(at) => (
+          <HomeBody key={at.id} at={at} me={me} creates={creates} newcomer={newcomer} onChanged={reload} />
+        )}
       </HomePeek>
     </>
   );
@@ -215,13 +234,15 @@ function HomeBody({
   me,
   creates,
   newcomer,
+  onChanged,
 }: {
   at: HomeOf;
   me: Me | null;
   creates: boolean;
   newcomer: boolean;
+  onChanged: () => void;
 }) {
-  if (isProject(at)) return <ProjectHome at={at} newcomer={newcomer} />;
+  if (isProject(at)) return <ProjectHome at={at} newcomer={newcomer} onChanged={onChanged} />;
   // Only the owner makes a project someone asked for, so only the owner sees the request.
   return <ClientHome client={at} me={me} requests={creates ? (at.requests ?? []) : []} />;
 }
@@ -817,16 +838,22 @@ function HomeProjects({ client, requests }: { client: Client; requests: Request[
  * it and where it lives. Work on this is the primary of a project with a
  * repo; without one, Open is.
  */
-function ProjectHome({ at: { client, project }, newcomer }: { at: ProjectAt; newcomer: boolean }) {
+function ProjectHome({
+  at: { client, project },
+  newcomer,
+  onChanged,
+}: {
+  at: ProjectAt;
+  newcomer: boolean;
+  onChanged: () => void;
+}) {
   const open = opens(client, project);
   const work = project.repo === true;
   return (
     <>
       <div className="ix-modal-body">
         <article className="ix-read" aria-labelledby="ix-peek-title">
-          <h2 id="ix-peek-title" className="ix-read-title">
-            {project.name}
-          </h2>
+          <ProjectName client={client.slug} project={project} onChanged={onChanged} />
           {open ? null : <p className="ix-read-summary">Not shared yet, so the client cannot open it.</p>}
           {work ? newcomer ? <FirstVisit /> : null : <NoRepo />}
           <Prototypes
@@ -868,6 +895,118 @@ function ProjectHome({ at: { client, project }, newcomer }: { at: ProjectAt; new
         {work ? <WorkOn client={client.slug} project={project.slug} name={project.name} /> : null}
       </footer>
     </>
+  );
+}
+
+/**
+ * A project's name, the home's title, with Rename beside it: the name turns
+ * into a field, Enter or Save keeps it, Escape or Cancel leaves it. The
+ * studio changes the name alone; the address under it stays. The new name
+ * shows at once, and the list behind is read again.
+ */
+function ProjectName({
+  client,
+  project,
+  onChanged,
+}: {
+  client: string;
+  project: ListedProject;
+  onChanged: () => void;
+}) {
+  // The name as last saved here, until the list read again carries it.
+  const [saved, setSaved] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const field = useRef<HTMLInputElement>(null);
+  const rename = useRef<HTMLButtonElement>(null);
+  const errorId = useId();
+  const name = saved ?? project.name;
+  useEffect(() => {
+    if (!editing) return;
+    field.current?.focus();
+    field.current?.select();
+  }, [editing]);
+  const leave = () => {
+    // A save under way finishes first: its answer closes the field or says why not.
+    if (busy) return;
+    setEditing(false);
+    setError('');
+    // Focus goes back to where it came from, once the button is on the page again.
+    requestAnimationFrame(() => rename.current?.focus());
+  };
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    const next = field.current?.value.trim() ?? '';
+    if (busy) return;
+    if (!next) {
+      field.current?.focus();
+      return setError('Type a name.');
+    }
+    if (next === name) return leave();
+    setBusy(true);
+    try {
+      const done = await call<{ project: { name: string } }>('project.rename', {
+        client,
+        project: project.slug,
+        name: next,
+      });
+      setSaved(done.project.name);
+      onChanged();
+      setBusy(false);
+      setEditing(false);
+      requestAnimationFrame(() => rename.current?.focus());
+    } catch (failure) {
+      setBusy(false);
+      setError(failure instanceof Error ? failure.message : 'The name was not saved. Try again.');
+      field.current?.focus();
+    }
+  };
+  if (!editing)
+    return (
+      <div className="studio-name">
+        <h2 id="ix-peek-title" className="ix-read-title">
+          {name}
+        </h2>
+        <Button ref={rename} kind="tertiary" size="sm" label="Rename" onClick={() => setEditing(true)} />
+      </div>
+    );
+  return (
+    <form
+      className="studio-name"
+      data-editing=""
+      onSubmit={save}
+      onKeyDown={(e) => {
+        // Escape leaves the field, not the project's home.
+        if (e.key !== 'Escape') return;
+        e.stopPropagation();
+        leave();
+      }}
+    >
+      <h2 id="ix-peek-title" className="sr-only">
+        {name}
+      </h2>
+      <input
+        ref={field}
+        className="input"
+        name="name"
+        aria-label="Project name"
+        aria-describedby={error ? errorId : undefined}
+        aria-invalid={error ? true : undefined}
+        defaultValue={name}
+        maxLength={LIMITS.name}
+        autoComplete="off"
+        data-1p-ignore=""
+        onChange={() => error && setError('')}
+      />
+      <Button type="submit" kind="secondary" size="sm" label="Save" busy={busy} />
+      <Button kind="tertiary" size="sm" label="Cancel" onClick={leave} />
+      {error ? (
+        <p id={errorId} className="studio-name-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </form>
   );
 }
 

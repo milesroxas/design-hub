@@ -4,7 +4,8 @@
 // `devices.start` and `devices.collect` take no token (`join` asking to come
 // in, then collecting its token with its secret); `whoami` and the ops of a
 // linked project's commands (`comments`, `people`, `project link` with
-// `projects.create` and `projects.repo`, `work` with `projects.get`, `project
+// `projects.create` and `projects.repo`, `project rename` with
+// `projects.rename`, `work` with `projects.get`, `project
 // new` and `drop` with `projects.plan` and `requests.*`) take one. `builds.ready`,
 // `builds.start` and `builds.finish` are `share`'s: `builds.ready` answers
 // the live build, who shared it, its commit and the project's repo, for the
@@ -173,6 +174,12 @@ async function projectRepo({ review, actor, scope, body }: At) {
   return { project: projectShown(done.project), record: done.record };
 }
 
+/** A project's name changed, its slug and address kept (renameProject). */
+async function projectRename({ review, actor, client, scope, body }: At) {
+  const done = await review.renameProject(scope, actor, body.name);
+  return { project: projectShown(done.project), record: done.record, host: client.host };
+}
+
 const people = (op: string) => (at: At) => clientPeople(op, at);
 
 /**
@@ -268,6 +275,7 @@ const PROJECT_OPS: Record<string, (at: At) => Promise<unknown>> = {
   }),
   'projects.create': createProject,
   'projects.repo': projectRepo,
+  'projects.rename': projectRename,
   // New project (`project new`): what this person may do, then a request to the owner or the project made.
   'projects.plan': async ({ review, actor, scope, body }) =>
     review.newProjectPlan(scope, actor, { name: body.name, project: body.project, request: body.request }),

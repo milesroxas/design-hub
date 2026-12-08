@@ -1091,6 +1091,27 @@ test('the studio hub’s clients list each client’s requests (M5): its id, nam
   }
 });
 
+test('the studio page renames a project: any Studio person, the name alone, and never in a client that is not there', async () => {
+  const { mo, rae } = await owned();
+  await review.addClient(studio, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
+  await review.endProof({ client: 'acme' }, studio);
+  await review.addProject({ client: 'acme' }, studio, { slug: 'product', name: 'Product' });
+  const rename = (fields: Record<string, unknown>, who: Person) =>
+    onStudio(post({ op: 'project.rename', client: 'acme', project: 'product', ...fields }), who);
+  const done = await rename({ name: 'Product design' }, mo);
+  assert.deepEqual(
+    [done.status, done.body],
+    [200, { project: { slug: 'product', name: 'Product design' }, record: 'renamed' }],
+  );
+  const listed = (await onStudio(get('clients'), studio)).body.clients[0].projects[0];
+  assert.deepEqual([listed.slug, listed.name], ['product', 'Product design']);
+  assert.equal((await rename({ name: '' }, studio)).status, 422);
+  assert.equal((await rename({ project: 'none', name: 'X' }, studio)).status, 404);
+  assert.equal((await rename({ client: 'nobody', name: 'X' }, studio)).status, 404);
+  assert.equal((await rename({ name: 'Mine' }, rae)).status, 403);
+  assert.equal((await review.projectOf({ client: 'acme', project: 'product' }))?.name, 'Product design');
+});
+
 test('the studio page reads a shared project’s prototypes from its live build, and none from a build without the list', async () => {
   const acme = { client: 'acme' };
   const at = { client: 'acme', project: 'rebrand' };

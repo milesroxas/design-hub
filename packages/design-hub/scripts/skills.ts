@@ -50,6 +50,7 @@ export const SCRIPTS: Record<string, string> = {
   export: 'design-hub export',
   bootstrap: 'design-hub bootstrap',
   new: 'design-hub new',
+  rename: 'design-hub rename',
   tracks: 'design-hub tracks',
   guide: 'design-hub guide',
   check: 'design-hub check',

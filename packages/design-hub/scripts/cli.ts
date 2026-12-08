@@ -26,6 +26,7 @@ import * as people from './people.ts';
 import * as preflight from './preflight.ts';
 import * as project from './project.ts';
 import * as releaseCheck from './release-check.ts';
+import * as rename from './rename.ts';
 import * as share from './share.ts';
 import * as signin from './signin.ts';
 import * as skillHint from './skill-hint.ts';
@@ -42,6 +43,7 @@ type Command = { spec: CommandSpec; main: (args: any) => Result | Promise<Result
 const COMMANDS: Record<string, Command> = {
   bootstrap,
   new: create,
+  rename,
   guide: {
     spec: create.spec,
     main: (args) => create.main({ ...args, flags: { ...args.flags, guide: true } }),

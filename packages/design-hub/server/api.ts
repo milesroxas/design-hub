@@ -481,10 +481,20 @@ const studioOps = (
       // Allow on the connect page, and Remove Mac: only here, behind the session cookie (M15).
       if (op === 'devices.approve') return { mac: await review.approveDevice(actor, body.code) };
       if (op === 'devices.revoke') return { device: await review.revokeDevice(actor, str(body.id)) };
+      // Rename on a project's row: its name alone, in a client checked as every studio op checks it.
+      if (op === 'project.rename') return renamed(review, actor, body);
       return PEOPLE_COMMANDS.includes(op) ? peopleCommand(op, body, await people(body.client)) : undefined;
     },
   };
 };
+
+/** A project renamed from the studio page: the name it has now. A client or project the actor may not see is not found. */
+async function renamed(review: Review, actor: Person, body: Record<string, unknown>) {
+  const c = await review.studioClient(actor, body.client);
+  if (!isProjectSlug(body.project)) throw new ReviewError('not_found', NO_PROJECT);
+  const done = await review.renameProject({ client: c.slug, project: body.project }, actor, body.name);
+  return { project: { slug: done.project.slug, name: done.project.name }, record: done.record };
+}
 
 /**
  * The prototypes a project's live build lists in `_p/index.json`, for the
