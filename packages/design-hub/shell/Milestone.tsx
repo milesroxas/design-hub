@@ -65,8 +65,9 @@ export function MilestoneHome({ m, studio, guide, hrefOf, onOpen, audience }: Ho
 type RowProps = Pick<HomeProps, 'hrefOf' | 'onOpen' | 'audience'>;
 
 /**
- * Every prototype the milestone holds, under one heading that says what they are. Each row is a prototype:
- * its glyph, its title and summary, and an arrow that says it opens. Main leads with its tag and the
+ * Every prototype the milestone holds, under a heading that says what they are and what opening one does.
+ * Each row is a prototype: its title and summary, and an arrow that says it opens. Main leads, Main over its
+ * name as an eyebrow, and the
  * explorations follow, each with where it stands; what the client saw and the archive come after, under
  * a label of their own, since their state is the label.
  */
@@ -79,9 +80,12 @@ function Prototypes({ m, studio, row }: { m: Milestone<Entry>; studio: boolean; 
   if (!total) return null;
   return (
     <section className="ix-mp" aria-labelledby="ix-mp-title">
-      <h3 id="ix-mp-title" className="ix-mp-title">
-        Prototypes<span className="ix-mp-count">{total}</span>
-      </h3>
+      <header className="ix-mp-head">
+        <h3 id="ix-mp-title" className="ix-mp-title">
+          Prototypes<span className="ix-mp-count">{total}</span>
+        </h3>
+        <p className="ix-mp-lede">Open one to see it and leave comments.</p>
+      </header>
       <ul className="ix-mp-list">
         {m.main ? <PrototypeRow e={m.main} tag="Main" {...row} /> : null}
         {m.explorations.map((e) => (
@@ -116,14 +120,9 @@ function PrototypeRow({
   return (
     <li className="ix-mp-row">
       <a className="ix-mp-link" href={hrefOf(e)} onClick={() => onOpen(e)}>
-        <span className="ix-mp-glyph" aria-hidden="true">
-          <Icon name="grid-01" size={16} />
-        </span>
         <span className="ix-mp-text">
-          <span className="ix-mp-name">
-            <span className="ix-mp-name-title">{e.title}</span>
-            {tag ? <span className="ix-mp-tag">{tag}</span> : null}
-          </span>
+          {tag ? <span className="ix-mp-eyebrow">{tag}</span> : null}
+          <span className="ix-mp-name">{e.title}</span>
           {e.summary ? <span className="ix-mp-summary">{e.summary}</span> : null}
         </span>
         {status ? (

@@ -161,41 +161,40 @@
 .ix-home-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (hover: hover) and (pointer: fine) { .ix-home-row:hover { background: var(--bg-primary_hover); } }
 
-/* A milestone's prototypes (Milestone.tsx): one heading that names them, then a row each that reads as a thing to
-   open. A glyph on a quiet tile marks every row as a prototype, the same glyph the command menu gives one; the title
-   leads, its summary under it on one line, and an arrow on the right says the row opens. Main carries a tag and the
-   explorations their status; what the client saw and the archive follow under a label of their own. */
-.ix-mp { margin-top: 28px; }
-.ix-mp-title { display: flex; align-items: baseline; gap: 6px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-quaternary); }
-.ix-mp-count { font-variant-numeric: tabular-nums; }
-.ix-mp-list { list-style: none; margin: 8px -10px 0; padding: 0; display: grid; gap: 2px; }
-.ix-mp-group { margin-top: 16px; }
+/* A milestone's prototypes (Milestone.tsx): a section of its own, set off by a hairline, with a heading in the read's
+   voice that names what follows and says what opening one does. A row each: Main as a small eyebrow over its name,
+   the name, its summary on one line, an exploration's status, and an arrow on hover that says the row opens. What
+   the client saw and the archive follow under a label of their own. */
+.ix-mp { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--border-secondary); }
+.ix-mp-head { display: flex; flex-direction: column; gap: 4px; }
+.ix-mp-title { display: flex; align-items: baseline; gap: 8px; font-size: 16px; line-height: 24px; font-weight: 600; color: var(--text-primary); }
+.ix-mp-count { font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text-quaternary); }
+.ix-mp-lede { font-size: 13px; line-height: 20px; color: var(--text-tertiary); }
+.ix-mp-list { list-style: none; margin: 12px -12px 0; padding: 0; display: grid; gap: 2px; }
+.ix-mp-group { margin-top: 20px; }
 .ix-mp-group-title { display: flex; align-items: center; gap: 10px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-quaternary); }
 .ix-mp-group-title::after { content: ""; flex: 1; height: 1px; background: var(--border-secondary); }
+.ix-mp-group .ix-mp-list { margin-top: 6px; }
 .ix-mp-row { display: flex; align-items: center; gap: 4px; border-radius: var(--radius-md); transition: background-color var(--dur-hover) var(--ease-hover); }
 /* One width whatever its word (Internal or Client-facing), so every row's status and arrow line up. */
-.ix-mp-row > .index-audience { flex: none; width: 140px; padding-right: 10px; }
-.ix-mp-link { flex: 1; min-width: 0; display: grid; grid-template-columns: 32px minmax(0, 1fr) auto 16px; align-items: center; column-gap: 12px; min-height: 52px; padding: 8px 16px 8px 10px; border-radius: var(--radius-md); color: var(--text-primary); text-decoration: none; }
+.ix-mp-row > .index-audience { flex: none; width: 140px; padding-right: 12px; }
+.ix-mp-link { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto 16px; align-items: center; column-gap: 16px; min-height: 52px; padding: 8px 16px 8px 12px; border-radius: var(--radius-md); color: var(--text-primary); text-decoration: none; }
 .ix-mp-link:focus-visible { outline: 2px solid var(--fg-brand-primary); outline-offset: -2px; box-shadow: none; }
-/* The tile sits 10px in from a row of radius-md: its own radius is the row's less that, never below 4px. */
-.ix-mp-glyph { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-sm); background: var(--bg-secondary); box-shadow: inset 0 0 0 1px var(--border-secondary); color: var(--fg-quaternary); transition: color var(--dur-hover) var(--ease-hover); }
 .ix-mp-text { display: flex; flex-direction: column; min-width: 0; }
-.ix-mp-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.ix-mp-name-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 20px; font-weight: 500; }
-.ix-mp-tag { flex: none; padding: 0 6px; border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px var(--border-secondary); font-size: 12px; line-height: 18px; font-weight: 500; color: var(--text-secondary); }
+/* Uppercase this small reads cramped at default tracking: it is opened up a little. */
+.ix-mp-eyebrow { font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-tertiary); }
+.ix-mp-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 20px; font-weight: 500; }
 .ix-mp-summary { max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 18px; color: var(--text-tertiary); }
-.ix-mp-link .ix-status { grid-column: 3; }
-.ix-mp-cue { grid-column: 4; color: var(--fg-quaternary); opacity: 0; transition: opacity var(--dur-hover) var(--ease-hover); }
+.ix-mp-link .ix-status { grid-column: 2; }
+.ix-mp-cue { grid-column: 3; color: var(--fg-quaternary); opacity: 0; transition: opacity var(--dur-hover) var(--ease-hover); }
 .ix-mp-link:focus-visible .ix-mp-cue { opacity: 1; }
 .ix-mp-row:has(> .ix-mp-link:active) { background: var(--bg-active); }
-.ix-mp-link:active .ix-mp-glyph { color: var(--fg-secondary); }
 @media (hover: hover) and (pointer: fine) {
   .ix-mp-row:hover { background: var(--bg-primary_hover); }
   .ix-mp-row:hover .ix-mp-cue { opacity: 1; }
-  .ix-mp-row:hover .ix-mp-glyph { color: var(--fg-secondary); }
 }
-@media (pointer: coarse) { .ix-mp-cue { display: none; } .ix-mp-link { grid-template-columns: 32px minmax(0, 1fr) auto; } }
-@container (max-width: 600px) { .ix-mp-cue { display: none; } .ix-mp-link { grid-template-columns: 32px minmax(0, 1fr) auto; } }
+@media (pointer: coarse) { .ix-mp-cue { display: none; } .ix-mp-link { grid-template-columns: minmax(0, 1fr) auto; } }
+@container (max-width: 600px) { .ix-mp-cue { display: none; } .ix-mp-link { grid-template-columns: minmax(0, 1fr) auto; } }
 
 .ix-facts { display: flex; flex-direction: column; gap: 20px; min-height: 0; margin: 0; padding: 28px 20px 28px 24px; overflow-y: auto; overscroll-behavior: contain; background: var(--bg-secondary_subtle); font-size: 13px; line-height: 20px; }
 .ix-facts dt { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-quaternary); }
