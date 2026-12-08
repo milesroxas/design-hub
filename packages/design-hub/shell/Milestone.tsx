@@ -1,9 +1,10 @@
 // A milestone's home, over the index (in Peek.tsx's dialog): what the
 // milestone is for, its Main, and every exploration by where it stands. The
 // index lists only what is live; the rest is here.
+import { Icon } from '@kit/Icon';
 import type { ReactNode } from 'react';
 import { TRACK_LABEL, type Track } from '../core/project';
-import { fmtShort, type Milestone, statusLabel, waits } from './milestones';
+import { fmtShort, type Milestone, statusLabel } from './milestones';
 import type { Entry } from './registry';
 
 type HomeProps = {
@@ -18,12 +19,6 @@ type HomeProps = {
 };
 
 export function MilestoneHome({ m, studio, guide, hrefOf, onOpen, audience }: HomeProps) {
-  const groups = [
-    { title: 'Main', list: m.main ? [m.main] : [] },
-    { title: 'Explorations', list: m.explorations },
-    { title: 'Presented', list: m.presented },
-    { title: 'Archived', list: studio ? m.archived : [] },
-  ].filter((g) => g.list.length);
   return (
     <>
       <div className="ix-modal-body">
@@ -38,26 +33,7 @@ export function MilestoneHome({ m, studio, guide, hrefOf, onOpen, audience }: Ho
               <p>{m.question}</p>
             </section>
           ) : null}
-          {groups.map((g) => (
-            <section key={g.title} className="ix-home-group" aria-labelledby={`ix-home-${g.title}`}>
-              <h3 id={`ix-home-${g.title}`}>{g.title}</h3>
-              <ul>
-                {g.list.map((e) => (
-                  <li key={e.slug} className="ix-home-row">
-                    <a className="ix-home-link" href={hrefOf(e)} onClick={() => onOpen(e)}>
-                      <span className="ix-home-title">{e.title}</span>
-                      {waits(e.status) && e !== m.main ? (
-                        <span className="ix-status" data-status={e.status}>
-                          {statusLabel(e.status, studio)}
-                        </span>
-                      ) : null}
-                    </a>
-                    {audience(e)}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
+          <Prototypes m={m} studio={studio} row={{ hrefOf, onOpen, audience }} />
         </article>
         <Facts m={m} studio={studio} />
       </div>
@@ -83,6 +59,82 @@ export function MilestoneHome({ m, studio, guide, hrefOf, onOpen, audience }: Ho
         )}
       </footer>
     </>
+  );
+}
+
+type RowProps = Pick<HomeProps, 'hrefOf' | 'onOpen' | 'audience'>;
+
+/**
+ * Every prototype the milestone holds, under one heading that says what they are. Each row is a prototype:
+ * its glyph, its title and summary, and an arrow that says it opens. Main leads with its tag and the
+ * explorations follow, each with where it stands; what the client saw and the archive come after, under
+ * a label of their own, since their state is the label.
+ */
+function Prototypes({ m, studio, row }: { m: Milestone<Entry>; studio: boolean; row: RowProps }) {
+  const settled = [
+    { title: 'Presented', list: m.presented },
+    { title: 'Archived', list: studio ? m.archived : [] },
+  ].filter((g) => g.list.length);
+  const total = (m.main ? 1 : 0) + m.explorations.length + settled.reduce((n, g) => n + g.list.length, 0);
+  if (!total) return null;
+  return (
+    <section className="ix-mp" aria-labelledby="ix-mp-title">
+      <h3 id="ix-mp-title" className="ix-mp-title">
+        Prototypes<span className="ix-mp-count">{total}</span>
+      </h3>
+      <ul className="ix-mp-list">
+        {m.main ? <PrototypeRow e={m.main} tag="Main" {...row} /> : null}
+        {m.explorations.map((e) => (
+          <PrototypeRow key={e.slug} e={e} status={statusLabel(e.status, studio)} {...row} />
+        ))}
+      </ul>
+      {settled.map((g) => (
+        <div key={g.title} className="ix-mp-group">
+          <h4 id={`ix-mp-${g.title}`} className="ix-mp-group-title">
+            {g.title}
+          </h4>
+          <ul className="ix-mp-list" aria-labelledby={`ix-mp-${g.title}`}>
+            {g.list.map((e) => (
+              <PrototypeRow key={e.slug} e={e} {...row} />
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** One prototype: a link that opens it, and Studio's switch at the end, outside the link. */
+function PrototypeRow({
+  e,
+  tag,
+  status,
+  hrefOf,
+  onOpen,
+  audience,
+}: RowProps & { e: Entry; tag?: string; status?: string }) {
+  return (
+    <li className="ix-mp-row">
+      <a className="ix-mp-link" href={hrefOf(e)} onClick={() => onOpen(e)}>
+        <span className="ix-mp-glyph" aria-hidden="true">
+          <Icon name="grid-01" size={16} />
+        </span>
+        <span className="ix-mp-text">
+          <span className="ix-mp-name">
+            <span className="ix-mp-name-title">{e.title}</span>
+            {tag ? <span className="ix-mp-tag">{tag}</span> : null}
+          </span>
+          {e.summary ? <span className="ix-mp-summary">{e.summary}</span> : null}
+        </span>
+        {status ? (
+          <span className="ix-status" data-status={e.status}>
+            {status}
+          </span>
+        ) : null}
+        <Icon name="arrow-right" size={16} className="ix-mp-cue" />
+      </a>
+      {audience(e)}
+    </li>
   );
 }
 
