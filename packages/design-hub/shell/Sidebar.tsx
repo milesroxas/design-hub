@@ -167,13 +167,12 @@ function RailFoot({
       {build ? (
         <p className="index-rail-build">
           <span>Design Hub {build.version}</span>
+          {/* A dev server has no build time; Local under the name already says where this runs. */}
           {build.builtAt ? (
             <span>
               Built <time dateTime={build.builtAt}>{BUILT.format(new Date(build.builtAt))}</time>
             </span>
-          ) : (
-            <span>Dev server</span>
-          )}
+          ) : null}
         </p>
       ) : null}
     </div>

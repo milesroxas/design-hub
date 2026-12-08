@@ -1,6 +1,6 @@
 // `virtual:design-hub/build`: which Design Hub a page was built with and
 // when, for the foot of the studio's sidebar. A build stamps the moment it
-// ran; `design-hub dev` stamps nothing, so the page says it is a dev server.
+// ran; `design-hub dev` stamps nothing, so the page shows the version alone.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Plugin } from 'vite';
