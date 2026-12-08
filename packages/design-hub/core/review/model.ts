@@ -363,9 +363,10 @@ export function macNameOf(input: unknown): string | null {
  * client's hub (or one of its projects) on that client's host. Stored with
  * the client under the hash of its token, deleted when its host claims it,
  * good for HANDOFF_SECONDS. `project` is a project of the client with a
- * build when it was made, or null for the client's hub.
+ * build when it was made, or null for the client's hub; `prototype`, one
+ * prototype's slug in that project to open on, absent for the project's home.
  */
-export type Handoff = { person: string; project: string | null; expiresAt: string };
+export type Handoff = { person: string; project: string | null; prototype?: string; expiresAt: string };
 
 /** A comment's author as it was when they wrote it, so a revoked person's comments still read. */
 export type Author = Pick<Person, 'id' | 'name' | 'team'>;

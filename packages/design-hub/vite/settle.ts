@@ -14,7 +14,7 @@
 // A real read is one Vite records (a chunk's imports, its importedCss and
 // importedAssets) or a built file's hashed name in another built file's
 // text: a preload list, a stylesheet's url(), an asset URL in a chunk. Files
-// with fixed names (`_p/all.js`, each `entry.js`, `_gate/*`) are never read
+// with fixed names (`_p/all.js`, `_p/index.json`, each `entry.js`, `_gate/*`) are never read
 // for that, never moved, and prose that names them is never rewritten.
 import { createHash } from 'node:crypto';
 import type { Rolldown } from 'vite';

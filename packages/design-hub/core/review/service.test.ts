@@ -2705,6 +2705,10 @@ test('a handoff opens one added client once, on its own host only, within a minu
   // A project of the client with a build goes with it; past HANDOFF_SECONDS it is nothing.
   const onto = await r.startHandoff(ed, { client: 'acme', project: 'rebrand' });
   assert.equal((await r.claimHandoff(acme, onto.token))?.project, 'rebrand');
+  // And one prototype in it, for the studio page's list: the gate on the client's host still decides on it.
+  const proto = await r.startHandoff(ed, { client: 'acme', project: 'rebrand', prototype: 'checkout' });
+  const opened = await r.claimHandoff(acme, proto.token);
+  assert.deepEqual([opened?.project, opened?.prototype], ['rebrand', 'checkout']);
   const late = await r.startHandoff(ed, { client: 'acme', project: null });
   move(60_000);
   assert.equal(await r.claimHandoff(acme, late.token), null);
@@ -2722,7 +2726,7 @@ test('a handoff opens one added client once, on its own host only, within a minu
 
 test('no handoff for a client still being added, archived or unknown, or a project it has not built; Studio only', async () => {
   const { r, ed } = await handoffStudio();
-  const asks: { client: unknown; project: unknown }[] = [
+  const asks: { client: unknown; project: unknown; prototype?: unknown }[] = [
     { client: 'bravo', project: null },
     { client: 'zeta', project: null },
     { client: 'studio', project: null },
@@ -2732,6 +2736,10 @@ test('no handoff for a client still being added, archived or unknown, or a proje
     { client: 'acme', project: 'nope' },
     { client: 'acme', project: '../bravo' },
     { client: 'acme', project: 'invite' },
+    // A prototype only inside a project, and only by slug.
+    { client: 'acme', project: null, prototype: 'checkout' },
+    { client: 'acme', project: 'rebrand', prototype: '../x' },
+    { client: 'acme', project: 'rebrand', prototype: '_p' },
   ];
   for (const ask of asks) await rejects(r.startHandoff(ed, ask), 'not_found');
   const rae = await r.addPerson({ client: 'acme' }, ed, { name: 'Rae', team: 'Acme' });

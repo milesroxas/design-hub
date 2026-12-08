@@ -16,7 +16,7 @@
 import { realpathSync } from 'node:fs';
 import nodePath, { extname, posix, resolve } from 'node:path';
 import { parseSync, Visitor } from 'vite';
-import { ALL_FILE, PROTOTYPE_DIR } from '../core/prototype.ts';
+import { ALL_FILE, INDEX_FILE, PROTOTYPE_DIR } from '../core/prototype.ts';
 
 /** The virtual module Studio and a Client load a prototype through: its README and its loader. */
 export const ENTRY_ID = 'virtual:design-hub/entry/';
@@ -115,6 +115,7 @@ export type Placement = { owner: Owner; fileName: string };
 /** Files the build names on purpose: never moved, copied, renamed or read for references. */
 export const isFixed = (fileName: string) =>
   fileName === ALL_FILE ||
+  fileName === INDEX_FILE ||
   !fileName.includes('/') ||
   fileName.startsWith('_gate/') ||
   (fileName.startsWith(`${PROTOTYPE_DIR}/`) && fileName.endsWith('/entry.js'));

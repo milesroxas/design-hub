@@ -8,7 +8,8 @@
 // names one of that client's projects; in dev, the local store's one scope.
 import type { Checks } from '../core/checks.ts';
 import { SLUG } from '../core/feature.ts';
-import { hostName, isProjectSlug } from '../core/prototype.ts';
+import { type Files, filePath } from '../core/files.ts';
+import { hostName, INDEX_FILE, isProjectSlug, type Listed, readListed } from '../core/prototype.ts';
 import {
   type Client,
   isAdded,
@@ -26,6 +27,7 @@ import {
   ReviewError,
 } from '../core/review/service.ts';
 import { jevTriager } from '../core/review/triage.ts';
+import { blobFiles, isReadWriteToken } from './blob.ts';
 import { type HostLookup, hostOf } from './hosts.ts';
 import { chooseMailer, type Mailed, type Mailer, sendInvite } from './mailer.ts';
 import {
@@ -418,7 +420,13 @@ const PEOPLE_COMMANDS: readonly string[] = [
  * No client's host has any of this: there `clients` is an unknown query, and
  * a `client` parameter is never read (S10).
  */
-const studioOps = (review: Review, actor: Person, host: string, mailer: Mailer | null): Ops => {
+const studioOps = (
+  review: Review,
+  actor: Person,
+  host: string,
+  mailer: Mailer | null,
+  files: Files | null = null,
+): Ops => {
   const where = async (client: unknown) => {
     if (client === undefined || client === null) return { at: STUDIO_SITE, host } as const;
     const c = await review.studioClient(actor, client);
@@ -451,6 +459,9 @@ const studioOps = (review: Review, actor: Person, host: string, mailer: Mailer |
       // A Studio person's Macs: their own, or (the owner's alone) another person's, by `person`, or every person's (`person=*`).
       if (op === 'devices.list')
         return { devices: await review.listDevices(actor, params.get('person') ?? undefined) };
+      // A project's prototypes, from its live build's index.json, for its home: null without one.
+      if (op === 'project.prototypes')
+        return { prototypes: await builtPrototypes(review, actor, files, params) };
       // What each Studio person waits for on GitHub (M6), who a removal would take access from, and the home's org: the owner's alone.
       if (op === 'github.waiting') return review.githubWaiting(actor);
       if (op !== 'people' && op !== 'access') return undefined;
@@ -476,14 +487,41 @@ const studioOps = (review: Review, actor: Person, host: string, mailer: Mailer |
 };
 
 /**
+ * The prototypes a project's live build lists in `_p/index.json`, for the
+ * project's home on the studio page. Null for a project with no build, a
+ * build shared before builds wrote the list, or a site with no file store:
+ * the page then shows no list. A client the actor may not see is refused as
+ * every studio op refuses it.
+ */
+async function builtPrototypes(
+  review: Review,
+  actor: Person,
+  files: Files | null,
+  params: URLSearchParams,
+): Promise<Listed[] | null> {
+  const c = await review.studioClient(actor, params.get('client'));
+  const project = params.get('project');
+  const p = isProjectSlug(project) ? await review.projectOf({ client: c.slug, project }) : null;
+  if (!files || !p?.build) return null;
+  const file = await files.get(filePath({ client: c.slug, project: p.slug }, p.build, INDEX_FILE.split('/')));
+  return file ? readListed(await new Response(file.body).text()) : null;
+}
+
+/**
  * The studio's own host's review API for one Studio person already known:
  * `design-hub dev` serves the studio hub's page on it, over a local store,
  * with no gate in front.
  */
 export const handleStudioReview = (
   request: Request,
-  { review, actor, host, mailer }: { review: Review; actor: Person; host: string; mailer: Mailer | null },
-): Promise<Response> => answer(request, studioOps(review, actor, host, mailer));
+  {
+    review,
+    actor,
+    host,
+    mailer,
+    files = null,
+  }: { review: Review; actor: Person; host: string; mailer: Mailer | null; files?: Files | null },
+): Promise<Response> => answer(request, studioOps(review, actor, host, mailer, files));
 
 /** The person a request's signed cookie names, while they may still sign in, where `at` is: a client's scope, or the studio's host. */
 export async function actorFrom(
@@ -573,12 +611,17 @@ const signedOut = (request: Request) =>
  */
 async function opsFor(
   request: Request,
-  { review, keys, mailer }: { review: Review; keys: GateKeys; mailer: Mailer | null },
+  {
+    review,
+    keys,
+    mailer,
+    files,
+  }: { review: Review; keys: GateKeys; mailer: Mailer | null; files: Files | null },
   { host, site }: { host: string; site: Client | typeof STUDIO_SITE },
 ): Promise<Ops | Response> {
   if (site === STUDIO_SITE) {
     const actor = await actorFrom(request, review, studioGate(keys), STUDIO_SITE);
-    return actor ? studioOps(review, actor, host, mailer) : signedOut(request);
+    return actor ? studioOps(review, actor, host, mailer, files) : signedOut(request);
   }
   const client = site.slug;
   const actor = await actorFrom(request, review, { ...keys, client, since: site.createdAt }, { client });
@@ -588,6 +631,12 @@ async function opsFor(
   return scope
     ? clientOps({ review, actor, scope, mailer, host: site.host })
     : json(404, { error: 'Not found.' });
+}
+
+/** The site's file store from its env, for the studio page to read a build's list; null without a read-write token. */
+function siteFiles(env: Record<string, string | undefined>): Files | null {
+  const token = env.BLOB_READ_WRITE_TOKEN;
+  return isReadWriteToken(token) ? blobFiles(token) : null;
 }
 
 /**
@@ -607,7 +656,9 @@ export async function studioHandler(
   let ops: Ops | Response;
   try {
     const found = await hostSite(request, setup.review, hosts);
-    ops = found ? await opsFor(request, { ...setup, mailer }, found) : json(404, { error: 'Not found.' });
+    ops = found
+      ? await opsFor(request, { ...setup, mailer, files: siteFiles(process.env) }, found)
+      : json(404, { error: 'Not found.' });
   } catch (error) {
     console.error('[review]', error);
     return json(503, { error: STORE_DOWN }, { 'retry-after': '30' });

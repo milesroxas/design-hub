@@ -31,9 +31,41 @@ export const PROTOTYPE_DIR = '_p';
 export const ALL_FILE = `${PROTOTYPE_DIR}/all.js`;
 export const entryFile = (slug: string) => `${PROTOTYPE_DIR}/${slug}/entry.js`;
 
+/**
+ * The studio page's list of a build's prototypes, at `/_p/index.json`: each
+ * live one's slug, title, summary, status and feature, in the index's order.
+ * Like `all.js` its name is no slug, so the gate never gives it to a Client.
+ */
+export const INDEX_FILE = `${PROTOTYPE_DIR}/index.json`;
+export type Listed = { slug: string; title: string; summary: string; status: string; feature: string };
+
 /** Whether `name` can be a prototype's folder: kebab-case and not one of the hub's own paths. */
 export const isPrototypeSlug = (name: unknown): name is string =>
   typeof name === 'string' && SLUG.test(name) && !(RESERVED as readonly string[]).includes(name);
+
+/** The list `index.json` holds, or null for anything that is not one; an entry that is not one is left out. */
+export function readListed(json: unknown): Listed[] | null {
+  if (typeof json !== 'string') return null;
+  let data: unknown;
+  try {
+    data = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(data)) return null;
+  const text = (v: unknown) => (typeof v === 'string' ? v : '');
+  return data
+    .filter(
+      (e): e is Record<string, unknown> => typeof e === 'object' && e !== null && isPrototypeSlug(e.slug),
+    )
+    .map((e) => ({
+      slug: e.slug as string,
+      title: text(e.title) || (e.slug as string),
+      summary: text(e.summary),
+      status: text(e.status),
+      feature: text(e.feature),
+    }));
+}
 
 /** A project is a first path segment too, below its client's host, so it follows the prototype's rule. */
 export const isProjectSlug = isPrototypeSlug;

@@ -3,11 +3,11 @@ import { useHashRoute, useStoredState } from '@kit/hooks';
 import { Icon } from '@kit/Icon';
 import { Button } from '@kit/ui';
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
-import { HANDOFF_START } from '../../core/prototype';
+import { HANDOFF_START, type Listed } from '../../core/prototype';
 import type { Role } from '../../core/review/model';
 import { AgentPrompt, ByHand, usePromptCopy } from '../AgentPrompt';
 import { CenterPeek, HomeLink, useHome } from '../Peek';
-import { createReviewStore, type MailState, type Me, useReviewState } from '../review/client';
+import { call, createReviewStore, type MailState, type Me, useReviewState } from '../review/client';
 import { type Macs, People } from '../review/People';
 import { agoText, headActionOf, macsAsked, managesStudio, sharedText } from '../review/view';
 import { Sidebar } from '../Sidebar';
@@ -429,11 +429,24 @@ function Loading() {
  * the client's host to go to. Only the slugs go; the address comes from the server.
  * It opens in a new tab, every time, so the studio stays where it was.
  */
-function Opener({ client, project, children }: { client: string; project?: string; children: ReactNode }) {
+function Opener({
+  client,
+  project,
+  prototype,
+  className = 'studio-open',
+  children,
+}: {
+  client: string;
+  project?: string;
+  prototype?: string;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
-    <form className="studio-open" method="post" action={HANDOFF_START} target="_blank" rel="noopener">
+    <form className={className} method="post" action={HANDOFF_START} target="_blank" rel="noopener">
       <input type="hidden" name="client" value={client} />
       {project ? <input type="hidden" name="project" value={project} /> : null}
+      {project && prototype ? <input type="hidden" name="prototype" value={prototype} /> : null}
       {children}
     </form>
   );
@@ -813,6 +826,7 @@ function ProjectHome({ at: { client, project }, newcomer }: { at: ProjectAt; new
           </h2>
           {open ? null : <p className="ix-read-summary">Not shared yet, so the client cannot open it.</p>}
           {work ? newcomer ? <FirstVisit /> : null : <NoRepo />}
+          <Prototypes client={client.slug} project={project.slug} shared={open} />
         </article>
         <dl className="ix-facts" aria-label="Details">
           <div>
@@ -846,6 +860,59 @@ function ProjectHome({ at: { client, project }, newcomer }: { at: ProjectAt; new
         {work ? <WorkOn client={client.slug} project={project.slug} name={project.name} /> : null}
       </footer>
     </>
+  );
+}
+
+/** A project's prototypes as its live build lists them: loading, none listed (a build from before lists), or the list. */
+type Listing = { status: 'loading' } | { status: 'ready'; prototypes: Listed[] | null } | { status: 'error' };
+
+/**
+ * The prototypes in a shared project's live build, each opening on the client's
+ * site, as Open does. A build shared before builds listed them says to share
+ * again; a failed read says nothing, the rest of the home still works.
+ */
+function Prototypes({ client, project, shared }: { client: string; project: string; shared: boolean }) {
+  const [listing, setListing] = useState<Listing>({ status: 'loading' });
+  useEffect(() => {
+    let current = true;
+    setListing({ status: 'loading' });
+    // Not shared, nothing to list: the home already says so.
+    if (!shared) return;
+    call<{ prototypes?: Listed[] | null }>('project.prototypes', undefined, { client, project }).then(
+      ({ prototypes = null }) => current && setListing({ status: 'ready', prototypes }),
+      () => current && setListing({ status: 'error' }),
+    );
+    return () => {
+      current = false;
+    };
+  }, [client, project, shared]);
+  if (!shared || listing.status !== 'ready') return null;
+  const { prototypes } = listing;
+  return (
+    <section className="ix-protos" aria-labelledby="ix-protos-title">
+      <h3 id="ix-protos-title" className="ix-protos-title">
+        Prototypes{prototypes?.length ? <span className="ix-protos-count">{prototypes.length}</span> : null}
+      </h3>
+      {prototypes === null ? (
+        <p className="ix-protos-note">Share it again to list its prototypes here.</p>
+      ) : prototypes.length === 0 ? (
+        <p className="ix-protos-note">This share has no prototypes.</p>
+      ) : (
+        <ul className="ix-protos-list">
+          {prototypes.map((p) => (
+            <li key={p.slug}>
+              <Opener client={client} project={project} prototype={p.slug} className="ix-proto">
+                <button type="submit" className="ix-proto-row">
+                  <span className="ix-proto-title">{p.title}</span>
+                  {p.status ? <span className="ix-proto-status">{p.status}</span> : null}
+                  {p.summary ? <span className="ix-proto-summary">{p.summary}</span> : null}
+                </button>
+              </Opener>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
+import { filePath, memoryFiles } from '../core/files.ts';
 import { KEY_HOLDER, type Person, STUDIO_SITE } from '../core/review/model.ts';
 import { can } from '../core/review/policy.ts';
 import { createReview, REUSE_SECONDS, type Review } from '../core/review/service.ts';
@@ -1088,4 +1089,41 @@ test('the studio hub’s clients list each client’s requests (M5): its id, nam
     const acme = body.clients.find((c: { slug: string }) => c.slug === 'acme');
     assert.deepEqual(acme.requests, [{ id: asked.id, name: 'Rebrand', by: 'Mo' }]);
   }
+});
+
+test('the studio page reads a shared project’s prototypes from its live build, and none from a build without the list', async () => {
+  const acme = { client: 'acme' };
+  const at = { client: 'acme', project: 'rebrand' };
+  await review.addClient(studio, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
+  await review.endProof(acme, studio);
+  await review.addProject(acme, studio, { slug: 'rebrand', name: 'Rebrand' });
+  await review.addProject(acme, studio, { slug: 'draft', name: 'Draft' });
+  const files = memoryFiles();
+  const ask = async (project: string, withFiles = files) => {
+    const res = await handleStudioReview(get('project.prototypes', `&client=acme&project=${project}`), {
+      review,
+      actor: studio,
+      host: 'hub.example',
+      mailer: null,
+      files: withFiles,
+    });
+    return (await res.json()) as Record<string, any>;
+  };
+  // Not built, or no such project: nothing to list.
+  assert.deepEqual(await ask('draft'), { prototypes: null });
+  assert.deepEqual(await ask('../x'), { prototypes: null });
+  const build = 'a'.repeat(16);
+  await review.startBuild(at, studio, build);
+  await review.setBuild(at, studio, build);
+  // A build from before builds listed their prototypes.
+  assert.deepEqual(await ask('rebrand'), { prototypes: null });
+  const list = [{ slug: 'checkout', title: 'Checkout', summary: '', status: 'ready', feature: 'pay' }];
+  await files.put(
+    filePath(at, build, ['_p', 'index.json']),
+    new TextEncoder().encode(JSON.stringify(list)),
+    'application/json',
+  );
+  assert.deepEqual(await ask('rebrand'), { prototypes: list });
+  // A site with no file store lists nothing.
+  assert.deepEqual(await ask('rebrand', null as never), { prototypes: null });
 });

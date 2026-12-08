@@ -1030,7 +1030,7 @@ async function proven({ review, place, route }: Found, request: Request, pathnam
  * studio's host redirected here: the store gives up the handoff once, only
  * when it was made for this host's client and is not past its minute, and
  * the gate sets this host's own cookie for the Studio person it names. It
- * goes on to the client's hub, or to the project the handoff named, a path
+ * goes on to the client's hub, or to the project (or prototype) the handoff named, a path
  * built here from the stored slug, never from the request. Anything else is
  * a used link's answer; nothing is used up by a HEAD or a POST.
  */
@@ -1040,7 +1040,11 @@ async function openHandoff(ctx: Ctx, { review, place }: Found, token: string): P
   const claimed = await ask(() => review.claimHandoff(place.scope, token));
   if (claimed === undefined) return storeDown(request);
   if (!claimed) return page(request, 404, usedPage(ctx), USED);
-  const to = claimed.project ? `/${claimed.project}/` : '/';
+  const to = claimed.project
+    ? claimed.prototype
+      ? `/${claimed.project}/${claimed.prototype}/`
+      : `/${claimed.project}/`
+    : '/';
   return signedIn(await sessionFor(place.gate, claimed.person, ctx.at), to);
 }
 
@@ -1052,17 +1056,23 @@ const PICK_A_CLIENT = 'Open a client from the list of clients.';
 const stopped = (ctx: Ctx, status: number, why: string, extra: Extra = {}) =>
   page(ctx.request, status, stoppedPage(ctx, why), why, extra);
 
-/** Form bodies the studio hub sends: two slugs, never more than this. */
+/** Form bodies the studio hub sends: three slugs at most, never more than this. */
 const MAX_FORM_BYTES = 1024;
 
-/** The client and project a handoff is asked for, from a same-origin form POST; null for anything else. */
-async function handoffAsked(request: Request): Promise<{ client: string; project: string | null } | null> {
+/** The client, project and prototype a handoff is asked for, from a same-origin form POST; null for anything else. */
+async function handoffAsked(
+  request: Request,
+): Promise<{ client: string; project: string | null; prototype: string | null } | null> {
   const type = request.headers.get('content-type') ?? '';
   if (!type.startsWith('application/x-www-form-urlencoded')) return null;
   const text = await request.text();
   if (text.length > MAX_FORM_BYTES) return null;
   const form = new URLSearchParams(text);
-  return { client: form.get('client') ?? '', project: form.get('project') || null };
+  return {
+    client: form.get('client') ?? '',
+    project: form.get('project') || null,
+    prototype: form.get('prototype') || null,
+  };
 }
 
 /**

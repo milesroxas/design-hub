@@ -15,7 +15,8 @@
 import { existsSync, readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Plugin } from 'vite';
-import { HANDOFF_START } from '../core/prototype.ts';
+import type { Files } from '../core/files.ts';
+import { HANDOFF_START, INDEX_FILE } from '../core/prototype.ts';
 import { EVERYONE } from '../core/review/devices.ts';
 import { KEY_HOLDER, type Person } from '../core/review/model.ts';
 import { createReview, type Review } from '../core/review/service.ts';
@@ -23,8 +24,9 @@ import { type KV, keyOf } from '../core/review/store.ts';
 import { API_PATH, handleReview, handleStudioReview } from './api.ts';
 import { devMailer, mailUnknown, send, toRequest } from './dev.ts';
 import { fileKV } from './file-kv.ts';
+import { indexSource } from './listed.ts';
 import { localStudio } from './local.ts';
-import { PACKAGE, SHELL, STATE_DIR } from './paths.ts';
+import { PACKAGE, PROTOTYPES, SHELL, STATE_DIR } from './paths.ts';
 
 /**
  * The dev studio's store in a project's state folder. 0.15.0 and 0.16.0 kept
@@ -45,6 +47,23 @@ export function devStudioStore(stateDir: string): string {
   }
   return file;
 }
+/**
+ * The dev studio's stand-in file store: every sample project is this project,
+ * so each build's `_p/index.json` is this project's prototypes, read fresh.
+ * It holds nothing else, and writes nothing.
+ */
+const devFiles: Files = {
+  async get(path) {
+    if (!path.endsWith(`/${INDEX_FILE}`)) return null;
+    const body = new TextEncoder().encode(indexSource(PROTOTYPES));
+    return { body: body as Uint8Array<ArrayBuffer>, type: 'application/json' };
+  },
+  put: async () => {},
+  list: async () => [],
+  sizes: async () => new Map(),
+  remove: async () => {},
+};
+
 const DEV_STUDIO = '/_studio/';
 const DEV_CLIENTS = '/_clients/';
 /** The host the sample studio names in its links: no request ever reaches it. */
@@ -245,8 +264,12 @@ export function devBase(root: string): Plugin {
 export function devHandoffTarget(form: URLSearchParams): string {
   const client = form.get('client') ?? '';
   const project = form.get('project') ?? '';
+  const prototype = form.get('prototype') ?? '';
   if (!SLUG.test(client)) return DEV_STUDIO;
-  return SLUG.test(project) ? `${DEV_CLIENTS}${client}/${project}/` : `${DEV_CLIENTS}${client}/`;
+  if (!SLUG.test(project)) return `${DEV_CLIENTS}${client}/`;
+  return SLUG.test(prototype)
+    ? `${DEV_CLIENTS}${client}/${project}/${prototype}/`
+    : `${DEV_CLIENTS}${client}/${project}/`;
 }
 
 /** A page of the studio site's, its script served from the shell like the index's. */
@@ -280,7 +303,7 @@ export function devStudio(): Plugin {
           .then(() => toRequest(req))
           .then((request) =>
             'studio' in site
-              ? handleStudioReview(request, { review, actor, host: STUDIO_HOST, mailer })
+              ? handleStudioReview(request, { review, actor, host: STUDIO_HOST, mailer, files: devFiles })
               : handleReview(request, {
                   review,
                   actor,

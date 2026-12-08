@@ -19,7 +19,15 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import postcss, { type Root } from 'postcss';
 import { createIdResolver, type Environment, type Plugin, type ResolvedConfig, type Rolldown } from 'vite';
 import { SLUG } from '../core/feature.ts';
-import { ALL_FILE, entryFile, isPrototypeSlug, PROTOTYPE_DIR } from '../core/prototype.ts';
+import {
+  ALL_FILE,
+  entryFile,
+  INDEX_FILE,
+  isPrototypeSlug,
+  type Listed,
+  PROTOTYPE_DIR,
+} from '../core/prototype.ts';
+import { indexSource } from '../server/listed.ts';
 import { PACKAGE, PACKAGE_KIT, SHELL } from '../server/paths.ts';
 import {
   crossImport,
@@ -545,6 +553,7 @@ export function registry(root: string): Plugin[] {
           preserveSignature: 'strict',
         });
       this.emitFile({ type: 'asset', fileName: ALL_FILE, source: allSource(slugs) });
+      this.emitFile({ type: 'asset', fileName: INDEX_FILE, source: indexSource(prototypes, slugs) });
     },
     // After Vite's own renderChunk, while each chunk's importedCss still holds only its own sheet:
     // the sheet's CSS modules are its sources. Vite later moves a CSS-only chunk's sheet onto its importers.

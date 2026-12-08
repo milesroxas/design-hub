@@ -45,6 +45,10 @@ test('Open lands on the client’s dev hub, and a project on its index below the
     devHandoffTarget(new URLSearchParams('client=acme&project=driver-app')),
     '/_clients/acme/driver-app/',
   );
+  assert.equal(
+    devHandoffTarget(new URLSearchParams('client=acme&project=driver-app&prototype=checkout')),
+    '/_clients/acme/driver-app/checkout/',
+  );
   assert.equal(devHandoffTarget(new URLSearchParams('client=../x')), '/_studio/');
 });
 

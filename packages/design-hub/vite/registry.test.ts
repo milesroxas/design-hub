@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { RESERVED } from '../core/prototype.ts';
+import { RESERVED, readListed } from '../core/prototype.ts';
+import { indexSource } from '../server/listed.ts';
 import { allSource, entrySource, guideFeatures, prototypeSlugs, registrySource } from './registry.ts';
 
 /** Every project a test makes, removed when the file is done. */
@@ -84,4 +85,31 @@ test('an entry is the README raw and the code lazily; no index.tsx, no loader', 
   assert.doesNotMatch(entrySource(root, 'no-code'), /load/);
   assert.match(entrySource(root, 'no-code'), /no-code\/README\.md\?raw/);
   assert.equal(allSource(['a', 'b']), 'export const slugs = ["a","b"];\n');
+});
+
+test('a build lists its live prototypes for the studio page, and the list reads back', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dh-index-'));
+  made.push(dir);
+  const readme = (slug: string, front: string) => {
+    mkdirSync(join(dir, slug));
+    writeFileSync(join(dir, slug, 'README.md'), `---\n${front}\n---\n\n# ${slug}\n`);
+  };
+  readme('checkout', 'title: Checkout\nsummary: One page to pay.\nstatus: ready\nfeature: pay');
+  readme('old-cart', 'title: Old cart\nstatus: archived');
+  readme('bare', '');
+  const listed = readListed(indexSource(dir));
+  assert.equal(indexSource(join(dir, 'none')), '[]\n');
+  // Archived ones never list; a README with no frontmatter lists by its slug.
+  assert.deepEqual(listed?.map((p) => p.slug).sort(), ['bare', 'checkout']);
+  assert.deepEqual(
+    listed?.find((p) => p.slug === 'checkout'),
+    { slug: 'checkout', title: 'Checkout', summary: 'One page to pay.', status: 'ready', feature: 'pay' },
+  );
+  // Anything that is not a list is none; an entry with no slug is left out.
+  assert.equal(readListed('{'), null);
+  assert.equal(readListed('{}'), null);
+  assert.equal(readListed(null), null);
+  assert.deepEqual(readListed('[{"slug":"../x"},{"slug":"a","title":7}]'), [
+    { slug: 'a', title: 'a', summary: '', status: '', feature: '' },
+  ]);
 });
