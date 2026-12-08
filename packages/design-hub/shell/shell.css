@@ -15,6 +15,11 @@
 .index-switch-thumb { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: oklch(1 0 0); box-shadow: 0 1px 2px oklch(0 0 0 / 0.2); transition: translate 160ms var(--ease-out), background-color var(--dur-hover) var(--ease-hover); }
 .index-switch[aria-checked="true"] { background: var(--fg-primary); }
 .index-switch[aria-checked="true"] .index-switch-thumb { translate: 12px 0; background: var(--bg-primary); }
+/* On hover the thumb leans 2px toward where a click sends it: a hint of the move, not the move. */
+@media (hover: hover) and (pointer: fine) {
+  .index-switch:not([aria-disabled="true"]):hover .index-switch-thumb { translate: 2px 0; }
+  .index-switch[aria-checked="true"]:not([aria-disabled="true"]):hover .index-switch-thumb { translate: 10px 0; }
+}
 
 /* Studio's Client view, entered from the head and left from this note: the
    comment layer's note (shell/review, .rv-viewing), in its words and look. */
@@ -42,6 +47,8 @@ body:has(.rv-viewing) .index-viewing[data-at="top"] { display: none; }
 .index-viewing .btn.index-viewing-act { height: 28px; padding: 0 8px; }
 
 :root[data-motion="reduce"] .index-switch-thumb { transition: none; }
+:root[data-motion="reduce"] .index-switch:hover .index-switch-thumb { translate: 0 0; }
+:root[data-motion="reduce"] .index-switch[aria-checked="true"]:hover .index-switch-thumb { translate: 12px 0; }
 :root[data-motion="reduce"] .index-viewing { transition-property: opacity; }
 @starting-style { :root[data-motion="reduce"] .index-viewing { translate: -50% 0; } }
 
