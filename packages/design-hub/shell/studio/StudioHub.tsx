@@ -812,7 +812,7 @@ function ProjectHome({ at: { client, project }, newcomer }: { at: ProjectAt; new
             {project.name}
           </h2>
           {open ? null : <p className="ix-read-summary">Not shared yet, so the client cannot open it.</p>}
-          {work && newcomer ? <FirstVisit /> : null}
+          {work ? newcomer ? <FirstVisit /> : null : <NoRepo />}
         </article>
         <dl className="ix-facts" aria-label="Details">
           <div>
@@ -846,6 +846,19 @@ function ProjectHome({ at: { client, project }, newcomer }: { at: ProjectAt; new
         {work ? <WorkOn client={client.slug} project={project.slug} name={project.name} /> : null}
       </footer>
     </>
+  );
+}
+
+/**
+ * A project with no repo on record (shared before it was linked): Work on this
+ * needs one, so the home says why the button is missing and how to add it.
+ */
+function NoRepo() {
+  return (
+    <p className="ix-read-summary">
+      No GitHub repo is linked yet, so Work on this is off. To add it, open the project's folder in Claude
+      Code and say “Link this project to the studio.”
+    </p>
   );
 }
 
