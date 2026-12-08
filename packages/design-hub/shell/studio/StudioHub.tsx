@@ -1,3 +1,4 @@
+import { builtAt, version } from 'virtual:design-hub/build';
 import { useHashRoute, useStoredState } from '@kit/hooks';
 import { Icon } from '@kit/Icon';
 import { Button } from '@kit/ui';
@@ -134,6 +135,7 @@ export function StudioHub() {
       views={viewsOf(view, q, clients, !shown.length)}
       jumpsLabel="Open a client"
       onJump={(slug) => home.show(slug, true)}
+      build={{ version, builtAt }}
     />
   );
   return (

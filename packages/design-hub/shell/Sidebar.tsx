@@ -42,6 +42,7 @@ export function Sidebar({
   studio,
   onSearch,
   noSearch,
+  build,
 }: {
   back?: { href: string; label: string };
   /** What Search searches, for a screen reader: "Search clients and projects". */
@@ -58,6 +59,8 @@ export function Sidebar({
   onSearch?: () => void;
   /** A page with nothing to search (a walkthrough) leaves Search out. */
   noSearch?: boolean;
+  /** Which Design Hub built the page and when, under who is signed in. Only the studio's own page. */
+  build?: Build;
 }) {
   const input = useRef<HTMLInputElement>(null);
   return (
@@ -110,13 +113,30 @@ export function Sidebar({
           </div>
         ))}
       </nav>
-      <RailFoot who={who} studio={studio} />
+      <RailFoot who={who} studio={studio} build={build} />
     </aside>
   );
 }
 
-/** The sidebar's foot: who is signed in with Settings beside it, then for Studio on a client's hub the way back to the studio. */
-function RailFoot({ who, studio }: { who?: { name: string; team: string } | null; studio?: string | null }) {
+/** Which Design Hub a page was built with (vite/build-info.ts), and when; builtAt is null on a dev server. */
+type Build = { version: string; builtAt: string | null };
+
+const BUILT = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+/**
+ * The sidebar's foot: who is signed in with Settings beside it, then for
+ * Studio on a client's hub the way back to the studio, and on the studio's
+ * own page which Design Hub built it and when.
+ */
+function RailFoot({
+  who,
+  studio,
+  build,
+}: {
+  who?: { name: string; team: string } | null;
+  studio?: string | null;
+  build?: Build;
+}) {
   const settings = useSettingsMenu(who);
   return (
     <div className="index-rail-foot">
@@ -143,6 +163,18 @@ function RailFoot({ who, studio }: { who?: { name: string; team: string } | null
         <a className="btn btn-secondary btn-sm index-rail-studio" href={studio}>
           <span className="btn-label">Back to studio</span>
         </a>
+      ) : null}
+      {build ? (
+        <p className="index-rail-build">
+          <span>Design Hub {build.version}</span>
+          {build.builtAt ? (
+            <span>
+              Built <time dateTime={build.builtAt}>{BUILT.format(new Date(build.builtAt))}</time>
+            </span>
+          ) : (
+            <span>Dev server</span>
+          )}
+        </p>
       ) : null}
     </div>
   );

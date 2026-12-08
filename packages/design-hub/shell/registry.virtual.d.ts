@@ -25,3 +25,10 @@ declare module 'virtual:design-hub/lapse' {
       })
     | null;
 }
+
+declare module 'virtual:design-hub/build' {
+  /** The Design Hub version the page was built with (vite/build-info.ts). */
+  export const version: string;
+  /** When the build ran, as an ISO string; null on a dev server. */
+  export const builtAt: string | null;
+}

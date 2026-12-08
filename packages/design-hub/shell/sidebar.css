@@ -87,6 +87,8 @@
 .index-rail-settings { flex: none; margin-left: auto; }
 .index-rail-who-name { font-weight: 500; color: var(--text-secondary); overflow-wrap: anywhere; }
 .index-rail-who-team { color: var(--text-tertiary); overflow-wrap: anywhere; }
+/* Which Design Hub built the page, and when: the quietest line in the sidebar, the last thing in it. */
+.index-rail-build { display: flex; flex-direction: column; gap: 2px; margin: 0; padding-inline: 8px; font-size: 12px; line-height: 16px; color: var(--text-quaternary); font-variant-numeric: tabular-nums; }
 @media (max-width: 1023px) {
   .index-frame { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; background: var(--bg-primary); }
   /* Under the top bar the panel fills the width with no frame, and the page scrolls as a whole. */
@@ -108,5 +110,7 @@
   .index-rail-me .index-rail-who { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .index-rail-nav:has(> .index-rail-item:only-child) { display: none; }
   .index-rail-studio { width: auto; }
+  /* No room for build details in the top bar; the wide sidebar keeps them. */
+  .index-rail-build { display: none; }
 }
 :root[data-motion="reduce"] :is(.index-rail-link, .index-search input, .index-search-clear, .index-search-open) { transition: none; }

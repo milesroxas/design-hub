@@ -16,6 +16,7 @@ import { devBase, devStudio } from '../server/dev-studio.ts';
 import { devPort, readEnv } from '../server/env.ts';
 import { GATE_FONT, gatePreview } from '../server/gate.ts';
 import { PACKAGE, PACKAGE_KIT, SHELL } from '../server/paths.ts';
+import { buildInfo } from './build-info.ts';
 import { kitResolver } from './kit.ts';
 import { lapse } from './lapse.ts';
 import { markdownDocs } from './markdown.ts';
@@ -84,6 +85,7 @@ export function designHub({ root }: HubOptions): PluginOption[] {
     kitResolver(join(root, 'kit'), PACKAGE_KIT),
     lapse(root),
     markdownDocs(),
+    buildInfo(),
     // Before devReview: a request from a studio page is the dev studio's, every other the project's.
     devStudio(),
     devReview(),
@@ -153,7 +155,7 @@ export function studioConfig(root: string): InlineConfig {
     publicDir: join(SHELL, 'public'),
     envDir: root,
     cacheDir: join(root, 'node_modules', '.vite'),
-    plugins: [react(), kitResolver(join(root, 'kit'), PACKAGE_KIT), gateFont()],
+    plugins: [react(), kitResolver(join(root, 'kit'), PACKAGE_KIT), buildInfo(), gateFont()],
     resolve: { dedupe: ['react', 'react-dom'] },
     build: { outDir: join(root, 'dist'), emptyOutDir: true },
   };
@@ -165,7 +167,7 @@ export function studioHubConfig(root: string): InlineConfig {
   return {
     ...config,
     publicDir: false,
-    plugins: [react(), kitResolver(join(root, 'kit'), PACKAGE_KIT)],
+    plugins: [react(), kitResolver(join(root, 'kit'), PACKAGE_KIT), buildInfo()],
     build: {
       outDir: join(root, 'dist'),
       emptyOutDir: false,
