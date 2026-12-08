@@ -133,10 +133,6 @@
   --shadow-md: 0 4px 8px -2px oklch(0 0 0 / 0.1), 0 2px 4px -2px oklch(0 0 0 / 0.06);
   --shadow-lg: 0 12px 16px -4px oklch(0 0 0 / 0.08), 0 4px 6px -2px oklch(0 0 0 / 0.03);
   --shadow-xl: 0 20px 24px -4px oklch(0 0 0 / 0.08), 0 8px 8px -4px oklch(0 0 0 / 0.03);
-  /* A small raised card: a ring for its edge, a tight layer under it, a soft one around it. */
-  --bg-card: oklch(1 0 0);
-  --elevation-card: 0 0 0 1px oklch(0 0 0 / 0.06), 0 1px 2px oklch(0 0 0 / 0.04), 0 2px 6px -2px oklch(0 0 0 / 0.05);
-  --elevation-card-hover: 0 0 0 1px oklch(0 0 0 / 0.09), 0 1px 3px oklch(0 0 0 / 0.06), 0 4px 10px -4px oklch(0 0 0 / 0.08);
   --focus-ring: 0 0 0 2px oklch(1 0 0), 0 0 0 4px oklch(0.556 0 0);
   --focus-ring-error: 0 0 0 2px oklch(1 0 0), 0 0 0 4px oklch(0.637 0.237 25.331);
 
@@ -239,9 +235,6 @@
   --utility-success-50: oklch(0.266 0.065 152.934); --utility-success-200: oklch(0.393 0.095 152.535); --utility-success-600: oklch(0.792 0.209 151.711); --utility-success-700: oklch(0.871 0.15 154.449);
 
   --shadow-xs: none; --shadow-sm: none; --shadow-md: none; --shadow-lg: none; --shadow-xl: none;
-  --bg-card: oklch(0.2 0 0);
-  --elevation-card: 0 0 0 1px oklch(1 0 0 / 0.08);
-  --elevation-card-hover: 0 0 0 1px oklch(1 0 0 / 0.14);
   --focus-ring: 0 0 0 2px oklch(0.145 0 0), 0 0 0 4px oklch(0.708 0 0);
   --focus-ring-error: 0 0 0 2px oklch(0.145 0 0), 0 0 0 4px oklch(0.704 0.191 22.216);
 }
