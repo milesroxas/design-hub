@@ -92,10 +92,19 @@
 /* The words line up with the name above; the button runs the foot's full width, as Back to studio does. */
 .index-rail-build p { padding-inline: 8px; }
 .index-rail-build > p { display: flex; flex-direction: column; gap: 2px; margin: 0; font-size: 11px; line-height: 14px; color: var(--text-quaternary); font-variant-numeric: tabular-nums; }
-/* A newer release, for the owner: one quiet line that names it, then the button that copies the update prompt. */
-.index-rail-update { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-.index-rail-update > p { margin: 0; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-secondary); }
-.index-rail-update .btn { width: 100%; }
+/* A newer release, for the owner: one small card, the version that is ready at the left and Copy at the right. */
+.index-rail-update {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 4px; border-radius: var(--radius-lg); background: var(--bg-tertiary);
+}
+.index-rail-update > p { padding-inline: 4px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+/* Copy, sized to the card: 28px tall, its radius the card's less the 4px between them (10 - 4 = 6). */
+.index-rail-update .btn { flex: none; height: 28px; padding: 4px 8px; gap: 4px; border-radius: var(--radius-sm); font-size: 12px; line-height: 16px; }
+@media (hover: hover) and (pointer: fine) {
+  .index-rail-update .btn:hover:not(:disabled) { background: color-mix(in oklch, var(--bg-tertiary), var(--text-primary) 8%); }
+}
+/* A refused clipboard: the prompt in a field under the words, the card a column. */
+.index-rail-update[data-by-hand] { flex-direction: column; align-items: stretch; padding: 8px; }
 @media (max-width: 1023px) {
   .index-frame { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; background: var(--bg-primary); }
   /* Under the top bar the panel fills the width with no frame, and the page scrolls as a whole. */

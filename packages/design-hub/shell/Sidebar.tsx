@@ -176,7 +176,7 @@ function RailFoot({
   );
 }
 
-/** How long Copy update prompt says Copied. */
+/** How long Copy says Copied. */
 const COPIED_MS = 1600;
 
 /** The build line: the version and when it was built, and for the owner of a studio that is behind, the newer version and its prompt. */
@@ -199,22 +199,24 @@ function BuildLine({ build }: { build: Build }) {
   );
 }
 
-/** A newer release is out: one button copies the prompt that moves the studio to it; a refused clipboard shows it to copy by hand. */
+/** A newer release is ready: a small card, the version at the left and Copy at the right, which copies the update prompt; a refused clipboard shows it to copy by hand. */
 function UpdatePrompt({ latest }: { latest: string }) {
   const prompt = updatePromptFor(location.host, latest);
   const [copied, copy] = usePromptCopy(prompt, COPIED_MS);
+  const done = copied === 'yes';
   return (
-    <div className="index-rail-update">
+    <div className="index-rail-update" data-by-hand={copied === 'by hand' || undefined}>
       <p>{latest} is ready.</p>
       {copied === 'by hand' ? (
         <ByHand prompt={prompt} />
       ) : (
         <Button
-          kind="secondary"
+          kind="tertiary"
           size="sm"
-          icon={copied === 'yes' ? 'check' : 'copy-01'}
+          icon={done ? 'check' : 'copy-01'}
           iconSize={14}
-          label={copied === 'yes' ? 'Copied' : 'Copy update prompt'}
+          label={done ? 'Copied' : 'Copy'}
+          aria-label={done ? 'Copied' : 'Copy update prompt'}
           aria-description="Copies a prompt to paste into Claude"
           onClick={copy}
         />
