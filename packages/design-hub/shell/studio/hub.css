@@ -491,7 +491,7 @@ a.hub-pile:focus-visible .hub-sheet::after { opacity: 1; }
 /* Settings (Settings.tsx): groups of rows in a reading column, each row its label and hint on the left and its control
    on the right, one hairline between rows. On a phone a row is one column. Inputs and buttons are 36px, reaching 44px
    to the touch. */
-.set { display: flex; flex-direction: column; gap: 40px; max-width: 720px; padding: 20px 12px 0; }
+.set { display: flex; flex-direction: column; gap: 40px; width: 100%; max-width: 720px; margin-inline: auto; padding: 20px 12px 0; }
 .set-head { display: flex; flex-direction: column; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid var(--border-secondary); }
 .set-head h2 { font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text-primary); }
 .set-head p { color: var(--text-tertiary); max-width: 60ch; text-wrap: pretty; }
