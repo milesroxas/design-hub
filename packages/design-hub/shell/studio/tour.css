@@ -177,8 +177,8 @@ dialog.tour[data-leaving] { opacity: 0; transition-duration: 180ms; }
 .tm-eyebrow { margin-bottom: 2px; font-size: 11px; line-height: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-tertiary); }
 .tm-mp-line { margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 18px; color: var(--text-tertiary); }
 .tm-facts { display: flex; flex-direction: column; margin: 0; padding: 22px 16px 0 20px; background: var(--bg-secondary_subtle); font-size: 13px; line-height: 20px; }
-.tm-facts dt { margin-top: 16px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-quaternary); }
-.tm-facts dt:first-child { margin-top: 0; }
+.tm-facts > div + div { margin-top: 16px; }
+.tm-facts dt { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-quaternary); }
 .tm-facts dd { margin: 4px 0 0; }
 .tm-modal-foot { flex: none; display: flex; align-items: center; justify-content: space-between; height: 56px; padding: 0 16px 0 28px; border-top: 1px solid var(--border-secondary); color: var(--text-secondary); font-weight: 500; }
 .tm-primary { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px 0 12px; border-radius: var(--radius-md); background: var(--button-primary-bg); color: var(--button-primary-fg); }
@@ -239,3 +239,46 @@ dialog.tour[data-leaving] { opacity: 0; transition-duration: 180ms; }
 .tm-rv-bar .tm-dim { margin: 0 7px; color: var(--harness-fg-muted); }
 .tm-count { min-width: 56px; text-align: center; color: oklch(1 0 0); }
 .tm-launch { position: absolute; right: 18px; bottom: 20px; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 999px; background: oklch(0.92 0 0); box-shadow: 0 0 0 1px oklch(1 0 0 / 0.09), 0 12px 32px -8px oklch(0 0 0 / 0.5); color: oklch(0.205 0 0); }
+
+/* Studio's audience switch at the end of a prototype's row (index.css .index-audience): Internal on amber, or
+   Client-facing in words, then the switch. */
+.tm-audience { flex: none; display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; width: 140px; }
+.tm-internal { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: var(--radius-xs); background: var(--sys-internal); color: var(--sys-on-internal); font-size: 12px; font-weight: 500; }
+.tm-aud-word { font-size: 12px; color: var(--text-tertiary); }
+.tm-switch { position: relative; width: 28px; height: 16px; border-radius: 8px; background: var(--bg-secondary_hover_deep); box-shadow: inset 0 0 0 1px var(--border-primary); }
+.tm-switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--bg-primary); box-shadow: var(--shadow-xs); }
+.tm-switch[data-on] { background: var(--button-primary-bg); box-shadow: none; }
+.tm-switch[data-on]::after { left: 14px; background: var(--button-primary-fg); }
+.tm-mp-row { margin-top: 12px; }
+
+/* An internal thread (Studio only): the pin, its number and the tag wear the internal amber. */
+.tm-pin-1[data-internal] { background: var(--sys-internal); color: var(--sys-on-internal); }
+.tm-no[data-internal] { background: var(--sys-internal); color: var(--sys-on-internal); }
+.tm-aud[data-internal] { box-shadow: none; background: oklch(0.35 0.06 85); color: oklch(0.88 0.12 85); }
+
+/* The studio hub's clients: a client's name and its address on one row, its projects under it with who shared them. */
+.tm-ms.tm-client { grid-template-columns: 24px minmax(0, 1fr) auto; }
+.tm-child.tm-client { grid-template-columns: minmax(0, 1fr) auto; }
+.tm-child.tm-client .tm-note { grid-column: 2; }
+.tm-host, .tm-mono { font-family: var(--sys-font-mono); font-size: 12px; color: var(--text-tertiary); }
+.tm-mono { overflow-wrap: anywhere; color: var(--text-primary); }
+.tm-new { gap: 6px; padding: 0 12px 0 10px; font-size: 13px; font-weight: 500; }
+
+/* A client's home: project tiles, then its people. */
+.tm-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 8px; }
+.tm-tile { display: flex; flex-direction: column; justify-content: space-between; gap: 18px; padding: 12px; border-radius: var(--radius-lg); box-shadow: inset 0 0 0 1px var(--border-secondary); }
+.tm-tile b { font-weight: 500; }
+.tm-tile > span { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: var(--text-tertiary); }
+.tm-person { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; align-items: center; gap: 12px; height: 34px; font-size: 13px; color: var(--text-secondary); }
+.tm-person b { font-weight: 600; color: var(--text-primary); }
+.tm-person > span:last-child { color: var(--text-quaternary); }
+
+/* A project's home: its prototypes as rows, and a foot with Work on this as the primary. */
+.tm-proto-row { display: grid; grid-template-columns: 112px minmax(0, 1fr) 112px 88px; align-items: center; column-gap: 10px; height: 36px; font-size: 13px; color: var(--text-secondary); }
+.tm-proto-row b { font-size: 14px; font-weight: 600; color: var(--text-primary); white-space: nowrap; }
+.tm-proto-row .tm-mp-line { margin: 0; }
+.tm-hint { font-size: 13px; font-weight: 400; color: var(--text-quaternary); }
+.tm-foot-actions { display: flex; gap: 8px; }
+.tm-secondary { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: var(--radius-md); box-shadow: inset 0 0 0 1px var(--button-secondary-border); color: var(--button-secondary-fg); }
+.tm-primary .icon { flex: none; }
+.tm-foot-actions .tm-primary { padding: 0 12px 0 10px; gap: 6px; }

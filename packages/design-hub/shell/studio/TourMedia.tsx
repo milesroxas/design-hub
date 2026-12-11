@@ -2,7 +2,9 @@
 // drawn at 800 by 500 and scaled to the card that frames it, so the type stays
 // sharp at any size and both themes come free from the hub's tokens. The
 // content is made up and general. They are pictures, not controls: inert,
-// hidden from assistive tech, and named once for it by the frame.
+// hidden from assistive tech, and named once for it by the frame. This file
+// holds the parts both tours draw with and a client's pictures; the studio's
+// are in TourStudio.tsx.
 import { Icon, type IconName } from '@kit/Icon';
 import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 
@@ -12,8 +14,19 @@ const W = 800;
 const RAIL = 184;
 const NARROW = 480;
 
-/** A picture of the hub. `app`: it shows the app's sidebar, which a phone's narrow frame leaves out. */
-function Shot({ label, app = false, children }: { label: string; app?: boolean; children: ReactNode }) {
+/**
+ * A picture of the hub. `app`: a page with the app's sidebar, which a phone's narrow frame leaves out. A picture with
+ * a dialog over the page keeps the whole frame, so the dialog stays whole.
+ */
+export function Shot({
+  label,
+  app = false,
+  children,
+}: {
+  label: string;
+  app?: boolean;
+  children: ReactNode;
+}) {
   const frame = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0);
   const [crop, setCrop] = useState(false);
@@ -47,9 +60,21 @@ function Shot({ label, app = false, children }: { label: string; app?: boolean; 
 
 /* ── The app around each page ─────────────────────────── */
 
-type RailItem = { label: string; icon: IconName };
+export type RailItem = { label: string; icon: IconName };
 
-function Rail({ back, item, jumps }: { back?: string; item: RailItem; jumps?: string[] }) {
+/** The sidebar: a way back, Search, the page's views (the first is current, with its jumps), and who is signed in. */
+export function Rail({
+  back,
+  items,
+  jumps,
+  me,
+}: {
+  back?: string;
+  items: RailItem[];
+  jumps?: string[];
+  me: [name: string, team: string];
+}) {
+  const [current, ...rest] = items;
   return (
     <div className="tm-rail">
       {back ? (
@@ -63,8 +88,8 @@ function Rail({ back, item, jumps }: { back?: string; item: RailItem; jumps?: st
         Search
       </span>
       <span className="tm-rail-link" data-current>
-        <Icon name={item.icon} size={16} />
-        {item.label}
+        <Icon name={current.icon} size={16} />
+        {current.label}
       </span>
       {jumps ? (
         <span className="tm-rail-sub">
@@ -73,15 +98,24 @@ function Rail({ back, item, jumps }: { back?: string; item: RailItem; jumps?: st
           ))}
         </span>
       ) : null}
+      {rest.map((v) => (
+        <span key={v.label} className="tm-rail-link">
+          <Icon name={v.icon} size={16} />
+          {v.label}
+        </span>
+      ))}
       <span className="tm-me">
-        <b>Alex Rivera</b>
-        <span>Northwind</span>
+        <b>{me[0]}</b>
+        <span>{me[1]}</span>
       </span>
     </div>
   );
 }
 
-function App({ rail, bar, children }: { rail: ReactNode; bar: ReactNode; children: ReactNode }) {
+/** A client's person, signed in on their hub. */
+const CLIENT_ME: [string, string] = ['Alex Rivera', 'Northwind'];
+
+export function App({ rail, bar, children }: { rail: ReactNode; bar: ReactNode; children: ReactNode }) {
   return (
     <div className="tm-app">
       {rail}
@@ -92,6 +126,55 @@ function App({ rail, bar, children }: { rail: ReactNode; bar: ReactNode; childre
     </div>
   );
 }
+
+/** A dialog over the page (the hub's peek): its bar, a reading column and a column of facts, and its foot. */
+export function Modal({
+  crumb,
+  facts,
+  foot,
+  children,
+}: {
+  crumb: string;
+  facts: [string, ReactNode][];
+  foot: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <>
+      <div className="tm-scrim" />
+      <div className="tm-modal">
+        <div className="tm-modal-bar">
+          <span className="tm-crumb">{crumb}</span>
+          <span className="tm-modal-tools">
+            <Icon name="chevron-down" size={16} className="tm-up" />
+            <Icon name="chevron-down" size={16} />
+            <Icon name="expand-01" size={16} />
+            <Icon name="x-close" size={16} />
+          </span>
+        </div>
+        <div className="tm-modal-body">
+          <div className="tm-read">{children}</div>
+          <dl className="tm-facts">
+            {facts.map(([term, value]) => (
+              <div key={term}>
+                <dt>{term}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+        <div className="tm-modal-foot">{foot}</div>
+      </div>
+    </>
+  );
+}
+
+/** A primary button in a foot, with Return beside its label. */
+export const Primary = ({ label }: { label: string }) => (
+  <span className="tm-primary">
+    {label} <kbd>↵</kbd>
+  </span>
+);
 
 /* ── Projects ─────────────────────────────────────────── */
 
@@ -107,7 +190,10 @@ const PROJECTS = [
 export function ProjectsShot() {
   return (
     <Shot app label="The hub's Projects page: a card for each project, its name under a small pile of pages.">
-      <App rail={<Rail item={{ label: 'Projects', icon: 'grid-01' }} />} bar={<b>Projects</b>}>
+      <App
+        rail={<Rail items={[{ label: 'Projects', icon: 'grid-01' }]} me={CLIENT_ME} />}
+        bar={<b>Projects</b>}
+      >
         <ul className="hub-pile-grid tm-piles">
           {PROJECTS.map((name) => (
             <li key={name}>
@@ -156,22 +242,25 @@ const MILESTONES: Ms[] = [
   { title: 'Account settings', status: 'decided', date: '14 Nov', rows: [] },
 ];
 
-function StatusOf({ status }: { status: Status }) {
+/** A status with its dot; `label` gives the dot other words (a client's Open). */
+export function StatusOf({ status, label }: { status: Status; label?: string }) {
   return (
     <span className="tm-status" data-status={status}>
-      {STATUS[status]}
+      {label ?? STATUS[status]}
     </span>
   );
 }
 
-function MilestonesApp() {
+/** A project's Milestones page. Studio's shows the way back to every client, and Client view in its bar. */
+function MilestonesApp({ me = CLIENT_ME, studio = false }: { me?: [string, string]; studio?: boolean }) {
   return (
     <App
       rail={
         <Rail
-          back="Projects"
-          item={{ label: 'Milestones', icon: 'target-04' }}
+          back={studio ? 'Clients' : 'Projects'}
+          items={[{ label: 'Milestones', icon: 'target-04' }]}
           jumps={MILESTONES.map((m) => m.title)}
+          me={me}
         />
       }
       bar={
@@ -186,6 +275,12 @@ function MilestonesApp() {
               <Icon name="sliders-04" size={14} />
               Display
             </span>
+            {studio ? (
+              <span>
+                <Icon name="briefcase-01" size={14} />
+                Client view
+              </span>
+            ) : null}
           </span>
         </>
       }
@@ -225,65 +320,74 @@ export function MilestonesShot() {
 
 /* ── A milestone's home ───────────────────────────────── */
 
+/** Studio's switch at the end of a prototype's row: Internal wears amber, Client-facing is on. */
+function Audience({ client }: { client: boolean }) {
+  return (
+    <span className="tm-audience">
+      {client ? (
+        <span className="tm-aud-word">Client-facing</span>
+      ) : (
+        <span className="tm-internal">Internal</span>
+      )}
+      <span className="tm-switch" data-on={client || undefined} />
+    </span>
+  );
+}
+
+/**
+ * A milestone's home over its list. `studio` is Studio's view of it: each prototype ends on its audience switch,
+ * Main already shown to the client and the newer take still Internal.
+ */
+export function MilestoneHome({ studio = false, me }: { studio?: boolean; me?: [string, string] }) {
+  return (
+    <>
+      <MilestonesApp studio={studio} me={me} />
+      <Modal
+        crumb="Milestone"
+        facts={[
+          ['Status', <StatusOf key="s" status="exploring" />],
+          ['Track', 'Product'],
+          ['Updated', '2 Dec'],
+        ]}
+        foot={
+          <>
+            <span>Guide</span>
+            <Primary label="Open Main" />
+          </>
+        }
+      >
+        <b className="tm-read-title">Onboarding</b>
+        <p>A first run that shows a new person what the app does before it asks them for anything.</p>
+        <span className="tm-label">What we're testing</span>
+        <p>Can someone reach their first result in under a minute, without help?</p>
+        <hr />
+        <b className="tm-mp-title">Prototypes</b>
+        <span className="tm-mp tm-mp-row">
+          <span>
+            <span className="tm-eyebrow">Main</span>
+            <b>Welcome flow</b>
+            <span className="tm-mp-line">
+              Three steps, one question each, and a finish that shows the result.
+            </span>
+          </span>
+          {studio ? <Audience client /> : null}
+        </span>
+        <span className="tm-mp tm-mp-row">
+          <span>
+            <b>Welcome flow, shorter</b>
+            <span className="tm-mp-line">The same flow in two steps.</span>
+          </span>
+          {studio ? <Audience client={false} /> : <StatusOf status="exploring" />}
+        </span>
+      </Modal>
+    </>
+  );
+}
+
 export function HomeShot() {
   return (
-    <Shot
-      app
-      label="A milestone's home, open over the list: what it's testing, its prototypes with Main first, and Open Main."
-    >
-      <MilestonesApp />
-      <div className="tm-scrim" />
-      <div className="tm-modal">
-        <div className="tm-modal-bar">
-          <span className="tm-crumb">Milestone</span>
-          <span className="tm-modal-tools">
-            <Icon name="chevron-down" size={16} className="tm-up" />
-            <Icon name="chevron-down" size={16} />
-            <Icon name="expand-01" size={16} />
-            <Icon name="x-close" size={16} />
-          </span>
-        </div>
-        <div className="tm-modal-body">
-          <div className="tm-read">
-            <b className="tm-read-title">Onboarding</b>
-            <p>A first run that shows a new person what the app does before it asks them for anything.</p>
-            <span className="tm-label">What we're testing</span>
-            <p>Can someone reach their first result in under a minute, without help?</p>
-            <hr />
-            <b className="tm-mp-title">Prototypes</b>
-            <span className="tm-mp">
-              <span className="tm-eyebrow">Main</span>
-              <b>Welcome flow</b>
-              <span className="tm-mp-line">
-                Three steps, one question each, and a finish that shows the result.
-              </span>
-            </span>
-            <span className="tm-mp tm-mp-row">
-              <span>
-                <b>Welcome flow, shorter</b>
-                <span className="tm-mp-line">The same flow in two steps.</span>
-              </span>
-              <StatusOf status="exploring" />
-            </span>
-          </div>
-          <dl className="tm-facts">
-            <dt>Status</dt>
-            <dd>
-              <StatusOf status="exploring" />
-            </dd>
-            <dt>Track</dt>
-            <dd>Product</dd>
-            <dt>Updated</dt>
-            <dd>2 Dec</dd>
-          </dl>
-        </div>
-        <div className="tm-modal-foot">
-          <span>Guide</span>
-          <span className="tm-primary">
-            Open Main <kbd>↵</kbd>
-          </span>
-        </div>
-      </div>
+    <Shot label="A milestone's home, open over the list: what it's testing, its prototypes with Main first, and Open Main.">
+      <MilestoneHome />
     </Shot>
   );
 }
@@ -322,47 +426,51 @@ function Skeleton() {
   );
 }
 
-export function PrototypeShot() {
+export type Message = { initials: string; name: string; when: string; text: string; studio?: boolean };
+
+/**
+ * A prototype in comment mode: the open thread's pin on the middle card and its card beside it, a resolved pin on
+ * the heading, the comment bar and the comment button. `internal`: the open thread is Studio's own, in amber.
+ */
+export function Commented({ internal = false, messages }: { internal?: boolean; messages: Message[] }) {
   return (
-    <Shot label="A prototype with comments on: a numbered pin on the design, its thread open beside it, and the comment bar below.">
+    <>
       <Skeleton />
-      <span className="tm-pin tm-pin-1">1</span>
+      <span className="tm-pin tm-pin-1" data-internal={internal || undefined}>
+        1
+      </span>
       <span className="tm-pin tm-pin-2" data-resolved>
         <Icon name="check" size={12} />
       </span>
       <div className="tm-card">
         <div className="tm-card-head">
-          <span className="tm-no">1</span>
+          <span className="tm-no" data-internal={internal || undefined}>
+            1
+          </span>
           <b>Comment</b>
-          <span className="tm-aud">Client-facing</span>
+          <span className="tm-aud" data-internal={internal || undefined}>
+            {internal ? 'Internal' : 'Client-facing'}
+          </span>
           <span className="tm-resolve">
             <Icon name="check" size={14} />
             Resolve
           </span>
         </div>
         <div className="tm-card-body">
-          <div className="tm-msg">
-            <span className="tm-avatar">AR</span>
-            <span>
-              <span className="tm-msg-head">
-                <b>Alex Rivera</b>
-                <span>2m</span>
+          {messages.map((m) => (
+            <div key={m.name} className="tm-msg">
+              <span className="tm-avatar" data-studio={m.studio || undefined}>
+                {m.initials}
               </span>
-              <span className="tm-text">Could this heading fit on one line on a phone?</span>
-            </span>
-          </div>
-          <div className="tm-msg">
-            <span className="tm-avatar" data-studio>
-              DL
-            </span>
-            <span>
-              <span className="tm-msg-head">
-                <b>Dana Lee</b>
-                <span>now</span>
+              <span>
+                <span className="tm-msg-head">
+                  <b>{m.name}</b>
+                  <span>{m.when}</span>
+                </span>
+                <span className="tm-text">{m.text}</span>
               </span>
-              <span className="tm-text">Yes. Trying a shorter line in the next version.</span>
-            </span>
-          </div>
+            </div>
+          ))}
         </div>
         <div className="tm-card-foot">
           <span className="tm-field">Reply</span>
@@ -390,6 +498,30 @@ export function PrototypeShot() {
       <span className="tm-launch">
         <Icon name="message-text-square-01" size={18} />
       </span>
+    </>
+  );
+}
+
+export function PrototypeShot() {
+  return (
+    <Shot label="A prototype with comments on: a numbered pin on the design, its thread open beside it, and the comment bar below.">
+      <Commented
+        messages={[
+          {
+            initials: 'AR',
+            name: 'Alex Rivera',
+            when: '2m',
+            text: 'Could this heading fit on one line on a phone?',
+          },
+          {
+            initials: 'DL',
+            name: 'Dana Lee',
+            when: 'now',
+            text: 'Yes. Trying a shorter line in the next version.',
+            studio: true,
+          },
+        ]}
+      />
     </Shot>
   );
 }

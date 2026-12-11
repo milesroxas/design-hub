@@ -1,13 +1,16 @@
 // The tour a person sees once, the first time they sign in: a welcome from the
-// studio, then four steps that show the hub before they use it (projects,
-// milestones, a milestone's home, a prototype with its comments). Each step is
-// a headline, a line under it, a picture of the hub and one way on; dots at
-// the foot say where you are and go to any step. Esc, Skip or the last step
-// ends it, and it never shows again for that person on this browser.
-// `?tour` in the address opens it again, for a review.
+// studio, then steps that show the hub before they use it. A client's walk
+// through their projects, milestones, a milestone's home and commenting on a
+// prototype; a studio member's through the clients, a client's home, what a
+// client sees, internal review and Work on this. Each step is a headline, a
+// line under it, a picture of the hub and one way on; dots at the foot say
+// where you are and go to any step. Esc, Skip or the last step ends it, and it
+// never shows again for that person on this browser. `?tour` in the address
+// opens it again, for a review; `?tour=client` or `?tour=studio` picks the role.
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import type { Me } from '../review/client';
 import { HomeShot, MilestonesShot, ProjectsShot, PrototypeShot } from './TourMedia';
+import { AudienceShot, ClientHomeShot, ClientsShot, TeamShot, WorkShot } from './TourStudio';
 import './tour.css';
 
 /** The studio's name and mark. Skill Studio's for now, until a studio sets its own. */
@@ -15,44 +18,59 @@ const STUDIO = 'Skill Studio';
 
 type Who = 'studio' | 'client';
 
-type Step = {
-  title: string;
-  /** What the step says, in the words of the person reading it. */
-  line: (who: Who) => string;
-  shot: () => React.ReactNode;
+type Step = { title: string; line: string; shot: () => React.ReactNode };
+
+const STEPS: Record<Who, Step[]> = {
+  client: [
+    {
+      title: 'Every project in one place',
+      line: 'Each project the studio is working on with you has a space of its own. Open one to see its work.',
+      shot: () => <ProjectsShot />,
+    },
+    {
+      title: 'Work moves in milestones',
+      line: 'A project moves forward one milestone at a time. Each says where it stands and when it last changed.',
+      shot: () => <MilestonesShot />,
+    },
+    {
+      title: 'Each milestone has a home',
+      line: 'Open a milestone to read what it’s testing and find its prototypes. The one marked Main is the one to look at first.',
+      shot: () => <HomeShot />,
+    },
+    {
+      title: 'Comment right on the design',
+      line: 'Open a prototype to try it. Pin a comment to any part of it, and the studio sees exactly what you mean.',
+      shot: () => <PrototypeShot />,
+    },
+  ],
+  studio: [
+    {
+      title: 'Every client, every project',
+      line: 'Each client is listed with its address, and its projects under it with who shared them last.',
+      shot: () => <ClientsShot />,
+    },
+    {
+      title: 'Each client has a home',
+      line: 'Open a client to see its projects, the people who can sign in, and the address they use.',
+      shot: () => <ClientHomeShot />,
+    },
+    {
+      title: 'You decide what clients see',
+      line: 'Every prototype starts Internal. Switch it to Client‑facing when it’s ready, and only then does the client see it.',
+      shot: () => <AudienceShot />,
+    },
+    {
+      title: 'Review as a team',
+      line: 'Comments marked Internal stay inside the studio. The client sees only the client-facing ones.',
+      shot: () => <TeamShot />,
+    },
+    {
+      title: 'Pick up the work in Claude Code',
+      line: 'Work on this copies a prompt. Paste it into Claude Code and the project opens on your Mac, ready to change.',
+      shot: () => <WorkShot />,
+    },
+  ],
 };
-
-const STEPS: Step[] = [
-  {
-    title: 'Every project in one place',
-    line: (who) =>
-      who === 'client'
-        ? 'Each project the studio is working on with you has a space of its own. Open one to see its work.'
-        : 'A client’s projects sit together, each in a space of its own. Open one to see its work.',
-    shot: () => <ProjectsShot />,
-  },
-  {
-    title: 'Work moves in milestones',
-    line: () =>
-      'A project moves forward one milestone at a time. Each says where it stands and when it last changed.',
-    shot: () => <MilestonesShot />,
-  },
-  {
-    title: 'Each milestone has a home',
-    line: () =>
-      'Open a milestone to read what it’s testing and find its prototypes. The one marked Main is the one to look at first.',
-    shot: () => <HomeShot />,
-  },
-  {
-    title: 'Comment right on the design',
-    line: () =>
-      'Open a prototype to try it. Pin a comment to any part of it, and everyone sees exactly what you mean.',
-    shot: () => <PrototypeShot />,
-  },
-];
-
-/** The welcome, then each step. */
-const COUNT = STEPS.length + 1;
 
 const seenKey = (id: string) => `design-hub:tour:${id}`;
 
@@ -103,7 +121,13 @@ function useTour(me: Me | null | undefined): { open: boolean; close: () => void 
 /** The tour, open while `useTour` says so, for the person signed in. */
 export function FirstTour({ me, who }: { me: Me | null | undefined; who: Who }) {
   const { open, close } = useTour(me);
-  return open ? <Tour who={who} onClose={close} /> : null;
+  return open ? <Tour who={askedAs() ?? who} onClose={close} /> : null;
+}
+
+/** `?tour=client` or `?tour=studio` shows that role's tour whoever is signed in, so Studio can review a client's. */
+function askedAs(): Who | null {
+  const as = new URLSearchParams(location.search).get('tour');
+  return as === 'client' || as === 'studio' ? as : null;
 }
 
 /** How long the page takes to fade away when the tour ends. */
@@ -111,6 +135,9 @@ const LEAVE_MS = 180;
 
 function Tour({ who, onClose }: { who: Who; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const steps = STEPS[who];
+  // The welcome, then each step.
+  const count = steps.length + 1;
   const [at, setAt] = useState(0);
   // Which way the last move went, so the next step comes in from that side.
   const [dir, setDir] = useState<1 | -1>(1);
@@ -134,12 +161,12 @@ function Tour({ who, onClose }: { who: Who; onClose: () => void }) {
     setTimeout(onClose, reduce ? 0 : LEAVE_MS);
   };
   const go = (to: number, fromDot = false) => {
-    if (to < 0 || to >= COUNT || to === at) return;
+    if (to < 0 || to >= count || to === at) return;
     setDir(to > at ? 1 : -1);
     setLead(!fromDot);
     setAt(to);
   };
-  const next = () => (at === COUNT - 1 ? end() : go(at + 1));
+  const next = () => (at === count - 1 ? end() : go(at + 1));
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     // Arrows move between steps, unless a dot has the focus: there they already move along the dots.
@@ -166,7 +193,7 @@ function Tour({ who, onClose }: { who: Who; onClose: () => void }) {
       onKeyDown={onKeyDown}
     >
       <div className="tour-top">
-        {at < COUNT - 1 ? (
+        {at < count - 1 ? (
           <button type="button" className="tour-skip" onClick={end}>
             Skip
           </button>
@@ -176,10 +203,10 @@ function Tour({ who, onClose }: { who: Who; onClose: () => void }) {
         {at === 0 ? (
           <Welcome who={who} lead={lead} onNext={next} />
         ) : (
-          <StepBody step={STEPS[at - 1]} who={who} last={at === COUNT - 1} lead={lead} onNext={next} />
+          <StepBody step={steps[at - 1]} last={at === count - 1} lead={lead} onNext={next} />
         )}
       </div>
-      <Dots at={at} go={go} />
+      <Dots at={at} count={count} go={go} />
     </dialog>
   );
 }
@@ -214,7 +241,7 @@ function Welcome({ who, lead, onNext }: Body) {
   );
 }
 
-function StepBody({ step, who, last, lead, onNext }: Body & { step: Step; last: boolean }) {
+function StepBody({ step, last, lead, onNext }: Omit<Body, 'who'> & { step: Step; last: boolean }) {
   return (
     <div className="tour-step">
       <div className="tour-words">
@@ -222,7 +249,7 @@ function StepBody({ step, who, last, lead, onNext }: Body & { step: Step; last: 
           {step.title}
         </h1>
         <p id="tour-line" className="tour-line">
-          {step.line(who)}
+          {step.line}
         </p>
       </div>
       {step.shot()}
@@ -241,24 +268,24 @@ function StepBody({ step, who, last, lead, onNext }: Body & { step: Step; last: 
 }
 
 /** Where you are, and a way to any step. Arrow keys move along them, as in a tab list. */
-function Dots({ at, go }: { at: number; go: (to: number, fromDot: boolean) => void }) {
+function Dots({ at, count, go }: { at: number; count: number; go: (to: number, fromDot: boolean) => void }) {
   const onKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
     const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
     if (!step) return;
     e.preventDefault();
-    const to = Math.min(COUNT - 1, Math.max(0, at + step));
+    const to = Math.min(count - 1, Math.max(0, at + step));
     go(to, true);
     e.currentTarget.querySelectorAll('button')[to]?.focus();
   };
   return (
     <nav className="tour-dots" aria-label="Tour steps" onKeyDown={onKeyDown}>
-      {Array.from({ length: COUNT }, (_, i) => (
+      {Array.from({ length: count }, (_, i) => (
         <button
           // biome-ignore lint/suspicious/noArrayIndexKey: the steps are fixed, their place is their name
           key={i}
           type="button"
           className="tour-dot"
-          aria-label={`Step ${i + 1} of ${COUNT}`}
+          aria-label={`Step ${i + 1} of ${count}`}
           aria-current={i === at ? 'step' : undefined}
           tabIndex={i === at ? 0 : -1}
           onClick={() => go(i, true)}
