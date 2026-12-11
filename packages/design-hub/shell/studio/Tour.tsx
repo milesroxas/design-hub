@@ -7,9 +7,9 @@
 // where you are and go to any step. Esc, Skip or the last step ends it, and it
 // never shows again for that person on this browser. `?tour` in the address
 // opens it again, for a review; `?tour=client` or `?tour=studio` picks the role.
-import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Me } from '../review/client';
-import { HomeShot, MilestonesShot, ProjectsShot, PrototypeShot } from './TourMedia';
+import { Frame, HomeShot, MilestonesShot, ProjectsShot, PrototypeShot } from './TourMedia';
 import { AudienceShot, ClientHomeShot, ClientsShot, TeamShot, WorkShot } from './TourStudio';
 import './tour.css';
 
@@ -132,15 +132,20 @@ function askedAs(): Who | null {
 
 /** How long the page takes to fade away when the tour ends. */
 const LEAVE_MS = 180;
+/** How long a step's words and picture take to fade before the next step's come in (tour.css, the same 120ms). */
+const OUT_MS = 120;
 
 function Tour({ who, onClose }: { who: Who; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const steps = STEPS[who];
   // The welcome, then each step.
   const count = steps.length + 1;
+  // The step on screen, and the one it is going to: they differ while the old step fades, and the dots and the
+  // keys already speak of the new one.
   const [at, setAt] = useState(0);
-  // Which way the last move went, so the next step comes in from that side.
-  const [dir, setDir] = useState<1 | -1>(1);
+  const [to, setTo] = useState(0);
+  const swap = useRef<number | undefined>(undefined);
+  useEffect(() => () => clearTimeout(swap.current), []);
   // Whether the new step's button takes the focus: yes after Continue or an arrow, no when a dot moved it, so the
   // focus stays on the dots.
   const [lead, setLead] = useState(true);
@@ -160,13 +165,15 @@ function Tour({ who, onClose }: { who: Who; onClose: () => void }) {
     const reduce = document.documentElement.dataset.motion === 'reduce';
     setTimeout(onClose, reduce ? 0 : LEAVE_MS);
   };
-  const go = (to: number, fromDot = false) => {
-    if (to < 0 || to >= count || to === at) return;
-    setDir(to > at ? 1 : -1);
+  // The old step fades out, then the new one comes in. A move back before the swap fades the old step back in.
+  const go = (n: number, fromDot = false) => {
+    if (n < 0 || n >= count || n === to) return;
     setLead(!fromDot);
-    setAt(to);
+    setTo(n);
+    clearTimeout(swap.current);
+    swap.current = window.setTimeout(() => setAt(n), OUT_MS);
   };
-  const next = () => (at === count - 1 ? end() : go(at + 1));
+  const next = () => (to === count - 1 ? end() : go(to + 1));
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     // Arrows move between steps, unless a dot has the focus: there they already move along the dots.
@@ -175,8 +182,8 @@ function Tour({ who, onClose }: { who: Who; onClose: () => void }) {
       // Taken here, so the button the next step focuses does not take this Enter too.
       e.preventDefault();
       next();
-    } else if (e.key === 'ArrowRight') go(at + 1);
-    else if (e.key === 'ArrowLeft') go(at - 1);
+    } else if (e.key === 'ArrowRight') go(to + 1);
+    else if (e.key === 'ArrowLeft') go(to - 1);
   };
 
   return (
@@ -193,22 +200,42 @@ function Tour({ who, onClose }: { who: Who; onClose: () => void }) {
       onKeyDown={onKeyDown}
     >
       <div className="tour-top">
-        {at < count - 1 ? (
+        {to < count - 1 ? (
           <button type="button" className="tour-skip" onClick={end}>
             Skip
           </button>
         ) : null}
       </div>
-      <div className="tour-slide" key={at} style={{ '--dir': dir } as CSSProperties}>
+      <div className="tour-slide" data-out={outOf(at, to)}>
         {at === 0 ? (
           <Welcome who={who} lead={lead} onNext={next} />
         ) : (
-          <StepBody step={steps[at - 1]} last={at === count - 1} lead={lead} onNext={next} />
+          <StepBody at={at} steps={steps} last={to === count - 1} lead={lead} onNext={next} />
         )}
       </div>
-      <Dots at={at} count={count} go={go} />
+      <Dots at={to} count={count} go={go} />
     </dialog>
   );
+}
+
+/** What fades while a step leaves: nothing, the step's words, or all of it when the welcome comes or goes. */
+const outOf = (at: number, to: number) => (at === to ? undefined : at === 0 || to === 0 ? 'all' : 'step');
+
+/** How long two pictures overlap while the new one fades in over the old (tour.css, .tour-shot). */
+const CROSS_MS = 260;
+
+/** The step the picture is leaving, kept under the new one until it has faded in. */
+function useUnder(at: number): number | null {
+  const [under, setUnder] = useState<number | null>(null);
+  const last = useRef(at);
+  useLayoutEffect(() => {
+    if (last.current === at) return;
+    setUnder(last.current);
+    last.current = at;
+    const t = setTimeout(() => setUnder(null), CROSS_MS);
+    return () => clearTimeout(t);
+  }, [at]);
+  return under;
 }
 
 type Body = { who: Who; lead: boolean; onNext: () => void };
@@ -241,18 +268,42 @@ function Welcome({ who, lead, onNext }: Body) {
   );
 }
 
-function StepBody({ step, last, lead, onNext }: Omit<Body, 'who'> & { step: Step; last: boolean }) {
+/**
+ * The steps after the welcome share one body: the frame of the picture and the button stay put from step to step,
+ * and only the words and the picture in the frame change, keyed by the step so each comes in again. The words sit in
+ * a live region, since the focus stays on the button and would not read them.
+ */
+function StepBody({
+  at,
+  steps,
+  last,
+  lead,
+  onNext,
+}: Omit<Body, 'who'> & { at: number; steps: Step[]; last: boolean }) {
+  const step = steps[at - 1];
+  const under = useUnder(at);
   return (
     <div className="tour-step">
-      <div className="tour-words">
-        <h1 id="tour-title" className="tour-title">
-          {step.title}
-        </h1>
-        <p id="tour-line" className="tour-line">
-          {step.line}
-        </p>
+      <div className="tour-words" aria-live="polite">
+        <div key={at} className="tour-words-in">
+          <h1 id="tour-title" className="tour-title">
+            {step.title}
+          </h1>
+          <p id="tour-line" className="tour-line">
+            {step.line}
+          </p>
+        </div>
       </div>
-      {step.shot()}
+      <Frame>
+        {under ? (
+          <div key={`under-${under}`} className="tour-shot" data-under>
+            {steps[under - 1].shot()}
+          </div>
+        ) : null}
+        <div key={at} className="tour-shot">
+          {step.shot()}
+        </div>
+      </Frame>
       <button
         type="button"
         className="tour-next"

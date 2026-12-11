@@ -10,13 +10,38 @@ import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState }
 
 /** The width each picture is drawn at, before it is scaled to its frame. */
 const W = 800;
-/** The app's sidebar, which a picture of the app drops in a frame narrower than NARROW (tour.css, data-crop). */
+/** The app's sidebar, which a picture of the app drops in a frame narrower than NARROW (tour.css, data-narrow). */
 const RAIL = 184;
 const NARROW = 480;
 
 /**
- * A picture of the hub. `app`: a page with the app's sidebar, which a phone's narrow frame leaves out. A picture with
- * a dialog over the page keeps the whole frame, so the dialog stays whole.
+ * The card the pictures sit in. It stays on screen from step to step while the picture in it changes, and gives
+ * the picture its scale: `--s` for the whole 800px drawing, `--s-crop` for one that drops the app's sidebar on a phone.
+ */
+export function Frame({ children }: { children: ReactNode }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = frame.current;
+    if (!el) return;
+    const fit = () => setWidth(el.clientWidth);
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const scale = { '--s': width / W, '--s-crop': width / (W - RAIL) } as CSSProperties;
+  return (
+    <div className="tour-media" ref={frame} style={scale} data-narrow={width < NARROW || undefined}>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * A picture of the hub, named once for assistive tech and hidden from it inside. `app`: a page with the app's
+ * sidebar, which a phone's narrow frame leaves out. A picture with a dialog over the page keeps the whole drawing,
+ * so the dialog stays whole.
  */
 export function Shot({
   label,
@@ -27,31 +52,9 @@ export function Shot({
   app?: boolean;
   children: ReactNode;
 }) {
-  const frame = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(0);
-  const [crop, setCrop] = useState(false);
-  useLayoutEffect(() => {
-    const el = frame.current;
-    if (!el) return;
-    const fit = () => {
-      const narrow = app && el.clientWidth < NARROW;
-      setCrop(narrow);
-      setScale(el.clientWidth / (narrow ? W - RAIL : W));
-    };
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [app]);
   return (
-    <div className="tour-media" ref={frame} role="img" aria-label={label}>
-      <div
-        className="tm-stage"
-        data-crop={crop || undefined}
-        style={{ '--s': scale } as CSSProperties}
-        inert
-        aria-hidden="true"
-      >
+    <div className="tm-shot" role="img" aria-label={label}>
+      <div className="tm-stage" data-app={app || undefined} inert aria-hidden="true">
         {children}
       </div>
     </div>
