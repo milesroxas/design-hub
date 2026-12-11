@@ -1,0 +1,395 @@
+// The tour's pictures of the hub (Tour.tsx): each a small copy of a real page,
+// drawn at 800 by 500 and scaled to the card that frames it, so the type stays
+// sharp at any size and both themes come free from the hub's tokens. The
+// content is made up and general. They are pictures, not controls: inert,
+// hidden from assistive tech, and named once for it by the frame.
+import { Icon, type IconName } from '@kit/Icon';
+import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+
+/** The width each picture is drawn at, before it is scaled to its frame. */
+const W = 800;
+/** The app's sidebar, which a picture of the app drops in a frame narrower than NARROW (tour.css, data-crop). */
+const RAIL = 184;
+const NARROW = 480;
+
+/** A picture of the hub. `app`: it shows the app's sidebar, which a phone's narrow frame leaves out. */
+function Shot({ label, app = false, children }: { label: string; app?: boolean; children: ReactNode }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(0);
+  const [crop, setCrop] = useState(false);
+  useLayoutEffect(() => {
+    const el = frame.current;
+    if (!el) return;
+    const fit = () => {
+      const narrow = app && el.clientWidth < NARROW;
+      setCrop(narrow);
+      setScale(el.clientWidth / (narrow ? W - RAIL : W));
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [app]);
+  return (
+    <div className="tour-media" ref={frame} role="img" aria-label={label}>
+      <div
+        className="tm-stage"
+        data-crop={crop || undefined}
+        style={{ '--s': scale } as CSSProperties}
+        inert
+        aria-hidden="true"
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/* ── The app around each page ─────────────────────────── */
+
+type RailItem = { label: string; icon: IconName };
+
+function Rail({ back, item, jumps }: { back?: string; item: RailItem; jumps?: string[] }) {
+  return (
+    <div className="tm-rail">
+      {back ? (
+        <span className="tm-rail-link tm-back">
+          <Icon name="arrow-left" size={16} />
+          {back}
+        </span>
+      ) : null}
+      <span className="tm-search">
+        <Icon name="search-md" size={14} />
+        Search
+      </span>
+      <span className="tm-rail-link" data-current>
+        <Icon name={item.icon} size={16} />
+        {item.label}
+      </span>
+      {jumps ? (
+        <span className="tm-rail-sub">
+          {jumps.map((j) => (
+            <span key={j}>{j}</span>
+          ))}
+        </span>
+      ) : null}
+      <span className="tm-me">
+        <b>Alex Rivera</b>
+        <span>Northwind</span>
+      </span>
+    </div>
+  );
+}
+
+function App({ rail, bar, children }: { rail: ReactNode; bar: ReactNode; children: ReactNode }) {
+  return (
+    <div className="tm-app">
+      {rail}
+      <div className="tm-panel">
+        <div className="tm-bar">{bar}</div>
+        <div className="tm-body">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+/* ── Projects ─────────────────────────────────────────── */
+
+const PROJECTS = [
+  'Mobile app',
+  'Marketing site',
+  'Brand refresh',
+  'Help center',
+  'Investor deck',
+  'Design system',
+];
+
+export function ProjectsShot() {
+  return (
+    <Shot app label="The hub's Projects page: a card for each project, its name under a small pile of pages.">
+      <App rail={<Rail item={{ label: 'Projects', icon: 'grid-01' }} />} bar={<b>Projects</b>}>
+        <ul className="hub-pile-grid tm-piles">
+          {PROJECTS.map((name) => (
+            <li key={name}>
+              <span className="hub-card hub-pile">
+                <span className="hub-pile-tray">
+                  <span className="hub-sheet" data-j={2} />
+                  <span className="hub-sheet" data-j={1} />
+                  <span className="hub-sheet" data-j={0}>
+                    <i className="tm-sk" />
+                    <i className="tm-sk" />
+                    <i className="tm-sk" />
+                  </span>
+                </span>
+                <span className="hub-pile-foot">
+                  <span className="hub-pile-name">{name}</span>
+                </span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </App>
+    </Shot>
+  );
+}
+
+/* ── Milestones ───────────────────────────────────────── */
+
+type Status = 'exploring' | 'review' | 'decided';
+const STATUS: Record<Status, string> = { exploring: 'Exploring', review: 'In review', decided: 'Decided' };
+
+type Ms = { title: string; status: Status; date: string; rows: { title: string; note?: string }[] };
+
+const MILESTONES: Ms[] = [
+  {
+    title: 'Onboarding',
+    status: 'exploring',
+    date: '2 Dec',
+    rows: [{ title: 'Welcome flow', note: 'Main' }, { title: 'Welcome flow, shorter' }, { title: 'Guide' }],
+  },
+  {
+    title: 'Checkout',
+    status: 'review',
+    date: '28 Nov',
+    rows: [{ title: 'Payment step', note: 'Main' }, { title: 'Guide' }],
+  },
+  { title: 'Account settings', status: 'decided', date: '14 Nov', rows: [] },
+];
+
+function StatusOf({ status }: { status: Status }) {
+  return (
+    <span className="tm-status" data-status={status}>
+      {STATUS[status]}
+    </span>
+  );
+}
+
+function MilestonesApp() {
+  return (
+    <App
+      rail={
+        <Rail
+          back="Projects"
+          item={{ label: 'Milestones', icon: 'target-04' }}
+          jumps={MILESTONES.map((m) => m.title)}
+        />
+      }
+      bar={
+        <>
+          <b>Milestones</b>
+          <span className="tm-tools">
+            <span>
+              <Icon name="filter-lines" size={14} />
+              Filter
+            </span>
+            <span>
+              <Icon name="sliders-04" size={14} />
+              Display
+            </span>
+          </span>
+        </>
+      }
+    >
+      <div className="tm-groups">
+        {MILESTONES.map((m) => (
+          <div key={m.title} className="tm-group">
+            <span className="tm-ms" data-folded={m.rows.length ? undefined : true}>
+              <Icon name="chevron-down" size={14} />
+              <b>{m.title}</b>
+              <StatusOf status={m.status} />
+              <span className="tm-date">{m.date}</span>
+            </span>
+            {m.rows.map((r) => (
+              <span key={r.title} className="tm-child">
+                <span>{r.title}</span>
+                <span className="tm-note">{r.note}</span>
+              </span>
+            ))}
+          </div>
+        ))}
+      </div>
+    </App>
+  );
+}
+
+export function MilestonesShot() {
+  return (
+    <Shot
+      app
+      label="A project's Milestones page: each milestone with where it stands and its date, its prototypes listed under it."
+    >
+      <MilestonesApp />
+    </Shot>
+  );
+}
+
+/* ── A milestone's home ───────────────────────────────── */
+
+export function HomeShot() {
+  return (
+    <Shot
+      app
+      label="A milestone's home, open over the list: what it's testing, its prototypes with Main first, and Open Main."
+    >
+      <MilestonesApp />
+      <div className="tm-scrim" />
+      <div className="tm-modal">
+        <div className="tm-modal-bar">
+          <span className="tm-crumb">Milestone</span>
+          <span className="tm-modal-tools">
+            <Icon name="chevron-down" size={16} className="tm-up" />
+            <Icon name="chevron-down" size={16} />
+            <Icon name="expand-01" size={16} />
+            <Icon name="x-close" size={16} />
+          </span>
+        </div>
+        <div className="tm-modal-body">
+          <div className="tm-read">
+            <b className="tm-read-title">Onboarding</b>
+            <p>A first run that shows a new person what the app does before it asks them for anything.</p>
+            <span className="tm-label">What we're testing</span>
+            <p>Can someone reach their first result in under a minute, without help?</p>
+            <hr />
+            <b className="tm-mp-title">Prototypes</b>
+            <span className="tm-mp">
+              <span className="tm-eyebrow">Main</span>
+              <b>Welcome flow</b>
+              <span className="tm-mp-line">
+                Three steps, one question each, and a finish that shows the result.
+              </span>
+            </span>
+            <span className="tm-mp tm-mp-row">
+              <span>
+                <b>Welcome flow, shorter</b>
+                <span className="tm-mp-line">The same flow in two steps.</span>
+              </span>
+              <StatusOf status="exploring" />
+            </span>
+          </div>
+          <dl className="tm-facts">
+            <dt>Status</dt>
+            <dd>
+              <StatusOf status="exploring" />
+            </dd>
+            <dt>Track</dt>
+            <dd>Product</dd>
+            <dt>Updated</dt>
+            <dd>2 Dec</dd>
+          </dl>
+        </div>
+        <div className="tm-modal-foot">
+          <span>Guide</span>
+          <span className="tm-primary">
+            Open Main <kbd>↵</kbd>
+          </span>
+        </div>
+      </div>
+    </Shot>
+  );
+}
+
+/* ── A prototype, with comments ───────────────────────── */
+
+/** A prototype as its bare frame: grey blocks where its content goes, so the comments on it are what reads. */
+function Skeleton() {
+  return (
+    <div className="tm-proto">
+      <div className="tm-proto-nav">
+        <i className="tm-sk tm-sk-logo" />
+        <span>
+          <i className="tm-sk" />
+          <i className="tm-sk" />
+          <i className="tm-sk" />
+        </span>
+      </div>
+      <div className="tm-proto-hero">
+        <i className="tm-sk tm-sk-h" />
+        <i className="tm-sk tm-sk-h tm-sk-short" />
+        <i className="tm-sk tm-sk-p" />
+        <i className="tm-sk tm-sk-p tm-sk-short" />
+        <i className="tm-sk tm-sk-btn" />
+      </div>
+      <div className="tm-proto-cards">
+        {[0, 1, 2].map((i) => (
+          <span key={i} className="tm-proto-card" data-i={i}>
+            <i className="tm-sk tm-sk-img" />
+            <i className="tm-sk tm-sk-p" />
+            <i className="tm-sk tm-sk-p tm-sk-short" />
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function PrototypeShot() {
+  return (
+    <Shot label="A prototype with comments on: a numbered pin on the design, its thread open beside it, and the comment bar below.">
+      <Skeleton />
+      <span className="tm-pin tm-pin-1">1</span>
+      <span className="tm-pin tm-pin-2" data-resolved>
+        <Icon name="check" size={12} />
+      </span>
+      <div className="tm-card">
+        <div className="tm-card-head">
+          <span className="tm-no">1</span>
+          <b>Comment</b>
+          <span className="tm-aud">Client-facing</span>
+          <span className="tm-resolve">
+            <Icon name="check" size={14} />
+            Resolve
+          </span>
+        </div>
+        <div className="tm-card-body">
+          <div className="tm-msg">
+            <span className="tm-avatar">AR</span>
+            <span>
+              <span className="tm-msg-head">
+                <b>Alex Rivera</b>
+                <span>2m</span>
+              </span>
+              <span className="tm-text">Could this heading fit on one line on a phone?</span>
+            </span>
+          </div>
+          <div className="tm-msg">
+            <span className="tm-avatar" data-studio>
+              DL
+            </span>
+            <span>
+              <span className="tm-msg-head">
+                <b>Dana Lee</b>
+                <span>now</span>
+              </span>
+              <span className="tm-text">Yes. Trying a shorter line in the next version.</span>
+            </span>
+          </div>
+        </div>
+        <div className="tm-card-foot">
+          <span className="tm-field">Reply</span>
+        </div>
+      </div>
+      <div className="tm-rv-bar">
+        <span className="tm-toggle">
+          <span data-on>
+            <Icon name="target-04" size={14} />
+            Pin
+          </span>
+          <span>
+            <Icon name="file-06" size={14} />
+            Page
+          </span>
+        </span>
+        <i className="tm-rule" />
+        <Icon name="chevron-left" size={14} className="tm-dim" />
+        <span className="tm-count">1 open</span>
+        <Icon name="chevron-right" size={14} className="tm-dim" />
+        <i className="tm-rule" />
+        <Icon name="dots-horizontal" size={14} className="tm-dim" />
+        <Icon name="x-close" size={14} className="tm-dim" />
+      </div>
+      <span className="tm-launch">
+        <Icon name="message-text-square-01" size={18} />
+      </span>
+    </Shot>
+  );
+}

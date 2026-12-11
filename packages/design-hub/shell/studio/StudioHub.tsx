@@ -27,6 +27,7 @@ import '../index.css';
 import { type HubLoaded, HubPage, hit, NoMatch, useHubData } from './page';
 import { CLAUDE_CODE, createProjectPrompt, githubPrompt, newProjectPrompt, workPrompt } from './prompts';
 import { StudioGuide } from './StudioGuide';
+import { FirstTour } from './Tour';
 
 /**
  * What the studio hub shows of a project and a client: the server sends no
@@ -171,6 +172,7 @@ export function StudioHub() {
           <HomeBody key={at.id} at={at} me={me} creates={creates} newcomer={newcomer} onChanged={reload} />
         )}
       </HomePeek>
+      <FirstTour me={me} who="studio" />
     </>
   );
 }

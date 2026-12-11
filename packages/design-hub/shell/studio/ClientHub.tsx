@@ -3,6 +3,7 @@ import { Button } from '@kit/ui';
 import { useState } from 'react';
 import { Sidebar } from '../Sidebar';
 import { type HubLoaded, HubPage, hit, NoMatch, useHubData } from './page';
+import { FirstTour } from './Tour';
 
 /** What the hub shows of a project: the server sends no more. */
 type Listed = { slug: string; name: string };
@@ -43,10 +44,15 @@ export function ClientHub() {
       views={[{ key: 'projects', label: 'Projects', href: '#/', icon: 'grid-01', current: true }]}
     />
   );
+  const ready = loaded.status === 'ready' ? loaded : null;
   return (
-    <HubPage sidebar={sidebar} title="Projects">
-      <Body loaded={loaded} query={query} />
-    </HubPage>
+    <>
+      <HubPage sidebar={sidebar} title="Projects">
+        <Body loaded={loaded} query={query} />
+      </HubPage>
+      {/* Studio reads the client's hub too: the tour then speaks to them as Studio. */}
+      <FirstTour me={ready?.me} who={ready?.role ? 'studio' : 'client'} />
+    </>
   );
 }
 
