@@ -244,7 +244,7 @@ function Tour({ who, studio, guide, onSeen, onClose }: TourProps) {
               last={to === count - 1}
               lead={lead}
               onNext={next}
-              guide={to === count - 1 ? guide : null}
+              guide={guide}
               onGuide={() => {
                 onSeen();
                 end();
@@ -331,7 +331,7 @@ function StepBody({
   const step = steps[at - 1];
   const under = useUnder(at);
   return (
-    <div className="tour-step">
+    <div className="tour-step" data-guide={guide ? true : undefined}>
       <div className="tour-words" aria-live="polite">
         <div key={at} className="tour-words-in">
           <h1 id="tour-title" className="tour-title">
@@ -353,12 +353,6 @@ function StepBody({
         </div>
       </Frame>
       <div className="tour-actions">
-        {guide ? (
-          <a className="tour-next tour-guide" href={guide} onClick={onGuide}>
-            <Icon name="help-circle" size={16} />
-            Open the guide
-          </a>
-        ) : null}
         <button
           type="button"
           className="tour-next"
@@ -369,6 +363,15 @@ function StepBody({
         >
           {last ? 'Done' : 'Continue'}
         </button>
+        {/* A tour that offers the Guide keeps its row on every step, so the last step's link moves nothing. */}
+        {guide && last ? (
+          <a className="tour-next tour-guide" href={guide} onClick={onGuide}>
+            Open the guide
+            <Icon name="arrow-right" size={16} />
+          </a>
+        ) : guide ? (
+          <span className="tour-guide-room" aria-hidden="true" />
+        ) : null}
       </div>
     </div>
   );
