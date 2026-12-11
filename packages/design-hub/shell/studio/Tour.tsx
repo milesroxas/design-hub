@@ -9,12 +9,9 @@
 // opens it again, for a review; `?tour=client` or `?tour=studio` picks the role.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Me } from '../review/client';
-import { Frame, HomeShot, MilestonesShot, ProjectsShot, PrototypeShot } from './TourMedia';
+import { Frame, HomeShot, MilestonesShot, ProjectsShot, PrototypeShot, StudioName } from './TourMedia';
 import { AudienceShot, ClientHomeShot, ClientsShot, TeamShot, WorkShot } from './TourStudio';
 import './tour.css';
-
-/** The studio's name and mark, which the welcome's line names (its heading always names Design Hub). Skill Studio's for now, until a studio sets its own. */
-const STUDIO = 'Skill Studio';
 
 type Who = 'studio' | 'client';
 
@@ -119,9 +116,17 @@ function useTour(me: Me | null | undefined): { open: boolean; close: () => void 
 }
 
 /** The tour, open while `useTour` says so, for the person signed in. */
-export function FirstTour({ me, who }: { me: Me | null | undefined; who: Who }) {
+export function FirstTour({
+  me,
+  who,
+  studio,
+}: {
+  me: Me | null | undefined;
+  who: Who;
+  studio: string | null;
+}) {
   const { open, close } = useTour(me);
-  return open ? <Tour who={askedAs() ?? who} onClose={close} /> : null;
+  return open ? <Tour who={askedAs() ?? who} studio={studio} onClose={close} /> : null;
 }
 
 /** `?tour=client` or `?tour=studio` shows that role's tour whoever is signed in, so Studio can review a client's. */
@@ -135,7 +140,8 @@ const LEAVE_MS = 180;
 /** How long a step's words and picture take to fade before the next step's come in (tour.css, the same 120ms). */
 const OUT_MS = 120;
 
-function Tour({ who, onClose }: { who: Who; onClose: () => void }) {
+/** `studio`: the studio's name, as the server reads it from its owner; null from a site older than that. */
+function Tour({ who, studio, onClose }: { who: Who; studio: string | null; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const steps = STEPS[who];
   // The welcome, then each step.
@@ -208,9 +214,11 @@ function Tour({ who, onClose }: { who: Who; onClose: () => void }) {
       </div>
       <div className="tour-slide" data-out={outOf(at, to)}>
         {at === 0 ? (
-          <Welcome who={who} lead={lead} onNext={next} />
+          <Welcome who={who} studio={studio} lead={lead} onNext={next} />
         ) : (
-          <StepBody at={at} steps={steps} last={to === count - 1} lead={lead} onNext={next} />
+          <StudioName.Provider value={studio ?? 'Your studio'}>
+            <StepBody at={at} steps={steps} last={to === count - 1} lead={lead} onNext={next} />
+          </StudioName.Provider>
         )}
       </div>
       <Dots at={to} count={count} go={go} />
@@ -242,7 +250,7 @@ type Body = { who: Who; lead: boolean; onNext: () => void };
 
 /* The step's button points at the step's words, so a screen reader that lands on it reads what the step says. */
 
-function Welcome({ who, lead, onNext }: Body) {
+function Welcome({ who, studio, lead, onNext }: Body & { studio: string | null }) {
   return (
     <div className="tour-welcome">
       <StudioMark />
@@ -252,7 +260,7 @@ function Welcome({ who, lead, onNext }: Body) {
       <p id="tour-line" className="tour-line">
         {who === 'client'
           ? 'This is where we share our design work with you. Follow each project as it takes shape, and tell us what you think right on the design.'
-          : `This is where ${STUDIO}’s work lives: every client, every project, and the conversation around each design.`}
+          : `${studio ?? 'Your studio'} works here: every client, every project, and the conversation around each design.`}
       </p>
       <button
         type="button"
@@ -346,7 +354,7 @@ function Dots({ at, count, go }: { at: number; count: number; go: (to: number, f
   );
 }
 
-/** Skill Studio's mark on its tile, as its app icon draws it. Decoration: the heading beside it names the studio. */
+/** Skill Studio's mark on its tile, as its app icon draws it, until a studio can set its own. Decoration: the heading beside it names Design Hub. */
 function StudioMark() {
   return (
     <span className="tour-mark" aria-hidden="true">

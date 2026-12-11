@@ -1854,6 +1854,19 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       return actor ? roleFor(actor) : null;
     },
 
+    /**
+     * The studio's name, as its people see it named, for the first-sign-in
+     * tour: its owner's team, which `studio create` sets to the name in
+     * studio.json, else a Studio actor's own team. Anyone signed in may read
+     * it; null for nobody, or a Client while the studio has no owner.
+     */
+    async studioName(actor: Person | null): Promise<string | null> {
+      if (!actor) return null;
+      const id = await ownerId();
+      const owner = id ? await personAt('studio', id) : null;
+      return owner?.team ?? (actor.kind === 'studio' ? actor.team : null);
+    },
+
     /** The studio's owner, a person's id, or null while none is set. Studio only. */
     async owner(actor: Person | null): Promise<string | null> {
       allowStudio(actor);

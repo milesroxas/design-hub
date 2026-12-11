@@ -1382,6 +1382,8 @@ const ACTORLESS = [
   'studioProofAnswer',
   // The actor's own role: it refuses nobody, and answers null for nobody signed in.
   'role',
+  // The studio's name, for the first-sign-in tour: anyone signed in may read it, and nobody gets null.
+  'studioName',
   // Whether a people answer carries usernames for the actor: it refuses nobody, and answers false for nobody signed in.
   'seesGithub',
   // A Mac asking to join, collecting its token by its secret, and each later call by its token (M3), and the store's mark.
@@ -3305,6 +3307,22 @@ async function ownedStudio(now?: () => Date) {
   assert.deepEqual(await r.setOwner(keys, ed.id), { owner: ed.id, state: 'set' });
   return { r, keys, ed, mo, sam, rae, seen: () => snapshot };
 }
+
+test('the studio’s name is its owner’s team, for anyone signed in, a Client too', async () => {
+  const { r, keys, mo, rae } = await ownedStudio();
+  const named = await r.addStudioPerson(keys, { name: 'Lee', team: 'Elsewhere' });
+  assert.equal(await r.studioName(rae), 'Studio');
+  assert.equal(await r.studioName(mo), 'Studio');
+  // A member's own team never stands in while the studio has an owner.
+  assert.equal(await r.studioName(named), 'Studio');
+  assert.equal(await r.studioName(null), null);
+  // No owner yet: a Studio person's own team, and nothing for a Client.
+  const fresh = createReview(suiteKV(live('acme')));
+  const one = await fresh.addStudioPerson(keys, { name: 'One', team: 'Suits & Sandals' });
+  const client = (await fresh.addPerson(A, keys, { name: 'Ann', team: 'Acme' })).person;
+  assert.equal(await fresh.studioName(one), 'Suits & Sandals');
+  assert.equal(await fresh.studioName(client), null);
+});
 
 const NOT_OWNER = 'Only Ed can change the studio’s own people. Ask Ed.';
 const LOCAL: Scope = { client: LOCAL_CLIENT };

@@ -30,6 +30,12 @@ function buildOf(loaded: Loaded) {
   return { version, builtAt, upgrade: loaded.role === 'owner' };
 }
 
+/** The tour for whoever reads the hub: Studio reads a client's hub too, and the tour then speaks to them as Studio. */
+function tourOf(loaded: Loaded) {
+  if (loaded.status !== 'ready') return { me: undefined, who: 'client', studio: null } as const;
+  return { me: loaded.me, who: loaded.role ? 'studio' : 'client', studio: loaded.studioName } as const;
+}
+
 export function ClientHub() {
   const loaded = useHubData<Answer>('projects');
   const [query, setQuery] = useState('');
@@ -44,14 +50,12 @@ export function ClientHub() {
       views={[{ key: 'projects', label: 'Projects', href: '#/', icon: 'grid-01', current: true }]}
     />
   );
-  const ready = loaded.status === 'ready' ? loaded : null;
   return (
     <>
       <HubPage sidebar={sidebar} title="Projects">
         <Body loaded={loaded} query={query} />
       </HubPage>
-      {/* Studio reads the client's hub too: the tour then speaks to them as Studio. */}
-      <FirstTour me={ready?.me} who={ready?.role ? 'studio' : 'client'} />
+      <FirstTour {...tourOf(loaded)} />
     </>
   );
 }

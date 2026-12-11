@@ -6,7 +6,20 @@
 // holds the parts both tours draw with and a client's pictures; the studio's
 // are in TourStudio.tsx.
 import { Icon, type IconName } from '@kit/Icon';
-import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  createContext,
+  type ReactNode,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+
+/** The studio's name, as the pictures show it beside a studio member's (Tour.tsx provides it). */
+export const StudioName = createContext('Your studio');
+/** The studio's name inside a picture. */
+export const useStudioName = () => useContext(StudioName);
 
 /** The width each picture is drawn at, before it is scaled to its frame. */
 const W = 800;

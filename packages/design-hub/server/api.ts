@@ -113,8 +113,14 @@ async function query(op: string, params: URLSearchParams, ctx: ApiContext): Prom
     case 'me':
       // The client is this request's: the page judges its controls in it, as the service does every op.
       // The role is read from the studio's owner (M13): null for a Client.
+      // The studio's name is for the first-sign-in tour, which names it to a Client too.
       return actor
-        ? { person: visible(actor), client: scope.client, role: await review.role(actor) }
+        ? {
+            person: visible(actor),
+            client: scope.client,
+            role: await review.role(actor),
+            studioName: await review.studioName(actor),
+          }
         : { person: null };
     case 'comments':
       // viewAs=client is Studio's Client view; the service checks the value and never widens a Client's view.
@@ -448,7 +454,13 @@ const studioOps = (
   };
   return {
     async query(op, params) {
-      if (op === 'me') return { person: visible(actor), client: STUDIO_SITE, role: await review.role(actor) };
+      if (op === 'me')
+        return {
+          person: visible(actor),
+          client: STUDIO_SITE,
+          role: await review.role(actor),
+          studioName: await review.studioName(actor),
+        };
       if (op === 'clients') {
         const live = (await review.listClients(actor)).filter((c) => c.client.archivedAt === null);
         const listed = live.map(async (c) =>

@@ -2,10 +2,20 @@
 // home, a milestone's audience switches, a review in internal comments, and a
 // project's Work on this. Drawn with TourMedia.tsx's parts, the same way.
 import { Icon } from '@kit/Icon';
-import { App, Commented, MilestoneHome, Modal, Primary, Rail, Shot, StatusOf } from './TourMedia';
+import {
+  App,
+  Commented,
+  MilestoneHome,
+  Modal,
+  Primary,
+  Rail,
+  Shot,
+  StatusOf,
+  useStudioName,
+} from './TourMedia';
 
-/** A studio member, signed in on the studio hub. */
-const STUDIO_ME: [string, string] = ['Jordan Park', 'Skill Studio'];
+/** A studio member, signed in on the studio hub, beside the studio's own name. */
+const useStudioMe = (): [string, string] => ['Jordan Park', useStudioName()];
 
 type Client = { name: string; host: string; projects: { name: string; note: string }[] };
 
@@ -29,6 +39,7 @@ const CLIENTS: Client[] = [
 
 /** The studio hub: every client, its address, and its projects hung under it. */
 function ClientsApp() {
+  const me = useStudioMe();
   return (
     <App
       rail={
@@ -39,7 +50,7 @@ function ClientsApp() {
             { label: 'Guide', icon: 'help-circle' },
           ]}
           jumps={CLIENTS.map((c) => c.name)}
-          me={STUDIO_ME}
+          me={me}
         />
       }
       bar={
@@ -139,9 +150,10 @@ export function ClientHomeShot() {
 }
 
 export function AudienceShot() {
+  const me = useStudioMe();
   return (
     <Shot label="A milestone's home in the studio's view: Main is Client-facing, and the newer take is still Internal.">
-      <MilestoneHome studio me={STUDIO_ME} />
+      <MilestoneHome studio me={me} />
     </Shot>
   );
 }
