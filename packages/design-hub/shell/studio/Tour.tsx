@@ -214,7 +214,7 @@ function Tour({ who, studio, onClose }: { who: Who; studio: string | null; onClo
       </div>
       <div className="tour-slide" data-out={outOf(at, to)}>
         {at === 0 ? (
-          <Welcome who={who} studio={studio} lead={lead} onNext={next} />
+          <Welcome who={who} lead={lead} onNext={next} />
         ) : (
           <StudioName.Provider value={studio ?? 'Your studio'}>
             <StepBody at={at} steps={steps} last={to === count - 1} lead={lead} onNext={next} />
@@ -250,7 +250,7 @@ type Body = { who: Who; lead: boolean; onNext: () => void };
 
 /* The step's button points at the step's words, so a screen reader that lands on it reads what the step says. */
 
-function Welcome({ who, studio, lead, onNext }: Body & { studio: string | null }) {
+function Welcome({ who, lead, onNext }: Body) {
   return (
     <div className="tour-welcome">
       <StudioMark />
@@ -260,7 +260,7 @@ function Welcome({ who, studio, lead, onNext }: Body & { studio: string | null }
       <p id="tour-line" className="tour-line">
         {who === 'client'
           ? 'This is where we share our design work with you. Follow each project as it takes shape, and tell us what you think right on the design.'
-          : `${studio ?? 'Your studio'} works here: every client, every project, and the conversation around each design.`}
+          : 'Build prototypes in code with Claude, share them with each client when they’re ready, and collect feedback pinned right on the design.'}
       </p>
       <button
         type="button"
