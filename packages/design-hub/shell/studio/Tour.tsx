@@ -24,7 +24,7 @@ const STEPS: Record<Who, Step[]> = {
   client: [
     {
       title: 'Every project in one place',
-      line: 'Each project the studio is working on with you has a space of its own. Open one to see its work.',
+      line: 'Each project we’re working on together has its own space. Open one to see its work.',
       shot: () => <ProjectsShot />,
     },
     {
@@ -34,12 +34,12 @@ const STEPS: Record<Who, Step[]> = {
     },
     {
       title: 'Each milestone has a home',
-      line: 'Open a milestone to read what it’s testing and find its prototypes. The one marked Main is the one to look at first.',
+      line: 'Open a milestone to see what we’re testing and the prototypes for it. Start with the one marked Main.',
       shot: () => <HomeShot />,
     },
     {
       title: 'Comment right on the design',
-      line: 'Open a prototype to try it. Pin a comment to any part of it, and the studio sees exactly what you mean.',
+      line: 'Open a prototype to try it. Pin a comment to any part of it, and we’ll see exactly what you mean.',
       shot: () => <PrototypeShot />,
     },
   ],
@@ -251,7 +251,7 @@ function Welcome({ who, lead, onNext }: Body) {
       </h1>
       <p id="tour-line" className="tour-line">
         {who === 'client'
-          ? `${STUDIO} shares its design work with you here. Follow each project as it takes shape, and say what you think right on the design.`
+          ? 'This is where we share our design work with you. Follow each project as it takes shape, and tell us what you think right on the design.'
           : `This is where ${STUDIO}’s work lives: every client, every project, and the conversation around each design.`}
       </p>
       <button
