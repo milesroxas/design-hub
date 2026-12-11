@@ -101,7 +101,7 @@ function StudioPart({ brand, owns, onSaved }: { brand: Brand | null; owns: boole
         hint={
           owns ? (
             <>
-              <p>PNG, JPEG or SVG. A square mark sits beside the name; a wide wordmark stands alone.</p>
+              <p>PNG, JPEG or SVG. A wide logo shows without the name.</p>
               <AgentPrompt
                 prompt={brandPrompt(location.host)}
                 kind="tertiary"
@@ -358,9 +358,10 @@ function YouPart({
   onSaved: () => void;
 }) {
   return (
-    <Part title="You" lead="How you appear to everyone on comments and in the people list.">
+    <Part title="You">
       <NameRow
-        label="Your name"
+        label="Name"
+        hint="Shown on your comments and in the people list."
         value={me.name}
         max={LIMITS.name}
         save={(name) => call('me.rename', { name })}

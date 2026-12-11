@@ -497,6 +497,7 @@ a.hub-pile:focus-visible .hub-sheet::after { opacity: 1; }
 .set-head p { color: var(--text-tertiary); max-width: 60ch; text-wrap: pretty; }
 .set-rows { display: flex; flex-direction: column; }
 .set-row { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 8px 32px; align-items: start; padding: 16px 0; border-bottom: 1px solid var(--border-secondary); }
+.set-row:last-child { border-bottom: 0; }
 .set-label { display: flex; flex-direction: column; gap: 2px; padding-top: 8px; }
 .set-label > label, .set-label > p:first-child { font-weight: 500; color: var(--text-primary); }
 .set-hint { font-size: 13px; line-height: 18px; color: var(--text-tertiary); text-wrap: pretty; }
