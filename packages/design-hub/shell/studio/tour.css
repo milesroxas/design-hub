@@ -66,11 +66,9 @@ dialog.tour[data-leaving] { opacity: 0; transition-duration: 180ms; }
 @media (max-width: 480px) { .tour-hello { font-size: 34px; line-height: 1.15; } }
 
 /* The picture: a card as wide as the room allows, up to 720px, and never so tall that the step leaves the window. */
-/* The picture's width, which the buttons under it share, so the Guide's link lines up with its right edge. */
-.tour-step { --tour-w: clamp(280px, min(720px, calc(100vw - 32px), calc((100dvh - 340px) * 1.6)), 720px); }
 .tour-media {
   position: relative; flex: none;
-  width: var(--tour-w);
+  width: clamp(280px, min(720px, calc(100vw - 32px), calc((100dvh - 340px) * 1.6)), 720px);
   aspect-ratio: 8 / 5; margin-top: 32px; overflow: hidden;
   border-radius: var(--radius-xl); background: var(--bg-primary);
   box-shadow: 0 0 0 1px var(--border-secondary), 0 1px 2px oklch(0 0 0 / 0.04), 0 16px 40px -12px oklch(0 0 0 / 0.14);
@@ -89,18 +87,10 @@ dialog.tour[data-leaving] { opacity: 0; transition-duration: 180ms; }
   transition: background-color var(--dur-hover) var(--ease-hover), scale var(--dur-press-out) var(--ease-press);
 }
 .tour-next::before { content: ''; position: absolute; inset: -4px -8px; }
-/* The way on holds the centre on every step. On the studio's last step the Guide sits at the right, its words and
-   icon flush with the picture's right edge (the button's padding hangs past it), in the quieter colour. */
-.tour-actions { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; column-gap: 8px; width: var(--tour-w); margin-top: 32px; }
-.tour-actions > * { grid-row: 1; }
-.tour-actions > button { grid-column: 2; }
-.tour-guide {
-  grid-column: 3; justify-self: end; gap: 6px; margin-inline-end: -12px; padding: 0 12px 0 10px;
-  white-space: nowrap; color: var(--text-tertiary); text-decoration: none;
-}
-.tour-guide svg { flex: none; }
-/* The Guide comes in with the last step's words. */
-.tour-guide { animation: tour-fade 280ms var(--ease-out) 40ms backwards; }
+/* The way on, centred on the screen; on the studio's last step the Guide joins it and the two centre as a pair,
+   the Guide in the quieter colour so Done still reads as the way on. */
+.tour-actions { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 32px; }
+.tour-guide { white-space: nowrap; color: var(--text-tertiary); text-decoration: none; }
 @media (hover: hover) and (pointer: fine) { .tour-guide:hover { color: var(--text-primary); } }
 .tour-next:active { scale: 0.97; transition-duration: 120ms, var(--dur-hover), var(--dur-hover), var(--dur-press-in); }
 @media (hover: hover) and (pointer: fine) { .tour-next:hover { background: var(--bg-primary_hover); } }
@@ -331,6 +321,6 @@ dialog.tour[data-leaving] { opacity: 0; transition-duration: 180ms; }
 .tour-slide[data-out="all"] :is(.tour-media, .tour-next) { opacity: 0; }
 .tour-next { transition: opacity 120ms var(--ease-in), color var(--dur-hover) var(--ease-hover), background-color var(--dur-hover) var(--ease-hover), scale var(--dur-press-out) var(--ease-press); }
 
-:root[data-motion="reduce"] :is(.tour-welcome > *, .tour-words-in > *, .tour-step > .tour-media, .tour-step > .tour-actions, .tour-guide) {
+:root[data-motion="reduce"] :is(.tour-welcome > *, .tour-words-in > *, .tour-step > .tour-media, .tour-step > .tour-actions) {
   animation-name: tour-fade; animation-duration: 160ms; animation-delay: 0ms;
 }
