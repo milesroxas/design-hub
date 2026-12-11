@@ -351,8 +351,8 @@ function StepBody({
           {step.shot()}
         </div>
       </Frame>
-      <div className="tour-actions">
-        {/* The way on keeps its place; the Guide comes in beside it on the last step only, the quieter of the two. */}
+      {/* Keyed by whether the Guide is there: the pair fades in again as one when it comes or goes, so Done never jumps. */}
+      <div key={guide ? 'pair' : 'one'} className="tour-actions">
         {guide ? (
           <a className="tour-next tour-guide" href={guide} onClick={onGuide}>
             Open the guide
