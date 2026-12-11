@@ -70,7 +70,7 @@ They live in `.design-hub/project.json`; `design-hub tracks set` changes them.
 
 ### Worktrees and harnesses
 
-Nothing to set up. Each folder claims its own port on its first `pnpm dev`, in a plain `git worktree`, T3 Code, Conductor, Claude Code or Cursor. A harness that assigns ports sets `DESIGN_HUB_PORT` (`CONDUCTOR_PORT` also works).
+Each worktree claims its own port. A new one runs `pnpm install --frozen-lockfile && pnpm bootstrap --no-install`, which copies what `.worktreeinclude` names (`.env`, without its port) from the main checkout. Claude Code copies those files itself. In T3 Code, save that line as the project's Setup worktree script, run on worktree create, and `pnpm dev` as its Dev script; the `miles-design-hub` skill saves both when it creates a project. A harness that assigns ports sets `DESIGN_HUB_PORT`.
 
 ## What a project holds
 

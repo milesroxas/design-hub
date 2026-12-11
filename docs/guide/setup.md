@@ -24,7 +24,7 @@ Design Hub runs on Node.js, a free program.
 1. **Project name**: the product or site, for example "Acme website".
 2. **What is this project?** Tick every one that applies: **Product** for app screens, **Website** for pages on a CMS, **Brand collateral** for social posts, slides and print. A full-service client gets all three. With **Website**, pick where the site is built (Webflow, Payload, WordPress or EmDash), and for Payload or WordPress, the front end. Not sure yet? Leave the platform empty; you can set it later.
 3. Click **Continue**. On **Where should it live?**, **This computer** is the simplest. Choose **This computer and GitHub** if your team already works there; the page walks you through signing in.
-4. Leave **More options** closed unless someone gave you a TypeSafe API key or a Conductor branch.
+4. Leave **More options** closed unless someone gave you a TypeSafe API key.
 5. Click **Create project**. Setup takes a minute or two. When the page says your project is ready (for "Acme website", **acme-website is ready**), click **Open Design Hub**.
 
 Your browser shows the **Milestones** page with a sample for each kind of work you ticked. That is your project.
