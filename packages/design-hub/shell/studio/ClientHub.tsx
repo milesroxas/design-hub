@@ -32,14 +32,8 @@ function buildOf(loaded: Loaded) {
 
 /** The tour for whoever reads the hub: Studio reads a client's hub too, and the tour then speaks to them as Studio. */
 function tourOf(loaded: Loaded) {
-  if (loaded.status !== 'ready') return { me: undefined, who: 'client', studio: null, guide: null } as const;
-  const back = loaded.role ? studioHref(loaded) : null;
-  return {
-    me: loaded.me,
-    who: loaded.role ? 'studio' : 'client',
-    studio: loaded.studioName,
-    guide: back && `${back}#/guide`,
-  } as const;
+  if (loaded.status !== 'ready') return { me: undefined, who: 'client', studio: null } as const;
+  return { me: loaded.me, who: loaded.role ? 'studio' : 'client', studio: loaded.studioName } as const;
 }
 
 export function ClientHub() {
