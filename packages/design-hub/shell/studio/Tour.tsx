@@ -260,7 +260,7 @@ function Welcome({ who, lead, onNext }: Body) {
       <p id="tour-line" className="tour-line">
         {who === 'client'
           ? 'This is where we share our design work with you. Follow each project as it takes shape, and tell us what you think right on the design.'
-          : 'Everything you make for your clients lives here. Share each piece when it’s ready, and get their feedback right on the work.'}
+          : 'Everything we make for our clients lives here. Share each piece when it’s ready, and get their feedback right on the work.'}
       </p>
       <button
         type="button"
