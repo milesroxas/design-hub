@@ -9,14 +9,15 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { harnessPort, readEnv, writeEnv } from '../server/env.ts';
-import { ROOT, TEMPLATES } from '../server/paths.ts';
+import { ROOT } from '../server/paths.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
 import { holderOf, pickPort, readClaims, writeClaim } from './lib/ports.ts';
+import { copyFromMain } from './lib/worktree.ts';
 
 export const spec = {
   name: 'bootstrap',
   summary:
-    'Set the project up on this machine: Node, its own port, the install, TypeSafe and Conductor. Safe to run again.',
+    'Set the project up on this machine: Node, its own port, the install and TypeSafe. In a git worktree it first copies what .worktreeinclude names (.env) from the main checkout. Safe to run again.',
   flags: {
     port: {
       type: 'number',
@@ -24,10 +25,8 @@ export const spec = {
     },
     'no-install': { type: 'boolean', description: 'Skip pnpm install.' },
     'typesafe-key': { type: 'string', description: "Turn TypeSafe's Jev checks on with this API key." },
-    conductor: { type: 'boolean', description: 'Write .conductor/settings.toml for Conductor workspaces.' },
-    branch: { type: 'string', default: 'main', description: 'The branch Conductor workspaces land on.' },
   },
-  output: '{ ok, node, port, install, typesafe, conductor?, warnings }',
+  output: '{ ok, node, port, install, typesafe, worktree?, warnings }',
 } as const satisfies CommandSpec;
 
 const MIN_NODE = [22, 18] as const;
@@ -144,23 +143,6 @@ function writeLaunch(port: number): void {
   writeFileSync(file, `${JSON.stringify(launch, null, 2)}\n`);
 }
 
-function writeConductor(branch: string, warnings: string[]): 'written' | 'kept' {
-  if (!/^[\w./-]+$/.test(branch)) throw new CliError('--branch takes a branch name.', { got: branch });
-  const file = join(ROOT, '.conductor', 'settings.toml');
-  const text = readFileSync(join(TEMPLATES, 'conductor', 'settings.toml'), 'utf8').replaceAll(
-    '{{branch}}',
-    branch,
-  );
-  if (existsSync(file)) {
-    if (readFileSync(file, 'utf8') !== text)
-      warnings.push('.conductor/settings.toml differs from the template; kept as is.');
-    return 'kept';
-  }
-  mkdirSync(join(ROOT, '.conductor'), { recursive: true });
-  writeFileSync(file, text);
-  return 'written';
-}
-
 function install(skip: boolean): 'ran' | 'skipped' {
   if (skip) return 'skipped';
   run('pnpm', existsSync(join(ROOT, 'pnpm-lock.yaml')) ? ['install', '--frozen-lockfile'] : ['install']);
@@ -194,6 +176,8 @@ function envIgnored(warnings: string[]): void {
 export function main({ flags }: Args<typeof spec>) {
   const warnings: string[] = [];
   const node = checkNode();
+  // Before .env is read: a fresh worktree takes the main checkout's keys, never its port.
+  const worktree = copyFromMain(ROOT);
   const env = readEnv(ROOT);
   const port = settlePort(flags.port, envPort(env), warnings);
   const installed = install(flags['no-install']);
@@ -204,7 +188,7 @@ export function main({ flags }: Args<typeof spec>) {
     install: installed,
     typesafe: typesafeKey ? 'on' : 'off',
   };
-  if (flags.conductor) result.conductor = writeConductor(flags.branch, warnings);
+  if (worktree) result.worktree = worktree;
   envIgnored(warnings);
   return { ...result, warnings };
 }

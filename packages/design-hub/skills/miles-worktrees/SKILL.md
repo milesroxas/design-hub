@@ -1,6 +1,6 @@
 ---
 name: miles-worktrees
-description: "Run this project in more than one checkout at once: git worktrees, T3 Code, Conductor, Claude Code, Cursor, or any harness that gives each agent its own folder. A port per folder, the harness port variables, the machine port registry, Conductor's settings file, and what checkouts never share. Load when the user mentions worktrees, workspaces, parallel agents, a harness, or a dev server that answers with the wrong project. Triggers on: worktree, worktrees, workspace, workspaces, parallel agents, Conductor, T3 Code, CONDUCTOR_PORT, DESIGN_HUB_PORT, port taken, port collision, wrong site, ports.json, port registry."
+description: "Run this project in more than one checkout at once: T3 Code and Claude Code worktrees, plain git worktrees, or any harness that gives each agent its own folder. The T3 Code project scripts, .worktreeinclude, a port per folder, the machine port registry, and what checkouts never share. Load when the user mentions worktrees, parallel agents, T3 Code, setting a project up for development, or a dev server that answers with the wrong project. Triggers on: worktree, worktrees, workspace, parallel agents, T3 Code, setup worktree, .worktreeinclude, DESIGN_HUB_PORT, port taken, port collision, wrong site, ports.json, port registry."
 ---
 
 # Worktrees and parallel agents
@@ -10,13 +10,15 @@ Every checkout of this project is its own folder with its own dev server and its
 ## Start a new checkout
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile && pnpm bootstrap --no-install
 pnpm dev
 ```
 
-Nothing else is needed, in any harness. On its first start `pnpm dev` claims a free port for the folder and writes it to `.env`; later starts reuse it. `pnpm bootstrap` also writes it to `.claude/launch.json`. Both files are gitignored because they belong to the folder, so worktrees never conflict on them. `pnpm bootstrap` remains the full setup (the TypeSafe key, Conductor) but is not needed to run.
+In a linked worktree, `pnpm bootstrap` first copies what `.worktreeinclude` names from the main checkout: `.env` (the TypeSafe key, the CMS tokens) and a local Impeccable config. A file already in the worktree is kept. The copied `.env` loses its `PORT`, because that is the main checkout's claim; bootstrap then claims a free port for this folder and writes it to `.env` and `.claude/launch.json`. Both are gitignored because they belong to the folder, so worktrees never conflict on them. The JSON's `worktree` names the main checkout and the files copied.
 
-Some harnesses copy `.env` from the main checkout. That is fine: the copied `PORT` is claimed by the other folder, so this folder gets its own and the dev server says so on stderr. The copied `TYPESAFE_API_KEY` keeps working.
+`pnpm dev` alone also claims a port on its first start, but without bootstrap a worktree has no `.env` keys: TypeSafe stays off and `fixtures-pull` has no token.
+
+A project made before `.worktreeinclude` shipped has none: bootstrap still copies `.env`. Add the file from the template (`.env` and `.impeccable/config.local.json`, one path a line) so Claude Code copies it too.
 
 ## Ports
 
@@ -39,15 +41,20 @@ On a taken port, `pnpm dev` refuses to start (`strictPort`) and `pnpm bootstrap`
 2. Find the holder: `lsof -nP -iTCP:<port> -sTCP:LISTEN`, then `lsof -a -p <pid> -d cwd` for its folder.
 3. An orphaned server of this folder: stop it. A server of another folder or project: ask the user before stopping it.
 
-## Harnesses
+## Set up T3 Code and Claude Code
 
-- **T3 Code, Claude Code worktrees, Cursor, plain `git worktree add`.** Nothing to configure. A harness setup step needs only `pnpm install`. A harness that starts the server itself and picks ports sets `DESIGN_HUB_PORT`.
-- **Conductor.**
-  1. From the project root: `pnpm bootstrap --conductor --branch <integration branch>`. It writes `.conductor/settings.toml`: setup installs and bootstraps each new workspace, run starts `pnpm dev`, and the preview URL is the workspace's `$CONDUCTOR_PORT`. A file the user has edited is kept, and the JSON warns that it differs.
-  2. Commit `.conductor/settings.toml`. `.conductor/settings.local.toml` is gitignored, for one person's overrides.
-  3. Tell the user to add the repository in Conductor and set its base branch to the same branch. Conductor keeps that setting in its app only, so nothing in the repo can set or check it.
+Set up once per project, when it is created (`miles-design-hub` does it) or the first time the user works on it in worktrees.
 
-  Conductor never checks that its port is free. Why it matters: a server orphaned in another project can hold it, and the Open button then shows that project. The bootstrap in the workspace's setup fails loudly when that happens.
+- **T3 Code.** T3 Code runs a project's saved scripts; they live in T3 Code, not in the repo. With the T3 Code tools available, add the project (`t3_project_create` with `workspaceRoot` and `title`; `t3_project_update` when `t3_project_list` already has it) with these scripts:
+
+  | id | name | command | icon | Flags |
+  | --- | --- | --- | --- | --- |
+  | `setup-worktree` | Setup worktree | `pnpm install --frozen-lockfile && pnpm bootstrap --no-install` | `configure` | `runOnWorktreeCreate: true` |
+  | `dev` | Dev | `pnpm dev` | `play` | `async: true` |
+
+  `t3_project_update` replaces the whole script list: read the project first and keep any script the user added. Without the T3 Code tools, give the user the two commands to save under the project's settings in T3 Code.
+- **Claude Code** (`claude --worktree`, the desktop app's worktrees). It copies what `.worktreeinclude` names on its own and runs no setup, so the first session in a new worktree runs the setup line above before `pnpm dev`. Its worktrees go in `.claude/worktrees/`, which is gitignored.
+- **Plain `git worktree add`, Cursor, any other tool.** Run the setup line above in the new folder. A tool that starts the server itself and picks ports sets `DESIGN_HUB_PORT`.
 
 ## Nothing shared
 

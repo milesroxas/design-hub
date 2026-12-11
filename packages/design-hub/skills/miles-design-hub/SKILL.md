@@ -22,7 +22,7 @@ gh api user/orgs --jq '.[].login'       # the orgs that can own the repo
 
 The skills these lean on, installed globally: `emil-prototype`, `emil-writing-skills`, `impeccable`. Check `~/.claude/skills/` and install any that is missing with `npx skills add <source> -g -y`; say which were added.
 
-A cloud container (no `~/SITES`, a home such as `/home/user`, a fresh VM per session) loses anything installed under `~` when the session ends. There, default the location to the working directory and skip the Conductor question: Conductor runs on the user's own machine.
+A cloud container (no `~/SITES`, a home such as `/home/user`, a fresh VM per session) loses anything installed under `~` when the session ends. There, default the location to the working directory and skip step 4a: T3 Code runs on the user's own machine.
 
 ## 2. Ask before anything is created
 
@@ -41,14 +41,13 @@ Ask with the host's question tool (`AskUserQuestion` in Claude Code), never as a
 
 The tracks decide everything a shell question used to: product draws `AppShell`, website draws `SiteShell`, brand draws fixed-size artboards with no shell. Never ask about a shell separately.
 
-**Round 2: the setup.** Ask Platform only with the website track; leave Conductor out in a cloud container.
+**Round 2: the setup.** Ask Platform only with the website track.
 
 | Header | Question | Options |
 |---|---|---|
 | Platform | Where is the website built? | Webflow · Payload · WordPress · EmDash: Astro, deployed on Cloudflare. "Other": not decided yet, which leaves the platform unset until the port asks. |
 | Skills | Install the `miles-*` skills for this project only, or globally? | Project only: the project already has them (Recommended) · Globally |
 | TypeSafe | Turn on TypeSafe's Jev checks? | Off (Recommended) · On: I have an API key. Why opt-in: a template anyone can use cannot require a paid account. |
-| Conductor | Will the project run in Conductor workspaces? | No (Recommended) · Yes, landing on `main` · Yes, on another branch (they type it in "Other") |
 
 **Round 3: the share link, and the front end.** Ask Front end only for Payload or WordPress: Webflow renders its own pages and EmDash is always Astro.
 
@@ -90,10 +89,14 @@ One `--track` per track picked. It copies the template, pins the `@milesroxas/de
 ## 4. Run the setup
 
 ```bash
-pnpm --dir <path> bootstrap [--typesafe-key <key>] [--conductor --branch <branch>]
+pnpm --dir <path> bootstrap [--typesafe-key <key>]
 ```
 
 It picks a port nothing holds and no other project claims, writes it to `.env` and `.claude/launch.json`, and applies the flags. Read the JSON's `warnings`. With the skills answered globally: `npx skills add milesroxas/design-hub -g -y`.
+
+## 4a. Set it up for worktrees
+
+Every project is ready for parallel work in T3 Code and Claude Code worktrees, unasked. The template's `.worktreeinclude` already tells Claude Code to copy `.env` into a new worktree. T3 Code needs the project and its scripts saved in T3 Code itself: with the T3 Code tools available, add the project and its Setup worktree and Dev scripts as `miles-worktrees` lists them (`t3_project_create`, `workspaceRoot` the project's path, `title` its folder name). Without them, skip this step and say nothing about it.
 
 ## 4b. Share it, when Share was a yes
 

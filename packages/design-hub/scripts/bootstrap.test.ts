@@ -83,7 +83,7 @@ catch (error) { process.stdout.write(error.message); }`;
 
 test('bootstrap sets the project up on this machine and nothing else: no secret, no store, no account', () => {
   const dir = project();
-  const result = JSON.parse(bootstrapIn(dir, { 'no-install': true, branch: 'main' }));
+  const result = JSON.parse(bootstrapIn(dir, { 'no-install': true }));
   assert.equal(result.install, 'skipped');
   assert.equal(result.typesafe, 'off');
   assert.deepEqual(Object.keys(result).sort(), ['install', 'node', 'port', 'typesafe', 'warnings']);
