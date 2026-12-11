@@ -33,10 +33,14 @@ dialog.tour[data-leaving] { opacity: 0; transition-duration: 180ms; }
 .tour-slide { display: grid; place-items: center; min-height: 0; padding-block: 8px 24px; }
 
 .tour-step, .tour-welcome { display: flex; flex-direction: column; align-items: center; text-align: center; }
-.tour-words { display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 520px; }
-.tour-title { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.015em; text-wrap: balance; }
-.tour-step .tour-line { min-height: 48px; }
-.tour-line { max-width: 48ch; font-size: 15px; line-height: 24px; color: var(--text-tertiary); text-wrap: pretty; }
+/* Spaced by how close each pair belongs: the headline 12px over its line (with the leading, about 19px to the eye),
+   then 32px between the words and the picture they introduce. The line keeps room for two, so a shorter one never
+   moves the picture. */
+.tour-words { max-width: 520px; }
+.tour-words-in { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.tour-title { font-size: 24px; line-height: 1.25; font-weight: 600; letter-spacing: -0.01em; text-wrap: balance; }
+.tour-step .tour-line { min-height: 2lh; }
+.tour-line { max-width: 48ch; font-size: 15px; line-height: 1.6; color: var(--text-tertiary); text-wrap: pretty; }
 
 /* The welcome: the mark, then the hello, set large and tight, the one moment the hub raises its voice. Get started is
    the one button past the hub's compact sizes (system.css), 44px, for the same reason: it is the page's only act. */
@@ -48,8 +52,9 @@ dialog.tour[data-leaving] { opacity: 0; transition-duration: 180ms; }
 }
 .tour-mark svg { fill: currentColor; }
 .dark-mode .tour-mark { box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.14); }
-.tour-hello { font-size: 44px; line-height: 52px; font-weight: 600; letter-spacing: -0.03em; text-wrap: balance; }
-.tour-welcome .tour-line { margin-top: 16px; }
+.tour-hello { font-size: 44px; line-height: 1.1; font-weight: 600; letter-spacing: -0.03em; text-wrap: balance; }
+/* Display type sits tight on its own lines, so the room comes back as margin: 20px to the line under it. */
+.tour-welcome .tour-line { margin-top: 20px; }
 .tour-start {
   position: relative; width: min(320px, 100%); height: 44px; margin-top: 36px; padding: 0 20px;
   border: 0; border-radius: var(--radius-lg); background: var(--button-primary-bg); color: var(--button-primary-fg);
@@ -58,7 +63,7 @@ dialog.tour[data-leaving] { opacity: 0; transition-duration: 180ms; }
 }
 .tour-start:active { scale: 0.98; transition-duration: var(--dur-hover), var(--dur-press-in); }
 @media (hover: hover) and (pointer: fine) { .tour-start:hover { background: var(--button-primary-bg_hover); } }
-@media (max-width: 480px) { .tour-hello { font-size: 34px; line-height: 40px; } }
+@media (max-width: 480px) { .tour-hello { font-size: 34px; line-height: 1.15; } }
 
 /* The picture: a card as wide as the room allows, up to 720px, and never so tall that the step leaves the window. */
 .tour-media {
