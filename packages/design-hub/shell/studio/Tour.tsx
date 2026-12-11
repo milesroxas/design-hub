@@ -7,6 +7,7 @@
 // where you are and go to any step. Esc, Skip or the last step ends it, and it
 // never shows again for that person on this browser. `?tour` in the address
 // opens it again, for a review; `?tour=client` or `?tour=studio` picks the role.
+import { Icon } from '@kit/Icon';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Me } from '../review/client';
 import { Frame, HomeShot, MilestonesShot, ProjectsShot, PrototypeShot, StudioName } from './TourMedia';
@@ -351,10 +352,10 @@ function StepBody({
           {step.shot()}
         </div>
       </Frame>
-      {/* Keyed by whether the Guide is there: the pair fades in again as one when it comes or goes, so Done never jumps. */}
-      <div key={guide ? 'pair' : 'one'} className="tour-actions">
+      <div className="tour-actions">
         {guide ? (
           <a className="tour-next tour-guide" href={guide} onClick={onGuide}>
+            <Icon name="help-circle" size={16} />
             Open the guide
           </a>
         ) : null}
