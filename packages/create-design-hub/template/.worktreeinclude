@@ -1,0 +1,6 @@
+# Gitignored files a new worktree takes from the main checkout. Claude Code
+# copies them when it makes a worktree; `pnpm bootstrap` copies them in a
+# T3 Code or plain git worktree. .env loses its PORT on the way: each
+# worktree claims its own.
+.env
+.impeccable/config.local.json

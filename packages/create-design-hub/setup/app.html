@@ -462,12 +462,6 @@
             <p class="hint">Turns on the automatic checks. Saved only in this project, never in git.</p>
             <p class="error-text" data-error="typesafeKey"></p>
           </div>
-          <div class="field">
-            <label for="conductor-branch">Conductor branch <span class="optional">Optional</span></label>
-            <input type="text" id="conductor-branch" autocomplete="off" spellcheck="false">
-            <p class="hint">Leave empty if you don’t use Conductor.</p>
-            <p class="error-text" data-error="conductorBranch"></p>
-          </div>
           <div class="field" data-github-only>
             <label for="owner">GitHub owner <span class="optional">Optional</span></label>
             <input type="text" id="owner" placeholder="Your account" autocomplete="off" spellcheck="false">
@@ -861,7 +855,6 @@
       visibility: state.mode === 'clone' ? 'local' : visibility(),
       owner: $('#owner').value,
       typesafeKey: $('#typesafe-key').value,
-      conductorBranch: $('#conductor-branch').value,
       ...tracks(),
     };
   }

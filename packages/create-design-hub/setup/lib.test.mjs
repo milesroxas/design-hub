@@ -82,13 +82,10 @@ test('createArgs maps local to none, drops the owner there, never installs, and 
 
 test('bootstrapArgs never installs; the install is its own step', () => {
   assert.deepEqual(bootstrapArgs({}), ['--no-install']);
-  assert.deepEqual(bootstrapArgs({ typesafeKey: 'k'.repeat(20), conductorBranch: 'main' }), [
+  assert.deepEqual(bootstrapArgs({ typesafeKey: 'k'.repeat(20) }), [
     '--no-install',
     '--typesafe-key',
     'k'.repeat(20),
-    '--conductor',
-    '--branch',
-    'main',
   ]);
 });
 

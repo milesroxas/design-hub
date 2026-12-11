@@ -39,8 +39,5 @@ docs/.obsidian/workspace*.json
 .claude/worktrees/
 .claude/launch.json
 
-# Conductor per-developer settings
-.conductor/settings.local.toml
-
 # Elyx add-on: fetched dependencies
 design-system/elyx_deps/

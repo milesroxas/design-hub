@@ -46,7 +46,6 @@ const FIELDS = {
   },
   owner: { valid: /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/, error: 'A GitHub account or organization name.' },
   typesafeKey: { valid: /^[\w.-]{16,}$/, error: 'That does not look like a TypeSafe key.' },
-  conductorBranch: { valid: /^[\w./-]+$/, error: 'A branch name, like main.' },
 };
 
 /** Checks a create request from the page; returns the clean value or the problems by field. */
@@ -85,10 +84,9 @@ export function createArgs({ path, visibility, owner, link }) {
 }
 
 /** Flags for the bootstrap run: everything but the install, which ran as its own step. */
-export function bootstrapArgs({ typesafeKey, conductorBranch }) {
+export function bootstrapArgs({ typesafeKey }) {
   const args = ['--no-install'];
   if (typesafeKey) args.push('--typesafe-key', typesafeKey);
-  if (conductorBranch) args.push('--conductor', '--branch', conductorBranch);
   return args;
 }
 
