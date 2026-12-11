@@ -101,18 +101,22 @@ function forgetAsk() {
  * Whether the tour is open: once a person is known and has not seen it here,
  * or whenever the address asks for it. Closing it marks it seen.
  */
-function useTour(me: Me | null | undefined): { open: boolean; close: () => void } {
+function useTour(me: Me | null | undefined): { open: boolean; seen: () => void; close: () => void } {
   const [open, setOpen] = useState(asked);
   const id = me?.id;
   useEffect(() => {
     if (id && !seen(id)) setOpen(true);
   }, [id]);
-  const close = () => {
+  // Marked at once, apart from the close: the guide's link may leave the page before the tour has faded.
+  const seenNow = () => {
     if (id) markSeen(id);
     forgetAsk();
+  };
+  const close = () => {
+    seenNow();
     setOpen(false);
   };
-  return { open, close };
+  return { open, seen: seenNow, close };
 }
 
 /** The tour, open while `useTour` says so, for the person signed in. */
@@ -120,13 +124,19 @@ export function FirstTour({
   me,
   who,
   studio,
+  guide,
 }: {
   me: Me | null | undefined;
   who: Who;
   studio: string | null;
+  /** Where the studio's Guide opens from this page, offered on a studio tour's last step: none for a Client. */
+  guide: string | null;
 }) {
-  const { open, close } = useTour(me);
-  return open ? <Tour who={askedAs() ?? who} studio={studio} onClose={close} /> : null;
+  const { open, seen, close } = useTour(me);
+  const as = askedAs() ?? who;
+  return open ? (
+    <Tour who={as} studio={studio} guide={as === 'studio' ? guide : null} onSeen={seen} onClose={close} />
+  ) : null;
 }
 
 /** `?tour=client` or `?tour=studio` shows that role's tour whoever is signed in, so Studio can review a client's. */
@@ -140,8 +150,18 @@ const LEAVE_MS = 180;
 /** How long a step's words and picture take to fade before the next step's come in (tour.css, the same 120ms). */
 const OUT_MS = 120;
 
-/** `studio`: the studio's name, as the server reads it from its owner; null from a site older than that. */
-function Tour({ who, studio, onClose }: { who: Who; studio: string | null; onClose: () => void }) {
+type TourProps = {
+  who: Who;
+  /** The studio's name, as the server reads it from its owner; null from a site older than that. */
+  studio: string | null;
+  /** The Guide's address, offered beside Done on the last step; null offers none. */
+  guide: string | null;
+  /** Marks the tour seen at once, before a link away ends the page. */
+  onSeen: () => void;
+  onClose: () => void;
+};
+
+function Tour({ who, studio, guide, onSeen, onClose }: TourProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const steps = STEPS[who];
   // The welcome, then each step.
@@ -217,7 +237,18 @@ function Tour({ who, studio, onClose }: { who: Who; studio: string | null; onClo
           <Welcome who={who} lead={lead} onNext={next} />
         ) : (
           <StudioName.Provider value={studio ?? 'Your studio'}>
-            <StepBody at={at} steps={steps} last={to === count - 1} lead={lead} onNext={next} />
+            <StepBody
+              at={at}
+              steps={steps}
+              last={to === count - 1}
+              lead={lead}
+              onNext={next}
+              guide={to === count - 1 ? guide : null}
+              onGuide={() => {
+                onSeen();
+                end();
+              }}
+            />
           </StudioName.Provider>
         )}
       </div>
@@ -287,7 +318,15 @@ function StepBody({
   last,
   lead,
   onNext,
-}: Omit<Body, 'who'> & { at: number; steps: Step[]; last: boolean }) {
+  guide,
+  onGuide,
+}: Omit<Body, 'who'> & {
+  at: number;
+  steps: Step[];
+  last: boolean;
+  guide: string | null;
+  onGuide: () => void;
+}) {
   const step = steps[at - 1];
   const under = useUnder(at);
   return (
@@ -312,16 +351,24 @@ function StepBody({
           {step.shot()}
         </div>
       </Frame>
-      <button
-        type="button"
-        className="tour-next"
-        onClick={onNext}
-        // biome-ignore lint/a11y/noAutofocus: each step's one way on takes the focus, so Enter keeps going
-        autoFocus={lead}
-        aria-describedby="tour-title tour-line"
-      >
-        {last ? 'Done' : 'Continue'}
-      </button>
+      <div className="tour-actions">
+        {/* The way on keeps its place; the Guide comes in beside it on the last step only, the quieter of the two. */}
+        {guide ? (
+          <a className="tour-next tour-guide" href={guide} onClick={onGuide}>
+            Open the guide
+          </a>
+        ) : null}
+        <button
+          type="button"
+          className="tour-next"
+          onClick={onNext}
+          // biome-ignore lint/a11y/noAutofocus: each step's one way on takes the focus, so Enter keeps going
+          autoFocus={lead}
+          aria-describedby="tour-title tour-line"
+        >
+          {last ? 'Done' : 'Continue'}
+        </button>
+      </div>
     </div>
   );
 }
