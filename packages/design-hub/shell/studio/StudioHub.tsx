@@ -200,7 +200,12 @@ export function StudioHub() {
           <HomeBody key={at.id} at={at} me={me} creates={creates} newcomer={newcomer} onChanged={reload} />
         )}
       </HomePeek>
-      <FirstTour me={me} who="studio" studio={loaded.status === 'ready' ? loaded.studioName : null} />
+      <FirstTour
+        me={me}
+        who="studio"
+        studio={loaded.status === 'ready' ? loaded.studioName : null}
+        loading={loaded.status === 'loading'}
+      />
     </>
   );
 }

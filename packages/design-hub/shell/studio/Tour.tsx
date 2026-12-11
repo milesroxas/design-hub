@@ -69,7 +69,8 @@ const STEPS: Record<Who, Step[]> = {
   ],
 };
 
-const seenKey = (id: string) => `design-hub:tour:${id}`;
+const SEEN_PREFIX = 'design-hub:tour:';
+const seenKey = (id: string) => `${SEEN_PREFIX}${id}`;
 
 function seen(id: string): boolean {
   try {
@@ -99,34 +100,50 @@ function forgetAsk() {
 
 /**
  * Whether the tour is open: once a person is known and has not seen it here,
- * or whenever the address asks for it. Closing it marks it seen.
+ * or whenever the address asks for it. Closing it marks it seen. Read in the
+ * render, not after it, so the hub under it never paints first.
  */
 function useTour(me: Me | null | undefined): { open: boolean; close: () => void } {
-  const [open, setOpen] = useState(asked);
+  const [closed, setClosed] = useState(false);
   const id = me?.id;
-  useEffect(() => {
-    if (id && !seen(id)) setOpen(true);
-  }, [id]);
+  const open = !closed && (asked() || (id !== undefined && !seen(id)));
   const close = () => {
     if (id) markSeen(id);
     forgetAsk();
-    setOpen(false);
+    setClosed(true);
   };
   return { open, close };
 }
 
-/** The tour, open while `useTour` says so, for the person signed in. */
+/**
+ * The tour, open while `useTour` says so, for the person signed in. While
+ * the hub loads in a browser that has never shown a tour, the tour's own
+ * surface covers the page, so a first visit goes straight to the welcome and
+ * never shows the hub first.
+ */
 export function FirstTour({
   me,
   who,
   studio,
+  loading,
 }: {
   me: Me | null | undefined;
   who: Who;
   studio: string | null;
+  loading: boolean;
 }) {
   const { open, close } = useTour(me);
-  return open ? <Tour who={askedAs() ?? who} studio={studio} onClose={close} /> : null;
+  if (open) return <Tour who={askedAs() ?? who} studio={studio} onClose={close} />;
+  return loading && firstVisit() ? <div className="tour-cover" aria-hidden="true" /> : null;
+}
+
+/** Whether this browser has never shown a tour to anyone. */
+function firstVisit(): boolean {
+  try {
+    return !Object.keys(localStorage).some((k) => k.startsWith(SEEN_PREFIX));
+  } catch {
+    return false;
+  }
 }
 
 /** `?tour=client` or `?tour=studio` shows that role's tour whoever is signed in, so Studio can review a client's. */
@@ -157,7 +174,8 @@ function Tour({ who, studio, onClose }: { who: Who; studio: string | null; onClo
   const [lead, setLead] = useState(true);
   const [leaving, setLeaving] = useState(false);
 
-  useEffect(() => {
+  // Before the first paint, so the page is never seen without it.
+  useLayoutEffect(() => {
     const d = dialog.current;
     if (!d || d.open) return;
     d.showModal();

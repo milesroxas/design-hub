@@ -12,13 +12,14 @@ dialog.tour {
   border: 0; background: var(--bg-secondary_subtle); color: var(--text-primary);
   overflow: hidden auto; overscroll-behavior: contain;
   font-size: 14px; line-height: 20px;
-  opacity: 1; transition: opacity 240ms var(--ease-out);
+  opacity: 1; transition: opacity 180ms var(--ease-out);
 }
 dialog.tour::backdrop { background: var(--bg-secondary_subtle); }
 dialog.tour:focus-visible { outline: none; }
-@starting-style { dialog.tour[open] { opacity: 0; } }
 dialog.tour[data-leaving] { opacity: 0; transition-duration: 180ms; }
 :root[data-motion="reduce"] dialog.tour { transition: none; }
+/* While the hub loads on a first visit: the tour's surface alone, so the page under it is never seen first. */
+.tour-cover { position: fixed; inset: 0; z-index: 50; background: var(--bg-secondary_subtle); }
 
 .tour-top { display: flex; align-items: center; justify-content: flex-end; }
 .tour-skip {
