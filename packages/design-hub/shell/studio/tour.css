@@ -87,10 +87,11 @@ dialog.tour[data-leaving] { opacity: 0; transition-duration: 180ms; }
   transition: background-color var(--dur-hover) var(--ease-hover), scale var(--dur-press-out) var(--ease-press);
 }
 .tour-next::before { content: ''; position: absolute; inset: -4px -8px; }
-/* The way on, centred on the screen; on the studio's last step the Guide joins it and the two centre as a pair,
-   the Guide in the quieter colour so Done still reads as the way on. */
-.tour-actions { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 32px; }
-.tour-guide { white-space: nowrap; color: var(--text-tertiary); text-decoration: none; }
+/* On the studio's last step the Guide sits beside Done in the quieter colour, so Done still reads as the way on. */
+/* Done holds the middle column on every step, so the Guide coming in on the last one never moves it. */
+.tour-actions { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; column-gap: 8px; width: 100%; margin-top: 32px; }
+.tour-actions > button { grid-column: 2; }
+.tour-guide { grid-column: 1; justify-self: end; white-space: nowrap; color: var(--text-tertiary); text-decoration: none; }
 @media (hover: hover) and (pointer: fine) { .tour-guide:hover { color: var(--text-primary); } }
 .tour-next:active { scale: 0.97; transition-duration: 120ms, var(--dur-hover), var(--dur-hover), var(--dur-press-in); }
 @media (hover: hover) and (pointer: fine) { .tour-next:hover { background: var(--bg-primary_hover); } }
@@ -300,7 +301,7 @@ dialog.tour[data-leaving] { opacity: 0; transition-duration: 180ms; }
 @keyframes tour-mark-in { from { opacity: 0; transform: scale(0.96); } }
 @keyframes tour-fade { from { opacity: 0; } }
 
-.tour-welcome > *, .tour-words-in > *, .tour-step > .tour-media, .tour-step > .tour-actions, .tour-shot {
+.tour-welcome > *, .tour-words-in > *, .tour-step > .tour-media, .tour-step > .tour-actions, .tour-guide, .tour-shot {
   animation: tour-rise 280ms var(--ease-out) backwards;
 }
 .tour-welcome > .tour-mark { animation-name: tour-mark-in; }
@@ -311,6 +312,8 @@ dialog.tour[data-leaving] { opacity: 0; transition-duration: 180ms; }
 /* The frame and Continue come in once, from the welcome, and then hold still. */
 .tour-step > .tour-media { animation-name: tour-settle; animation-duration: 320ms; animation-delay: 80ms; }
 .tour-step > .tour-actions { animation-name: tour-fade; animation-delay: 140ms; }
+/* The Guide comes in with the last step's words. */
+.tour-guide { animation-name: tour-fade; animation-delay: 40ms; }
 /* The new picture fades in over the old, which stays whole under it until it is covered: no blink of an empty frame. */
 .tour-shot { animation-name: tour-fade; animation-duration: 240ms; }
 .tour-shot[data-under] { animation: none; }
@@ -321,6 +324,6 @@ dialog.tour[data-leaving] { opacity: 0; transition-duration: 180ms; }
 .tour-slide[data-out="all"] :is(.tour-media, .tour-next) { opacity: 0; }
 .tour-next { transition: opacity 120ms var(--ease-in), color var(--dur-hover) var(--ease-hover), background-color var(--dur-hover) var(--ease-hover), scale var(--dur-press-out) var(--ease-press); }
 
-:root[data-motion="reduce"] :is(.tour-welcome > *, .tour-words-in > *, .tour-step > .tour-media, .tour-step > .tour-actions) {
+:root[data-motion="reduce"] :is(.tour-welcome > *, .tour-words-in > *, .tour-step > .tour-media, .tour-step > .tour-actions, .tour-guide) {
   animation-name: tour-fade; animation-duration: 160ms; animation-delay: 0ms;
 }
