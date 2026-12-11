@@ -34,6 +34,7 @@ design-hub studio deploy --studio <studio>     # installs and builds here, deplo
 design-hub studio link --dir <folder>          # this folder on another machine
 design-hub studio email --studio <studio> --from "<Name> <address>" \
   --resend-key-file <file> --test <address>    # sign-in by a code sent by email; --off turns it off
+design-hub studio brand --studio <studio> --name "<name>" --logo <file>   # the name and logo every hub and sign-in page shows
 design-hub people link <your id> --studio <studio>   # a new sign-in link for you, on studio.<apex>
 design-hub people add --name "<name>" --studio <studio>   # a Studio person, their link on studio.<apex>
 ```
@@ -104,6 +105,11 @@ design-hub people add --name "<name>"                                           
   (`people add --email`) is then mailed their link, and can sign in with a
   code sent to that address. `studio email --off` takes the two off the site;
   links work as before.
+- **Brand.** The studio's name and logo top every hub page and the sign-in
+  pages, on every host. The owner sets them on the studio hub's Settings, or
+  `studio brand` sets them from here. Both live in the store, so no deploy is
+  needed; the logo (a PNG, JPEG or SVG of 40 KB at most) is served before
+  sign-in at `/_gate/logo`.
 - **Access.** A person's own length, else the client's (`client access`), else
   the studio's (`client access` with no client), else three months.
 - **Archive.** First everything of the client that can be read: its host stops

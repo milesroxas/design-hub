@@ -17,8 +17,9 @@ import { join } from 'node:path';
 import type { Plugin } from 'vite';
 import type { Files } from '../core/files.ts';
 import { HANDOFF_START, INDEX_FILE } from '../core/prototype.ts';
+import { GATE_LOGO } from '../core/review/brand.ts';
 import { EVERYONE } from '../core/review/devices.ts';
-import { KEY_HOLDER, type Person } from '../core/review/model.ts';
+import { KEY_HOLDER, LOCAL_CLIENT, type Person } from '../core/review/model.ts';
 import { createReview, type Review } from '../core/review/service.ts';
 import { type KV, keyOf } from '../core/review/store.ts';
 import { API_PATH, handleReview, handleStudioReview } from './api.ts';
@@ -295,13 +296,16 @@ export function devStudio(): Plugin {
         // A sample that does not go in leaves the pages emptier, never the dev server down.
         .catch((error: unknown) => console.error('design-hub: the dev studio samples did not load:', error));
 
+      // The local Studio person as the store holds them now, so a name changed on Settings reads back.
+      const me = async () => (await review.person({ client: LOCAL_CLIENT }, actor.id)) ?? actor;
+
       // The API first: a request from one of these pages is the studio site's; any other goes on to the project's.
       server.middlewares.use(API_PATH, (req, res, next) => {
         const site = devSiteOf(req.headers.referer);
         if (!site) return next();
         ready
-          .then(() => toRequest(req))
-          .then((request) =>
+          .then(() => Promise.all([toRequest(req), me()]))
+          .then(([request, actor]) =>
             'studio' in site
               ? handleStudioReview(request, { review, actor, host: STUDIO_HOST, mailer, files: devFiles })
               : handleReview(request, {
@@ -320,6 +324,19 @@ export function devStudio(): Plugin {
       server.middlewares.use((req, res, next) => {
         const url = new URL(req.url ?? '/', 'http://dev');
         const path = url.pathname;
+        // The studio's logo, as the gate serves it on every host.
+        if (path === GATE_LOGO) {
+          ready
+            .then(() => review.logo())
+            .then((logo) => {
+              res.statusCode = logo ? 200 : 404;
+              res.setHeader('cache-control', 'no-cache');
+              if (logo) res.setHeader('content-type', logo.type);
+              res.end(logo ? Buffer.from(logo.bytes) : 'Not found.');
+            })
+            .catch(next);
+          return;
+        }
         if (path === HANDOFF_START && req.method === 'POST') {
           toRequest(req)
             .then((request) => request.text())

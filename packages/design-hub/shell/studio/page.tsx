@@ -3,6 +3,7 @@
 // sidebar docked to its left, who is signed in at its foot, the page's head
 // and its body).
 import { type ReactNode, useEffect, useState } from 'react';
+import type { Brand } from '../../core/review/brand';
 import type { Role } from '../../core/review/model';
 import { call, type Me } from '../review/client';
 
@@ -10,12 +11,19 @@ import { call, type Me } from '../review/client';
  * A hub's data: loading, failed (signed out, or anything else), or ready
  * with who is signed in, their role on the studio (null for a Client, or
  * from a site older than roles), the studio's name (null from a site older
- * than it) and the list.
+ * than it), its brand (its name and logo, for the sidebar's top; null from
+ * a site older than it) and the list.
  */
 export type HubLoaded<T extends object> =
   | { status: 'loading' }
   | { status: 'error'; signedOut: boolean }
-  | ({ status: 'ready'; me: Me | null; role: Role | null; studioName: string | null } & T);
+  | ({
+      status: 'ready';
+      me: Me | null;
+      role: Role | null;
+      studioName: string | null;
+      brand: Brand | null;
+    } & T);
 
 /**
  * Who is signed in and their role, and the answer to `op`, the page's one list.
@@ -27,11 +35,11 @@ export function useHubData<T extends object>(op: string, tick = 0): HubLoaded<T>
   useEffect(() => {
     let current = true;
     Promise.all([
-      call<{ person: Me | null; role?: Role | null; studioName?: string | null }>('me'),
+      call<{ person: Me | null; role?: Role | null; studioName?: string | null; brand?: Brand | null }>('me'),
       call<T>(op),
     ]).then(
-      ([{ person, role = null, studioName = null }, data]) =>
-        current && setLoaded({ status: 'ready', me: person, role, studioName, ...data }),
+      ([{ person, role = null, studioName = null, brand = null }, data]) =>
+        current && setLoaded({ status: 'ready', me: person, role, studioName, brand, ...data }),
       // By status, not body: the review API's 401 is JSON, the gate's in front of it is text.
       // A read again that fails (a rename's) keeps what the page shows, unless the session ended.
       (error: { status?: number }) =>

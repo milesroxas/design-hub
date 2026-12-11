@@ -16,6 +16,9 @@
 //                   older version the Mac door (macDoor)
 //   studio link     lists a studio folder that already exists on this machine
 //                   and links it to the studio's project on its team
+//   studio brand    sets the studio's name and logo in its store, as the
+//                   owner does on the studio's Settings page; with neither,
+//                   prints them (lib/studio-brand.ts)
 //   studio email    turns email sign-in on (email.md, "Turning it on"): the
 //                   sender's domain at Resend, its DNS records, a send-only
 //                   key, a test mail, and only then the site's two secrets and
@@ -53,6 +56,7 @@ import { keepingGitignore } from './lib/deploy.ts';
 import { type DnsRecord, pointHost, type Recorded, waitServed } from './lib/dns.ts';
 import { deployAlone, type Host } from './lib/host.ts';
 import { type ResendAccount, type ResendDomain, type ResendRecord, resendAccount } from './lib/resend.ts';
+import { brand } from './lib/studio-brand.ts';
 import { openReview, realDeps, type StudioDeps } from './lib/studio-deps.ts';
 import {
   addToList,
@@ -83,7 +87,7 @@ export const spec = {
       name: 'action',
       required: true,
       description:
-        'create: scaffold --dir, install and build it here, set it up on --team, deploy, set up studio.<apex> (its DNS record and domain) and list it. deploy: install and build the studio folder here, so the site installs the package its package.json names; once, make the studio’s owner (studio.json’s owner, else its one Studio person, else --owner) the one person who adds and removes Studio people, and clear every Studio person’s end date; give a folder made by an older version the Mac door that design-hub join uses (api/mac.ts and its vercel.json entry); deploy it again, remove every older deployment, and set up studio.<apex> if it is not yet. link: list an existing studio folder (--dir) on this machine and link it to the studio’s project. email: turn email sign-in on, in this order, each step safe to run again: the full Resend key into .env; the sender’s domain at Resend (one already verified, or a verified parent, is used as it is, with no DNS change); else the domain made and its records added (Cloudflare by its API; Vercel DNS and manual print them and stop) and verified; a new send-only key for that domain; a test mail to --test; only then RESEND_API_KEY and MAIL_FROM on the site, a deploy, and the earlier send-only key removed. With --off: take the two off the site and deploy; links work as before.',
+        'create: scaffold --dir, install and build it here, set it up on --team, deploy, set up studio.<apex> (its DNS record and domain) and list it. deploy: install and build the studio folder here, so the site installs the package its package.json names; once, make the studio’s owner (studio.json’s owner, else its one Studio person, else --owner) the one person who adds and removes Studio people, and clear every Studio person’s end date; give a folder made by an older version the Mac door that design-hub join uses (api/mac.ts and its vercel.json entry); deploy it again, remove every older deployment, and set up studio.<apex> if it is not yet. link: list an existing studio folder (--dir) on this machine and link it to the studio’s project. email: turn email sign-in on, in this order, each step safe to run again: the full Resend key into .env; the sender’s domain at Resend (one already verified, or a verified parent, is used as it is, with no DNS change); else the domain made and its records added (Cloudflare by its API; Vercel DNS and manual print them and stop) and verified; a new send-only key for that domain; a test mail to --test; only then RESEND_API_KEY and MAIL_FROM on the site, a deploy, and the earlier send-only key removed. With --off: take the two off the site and deploy; links work as before. brand: set the studio’s name (--name), its logo (--logo, a PNG, JPEG or SVG of 40 KB at most) or take the logo off (--remove-logo), straight in the studio’s store, so no deploy is needed; with none of them, print the name and logo it has. The studio hub, every client’s hub and the sign-in pages show them. A new name is written to studio.json too.',
     },
   ],
   flags: {
@@ -95,7 +99,8 @@ export const spec = {
     },
     name: {
       type: 'string',
-      description: 'For create: the studio’s name, shown beside its people on comments.',
+      description:
+        'For create: the studio’s name, shown beside its people on comments. For brand: the studio’s new name, 80 characters at most, shown on every hub and sign-in page.',
     },
     owner: {
       type: 'string',
@@ -147,7 +152,7 @@ export const spec = {
     },
     studio: {
       type: 'string',
-      description: 'For deploy and email: the studio’s slug. Absent, the studio folder this runs in.',
+      description: 'For deploy, email and brand: the studio’s slug. Absent, the studio folder this runs in.',
     },
     from: {
       type: 'string',
@@ -160,6 +165,12 @@ export const spec = {
         'For email: a file holding a full-access Resend API key, copied into the studio’s .env as RESEND_FULL_KEY; never pass a key itself. Absent, the one already in .env.',
     },
     test: { type: 'string', description: 'For email: the address the test mail goes to.' },
+    logo: {
+      type: 'string',
+      description:
+        'For brand: a .png, .jpg or .svg file, 40 KB at most, that becomes the studio’s logo. A logo at least twice as wide as tall is a wordmark and stands alone; any other sits beside the name.',
+    },
+    'remove-logo': { type: 'boolean', description: 'For brand: take the studio’s logo off.' },
     off: {
       type: 'boolean',
       description:
@@ -167,7 +178,7 @@ export const spec = {
     },
   },
   output:
-    'create: { ok, studio, dir, folder, list, package, vercel, env: { GATE_SECRET: set | kept, database: created | connected | kept, files: created | kept, pulled }, mark: claimed | kept (the database marked as this studio’s), filesMark: claimed | kept (the file store, the same), dns, owner, deployment, removed, studioHost: { host, state: ready | waiting, error?, fix?, record? }, plan, link? (the owner’s, on the studio’s host, the run it first answers), next }. plan, for create and deploy: { plan: free | paid, read: team | failed, error?, fix? }, the team’s Vercel plan, recorded in the studio’s store; a read that fails records free. On free, the studio’s file budget holds: shares may send 1,800 files in 32 days. state: waiting, with error and fix, when the store could not be written. deploy: { ok, studio, package, owner: { id, name, state: set | kept | changed, from? { id, name } (the owner before, revoked or ended, when it changed), endDates: cleared | kept, cleared: [{ id, name }] (whose end dates this run cleared; one already ended stays ended) } or, when the store cannot be read or written, { state: waiting, error, fix } and the deploy goes on, macDoor: added | kept (api/mac.ts and its vercel.json entry, written into a folder made before they existed) or, when the folder’s installed package has no Mac door, { state: waiting, error, fix } with neither written, deployment, removed, studioHost, plan, link? }. The deploy is done whatever studioHost says; while it is waiting, its fix says what to do (a record to add, a certificate still coming) and the next deploy finishes it. package is what the folder’s package.json names for @milesroxas/design-hub. link: { ok, studio, dir, list, env, warnings }. email: { ok, studio, from, domain, dns: none (already verified) | added | exists | printed, key (the send-only key’s name at Resend), test: sent, secrets, package, deployment, removed, keysRemoved, next }; while a step waits on a person it stops with ok: false, what to do (records to add, a domain not verified yet) and “run this again”. email --off: { ok, studio, secrets, package, deployment, removed, next }',
+    'create: { ok, studio, dir, folder, list, package, vercel, env: { GATE_SECRET: set | kept, database: created | connected | kept, files: created | kept, pulled }, mark: claimed | kept (the database marked as this studio’s), filesMark: claimed | kept (the file store, the same), dns, owner, deployment, removed, studioHost: { host, state: ready | waiting, error?, fix?, record? }, plan, link? (the owner’s, on the studio’s host, the run it first answers), next }. plan, for create and deploy: { plan: free | paid, read: team | failed, error?, fix? }, the team’s Vercel plan, recorded in the studio’s store; a read that fails records free. On free, the studio’s file budget holds: shares may send 1,800 files in 32 days. state: waiting, with error and fix, when the store could not be written. deploy: { ok, studio, package, owner: { id, name, state: set | kept | changed, from? { id, name } (the owner before, revoked or ended, when it changed), endDates: cleared | kept, cleared: [{ id, name }] (whose end dates this run cleared; one already ended stays ended) } or, when the store cannot be read or written, { state: waiting, error, fix } and the deploy goes on, macDoor: added | kept (api/mac.ts and its vercel.json entry, written into a folder made before they existed) or, when the folder’s installed package has no Mac door, { state: waiting, error, fix } with neither written, deployment, removed, studioHost, plan, link? }. The deploy is done whatever studioHost says; while it is waiting, its fix says what to do (a record to add, a certificate still coming) and the next deploy finishes it. package is what the folder’s package.json names for @milesroxas/design-hub. link: { ok, studio, dir, list, env, warnings }. email: { ok, studio, from, domain, dns: none (already verified) | added | exists | printed, key (the send-only key’s name at Resend), test: sent, secrets, package, deployment, removed, keysRemoved, next }; while a step waits on a person it stops with ok: false, what to do (records to add, a domain not verified yet) and “run this again”. email --off: { ok, studio, secrets, package, deployment, removed, next }. brand: { ok, studio, changed, brand: { name, logo: { url, wide } | null }, studioJson: updated | kept, next }',
 } as const satisfies CommandSpec;
 
 type Flags = Args<typeof spec>['flags'];
@@ -1180,11 +1191,12 @@ const ACTIONS: Record<string, (flags: Flags, deps: StudioDeps) => Promise<Record
   deploy,
   link,
   email,
+  brand,
 };
 
 export async function run({ positionals: [action], flags }: Args<typeof spec>, deps: StudioDeps) {
   const act = Object.hasOwn(ACTIONS, action) ? ACTIONS[action] : undefined;
-  if (!act) throw new CliError(`Unknown action ${action}.`, { fix: 'create, deploy, link or email' });
+  if (!act) throw new CliError(`Unknown action ${action}.`, { fix: 'create, deploy, link, email or brand' });
   return act(flags, deps);
 }
 

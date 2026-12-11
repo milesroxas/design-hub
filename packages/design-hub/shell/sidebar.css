@@ -25,6 +25,15 @@
 .shell-bar .btn .icon { width: 16px; height: 16px; }
 .index-rail { position: sticky; top: 0; height: 100dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding: calc(20px + env(safe-area-inset-top, 0px)) 12px 24px calc(12px + env(safe-area-inset-left, 0px)); transition: opacity var(--dur-dialog-out) var(--ease-in); }
 .index-rail-nav { display: flex; flex-direction: column; gap: 2px; }
+/* The studio's brand at the very top (BrandMark): a 24px mark beside the name, or a wordmark alone, the row a view
+   link's height so the column keeps its rhythm. Empty while the page loads, it still holds the row. */
+.index-rail-brand { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 32px; padding-inline: 8px; border-radius: var(--radius-sm); color: inherit; text-decoration: none; }
+.index-rail-brand:focus-visible { outline: 2px solid transparent; box-shadow: var(--focus-ring); }
+.index-rail-brand img { flex: none; display: block; width: 24px; height: 24px; object-fit: contain; border-radius: var(--radius-xs); }
+.index-rail-brand img.is-wide { width: auto; max-width: 100%; border-radius: 0; }
+.index-rail-brand-name { min-width: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The gear, as a link to the hub's Settings: pressed in while Settings is open. */
+.index-rail-settings[aria-current="page"] { background: var(--bg-active); color: var(--text-primary); }
 /* Search is the same 32px as a view link, so the rail reads as one column of
    controls. A hairline ring, not a border, so focus can replace it cleanly. */
 .index-search { position: relative; display: flex; align-items: center; }
@@ -112,6 +121,12 @@
   .shell-bar { padding-inline: 16px; }
   .index-rail { position: static; height: auto; overflow: visible; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 12px 8px; padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px calc(16px + env(safe-area-inset-left, 0px)); border-right: 0; border-bottom: 1px solid var(--border-secondary); }
   .index-rail-back { width: auto; margin-right: auto; }
+  /* With the brand at the bar's start, it takes the free space, and the way back sits beside Settings. */
+  .index-rail-brand { margin-right: auto; padding-inline: 0; }
+  .index-rail:has(> .index-rail-brand) .index-rail-back { margin-right: 0; }
+  .index-rail:has(> .index-rail-brand) .index-rail-foot { margin-left: 0; }
+  /* The gear is the only door to Settings: a 44px target under a finger. */
+  .index-rail-settings { position: relative; }
   .index-rail-nav { flex-direction: row; }
   .index-rail-nav .index-rail-link { width: auto; }
   .index-rail-sub { display: none; }
@@ -123,8 +138,12 @@
      (and stays for a screen reader),
      and a lone view is the page's own title, so its tab steps out. */
   .index-rail-me .index-rail-who { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .index-rail-nav:has(> .index-rail-item:only-child) { display: none; }
+  /* On Settings the lone tab stays: it is the way back. */
+  .index-rail:not(:has(.index-rail-settings[aria-current="page"])) .index-rail-nav:has(> .index-rail-item:only-child) { display: none; }
   /* No room for build details in the top bar; the wide sidebar keeps them. */
   .index-rail-build { display: none; }
+}
+@media (max-width: 1023px) and (pointer: coarse) {
+  .index-rail-settings::before { content: ''; position: absolute; inset: -6px; }
 }
 :root[data-motion="reduce"] :is(.index-rail-link, .index-search input, .index-search-clear, .index-search-open) { transition: none; }

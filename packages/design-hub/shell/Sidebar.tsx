@@ -1,12 +1,14 @@
 // The sidebar every hub page docks to its left edge: the prototype index
-// (Index.tsx), a walkthrough (Guide.tsx), the studio hub and a client's hub (studio/). At its top, the way
+// (Index.tsx), a walkthrough (Guide.tsx), the studio hub and a client's hub (studio/). At its top, on the
+// hubs, the studio's brand (its logo and name); then the way
 // back (on a client's hub, for Studio, back to the studio); then Search; then the page's views, each with its jumps nested under
-// it; at its foot, who is signed in and Settings. The page says what is searched, what each view holds and where a jump
+// it; at its foot, who is signed in and Settings: on a hub, a link to its Settings page; elsewhere, the theme menu. The page says what is searched, what each view holds and where a jump
 // lands; the sidebar only draws them. Its look is sidebar.css.
 import { Icon, type IconName } from '@kit/Icon';
 import { setAppearance, useAppearance } from '@kit/prefs';
 import { Button, useMenu } from '@kit/ui';
-import { type RefObject, useEffect, useRef, useSyncExternalStore } from 'react';
+import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import type { Brand } from '../core/review/brand';
 import { ByHand, usePromptCopy } from './AgentPrompt';
 import { isBehind, updatePromptFor, useLatestRelease } from './release.ts';
 import './sidebar.css';
@@ -44,7 +46,13 @@ export function Sidebar({
   onSearch,
   noSearch,
   build,
+  brand,
+  settings,
 }: {
+  /** The studio's logo and name, at the top: null holds their place while the page loads; absent, a page without them. */
+  brand?: Brand | null;
+  /** The hub's Settings page: the gear at the foot goes there, and says so while it is open. Absent, the gear opens the theme menu. */
+  settings?: { href: string; current: boolean };
   back?: { href: string; label: string };
   /** What Search searches, for a screen reader: "Search clients and projects". */
   label: string;
@@ -64,6 +72,7 @@ export function Sidebar({
   const input = useRef<HTMLInputElement>(null);
   return (
     <aside className="index-rail" aria-label="Sidebar">
+      {brand === undefined ? null : <BrandMark brand={brand} home={views[0]?.href ?? '#/'} />}
       {back ? (
         <a className="index-rail-link index-rail-back" href={back.href}>
           <Icon name="arrow-left" size={16} />
@@ -112,7 +121,7 @@ export function Sidebar({
           </div>
         ))}
       </nav>
-      <RailFoot who={who} build={build} />
+      <RailFoot who={who} build={build} settings={settings} />
     </aside>
   );
 }
@@ -128,8 +137,15 @@ type Build = { version: string; builtAt: string | null; upgrade?: boolean };
 const BUILT = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 /** The sidebar's foot: who is signed in, with Settings beside it, then for Studio which Design Hub built the page and when. */
-function RailFoot({ who, build }: { who?: { name: string; team: string } | null; build?: Build }) {
-  const settings = useSettingsMenu(who);
+function RailFoot({
+  who,
+  build,
+  settings,
+}: {
+  who?: { name: string; team: string } | null;
+  build?: Build;
+  settings?: { href: string; current: boolean };
+}) {
   return (
     <div className="index-rail-foot">
       <div className="index-rail-me">
@@ -140,19 +156,73 @@ function RailFoot({ who, build }: { who?: { name: string; team: string } | null;
             <span className="index-rail-who-team">{who.team}</span>
           </p>
         ) : null}
-        <Button
-          kind="tertiary"
-          size="sm"
-          icon="settings-02"
-          iconSize={16}
-          aria-label="Settings"
-          className="index-rail-settings"
-          {...settings.triggerProps}
-        />
-        {settings.menu}
+        {settings ? (
+          <a
+            className="btn btn-tertiary btn-sm btn-icon index-rail-settings"
+            href={settings.href}
+            aria-label="Settings"
+            aria-current={settings.current ? 'page' : undefined}
+          >
+            <Icon name="settings-02" size={16} />
+          </a>
+        ) : (
+          <ThemeMenu who={who} />
+        )}
       </div>
       {build ? <BuildLine build={build} /> : null}
     </div>
+  );
+}
+
+/** Settings where a page has no Settings page of its own: the theme menu. */
+function ThemeMenu({ who }: { who?: { name: string; team: string } | null }) {
+  const settings = useSettingsMenu(who);
+  return (
+    <>
+      <Button
+        kind="tertiary"
+        size="sm"
+        icon="settings-02"
+        iconSize={16}
+        aria-label="Settings"
+        className="index-rail-settings"
+        {...settings.triggerProps}
+      />
+      {settings.menu}
+    </>
+  );
+}
+
+/**
+ * The studio's brand, at the sidebar's top, a link to the hub's first view
+ * (on a phone the lone view's tab steps out, so this is the way back from
+ * Settings). A wordmark (a wide logo) says the name itself, so it stands
+ * alone with the name as its text; a mark sits beside the name. A logo that
+ * fails to load leaves the name. While the page loads, an empty row of the
+ * same height holds the place, so nothing moves.
+ */
+function BrandMark({ brand, home }: { brand: Brand | null; home: string }) {
+  if (!brand) return <div className="index-rail-brand" aria-hidden="true" />;
+  return (
+    <a className="index-rail-brand" href={home}>
+      <BrandBody brand={brand} />
+    </a>
+  );
+}
+
+/** The logo and the name, or the name alone; a wordmark alone, the name its text. */
+function BrandBody({ brand }: { brand: Brand }) {
+  const [broken, setBroken] = useState<string | null>(null);
+  const logo = brand.logo?.src === broken ? null : brand.logo;
+  const name = <span className="index-rail-brand-name">{brand.name}</span>;
+  if (!logo) return name;
+  const failed = () => setBroken(logo.src);
+  if (logo.wide) return <img className="is-wide" src={logo.src} alt={brand.name ?? ''} onError={failed} />;
+  return (
+    <>
+      <img src={logo.src} alt="" onError={failed} />
+      {name}
+    </>
   );
 }
 

@@ -113,13 +113,14 @@ async function query(op: string, params: URLSearchParams, ctx: ApiContext): Prom
     case 'me':
       // The client is this request's: the page judges its controls in it, as the service does every op.
       // The role is read from the studio's owner (M13): null for a Client.
-      // The studio's name is for the first-sign-in tour, which names it to a Client too.
+      // The studio's name is for the first-sign-in tour, which names it to a Client too; the brand tops every hub page.
       return actor
         ? {
             person: visible(actor),
             client: scope.client,
             role: await review.role(actor),
             studioName: await review.studioName(actor),
+            brand: await review.brand(),
           }
         : { person: null };
     case 'comments':
@@ -272,6 +273,8 @@ const clientInvites = ({ mailer = null, host = null }: ApiContext): Invites => (
 async function command(op: string, b: Record<string, unknown>, ctx: ApiContext): Promise<unknown> {
   const { review, actor } = ctx;
   if (op === 'access.set') return { access: await review.setDefaultAccess(ctx.scope, actor, b.access) };
+  // Settings: the signed-in person's own name, a Client's too.
+  if (op === 'me.rename') return { person: visible(await review.renameSelf(actor, b.name)) };
   if (!PROJECT_COMMANDS.includes(op))
     return peopleCommand(op, b, { review, actor, at: ctx.scope, link, invites: clientInvites(ctx) });
   const scope = projectScope(ctx.scope);
@@ -460,6 +463,7 @@ const studioOps = (
           client: STUDIO_SITE,
           role: await review.role(actor),
           studioName: await review.studioName(actor),
+          brand: await review.brand(),
         };
       if (op === 'clients') {
         const live = (await review.listClients(actor)).filter((c) => c.client.archivedAt === null);
@@ -495,6 +499,9 @@ const studioOps = (
       if (op === 'devices.revoke') return { device: await review.revokeDevice(actor, str(body.id)) };
       // Rename on a project's row: its name alone, in a client checked as every studio op checks it.
       if (op === 'project.rename') return renamed(review, actor, body);
+      // Settings: the studio's name and logo (the owner's alone), and the person's own name.
+      if (op === 'studio.brand') return { brand: await review.setBrand(actor, body) };
+      if (op === 'me.rename') return { person: visible(await review.renameSelf(actor, body.name)) };
       return PEOPLE_COMMANDS.includes(op) ? peopleCommand(op, body, await people(body.client)) : undefined;
     },
   };

@@ -1,6 +1,6 @@
 ---
 name: miles-deploy
-description: "Share the prototypes through a studio and hand out sign-in links: the studio (one site for every client), its clients, linking a project to a client, the pre-flight (pnpm preflight), pnpm share, the handover message, adding people, a second device, signing someone out, how long access lasts, email sign-in (turning it on or off), and what needs the studio owner's word first. Load when the user asks to deploy, share, send a link, set up a studio, add a client, add or remove someone, give someone access on another device, change how long access lasts, turn email sign-in on or off, or check the work before any of those. Triggers on: deploy, share, share link, send to the client, send it to the team, put it online, publish, go live, update the link, push the latest, studio, studio site, new client, add a client, archive a client, client host, subdomain, domain, DNS, project link, Vercel, sign in to Vercel, vercel login, gate, sign-in link, one-time link, new link, another device, link stopped working, sign out everywhere, access length, 3 months, 6 months, open-ended, pre-flight, preflight, ready to send, add someone, invite someone, remove someone, email sign-in, sign in by email, sign-in code, Resend, sender address, sign-in emails are failing."
+description: "Share the prototypes through a studio and hand out sign-in links: the studio (one site for every client), its clients, linking a project to a client, the pre-flight (pnpm preflight), pnpm share, the handover message, adding people, a second device, signing someone out, how long access lasts, email sign-in (turning it on or off), the studio's name and logo, and what needs the studio owner's word first. Load when the user asks to deploy, share, send a link, set up a studio, add a client, add or remove someone, give someone access on another device, change how long access lasts, turn email sign-in on or off, set or change the studio's name or logo, or check the work before any of those. Triggers on: deploy, share, share link, send to the client, send it to the team, put it online, publish, go live, update the link, push the latest, studio, studio site, new client, add a client, archive a client, client host, subdomain, domain, DNS, project link, Vercel, sign in to Vercel, vercel login, gate, sign-in link, one-time link, new link, another device, link stopped working, sign out everywhere, access length, 3 months, 6 months, open-ended, pre-flight, preflight, ready to send, add someone, invite someone, remove someone, email sign-in, sign in by email, sign-in code, Resend, sender address, sign-in emails are failing, studio logo, studio name, rename the studio, brand the hub, white label."
 ---
 
 # Share
@@ -202,6 +202,18 @@ In order, each step safe to run again: the full key into the folder's `.env` (`R
 - **"Sign-in emails are failing"** on the People tab: the last mail was refused, often the Resend free plan's 100 a day or 3,000 a month, shared by the whole account. Links still work; send them meanwhile. It clears on the next mail sent.
 - A code form needs Safari 14 or newer. The gate pages run no script, so a press shows no busy state.
 - An optional Vercel Firewall rate-limit rule on `/_gate/` paths stops a flood before the store spends a write on it. The gate's own cap works on every plan; the rule is free on Hobby and billed by usage on Pro, so add it only when the owner asks.
+
+## The studio's name and logo
+
+Every hub page shows the studio's name and logo at the top of its sidebar, and the sign-in pages show them above the title, so clients see the studio's brand. The owner sets them on the studio hub's **Settings** (the gear at the sidebar's foot), or Claude sets them from the studio folder:
+
+```bash
+pnpm studio brand --studio <studio>                                  # prints the name and logo it has
+pnpm studio brand --studio <studio> --name "<name>" --logo <file>    # either flag alone is fine
+pnpm studio brand --studio <studio> --remove-logo
+```
+
+Ask the owner with the question tool for the name and the logo file. The logo is a `.png`, `.jpg` or `.svg` of 40 KB at most. A larger PNG or JPEG: shrink it first (`sips -Z 512 <file> --out <smaller>.png` on a Mac), or tell the owner to upload it on Settings, which shrinks it. A logo at least twice as wide as tall is a wordmark and stands alone; any other is a mark, shown beside the name. It writes the studio's store only, with no deploy: the hubs show it on their next load, the sign-in pages within a minute. A new name goes into `studio.json` too. Only the owner changes them on Settings; a member sees them there. Each person changes their own name on Settings too.
 
 ## Internal and client-facing
 

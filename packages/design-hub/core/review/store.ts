@@ -76,6 +76,11 @@ const PREFIX = 'hub4:';
  * written once with HSETNX and deleted when the Mac is removed. `seen`: the
  * same hash to when the Mac was last used, kept apart so its hourly write
  * can never bring back a removed Mac. Never a secret or a token.
+ *
+ * `brand`: the studio's own name and logo (core/review/brand.ts), the
+ * owner's to set. `name`, the name; `logo`, the logo's meta as JSON
+ * (`{ type, width, height, id }`); `logoData`, its bytes in base64, read
+ * only when the gate serves it, so a page's read of the brand stays small.
  */
 type StudioName =
   | 'people'
@@ -90,7 +95,8 @@ type StudioName =
   | 'devices'
   | 'seen'
   | 'usage'
-  | 'github';
+  | 'github'
+  | 'brand';
 
 /**
  * The studio's clients, outside every scope: `clients`, a client's slug to

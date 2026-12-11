@@ -13,6 +13,17 @@ import { base64url, hex, sha256 } from '../bytes.ts';
 import { type ControlKind, controlField, type Marks, readMarks } from '../controls.ts';
 import { isBuildId } from '../files.ts';
 import { hostName, isClientSlug, isProjectSlug, isPrototypeSlug } from '../prototype.ts';
+import {
+  type Brand,
+  brandOf,
+  checkLogo,
+  checkName,
+  checkStudioName,
+  type Logo,
+  type LogoMeta,
+  logoBytes,
+  readLogoMeta,
+} from './brand.ts';
 import { deviceOps } from './devices.ts';
 import { githubOps } from './github.ts';
 import {
@@ -51,9 +62,11 @@ import {
   isAdded,
   isGithub,
   isProfile,
+  isRecord,
   isRoot,
   isStudioClient,
   KEY_HOLDER,
+  LIMITS,
   LINK_DAYS,
   type Link,
   LOCAL_CLIENT,
@@ -98,6 +111,16 @@ const notValid = (problems: string[]) =>
 
 /** What a refusal may add for a command to act on: a reason by name (the Mac door answers it as `code`) and what to do. */
 export type Said = { reason?: string; fix?: string };
+
+/** What a refused brand says: the one sentence for its one problem, else the fields'. */
+const brandRefusal = (problems: string[]) =>
+  problems.length > 1
+    ? NOT_VALID
+    : problems[0].startsWith('logo:')
+      ? 'Use a PNG, JPEG or SVG logo of 40 KB at most.'
+      : `Give the studio a name of ${LIMITS.team} characters at most, with no control characters.`;
+/** What a refused name of one's own says. */
+const NAME_REFUSAL = `Give a name of ${LIMITS.name} characters at most, with no control characters.`;
 
 export class ReviewError extends Error {
   code: ErrorCode;
@@ -1060,6 +1083,22 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     await savePerson({ ...p, github: name });
   }
 
+  /** The brand every page shows: the owner's name for the studio, else the owner's team, and the logo, if any. */
+  async function readBrand(): Promise<Brand> {
+    const at = keyOf('studio', 'brand');
+    const [named, meta] = await Promise.all([kv.hget(at, 'name'), kv.hget(at, 'logo')]);
+    const id = named ? null : await ownerId();
+    const owner = id ? await personAt('studio', id) : null;
+    return brandOf(named ?? owner?.team ?? null, readLogoMeta(meta));
+  }
+
+  /** A new logo: its bytes first, then the meta that names them, so no read finds meta without its bytes. */
+  async function saveLogo({ data, ...meta }: Logo): Promise<void> {
+    const at = keyOf('studio', 'brand');
+    await kv.hset(at, 'logoData', data);
+    await kv.hset(at, 'logo', JSON.stringify(meta satisfies LogoMeta));
+  }
+
   return {
     person,
 
@@ -1862,9 +1901,69 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
      */
     async studioName(actor: Person | null): Promise<string | null> {
       if (!actor) return null;
+      const named = await kv.hget(keyOf('studio', 'brand'), 'name');
+      if (named) return named;
       const id = await ownerId();
       const owner = id ? await personAt('studio', id) : null;
       return owner?.team ?? (actor.kind === 'studio' ? actor.team : null);
+    },
+
+    /**
+     * The studio's brand, for every page and the sign-in pages before anyone
+     * signs in, so it asks for no actor: the name the owner gave it, else the
+     * owner's team (studioName's rule), and the logo's address, if any.
+     */
+    async brand(): Promise<Brand> {
+      return readBrand();
+    },
+
+    /** The logo's bytes, for the gate to serve before sign-in: anyone may read it, as the sign-in page shows it. Null for none. */
+    async logo(): Promise<(LogoMeta & { bytes: Uint8Array }) | null> {
+      const at = keyOf('studio', 'brand');
+      const [meta, data] = await Promise.all([kv.hget(at, 'logo'), kv.hget(at, 'logoData')]);
+      const logo = readLogoMeta(meta);
+      const bytes = logo && data ? logoBytes(data) : null;
+      return logo && bytes ? { ...logo, bytes } : null;
+    },
+
+    /**
+     * Sets the studio's name, its logo, or both: `name` a name, `logo`
+     * `{ type, data }` (core/review/brand.ts) or null to take it off. A field
+     * left out is kept. The owner's alone: a member is told to ask them.
+     */
+    async setBrand(actor: Person | null, input: unknown): Promise<Brand> {
+      allowStudio(actor);
+      await allowOwner(STUDIO_SITE, actor, 'change the studio’s name and logo');
+      const i = isRecord(input) ? input : {};
+      const problems: string[] = [];
+      const name = 'name' in i ? checkStudioName(i.name) : null;
+      if (name && !name.ok) problems.push(...name.problems);
+      const logo = 'logo' in i && i.logo !== null ? await checkLogo(i.logo) : null;
+      if (logo && !logo.ok) problems.push(...logo.problems);
+      if (problems.length) throw new ReviewError('invalid', brandRefusal(problems), problems);
+      const at = keyOf('studio', 'brand');
+      if (name?.ok) await kv.hset(at, 'name', name.value);
+      if (logo?.ok) await saveLogo(logo.value);
+      else if ('logo' in i && i.logo === null) {
+        await kv.hdel(at, 'logo');
+        await kv.hdel(at, 'logoData');
+      }
+      return readBrand();
+    },
+
+    /**
+     * The actor changes their own name: anyone signed in and live, a Client
+     * too, as it is theirs. Nobody changes another's name here.
+     */
+    async renameSelf(actor: Person | null, input: unknown): Promise<Person> {
+      if (!actor) throw new ReviewError('unauthorized', 'Sign in with your link to do that.');
+      const home = homeOf(actor);
+      const p = await personAt(home, actor.id);
+      if (!active(p)) throw new ReviewError('forbidden', 'You cannot do that.');
+      const name = checkName(input, LIMITS.name);
+      if (!name.ok) throw new ReviewError('invalid', NAME_REFUSAL, name.problems);
+      if (name.value !== p.name) await savePerson({ ...p, name: name.value });
+      return (await personAt(home, actor.id)) as Person;
     },
 
     /** The studio's owner, a person's id, or null while none is set. Studio only. */

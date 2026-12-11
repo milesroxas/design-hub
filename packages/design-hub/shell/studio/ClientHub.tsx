@@ -1,8 +1,10 @@
 import { builtAt, version } from 'virtual:design-hub/build';
+import { useHashRoute } from '@kit/hooks';
 import { Button } from '@kit/ui';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Sidebar } from '../Sidebar';
 import { type HubLoaded, HubPage, hit, NoMatch, useHubData } from './page';
+import { Settings } from './Settings';
 import { FirstTour } from './Tour';
 
 /** What the hub shows of a project: the server sends no more. */
@@ -36,24 +38,58 @@ function tourOf(loaded: Loaded) {
   return { me: loaded.me, who: loaded.role ? 'studio' : 'client', studio: loaded.studioName } as const;
 }
 
+/** Where Settings is: `#/settings`; any other hash is Projects. */
+const SETTINGS = '#/settings';
+
+/** Whether the hash names Settings; the tab's title follows it. */
+function useSettingsRoute(): boolean {
+  const { path } = useHashRoute();
+  const settings = path === SETTINGS;
+  useEffect(() => {
+    document.title = settings ? 'Settings' : 'Projects';
+  }, [settings]);
+  return settings;
+}
+
+/** Typing in Search on Settings goes back to the projects, where the matches are. */
+const toProjects = (onSettings: boolean) => {
+  if (onSettings) location.hash = '#/';
+};
+
 export function ClientHub() {
-  const loaded = useHubData<Answer>('projects');
+  const [tick, setTick] = useState(0);
+  const loaded = useHubData<Answer>('projects', tick);
   const [query, setQuery] = useState('');
+  const settings = useSettingsRoute();
   const studio = studioHref(loaded);
+  const ready = loaded.status === 'ready';
   const sidebar = (
     <Sidebar
       back={studio ? { href: studio, label: 'Studio' } : undefined}
       label="Search projects"
-      search={loaded.status === 'ready' ? { query, setQuery } : undefined}
-      who={loaded.status === 'ready' ? loaded.me : null}
+      // Search finds projects: typing on Settings goes back to them.
+      search={ready ? { query, setQuery, onType: () => toProjects(settings) } : undefined}
+      who={ready ? loaded.me : null}
       build={buildOf(loaded)}
-      views={[{ key: 'projects', label: 'Projects', href: '#/', icon: 'grid-01', current: true }]}
+      brand={ready ? loaded.brand : null}
+      settings={{ href: SETTINGS, current: settings }}
+      views={[{ key: 'projects', label: 'Projects', href: '#/', icon: 'grid-01', current: !settings }]}
     />
   );
   return (
     <>
-      <HubPage sidebar={sidebar} title="Projects">
-        <Body loaded={loaded} query={query} />
+      <HubPage sidebar={sidebar} title={settings ? 'Settings' : 'Projects'}>
+        {settings && ready ? (
+          <Settings
+            me={loaded.me}
+            role={loaded.role}
+            brand={loaded.brand}
+            studio={false}
+            onSaved={() => setTick((t) => t + 1)}
+          />
+        ) : (
+          <Body loaded={loaded} query={query} />
+        )}
       </HubPage>
       <FirstTour {...tourOf(loaded)} />
     </>

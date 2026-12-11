@@ -1327,6 +1327,7 @@ const STUDIO_WIDE: [string, (actor: Person | null) => Promise<unknown>][] = [
   ['studioHostProven', (a) => review.studioHostProven(a)],
   ['studioHost', (a) => review.studioHost(a)],
   ['setPlan', (a) => review.setPlan(a, 'paid')],
+  ['setBrand', (a) => review.setBrand(a, { name: 'Elsewhere' })],
   ['startStudioProof', (a) => review.startStudioProof(a)],
   ['endStudioProof', (a) => review.endStudioProof(a)],
   ['owner', (a) => review.owner(a)],
@@ -1384,6 +1385,11 @@ const ACTORLESS = [
   'role',
   // The studio's name, for the first-sign-in tour: anyone signed in may read it, and nobody gets null.
   'studioName',
+  // The studio's name and logo, which the sign-in pages show before anyone signs in.
+  'brand',
+  'logo',
+  // The actor's own name: it reaches nobody else's, so it has no client to cross.
+  'renameSelf',
   // Whether a people answer carries usernames for the actor: it refuses nobody, and answers false for nobody signed in.
   'seesGithub',
   // A Mac asking to join, collecting its token by its secret, and each later call by its token (M3), and the store's mark.
@@ -3322,6 +3328,76 @@ test('the studio’s name is its owner’s team, for anyone signed in, a Client 
   const client = (await fresh.addPerson(A, keys, { name: 'Ann', team: 'Acme' })).person;
   assert.equal(await fresh.studioName(one), 'Suits & Sandals');
   assert.equal(await fresh.studioName(client), null);
+});
+
+/** A 1×1 PNG, and an SVG twice as wide as tall: a mark and a wordmark. */
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+const WORDMARK = btoa(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 50"><rect width="200" height="50"/></svg>',
+);
+
+test('the owner sets the studio’s name and logo; anyone reads them, before sign-in too', async () => {
+  const { r, ed, mo, rae, seen } = await ownedStudio();
+  // Before any is set: the owner's team, as studioName reads it, and no logo.
+  assert.deepEqual(await r.brand(), { name: 'Studio', logo: null });
+  const set = await r.setBrand(ed, { name: '  North Studio ', logo: { type: 'image/png', data: PNG } });
+  assert.equal(set.name, 'North Studio');
+  assert.equal(set.logo?.wide, false);
+  assert.match(set.logo?.src ?? '', /^\/_gate\/logo\?v=[0-9a-f]{16}$/);
+  assert.deepEqual(await r.brand(), set);
+  assert.equal(await r.studioName(rae), 'North Studio');
+  const logo = await r.logo();
+  assert.equal(logo?.type, 'image/png');
+  assert.equal(btoa(String.fromCharCode(...(logo?.bytes ?? []))), PNG);
+  // A field left out is kept; a wordmark is wide.
+  const wide = await r.setBrand(ed, { logo: { type: 'image/svg+xml', data: WORDMARK } });
+  assert.equal(wide.name, 'North Studio');
+  assert.equal(wide.logo?.wide, true);
+  assert.notEqual(wide.logo?.src, set.logo?.src);
+  // A member is told to ask the owner, and nothing changes.
+  const before = seen();
+  await assert.rejects(r.setBrand(mo, { name: 'Mine' }), {
+    code: 'forbidden',
+    message: 'Only Ed can change the studio’s name and logo. Ask Ed.',
+  });
+  assert.equal(seen(), before);
+  // Taken off.
+  assert.equal((await r.setBrand(ed, { logo: null })).logo, null);
+  assert.equal(await r.logo(), null);
+});
+
+test('a brand that is not one is refused whole, and changes nothing', async () => {
+  const { r, ed, seen } = await ownedStudio();
+  const before = seen();
+  const svg = (body: string) => ({
+    type: 'image/svg+xml',
+    data: btoa(`<svg viewBox="0 0 10 10">${body}</svg>`),
+  });
+  for (const input of [
+    { name: '' },
+    { name: 'x'.repeat(81) },
+    { name: 'Bad\u202eName' },
+    { name: 'Fine', logo: { type: 'image/gif', data: PNG } },
+    { logo: { type: 'image/jpeg', data: PNG } },
+    { logo: { type: 'image/png', data: 'not base64!' } },
+    { logo: { type: 'image/png', data: btoa('x'.repeat(41 * 1024)) } },
+    { logo: svg('<script>alert(1)</script>') },
+    { logo: svg('<rect onload="x()"/>') },
+    { logo: { type: 'image/svg+xml', data: btoa('<svg></svg>') } },
+  ])
+    await assert.rejects(r.setBrand(ed, input), { code: 'invalid' }, JSON.stringify(input).slice(0, 60));
+  assert.equal(seen(), before);
+});
+
+test('anyone signed in changes their own name, and only their own', async () => {
+  const { r, mo, rae } = await ownedStudio();
+  assert.equal((await r.renameSelf(rae, '  Rae Chen ')).name, 'Rae Chen');
+  assert.equal((await r.person(A, rae.id))?.name, 'Rae Chen');
+  assert.equal((await r.renameSelf(mo, 'Mo Lee')).name, 'Mo Lee');
+  await assert.rejects(r.renameSelf(mo, ''), { code: 'invalid' });
+  await assert.rejects(r.renameSelf(null, 'Nobody'), { code: 'unauthorized' });
+  // The folder's keys are no person, so they have no name of their own to change.
+  await assert.rejects(r.renameSelf({ ...studio, id: KEY_HOLDER }, 'Keys'), { code: 'forbidden' });
 });
 
 const NOT_OWNER = 'Only Ed can change the studio’s own people. Ask Ed.';

@@ -487,3 +487,48 @@ a.hub-pile:focus-visible .hub-sheet::after { opacity: 1; }
 }
 :root[data-motion="reduce"] .ix-protos-rows > li[data-more] { transition-property: opacity; transition-delay: 0s; }
 :root[data-motion="reduce"] .ix-protos-more .icon { transition: none; }
+
+/* Settings (Settings.tsx): groups of rows in a reading column, each row its label and hint on the left and its control
+   on the right, one hairline between rows. On a phone a row is one column. Inputs and buttons are 36px, reaching 44px
+   to the touch. */
+.set { display: flex; flex-direction: column; gap: 40px; max-width: 720px; padding: 20px 12px 0; }
+.set-head { display: flex; flex-direction: column; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid var(--border-secondary); }
+.set-head h2 { font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text-primary); }
+.set-head p { color: var(--text-tertiary); max-width: 60ch; text-wrap: pretty; }
+.set-rows { display: flex; flex-direction: column; }
+.set-row { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 8px 32px; align-items: start; padding: 16px 0; border-bottom: 1px solid var(--border-secondary); }
+.set-label { display: flex; flex-direction: column; gap: 2px; padding-top: 8px; }
+.set-label > label, .set-label > p:first-child { font-weight: 500; color: var(--text-primary); }
+.set-hint { font-size: 13px; line-height: 18px; color: var(--text-tertiary); text-wrap: pretty; }
+.set-control { min-width: 0; }
+/* A value the person cannot change here reads as text on the control's line, not as a disabled field. */
+.set-value { padding-block: 8px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.set-name { display: flex; flex-direction: column; gap: 6px; }
+.set-name-line { display: flex; gap: 8px; }
+.set-name .input { flex: 1; min-width: 0; height: 36px; }
+/* A focused field says so with its edge, as the people's fields do: no ring, except when more contrast is asked for. */
+.set .input:focus-visible { box-shadow: var(--shadow-xs); border-color: var(--border-brand); }
+@media (prefers-contrast: more) { .set .input:focus-visible { box-shadow: var(--focus-ring), var(--shadow-xs); } }
+.set .input[aria-invalid="true"] { border-color: var(--border-error); }
+.set .btn-sm { position: relative; flex: none; height: 36px; padding: 0 12px; font-size: 13px; }
+.set .btn-sm::before { content: ''; position: absolute; inset: -4px 0; }
+.set-error { font-size: 13px; line-height: 18px; color: var(--text-error-primary); }
+/* The logo: a 64px tile that shows it whole on the page's own surface, a wordmark in a wider one, and its buttons beside it. */
+.set-logo { display: flex; align-items: center; gap: 16px; }
+.set-logo-tile { flex: none; display: grid; place-items: center; width: 64px; height: 64px; padding: 8px; border-radius: var(--radius-md); background: var(--bg-primary); box-shadow: inset 0 0 0 1px var(--border-secondary); }
+.set-logo-tile[data-wide] { width: 160px; }
+.set-logo-tile img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+.set-logo-none { font-size: 12px; line-height: 16px; color: var(--text-quaternary); text-align: center; }
+.set-logo-side { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.set-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Claude's way, under the logo's hint: a quiet link-weight line, its words lined up with the hint's. */
+.set-hint .agent-prompt { margin-top: 4px; }
+.set .btn.set-inline { position: relative; height: auto; padding: 0; background: none; font-size: inherit; line-height: inherit; font-weight: 500; color: var(--text-secondary); text-decoration: underline; text-decoration-color: var(--border-primary); text-underline-offset: 3px; }
+.set .btn.set-inline::before { content: ''; position: absolute; inset: -8px -4px; }
+@media (hover: hover) and (pointer: fine) { .set .btn.set-inline:hover { color: var(--text-primary); text-decoration-color: currentColor; } }
+@media (max-width: 767px) {
+  .set { padding-inline: 12px; }
+  .set-row { grid-template-columns: minmax(0, 1fr); }
+  .set-label { padding-top: 0; }
+}
+@media (pointer: coarse) { .set .input { font-size: 16px; } .set .btn-sm::before { inset: -6px 0; } }

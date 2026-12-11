@@ -24,8 +24,10 @@ import { type Macs, People } from '../review/People';
 import { agoText, headActionOf, macsAsked, managesStudio, sharedText } from '../review/view';
 import { Sidebar } from '../Sidebar';
 import '../index.css';
+import type { Brand } from '../../core/review/brand';
 import { type HubLoaded, HubPage, hit, NoMatch, useHubData } from './page';
 import { CLAUDE_CODE, createProjectPrompt, githubPrompt, newProjectPrompt, workPrompt } from './prompts';
+import { Settings } from './Settings';
 import { StudioGuide } from './StudioGuide';
 import { FirstTour } from './Tour';
 
@@ -61,8 +63,13 @@ const isProject = (h: HomeOf): h is ProjectAt => 'project' in h;
 const projectId = (client: string, project: string) => `${client}/${project}`;
 
 type Loaded = HubLoaded<{ clients: ListedClient[] }>;
+type Ready = Extract<Loaded, { status: 'ready' }>;
 
-/** The studio hub's three views: its clients, its own people on a page of their own, and the Guide to how it all works. */
+/**
+ * The studio hub's views: its clients, its own people on a page of their
+ * own, the Guide to how it all works, and Settings, which the gear at the
+ * sidebar's foot opens rather than a link among the views.
+ */
 const VIEWS = {
   clients: {
     href: '#/',
@@ -79,7 +86,14 @@ const VIEWS = {
     title: 'Guide',
     icon: 'help-circle',
   },
+  settings: {
+    href: '#/settings',
+    title: 'Settings',
+    icon: 'settings-02',
+  },
 } as const;
+/** The views the sidebar lists; Settings is the gear at its foot. */
+const LISTED = ['clients', 'people', 'guide'] as const;
 type View = keyof typeof VIEWS;
 /** A client's home, over Clients: `#/c/<client>`. */
 const HOME = '#/c/';
@@ -94,10 +108,14 @@ function shownOf(client: Client, q: string): Client | null {
   return projects.length ? { ...client, projects } : null;
 }
 
-/** What the hash names: `#/people` is Team, `#/guide` the Guide, `#/c/<client>` that client's home over Clients, anything else Clients. The tab's title follows it. */
+/** The view a hash names: Clients for any it does not. */
+const viewOf = (path: string): View =>
+  (Object.keys(VIEWS) as View[]).find((v) => v !== 'clients' && VIEWS[v].href === path) ?? 'clients';
+
+/** What the hash names: `#/people` is Team, `#/guide` the Guide, `#/settings` Settings, `#/c/<client>` that client's home over Clients, anything else Clients. The tab's title follows it. */
 function useRoute(): { view: View; home: string | null } {
   const { path } = useHashRoute();
-  const view: View = path === VIEWS.people.href ? 'people' : path === VIEWS.guide.href ? 'guide' : 'clients';
+  const view = viewOf(path);
   useEffect(() => {
     document.title = VIEWS[view].title;
   }, [view]);
@@ -140,7 +158,7 @@ export function StudioHub() {
   const onType = () => {
     if (view !== 'clients') location.hash = VIEWS.clients.href;
   };
-  const { me, creates } = whoOf(loaded);
+  const { me, creates, brand } = whoOf(loaded);
   // A member's own Macs, so a project's home can tell someone who has none yet that Claude Code is needed (M8).
   const member = loaded.status === 'ready' && loaded.role === 'member';
   useEffect(() => {
@@ -158,13 +176,23 @@ export function StudioHub() {
       jumpsLabel="Open a client"
       onJump={(slug) => home.show(slug, true)}
       build={{ version, builtAt, upgrade: owns }}
+      brand={brand}
+      settings={{ href: VIEWS.settings.href, current: view === 'settings' }}
     />
   );
   return (
     <>
       <div inert={home.open || undefined}>
         <HubPage sidebar={sidebar} title={VIEWS[view].title} action={headAction(view, loaded, mail)}>
-          <Body loaded={loaded} view={view} query={query} shown={shown} home={home} people={people} />
+          <Body
+            loaded={loaded}
+            view={view}
+            query={query}
+            shown={shown}
+            home={home}
+            people={people}
+            onSaved={reload}
+          />
         </HubPage>
       </div>
       <HomePeek home={home} order={order}>
@@ -179,7 +207,7 @@ export function StudioHub() {
 
 /** The sidebar's views: Clients with a jump to each client, Team and the Guide. A search dims every view it finds nothing in. */
 const viewsOf = (view: View, q: string, clients: Client[], none: boolean) =>
-  (Object.keys(VIEWS) as View[]).map((v) => ({
+  LISTED.map((v) => ({
     key: v,
     label: VIEWS[v].title,
     href: VIEWS[v].href,
@@ -195,10 +223,10 @@ const viewsOf = (view: View, q: string, clients: Client[], none: boolean) =>
 type Home = ReturnType<typeof useHome<HomeOf>>;
 
 /** Who reads the page once it has loaded, and whether they are the one who makes the studio's projects. */
-const whoOf = (loaded: Loaded): { me: Me | null; creates: boolean } =>
+const whoOf = (loaded: Loaded): { me: Me | null; creates: boolean; brand: Brand | null } =>
   loaded.status === 'ready'
-    ? { me: loaded.me, creates: managesStudio(loaded.role) }
-    : { me: null, creates: false };
+    ? { me: loaded.me, creates: managesStudio(loaded.role), brand: loaded.brand }
+    : { me: null, creates: false, brand: null };
 
 /** The home that is open, a client's or a project's, over the list (../Peek.tsx). */
 function HomePeek({
@@ -229,6 +257,14 @@ function HomePeek({
   );
 }
 
+/** Team and Settings: the views of the signed-in studio itself, not its clients. */
+function ownPage(view: View, loaded: Ready, people: PeopleStore, onSaved: () => void) {
+  if (view === 'people') return <StudioPeople store={people} me={loaded.me} role={loaded.role} />;
+  if (view === 'settings')
+    return <Settings me={loaded.me} role={loaded.role} brand={loaded.brand} studio onSaved={onSaved} />;
+  return null;
+}
+
 /** A home's contents: a project's (direction 2) or a client's. */
 function HomeBody({
   at,
@@ -255,6 +291,7 @@ function Body({
   shown,
   home,
   people,
+  onSaved,
 }: {
   loaded: Loaded;
   view: View;
@@ -262,13 +299,15 @@ function Body({
   shown: Client[];
   home: Home;
   people: PeopleStore;
+  onSaved: () => void;
 }) {
   const [folds, setFolds] = useStoredState<Record<string, boolean>>('studio-folds', {});
   // The Guide needs nothing from the server: it shows at once, whatever the list is doing.
   if (view === 'guide') return <StudioGuide host={location.host} />;
   if (loaded.status === 'loading') return <Loading />;
   if (loaded.status === 'error') return <Failed signedOut={loaded.signedOut} />;
-  if (view === 'people') return <StudioPeople store={people} me={loaded.me} role={loaded.role} />;
+  const own = ownPage(view, loaded, people, onSaved);
+  if (own) return own;
   if (!loaded.clients.length)
     return (
       <section className="hub-empty">
@@ -705,7 +744,7 @@ const newClientPrompt = (host: string) =>
 
 /** The page's head action (headActionOf): the owner's, so a member sees none. */
 const headAction = (view: View, loaded: Loaded, mail: MailState | null) => {
-  if (view === 'guide') return undefined;
+  if (view === 'guide' || view === 'settings') return undefined;
   const ready = loaded.status === 'ready';
   const action = headActionOf(view, {
     loading: loaded.status === 'loading',

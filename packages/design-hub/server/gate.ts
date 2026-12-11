@@ -51,6 +51,7 @@ import {
   STUDIO_PAGE,
   studioRouteOf,
 } from '../core/prototype.ts';
+import { type Brand, GATE_LOGO } from '../core/review/brand.ts';
 import {
   type Client,
   CODE,
@@ -125,7 +126,9 @@ html{height:100%;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:trans
 body{margin:0;min-height:100%;display:grid;place-items:start center;padding:max(24px,env(safe-area-inset-top),min(20vh,160px)) max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:var(--bg);color:var(--ink);font:14px/1.5 Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;font-optical-sizing:auto;font-synthesis:none;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility}
 .gate{width:100%;max-width:360px;transition:opacity 240ms var(--ease-out),transform 240ms var(--ease-out)}
 @starting-style{.gate{opacity:0;transform:translateY(6px)}}
-.brand{margin-bottom:48px;font-weight:500;overflow-wrap:anywhere}
+.brand{margin-bottom:48px;font-weight:500;overflow-wrap:anywhere;display:flex;align-items:center;gap:10px;min-height:28px}
+.brand img{display:block;flex:none;height:28px;width:auto;max-width:28px;object-fit:contain}
+.brand img.wide{max-width:min(100%,200px)}
 h1{margin:0;font-size:28px;line-height:1.15;font-weight:600;letter-spacing:-.02em;text-wrap:balance;overflow-wrap:anywhere}
 p{margin:0;text-wrap:pretty}
 .lead{margin-top:12px;font-size:16px;overflow-wrap:anywhere}
@@ -178,11 +181,29 @@ type GatePage =
  * mailer when it has one, whose name is the studio's own (the name in
  * MAIL_FROM). A Ctx is one.
  */
-type Face = { siteName: string; mailer?: Pick<Mailer, 'name'> | null };
+type Face = { siteName: string; mailer?: Pick<Mailer, 'name'> | null; brand?: Brand | null };
 
-/** The line over every title: the studio's name when its mailer gives one, else the site's. Never a client's (S10). */
-const brandOf = ({ siteName, mailer }: Face) =>
-  mailer && !mailer.name.includes('@') ? mailer.name : siteName;
+/**
+ * The line over every title: the studio's name as its owner set it (its
+ * brand), else its mailer's, else the site's. Never a client's (S10).
+ */
+const brandOf = ({ siteName, mailer, brand }: Face) =>
+  brand?.name ?? (mailer && !mailer.name.includes('@') ? mailer.name : siteName);
+
+/**
+ * The masthead: the studio's logo when it has one, then its name. A wide
+ * logo is a wordmark, which already says the name, so it stands alone with
+ * the name as its text; a mark sits beside the name and says nothing itself.
+ */
+function masthead(face: Face): string {
+  const name = escapeHtml(brandOf(face));
+  const logo = face.brand?.logo;
+  if (!logo) return name;
+  const src = escapeHtml(logo.src);
+  return logo.wide
+    ? `<img class="wide" src="${src}" alt="${name}">`
+    : `<img src="${src}" alt=""><span>${name}</span>`;
+}
 
 /**
  * A page's words, already HTML: the title, the line under it, a quieter
@@ -203,14 +224,14 @@ function shell(face: Face, page: GatePage, { title, lead, note, body, help, scri
 <meta name="format-detection" content="telephone=no, date=no, email=no, address=no">
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="light dark">
-<title>${escapeHtml(face.siteName)}</title>
+<title>${escapeHtml(face.brand?.name ?? face.siteName)}</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="preload" href="${GATE_FONT}" as="font" type="font/woff2" crossorigin>
 <style>${CSS}</style>
 </head>
 <body>
 <main class="gate" data-gate="${page}">
-<p class="brand">${escapeHtml(brandOf(face))}</p>
+<p class="brand">${masthead(face)}</p>
 <h1>${title}</h1>
 ${line('lead', lead)}${line('note', note)}${body ? `${body}\n` : ''}${line('help', help)}</main>
 ${script ? `<script>${SCRIPT}</script>\n` : ''}</body>
@@ -531,6 +552,8 @@ const STORE_DOWN = 'The review store did not answer. Try again in a minute.';
  */
 export type Ctx = {
   siteName: string;
+  /** The studio's name and logo, for every page's masthead; none while the store has not answered. */
+  brand?: Brand | null;
   request: Request;
   at: Date;
   mailer?: Mailer | null;
@@ -1234,6 +1257,46 @@ async function lost({ review, place, route }: Found, refusal: Refusal, request: 
   return project === null || project?.build === null;
 }
 
+/**
+ * The studio's logo, on every host and before sign-in, as its pages show it.
+ * Named by `?v=` (core/review/brand.ts): the one it names is kept a year,
+ * any other address is checked each time. It is served under a policy that
+ * runs nothing, should anyone open an SVG on its own.
+ */
+async function logoAnswer(request: Request, review: Review): Promise<Response> {
+  const logo = await ask(() => review.logo());
+  if (logo === undefined) return storeDown(request);
+  if (logo === null) return notFound(request);
+  const named = new URL(request.url).searchParams.get('v') === logo.id;
+  const headers = new Headers({
+    'content-type': logo.type,
+    'cache-control': named ? 'public, max-age=31536000, immutable' : 'no-cache',
+    'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    'x-content-type-options': 'nosniff',
+    'x-robots-tag': 'noindex, nofollow',
+  });
+  return new Response(request.method === 'HEAD' ? null : (logo.bytes as Uint8Array<ArrayBuffer>), {
+    status: 200,
+    headers,
+  });
+}
+
+/** How long one instance keeps the studio's brand before it reads it again: a change shows on the sign-in pages within it. */
+const BRAND_MS = 60_000;
+
+/** The brand for the gate's pages, read at most once a minute; a store that does not answer keeps the last one. */
+function brandCache(now: () => Date) {
+  let held: { brand: Brand; at: number } | null = null;
+  return async (review: Review): Promise<Brand | null> => {
+    const at = now().getTime();
+    if (held && at - held.at < BRAND_MS) return held.brand;
+    const brand = await ask(() => review.brand());
+    if (brand === undefined) return held?.brand ?? null;
+    held = { brand, at };
+    return brand;
+  };
+}
+
 /** A 303 to the host's hub, for a page that is not there (lost). */
 function toHub(): Response {
   const headers = gateHeaders('text/plain; charset=utf-8', {});
@@ -1245,12 +1308,15 @@ function toHub(): Response {
 export function createGate(options: ProxyOptions = {}) {
   const { siteName = DEFAULT_SITE_NAME, now = () => new Date() } = options;
   const hosts = hostCache(now);
+  const brands = brandCache(now);
   const mailerNow = () => ('mailer' in options ? (options.mailer ?? null) : chooseMailer(process.env));
   return async function gate(request: Request, { address = null }: From = {}): Promise<Decision> {
     const ctx: Ctx = { siteName, request, at: now(), mailer: mailerNow(), address };
     const url = new URL(request.url);
     const looked = await lookUp(request, hosts, ctx.at);
     if ('refused' in looked) return refuse(ctx, looked);
+    if (url.pathname === GATE_LOGO && isRead(request)) return logoAnswer(request, looked.review);
+    ctx.brand = await brands(looked.review);
     if (looked.site === STUDIO_SITE) return studioHost(ctx, looked, url);
     const found = placeOf(looked, looked.site, request, url.pathname);
     const proof = await proven(found, request, url.pathname);

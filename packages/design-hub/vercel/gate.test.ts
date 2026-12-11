@@ -811,6 +811,39 @@ test('studio: a host no client has is the plain 404, the same as an unknown path
   assert.ok(passed(await site.gate(at(ACME, '/_gate/geist.woff2'))));
 });
 
+const PNG_LOGO =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+
+test('studio: the studio’s name and logo top the sign-in pages, and every known host serves the logo before sign-in', async () => {
+  const site = studioSite();
+  await twoClients(site);
+  const r = review();
+  await r.setStudioHost(root, STUDIO);
+  const brand = await r.setBrand(root, { name: 'North & Co', logo: { type: 'image/png', data: PNG_LOGO } });
+  const src = brand.logo?.src ?? '';
+  const page = await site.gate(pageAt(ACME, '/rebrand/'));
+  await assertSignInPage(page.clone());
+  const html = await page.text();
+  assert.match(html, /<title>North &amp; Co<\/title>/);
+  assert.ok(
+    html.includes(`<p class="brand"><img src="${escapeHtml(src)}" alt=""><span>North &amp; Co</span></p>`),
+  );
+  for (const host of [ACME, BRAVO, STUDIO]) {
+    const logo = await site.gate(at(host, src));
+    assert.equal(logo.status, 200, host);
+    assert.equal(logo.headers.get('content-type'), 'image/png');
+    assert.equal(logo.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+    assert.match(logo.headers.get('content-security-policy') ?? '', /sandbox/);
+    assert.equal(Buffer.from(await logo.arrayBuffer()).toString('base64'), PNG_LOGO);
+  }
+  // Any other address of it is checked each time; a host no client has is the plain 404.
+  assert.equal((await site.gate(at(ACME, '/_gate/logo'))).headers.get('cache-control'), 'no-cache');
+  assert.equal((await site.gate(at(NOWHERE, src))).status, 404);
+  // Taken off: the logo is not there.
+  await r.setBrand(root, { logo: null });
+  assert.equal((await site.gate(at(ACME, src))).status, 404);
+});
+
 test('studio: signed out on a client host is today’s sign-in page, word for word, with no client name', async () => {
   const site = studioSite();
   await twoClients(site);
