@@ -13,7 +13,7 @@ import { Frame, HomeShot, MilestonesShot, ProjectsShot, PrototypeShot } from './
 import { AudienceShot, ClientHomeShot, ClientsShot, TeamShot, WorkShot } from './TourStudio';
 import './tour.css';
 
-/** The studio's name and mark. Skill Studio's for now, until a studio sets its own. */
+/** The studio's name and mark, which the welcome's line names (its heading always names Design Hub). Skill Studio's for now, until a studio sets its own. */
 const STUDIO = 'Skill Studio';
 
 type Who = 'studio' | 'client';
@@ -247,7 +247,7 @@ function Welcome({ who, lead, onNext }: Body) {
     <div className="tour-welcome">
       <StudioMark />
       <h1 id="tour-title" className="tour-hello">
-        Welcome to {STUDIO}
+        Welcome to Design Hub
       </h1>
       <p id="tour-line" className="tour-line">
         {who === 'client'
