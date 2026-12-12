@@ -26,7 +26,7 @@ import {
   waits,
   withRecent,
 } from './milestones';
-import { CenterPeek, HomeLink, useHome } from './Peek';
+import { CenterPeek, HomeLink, useBehind, useHome } from './Peek';
 import { type Entry, guides } from './registry';
 import { signedOut } from './review/client';
 import { Sidebar } from './Sidebar';
@@ -335,6 +335,7 @@ function IndexList({
   const tools = entries.filter((e) => e.kind === 'tool');
   const folds = useFolds(all);
   const home = useHome(route.home, all, HOME_AT);
+  const behind = useBehind(home.open, cmd);
   const { recent, onOpen } = useRecent(entries);
   const clear = () => setFilters(NO_FILTERS);
   // A milestone in the sidebar opens its home, as a row and the command menu do.
@@ -361,9 +362,10 @@ function IndexList({
   return (
     <>
       <div className="index-frame ix-frame">
-        <div className="ix-behind" inert={home.open || cmd || undefined}>
+        {/* On a phone the home leaves the tab bar live, so only the page under it goes inert. */}
+        <div className="ix-behind" inert={behind.wrap}>
           <IndexRail {...shared} all={all} tools={tools} onSearch={() => setCmd(true)} onJump={jump} />
-          <main className="ix-main">
+          <main className="ix-main" inert={behind.page}>
             <Toolbar
               tab={tab}
               milestones={all}
@@ -564,6 +566,7 @@ function HomeLayer({
   return (
     <CenterPeek
       noun="Milestone"
+      back={VIEWS.milestones.title}
       open={home.open}
       instant={home.instant}
       order={order}

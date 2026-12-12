@@ -2,9 +2,10 @@
 // milestone's (Milestone.tsx), the studio hub a client's (studio/StudioHub.tsx).
 // One bar holds every control but the primary, which sits alone in the foot.
 // The home is the hash, so it has a link and Back closes it.
+import { Icon } from '@kit/Icon';
 import { Button } from '@kit/ui';
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from 'react';
-import { useVisibleArea } from './viewport';
+import { isPhone, usePhone, useVisibleArea } from './viewport';
 
 /**
  * The home the hash names, among the list's. It keeps its last subject while
@@ -120,7 +121,8 @@ function useDialogKeys(
     const el = dialog.current;
     const action = el && actionIn(e, el);
     if (!el || !action) return;
-    if (action === 'tab') return trapTab(e, el);
+    // On a phone the home is a page, not a modal: Tab may leave it for the tab bar.
+    if (action === 'tab') return isPhone() ? undefined : trapTab(e, el);
     e.preventDefault();
     run[action]();
   };
@@ -143,6 +145,26 @@ function useVisibleOverlay(open: boolean) {
   useVisibleArea(overlay, open);
   return overlay;
 }
+
+/**
+ * What goes inert under an open home. Over a wide screen the whole page does. On a phone the home is a page pushed
+ * above the tab bar, which stays live, so only the page's main column does. `also` holds the page for another layer.
+ */
+export function useBehind(open: boolean, also = false) {
+  const phone = usePhone();
+  return {
+    wrap: (open && !phone) || also || undefined,
+    page: (open && phone) || undefined,
+  };
+}
+
+/** The overlay's state as its attributes: open, opened by keyboard (no motion), full page; inert while closed. */
+const layerOf = (open: boolean, instant: boolean, full: boolean) => ({
+  'data-open': open || undefined,
+  'data-instant': instant || undefined,
+  'data-full': full || undefined,
+  inert: !open || undefined,
+});
 
 /** A list's row for a home: it opens the home over the list, and a modified click keeps the link's own meaning. */
 export function HomeLink({
@@ -181,9 +203,14 @@ export function HomeLink({
   );
 }
 
-/** Over the list: a centered dialog. Escape or a press on the backdrop closes it; J and K step to the next one. */
+/**
+ * Over the list: a centered dialog. Escape or a press on the backdrop closes it; J and K step to the next one.
+ * On a phone it is a page pushed over the list instead, above the tab bar, which stays live: so it is not modal
+ * there, and Back (named for the list) is the way out.
+ */
 export function CenterPeek({
   noun,
+  back,
   open,
   instant,
   order,
@@ -197,6 +224,8 @@ export function CenterPeek({
 }: {
   /** What a home is of, as the bar says it: Milestone, Client. */
   noun: string;
+  /** The list under it, as a phone's Back names it: Milestones, Clients. */
+  back: string;
   open: boolean;
   /** Opened by keyboard: no motion. */
   instant: boolean;
@@ -219,28 +248,22 @@ export function CenterPeek({
     previous: () => step(-1),
   });
   const overlay = useVisibleOverlay(open);
+  const phone = usePhone();
 
   return (
-    <div
-      ref={overlay}
-      className="ix-overlay"
-      data-open={open || undefined}
-      data-instant={instant || undefined}
-      data-full={full || undefined}
-      inert={!open || undefined}
-      {...backdrop}
-    >
+    <div ref={overlay} className="ix-overlay" {...layerOf(open, instant, full)} {...backdrop}>
       <div
         ref={dialog}
         className="ix-modal"
         role="dialog"
-        aria-modal="true"
+        aria-modal={!phone}
         aria-labelledby="ix-peek-title"
         tabIndex={-1}
         onKeyDown={onKeyDown}
       >
         <PeekBar
           noun={noun}
+          back={back}
           first={at <= 0}
           last={at < 0 || at >= order.length - 1}
           full={full}
@@ -257,6 +280,7 @@ export function CenterPeek({
 /** The dialog's one bar: where you are, and every control but the primary. */
 function PeekBar({
   noun,
+  back,
   first,
   last,
   full,
@@ -265,6 +289,7 @@ function PeekBar({
   onClose,
 }: {
   noun: string;
+  back: string;
   first: boolean;
   last: boolean;
   full: boolean;
@@ -274,6 +299,10 @@ function PeekBar({
 }) {
   return (
     <div className="ix-modal-bar">
+      <button type="button" className="ix-modal-back" aria-label={`Back to ${back}`} onClick={onClose}>
+        <Icon name="chevron-left" size={24} />
+        {back}
+      </button>
       <span className="ix-crumb">{noun}</span>
       <div className="ix-modal-tools">
         <Button

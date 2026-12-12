@@ -444,6 +444,13 @@ a.hub-pile:focus-visible .hub-sheet::after { opacity: 1; }
 @media (hover: hover) and (pointer: fine) { .hub-tile-new:hover { background: var(--bg-primary_hover); color: var(--text-primary); } }
 /* Copied by hand, the prompt takes the grid's whole width. */
 .ix-read .hub-tile-by-hand, .studio-internal .hub-tile-by-hand { grid-column: 1 / -1; display: block; margin-top: 0; }
+/* On a phone a home's projects sit two to a row, each as tall as its name and status need: one column of 112px cards
+   pushed the client's people a screen down. */
+@media (max-width: 640px) {
+  .ix-home-group .hub-tile-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .ix-home-group .hub-tile { min-height: 88px; padding: 12px; }
+  .ix-home-group .hub-tile-name { font-size: 15px; line-height: 20px; }
+}
 /* Internal (internal.md, I10): the studio's own projects as a client's home shows its own, on the page's edge. */
 .studio-internal { padding-inline: 12px; }
 .studio-internal-lead { margin-bottom: 6px; color: var(--text-tertiary); max-width: 52ch; text-wrap: pretty; }

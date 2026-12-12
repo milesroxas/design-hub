@@ -19,7 +19,7 @@ import { INTERNAL_SPACE, LIMITS, type Role } from '../../core/review/model';
 import { AgentPrompt, ByHand, usePromptCopy } from '../AgentPrompt';
 import { Chips, type Facet, type Filters, filtering, matches, useFilterMenu } from '../filters';
 import { statusLabel } from '../milestones';
-import { CenterPeek, HomeLink, useHome } from '../Peek';
+import { CenterPeek, HomeLink, useBehind, useHome } from '../Peek';
 import { call, createReviewStore, type MailState, type Me, useReviewState } from '../review/client';
 import { type Macs, People } from '../review/People';
 import { agoText, headActionOf, macsAsked, managesStudio, sharedText } from '../review/view';
@@ -171,6 +171,7 @@ export function StudioHub() {
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase();
   const { clients, internal, shown, home, order } = useHomes(loaded, route, q);
+  const behind = useBehind(home.open);
   // The studio's people, held here so the page's head knows how sign-in mail stands.
   const people = useMemo(() => createReviewStore(''), []);
   const { mail, devices } = useReviewState(people);
@@ -202,8 +203,14 @@ export function StudioHub() {
   );
   return (
     <>
-      <div inert={home.open || undefined}>
-        <HubPage sidebar={sidebar} title={VIEWS[view].title} action={headAction(view, loaded, mail)}>
+      {/* On a phone the home leaves the tab bar live, so only the page under it goes inert. */}
+      <div inert={behind.wrap}>
+        <HubPage
+          sidebar={sidebar}
+          title={VIEWS[view].title}
+          action={headAction(view, loaded, mail)}
+          inert={behind.page}
+        >
           <Body
             loaded={loaded}
             view={view}
@@ -216,7 +223,7 @@ export function StudioHub() {
           />
         </HubPage>
       </div>
-      <HomePeek home={home} order={order}>
+      <HomePeek home={home} order={order} back={VIEWS[view === 'internal' ? 'internal' : 'clients'].title}>
         {(at) => (
           <HomeBody key={at.id} at={at} me={me} creates={creates} newcomer={newcomer} onChanged={reload} />
         )}
@@ -292,16 +299,19 @@ const whoOf = (loaded: Loaded): { me: Me | null; creates: boolean; brand: Brand 
 function HomePeek({
   home,
   order,
+  back,
   children,
 }: {
   home: Home;
   order: string[];
+  back: string;
   children: (at: HomeOf) => ReactNode;
 }) {
   const at = home.current;
   return (
     <CenterPeek
       noun={at && isProject(at) ? 'Project' : 'Client'}
+      back={back}
       open={home.open}
       instant={home.instant}
       order={order}

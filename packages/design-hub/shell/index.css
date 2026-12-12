@@ -213,25 +213,46 @@
 .ix-overlay[data-full] .ix-modal { width: 100%; height: 100%; max-height: none; border-radius: 0; box-shadow: none; }
 /* The read's measure stays 720px, centred by its padding, so its scrollbar still runs down the column's edge. */
 .ix-overlay[data-full] .ix-read { padding-inline: max(32px, calc((100% - 656px) / 2)); }
-/* On a phone the peek is a page of its own: the whole screen, no corners or edge, as tall as what the keyboard
-   leaves (--vv-height, viewport.ts). It rises on the drawer curve and leaves faster than it came; the keyboard
-   path ([data-instant]) still skips the motion. */
+/* On a phone the home is a page pushed over the list, as a native app's: the whole width, no corners or edge, from
+   the top of what the keyboard leaves (--vv-top, --vv-height, viewport.ts) down to the tab bar, which stays in
+   reach (--home-lift; none while a field has the keyboard up, when the tab bar steps out). It slides in from the
+   right on the drawer curve and back out faster than it came; the keyboard path ([data-instant]) skips the motion. */
+.ix-modal-back { display: none; }
 @media (max-width: 640px) {
-  .ix-overlay { inset: var(--vv-top, 0px) 0 auto; height: var(--vv-height, 100dvh); place-items: stretch; padding: 0; }
-  .ix-modal, .dark-mode .ix-modal { width: 100%; height: 100%; max-height: none; padding-top: env(safe-area-inset-top, 0px); border-radius: 0; box-shadow: none; transform: translateY(100%); transition: transform var(--dur-dialog-out) var(--ease-out); }
-  .ix-overlay[data-open] .ix-modal { transform: none; transition: transform 300ms cubic-bezier(0.32, 0.72, 0, 1); }
+  :root:has(.index-rail-item + .index-rail-item) { --home-lift: calc(53px + env(safe-area-inset-bottom, 0px)); }
+  :root:has(:is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="button"], [type="submit"], [type="range"], [type="color"]), textarea, select):focus) { --home-lift: 0px; }
+  .ix-overlay { inset: var(--vv-top, 0px) 0 auto; height: calc(var(--vv-height, 100dvh) - var(--home-lift, 0px)); place-items: stretch; padding: 0; background: none; }
+  /* A pushed page slides, it does not fade: the layer stays opaque and only hides once the page is out. */
+  .ix-overlay { opacity: 1; transition: visibility 0s linear var(--dur-dialog-out); }
+  .ix-overlay[data-open] { transition: visibility 0s; }
+  .ix-modal, .dark-mode .ix-modal { width: 100%; height: 100%; max-height: none; padding-top: env(safe-area-inset-top, 0px); border-radius: 0; box-shadow: none; transform: translateX(100%); transition: transform var(--dur-dialog-out) var(--ease-out); }
+  .ix-overlay[data-open] .ix-modal { transform: none; transition: transform 340ms cubic-bezier(0.32, 0.72, 0, 1); }
   .ix-overlay[data-instant] .ix-modal { transition: none; }
+  /* The bar: Back, named for the list, at the leading edge; the steps at the trailing one. Close is Back's job. */
+  .ix-modal .ix-modal-bar { justify-content: space-between; height: 52px; padding: 0 4px; }
+  .ix-modal-back { display: inline-flex; align-items: center; gap: 0; height: 44px; min-width: 44px; padding: 0 12px 0 4px; border: 0; border-radius: var(--radius-md); background: none; font: inherit; font-size: 17px; line-height: 22px; color: var(--text-primary); cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .ix-modal-back svg { flex: none; color: inherit; }
+  .ix-modal-back:active { opacity: 0.5; }
+  .ix-modal-back:focus-visible { outline: 2px solid var(--fg-brand-primary); outline-offset: -2px; }
+  .ix-modal-tools .ix-modal-close { display: none; }
+  .ix-modal .ix-modal-tools { gap: 0; }
+  .ix-modal .ix-modal-tools .btn.btn-icon { width: 44px; height: 44px; }
+  .ix-modal .ix-modal-tools .btn.btn-icon svg { width: 22px; height: 22px; }
+  /* The foot sits on the tab bar, which keeps the home indicator clear, so it needs no inset of its own then. */
+  :root:has(.index-rail-item + .index-rail-item) .ix-modal-foot { padding-bottom: 12px; }
+  .ix-modal-foot .btn { min-height: 44px; font-size: 16px; }
 }
 /* Narrow, the facts move under what the prototype asks, as one row. */
 @container (max-width: 600px) {
   .ix-modal-bar { padding-left: 16px; }
   /* The facts sit under the read, and spare height goes to the read, never to an empty facts block. */
-  .ix-modal-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto; overflow-y: auto; overscroll-behavior: contain; }
+  .ix-modal-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(max-content, 1fr) auto; overflow-y: auto; overscroll-behavior: contain; }
   /* Stacked, read and facts scroll as one. */
   .ix-read, .ix-overlay[data-full] .ix-read { padding: 20px 16px 24px; overflow: visible; scrollbar-gutter: auto; }
   .ix-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 16px; overflow: visible; }
   .ix-kbd-on, .ix-crumb, .ix-modal-tools [aria-label="Full page"] { display: none; }
   .ix-modal-bar { justify-content: flex-end; }
+  .ix-modal-bar:has(> .ix-modal-back) { justify-content: space-between; }
   .ix-open { padding-right: 12px; }
   .ix-modal-foot { padding: 12px 16px calc(12px + env(safe-area-inset-bottom)) 4px; }
 }
@@ -289,10 +310,11 @@
   .ix-toolbar h1 { font-size: 30px; line-height: 36px; font-weight: 700; letter-spacing: -0.02em; }
 }
 
-/* On touch the peek's controls grow to 44px; the bar's buttons lose their gap so their areas never overlap. */
+/* On touch the peek's controls grow to 44px; the bar's buttons lose their gap so their areas never overlap.
+   The selector outranks the system look's 32px icon button (.sys .btn.btn-icon). */
 @media (pointer: coarse) {
-  .ix-modal-tools { gap: 0; }
-  .ix-modal-tools .btn-icon { width: 44px; height: 44px; }
+  .ix-modal .ix-modal-tools { gap: 0; }
+  .ix-modal .ix-modal-tools .btn.btn-icon { width: 44px; height: 44px; }
   .ix-modal-foot .btn { min-height: 44px; }
   .ix-home-link { min-height: 44px; }
   .ix-modal-bar { height: 60px; padding-right: 4px; }

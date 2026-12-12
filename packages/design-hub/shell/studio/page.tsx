@@ -66,17 +66,20 @@ export function HubPage({
   sidebar,
   title,
   action,
+  inert,
   children,
 }: {
   sidebar: ReactNode;
   title: string;
   action?: ReactNode;
+  /** The page under a home on a phone: out of reach while the sidebar's tab bar stays live. */
+  inert?: boolean;
   children: ReactNode;
 }) {
   return (
     <div className="index-frame">
       {sidebar}
-      <main className="hub">
+      <main className="hub" inert={inert}>
         <header className="hub-head shell-bar">
           <h1>{title}</h1>
           {action ? <div className="hub-head-action">{action}</div> : null}
