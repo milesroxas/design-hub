@@ -238,18 +238,29 @@
   .ix-modal .ix-modal-tools { gap: 0; }
   .ix-modal .ix-modal-tools .btn.btn-icon { width: 44px; height: 44px; }
   .ix-modal .ix-modal-tools .btn.btn-icon svg { width: 22px; height: 22px; }
-  /* The foot sits on the tab bar, which keeps the home indicator clear, so it needs no inset of its own then. */
-  :root:has(.index-rail-item + .index-rail-item) .ix-modal-foot { padding-bottom: 12px; }
-  .ix-modal-foot .btn { min-height: 44px; font-size: 16px; }
+  /* The foot is a phone's action bar: each action takes an equal share of the width, so the primary is a full-width
+     button under the thumb rather than a small one stranded at the edge. A note stands centred in its place. */
+  .ix-modal .ix-modal-foot { gap: 8px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); }
+  /* It sits on the tab bar, which keeps the home indicator clear, so it needs no inset of its own then. */
+  :root:has(.index-rail-item + .index-rail-item) .ix-modal .ix-modal-foot { padding-bottom: 12px; }
+  .ix-modal-foot > * { flex: 1 1 0; min-width: 0; margin: 0; }
+  .ix-modal-foot > :not(.btn) > .btn { width: 100%; min-width: 0; }
+  /* A prompt that could not be copied shows its text to copy by hand: that takes a row of its own, under the rest. */
+  .ix-modal-foot:has(.agent-prompt-field) { flex-wrap: wrap; }
+  .ix-modal-foot > .agent-prompt:has(.agent-prompt-field) { flex-basis: 100%; }
+  .ix-modal .ix-modal-foot .btn { min-height: 48px; justify-content: center; padding-inline: 16px; font-size: 16px; }
+  .ix-modal-foot .ix-foot-note { text-align: center; }
 }
 /* Narrow, the facts move under what the prototype asks, as one row. */
 @container (max-width: 600px) {
   .ix-modal-bar { padding-left: 16px; }
   /* The facts sit under the read, and spare height goes to the read, never to an empty facts block. */
-  .ix-modal-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(max-content, 1fr) auto; overflow-y: auto; overscroll-behavior: contain; }
+  .ix-modal-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(max-content, 1fr) max-content; overflow-y: auto; overscroll-behavior: contain; }
   /* Stacked, read and facts scroll as one. */
   .ix-read, .ix-overlay[data-full] .ix-read { padding: 20px 16px 24px; overflow: visible; scrollbar-gutter: auto; }
-  .ix-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 16px; overflow: visible; }
+  /* Stacked, the facts keep their full height: the column's min-height: 0 would let the row squeeze them, and their
+     band would stop short while the text ran on under it. */
+  .ix-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; min-height: auto; padding: 16px; overflow: visible; border-top: 1px solid var(--border-secondary); }
   .ix-kbd-on, .ix-crumb, .ix-modal-tools [aria-label="Full page"] { display: none; }
   .ix-modal-bar { justify-content: flex-end; }
   .ix-modal-bar:has(> .ix-modal-back) { justify-content: space-between; }
