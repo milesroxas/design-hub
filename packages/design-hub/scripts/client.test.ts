@@ -372,6 +372,24 @@ test('client add refuses a reserved slug and a host that is not the client’s t
   assert.deepEqual(s.ensured, []);
 });
 
+test('client add internal: the studio’s own space on internal.<apex>, named Internal, with no person and no link (internal.md)', async () => {
+  const s = await aStudio('vercel');
+  // It has no people of its own: a first person is refused before any DNS or domain call.
+  await assert.rejects(s.add('internal'), /Internal has no people of its own/);
+  assert.deepEqual(s.fake.calls, []);
+  const out = (await s.add('internal', { name: undefined, person: undefined, team: undefined })) as Record<
+    string,
+    any
+  >;
+  assert.equal(out.host, 'internal.example.com');
+  assert.deepEqual(out.client, { slug: 'internal', name: 'Internal' });
+  assert.deepEqual(out.links, {});
+  assert.match(out.next, /--client internal/);
+  // Proven like any client's host, and nobody is in it.
+  assert.equal((await s.review.clientOfHost('internal.example.com'))?.slug, 'internal');
+  assert.deepEqual(await s.kv.hgetall(keyOf({ client: 'internal' }, 'people')), {});
+});
+
 test('client add makes no link until the host proves it is the studio site, and runs again to finish', async () => {
   const s = await aStudio('manual');
   s.fake.up = new Set();

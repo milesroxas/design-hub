@@ -1,5 +1,6 @@
 // What the studio page hands a person to paste to Claude. Each names the
 // studio by its address and holds no secret (M8).
+import { INTERNAL_SPACE } from '../../core/review/model.ts';
 
 const SKILL =
   'Use the miles-design-hub skill. If it is not installed globally, install it first: npx skills add milesroxas/design-hub --skill miles-design-hub -g -y';
@@ -17,6 +18,10 @@ export const githubPrompt = (host: string) =>
 const joinFirst = (host: string, command: string) =>
   `If it says this Mac has not joined the studio, run npx -y @milesroxas/design-hub@latest join --studio ${host} and do what it says, then run ${command} again.`;
 
+/** Whom a project is for, in a prompt's words: a client by its slug, or the studio's own work (internal.md). */
+const forWhom = (client: string) =>
+  client === INTERNAL_SPACE ? 'the studio’s own internal work' : `the client ${client}`;
+
 /** Where a person without Claude Code gets it: the studio page says it is needed (M8). */
 export const CLAUDE_CODE = 'https://claude.com/claude-code';
 
@@ -27,7 +32,7 @@ export const CLAUDE_CODE = 'https://claude.com/claude-code';
  */
 export const workPrompt = (host: string, client: string, project: string) =>
   [
-    `Get me working on the project ${project} for the client ${client} in the Design Hub studio at ${host}.`,
+    `Get me working on the project ${project} for ${forWhom(client)} in the Design Hub studio at ${host}.`,
     `Run: npx -y @milesroxas/design-hub@latest work --studio ${host} --client ${client} --project ${project}`,
     joinFirst(host, 'work'),
     'Then do what its answer says next: it carries on in a new session in the project’s folder, which installs the project, starts it and opens its Prototypes page. If it stops, tell me in plain words what it says to fix.',
@@ -41,7 +46,7 @@ export const workPrompt = (host: string, client: string, project: string) =>
  */
 export const newProjectPrompt = (host: string, client: string) =>
   [
-    `Start a new project for the client ${client} in the Design Hub studio at ${host}.`,
+    `Start a new project for ${forWhom(client)} in the Design Hub studio at ${host}.`,
     'Ask me its name with the question tool before you create anything.',
     `Run: npx -y @milesroxas/design-hub@latest project new --studio ${host} --client ${client} --name "<its name>"`,
     joinFirst(host, 'project new'),
@@ -56,9 +61,24 @@ export const newProjectPrompt = (host: string, client: string) =>
  */
 export const createProjectPrompt = (host: string, client: string, request: string) =>
   [
-    `Create the project that was asked for, for the client ${client} in my Design Hub studio at ${host}, and give the studio’s people access to its repo.`,
+    `Create the project that was asked for, for ${forWhom(client)} in my Design Hub studio at ${host}, and give the studio’s people access to its repo.`,
     `Run: npx -y @milesroxas/design-hub@latest project new --studio ${host} --client ${client} --request ${request}`,
     joinFirst(host, 'project new'),
     'Then do what its answer says next, and tell me in one line what was created and who has access. If it stops, tell me in plain words what it says to fix.',
     SKILL,
+  ].join('\n\n');
+
+/**
+ * What the owner pastes to Claude to give the studio its internal space
+ * (internal.md), or to finish one whose address is not proven yet: the same
+ * command either way, run again until the host answers.
+ */
+export const internalPrompt = (host: string, finishing: boolean) =>
+  [
+    finishing
+      ? `Finish setting up Internal in my Design Hub studio at ${host}: its address is not proven yet.`
+      : `Set up Internal in my Design Hub studio at ${host}: the studio’s own space for projects that are for no client, which only the studio’s people can open.`,
+    'Use the miles-deploy skill.',
+    `Run: npx -y @milesroxas/design-hub@latest client add internal --studio ${host}`,
+    'Then do what its answer says next, and tell me in plain words if a DNS record is mine to add.',
   ].join('\n\n');

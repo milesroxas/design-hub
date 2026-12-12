@@ -12,12 +12,14 @@ import { type Files, filePath } from '../core/files.ts';
 import { hostName, INDEX_FILE, isProjectSlug, type Listed, readListed } from '../core/prototype.ts';
 import {
   type Client,
+  INTERNAL_SPACE,
   isAdded,
   type Person,
   type Project,
   type Scope,
   STUDIO_SITE,
 } from '../core/review/model.ts';
+import { hasAudiences } from '../core/review/policy.ts';
 import type { ProjectRequest } from '../core/review/requests.ts';
 import {
   createReview,
@@ -107,6 +109,14 @@ function projectScope(scope: Scope): Scope {
 /** What a client's hub shows of a project: its slug, for the link, and its name. */
 const listed = ({ slug, name }: Project) => ({ slug, name });
 
+/**
+ * The view a read asks for: Studio's Client view, but never in the internal
+ * space, which has no client to view it as (hasAudiences). A browser that
+ * kept Client view on from a client's hub sees everything there all the same.
+ */
+const viewAsIn = (scope: Pick<Scope, 'client'>, params: URLSearchParams) =>
+  hasAudiences(scope) ? (params.get('viewAs') ?? undefined) : undefined;
+
 async function query(op: string, params: URLSearchParams, ctx: ApiContext): Promise<unknown> {
   const { review, actor, scope } = ctx;
   switch (op) {
@@ -130,12 +140,12 @@ async function query(op: string, params: URLSearchParams, ctx: ApiContext): Prom
           projectScope(scope),
           actor,
           prototypeOf(params.get('prototype')),
-          params.get('viewAs') ?? undefined,
+          viewAsIn(scope, params),
         ),
       };
     case 'prototypes':
       // The index's read: the view the caller gets and the client-facing slugs. viewAs is checked as comments checks it.
-      return await review.visiblePrototypes(projectScope(scope), actor, params.get('viewAs') ?? undefined);
+      return await review.visiblePrototypes(projectScope(scope), actor, viewAsIn(scope, params));
     case 'controls':
       // A prototype page's read: the caller's view, and what Studio marked on its dials and variants.
       return await review.controlsOf(projectScope(scope), actor, params.get('prototype'));
@@ -470,7 +480,13 @@ const studioOps = (
         const listed = live.map(async (c) =>
           studioListed(c, await review.listRequests({ client: c.client.slug }, actor)),
         );
-        return { clients: await Promise.all(listed) };
+        // The internal space (internal.md) is a client record, but the page shows it as Internal, apart from the clients.
+        const all = await Promise.all(listed);
+        const internal = all.find((c) => c.slug === INTERNAL_SPACE);
+        return {
+          clients: all.filter((c) => c.slug !== INTERNAL_SPACE),
+          ...(internal ? { internal } : {}),
+        };
       }
       // A Studio person's Macs: their own, or (the owner's alone) another person's, by `person`, or every person's (`person=*`).
       if (op === 'devices.list')

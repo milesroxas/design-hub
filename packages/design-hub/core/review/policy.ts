@@ -14,6 +14,7 @@
 import {
   type Audience,
   type Comment,
+  INTERNAL_SPACE,
   KEY_HOLDER,
   type Person,
   type PersonKind,
@@ -53,10 +54,20 @@ export const isStudioWide = (p: Pick<Person, 'kind' | 'client' | 'clients'>): bo
  * client, a Client only in their own. A person whose kind and client
  * disagree (Studio with a client, a Client with none) is in no scope, and
  * so is every op on a scope that names no client: it fails closed here.
+ * The internal space is Studio's alone (internal.md, I2): no Client is in
+ * it, whatever their record says.
  */
+/**
+ * Whether a client's things have audiences: internal or client-facing, and
+ * Studio's Client view to check them. The internal space has no client, so
+ * none (internal.md, I2): Studio sees all of it as Studio, always.
+ */
+export const hasAudiences = (scope: Pick<Scope, 'client'>): boolean => scope.client !== INTERNAL_SPACE;
+
 export function inScope(actor: Pick<Person, 'kind' | 'client' | 'clients'>, scope: Scope): boolean {
   if (typeof scope.client !== 'string' || scope.client === '') return false;
-  return actor.kind === 'studio' ? isStudioWide(actor) : actor.client === scope.client;
+  if (actor.kind === 'studio') return isStudioWide(actor);
+  return scope.client !== INTERNAL_SPACE && actor.client === scope.client;
 }
 
 /**
@@ -103,8 +114,10 @@ export function can(
       return own;
     case 'delete':
       return own || studio;
-    case 'triage':
+    // The internal space has no people of its own: the studio's are run on the studio's host (I5).
     case 'people':
+      return studio && scope.client !== INTERNAL_SPACE;
+    case 'triage':
     case 'audience':
     case 'setup':
       return studio;

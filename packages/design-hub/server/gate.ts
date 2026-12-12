@@ -55,6 +55,7 @@ import { type Brand, GATE_LOGO } from '../core/review/brand.ts';
 import {
   type Client,
   CODE,
+  INTERNAL_SPACE,
   MAC,
   macCodeOf,
   type Person,
@@ -969,7 +970,8 @@ type Session = { claim: SessionClaim; current: Person | null };
 /**
  * The session a request's cookie carries where `at` is, signed to `gate`'s
  * client, and asked of the store again once its stamp is stale. On the
- * studio's own host only a Studio person's holds.
+ * studio's own host, and on the internal space's (internal.md, I2), only a
+ * Studio person's holds.
  */
 async function session(
   review: Review,
@@ -980,7 +982,8 @@ async function session(
 ): Promise<Session | Refusal> {
   const cookie = readCookie(request, PERSON_COOKIE);
   const claim = await readPersonToken(gate, cookie, time);
-  if (!claim || (at === STUDIO_SITE && claim.kind !== 'studio'))
+  const studioOnly = at === STUDIO_SITE || at.client === INTERNAL_SPACE;
+  if (!claim || (studioOnly && claim.kind !== 'studio'))
     return { refused: 'signed-out', stale: cookie !== undefined };
   if (isFresh(claim, time)) return { claim, current: null };
   const asked = await ask(() => review.sessionPerson(at, claim.id, claim.epoch));

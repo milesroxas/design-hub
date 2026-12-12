@@ -4,6 +4,7 @@ import { Icon } from '@kit/Icon';
 import { Button } from '@kit/ui';
 import {
   type CSSProperties,
+  Fragment,
   type ReactNode,
   useCallback,
   useEffect,
@@ -14,7 +15,7 @@ import {
 } from 'react';
 import { featureTitle } from '../../core/feature';
 import { HANDOFF_START, type Listed } from '../../core/prototype';
-import { LIMITS, type Role } from '../../core/review/model';
+import { INTERNAL_SPACE, LIMITS, type Role } from '../../core/review/model';
 import { AgentPrompt, ByHand, usePromptCopy } from '../AgentPrompt';
 import { Chips, type Facet, type Filters, filtering, matches, useFilterMenu } from '../filters';
 import { statusLabel } from '../milestones';
@@ -26,7 +27,14 @@ import { Sidebar } from '../Sidebar';
 import '../index.css';
 import type { Brand } from '../../core/review/brand';
 import { type HubLoaded, HubPage, hit, NoMatch, useHubData } from './page';
-import { CLAUDE_CODE, createProjectPrompt, githubPrompt, newProjectPrompt, workPrompt } from './prompts';
+import {
+  CLAUDE_CODE,
+  createProjectPrompt,
+  githubPrompt,
+  internalPrompt,
+  newProjectPrompt,
+  workPrompt,
+} from './prompts';
 import { Settings } from './Settings';
 import { StudioGuide } from './StudioGuide';
 import { FirstTour } from './Tour';
@@ -56,13 +64,18 @@ type ListedClient = {
 };
 /** A client as the list holds it: its slug is its id, which is what its home's address names. */
 type Client = ListedClient & { id: string };
+/** The internal space, as the list sends it apart from the clients (internal.md): absent until the owner adds it. */
+type StudioList = { clients: ListedClient[]; internal?: ListedClient };
+/** The internal space, read as a client is, so a project's home and tiles serve both. */
+const internalOf = (i: ListedClient): Client => ({ ...i, id: INTERNAL_SPACE, name: 'Internal' });
+const isInternal = (client: Pick<Client, 'slug'>) => client.slug === INTERNAL_SPACE;
 /** A project as its own home holds it: its id is `<client>/<project>`, as its home's address names it. */
 type ProjectAt = { id: string; client: Client; project: ListedProject };
 type HomeOf = Client | ProjectAt;
 const isProject = (h: HomeOf): h is ProjectAt => 'project' in h;
 const projectId = (client: string, project: string) => `${client}/${project}`;
 
-type Loaded = HubLoaded<{ clients: ListedClient[] }>;
+type Loaded = HubLoaded<StudioList>;
 type Ready = Extract<Loaded, { status: 'ready' }>;
 
 /**
@@ -75,6 +88,11 @@ const VIEWS = {
     href: '#/',
     title: 'Clients',
     icon: 'briefcase-01',
+  },
+  internal: {
+    href: '#/internal',
+    title: 'Internal',
+    icon: 'cube-01',
   },
   people: {
     href: '#/people',
@@ -93,13 +111,22 @@ const VIEWS = {
   },
 } as const;
 /** The views the sidebar lists; Settings is the gear at its foot. */
-const LISTED = ['clients', 'people', 'guide'] as const;
+const LISTED = ['clients', 'internal', 'people', 'guide'] as const;
 type View = keyof typeof VIEWS;
-/** A client's home, over Clients: `#/c/<client>`. */
+/** A client's home, over Clients: `#/c/<client>`, and its projects' `#/c/<client>/<project>`. */
 const HOME = '#/c/';
-const homeHash = (slug: string) => `${HOME}${slug}`;
+/** An internal project's home, over Internal: `#/i/<project>`, its id `internal/<project>`. */
+const INTERNAL_HOME = '#/i/';
+const INTERNAL_ID = `${INTERNAL_SPACE}/`;
+const homeHash = (id: string) =>
+  id.startsWith(INTERNAL_ID) ? `${INTERNAL_HOME}${id.slice(INTERNAL_ID.length)}` : `${HOME}${id}`;
 const rowId = (slug: string) => `client-${slug}`;
-const HOME_AT = { row: rowId, href: homeHash, closed: VIEWS.clients.href };
+/** Where a home closes to: the view it was opened over. */
+const homeAt = (view: View) => ({
+  row: rowId,
+  href: homeHash,
+  closed: view === 'internal' ? VIEWS.internal.href : VIEWS.clients.href,
+});
 
 /** A client as the search leaves it: whole when its name, slug or address matches, else only its matching projects. */
 function shownOf(client: Client, q: string): Client | null {
@@ -108,25 +135,33 @@ function shownOf(client: Client, q: string): Client | null {
   return projects.length ? { ...client, projects } : null;
 }
 
-/** The view a hash names: Clients for any it does not. */
+/** The view a hash names: Internal for an internal project's home too, Clients for any it does not. */
 const viewOf = (path: string): View =>
-  (Object.keys(VIEWS) as View[]).find((v) => v !== 'clients' && VIEWS[v].href === path) ?? 'clients';
+  path.startsWith(INTERNAL_HOME)
+    ? 'internal'
+    : ((Object.keys(VIEWS) as View[]).find((v) => v !== 'clients' && VIEWS[v].href === path) ?? 'clients');
 
-/** What the hash names: `#/people` is Team, `#/guide` the Guide, `#/settings` Settings, `#/c/<client>` that client's home over Clients, anything else Clients. The tab's title follows it. */
+/** The home a hash names: a client's or its project's (`#/c/…`), an internal project's (`#/i/<project>`), or none. */
+function homeOf(path: string): string | null {
+  if (path.startsWith(HOME)) return path.slice(HOME.length);
+  return path.startsWith(INTERNAL_HOME) ? `${INTERNAL_ID}${path.slice(INTERNAL_HOME.length)}` : null;
+}
+
+/** What the hash names: `#/people` is Team, `#/guide` the Guide, `#/settings` Settings, `#/internal` Internal, `#/c/<client>` that client's home over Clients, `#/i/<project>` an internal project's over Internal, anything else Clients. The tab's title follows it. */
 function useRoute(): { view: View; home: string | null } {
   const { path } = useHashRoute();
   const view = viewOf(path);
   useEffect(() => {
     document.title = VIEWS[view].title;
   }, [view]);
-  return { view, home: path.startsWith(HOME) ? path.slice(HOME.length) : null };
+  return { view, home: homeOf(path) };
 }
 
 /** The page's list, and a way to read it again: after a rename, so every row carries the new name. */
 function useClients(): { loaded: Loaded; reload: () => void } {
   const [tick, setTick] = useState(0);
   const reload = useCallback(() => setTick((t) => t + 1), []);
-  return { loaded: useHubData<{ clients: ListedClient[] }>('clients', tick), reload };
+  return { loaded: useHubData<StudioList>('clients', tick), reload };
 }
 
 export function StudioHub() {
@@ -135,28 +170,13 @@ export function StudioHub() {
   const { view } = route;
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase();
-  const clients = useMemo(
-    () => (loaded.status === 'ready' ? loaded.clients : []).map((c) => ({ ...c, id: c.slug })),
-    [loaded],
-  );
-  const shown = clients.map((c) => shownOf(c, q)).filter((c) => c !== null);
-  // Each project has a home of its own, beside its client's.
-  const homes = useMemo<HomeOf[]>(
-    () =>
-      clients.flatMap((c) => [
-        c,
-        ...c.projects.map((p) => ({ id: projectId(c.slug, p.slug), client: c, project: p })),
-      ]),
-    [clients],
-  );
-  const home = useHome(route.home, homes, HOME_AT);
-  const order = shown.flatMap((c) => [c.id, ...c.projects.map((p) => projectId(c.slug, p.slug))]);
+  const { clients, internal, shown, home, order } = useHomes(loaded, route, q);
   // The studio's people, held here so the page's head knows how sign-in mail stands.
   const people = useMemo(() => createReviewStore(''), []);
   const { mail, devices } = useReviewState(people);
-  // Search finds clients and projects: typing on Team or the Guide goes to Clients, where the matches are.
+  // Search finds clients and projects: typing on Team or the Guide goes to Clients, where the matches are; Internal searches its own.
   const onType = () => {
-    if (view !== 'clients') location.hash = VIEWS.clients.href;
+    if (view !== 'clients' && view !== 'internal') location.hash = VIEWS.clients.href;
   };
   const { me, creates, brand } = whoOf(loaded);
   // A member's own Macs, so a project's home can tell someone who has none yet that Claude Code is needed (M8).
@@ -172,7 +192,7 @@ export function StudioHub() {
       label="Search clients and projects"
       search={loaded.status === 'ready' ? { query, setQuery, onType } : undefined}
       who={me}
-      views={viewsOf(view, q, clients, !shown.length)}
+      views={viewsOf(view, q, clients, { clients: !shown.length, internal: !internalHits(internal, q) })}
       jumpsLabel="Open a client"
       onJump={(slug) => home.show(slug, true)}
       build={{ version, builtAt, upgrade: owns }}
@@ -189,6 +209,7 @@ export function StudioHub() {
             view={view}
             query={query}
             shown={shown}
+            internal={internal}
             home={home}
             people={people}
             onSaved={reload}
@@ -210,15 +231,49 @@ export function StudioHub() {
   );
 }
 
-/** The sidebar's views: Clients with a jump to each client, Team and the Guide. A search dims every view it finds nothing in. */
-const viewsOf = (view: View, q: string, clients: Client[], none: boolean) =>
+/**
+ * The page's clients and internal space as the list holds them, those a
+ * search leaves, the home that is open, and the order J and K step through:
+ * the internal projects on Internal, the shown clients and their projects
+ * anywhere else.
+ */
+function useHomes(loaded: Loaded, route: { view: View; home: string | null }, q: string) {
+  const ready = loaded.status === 'ready' ? loaded : null;
+  const clients = useMemo(() => (ready?.clients ?? []).map((c) => ({ ...c, id: c.slug })), [ready]);
+  const internal = useMemo(() => (ready?.internal ? internalOf(ready.internal) : null), [ready]);
+  const shown = clients.map((c) => shownOf(c, q)).filter((c) => c !== null);
+  // Each project has a home of its own, beside its client's; an internal project's has no client home above it.
+  const homes = useMemo<HomeOf[]>(
+    () => [...clients.flatMap((c) => [c, ...projectHomes(c)]), ...projectHomes(internal)],
+    [clients, internal],
+  );
+  const home = useHome(route.home, homes, homeAt(route.view));
+  const order =
+    route.view === 'internal'
+      ? projectHomes(internal)
+          .filter((h) => !q || hit(q, h.project.name, h.project.slug))
+          .map((h) => h.id)
+      : shown.flatMap((c) => [c.id, ...c.projects.map((p) => projectId(c.slug, p.slug))]);
+  return { clients, internal, shown, home, order };
+}
+
+/** Whether a search finds any internal project. */
+const internalHits = (internal: Client | null, q: string) =>
+  Boolean(internal?.projects.some((p) => hit(q, p.name, p.slug)));
+
+/** Every project of a client, or of the internal space, as the home it opens. */
+const projectHomes = (c: Client | null): ProjectAt[] =>
+  c ? c.projects.map((p) => ({ id: projectId(c.slug, p.slug), client: c, project: p })) : [];
+
+/** The sidebar's views: Clients with a jump to each client, Internal, Team and the Guide. A search dims every view it finds nothing in. */
+const viewsOf = (view: View, q: string, clients: Client[], none: { clients: boolean; internal: boolean }) =>
   LISTED.map((v) => ({
     key: v,
     label: VIEWS[v].title,
     href: VIEWS[v].href,
     icon: VIEWS[v].icon,
     current: v === view,
-    empty: Boolean(q) && (v !== 'clients' || none),
+    empty: Boolean(q) && (v === 'clients' ? none.clients : v === 'internal' ? none.internal : true),
     jumps:
       v === 'clients'
         ? clients.map((c) => ({ key: c.slug, label: c.name, hits: Boolean(shownOf(c, q)) }))
@@ -262,8 +317,19 @@ function HomePeek({
   );
 }
 
-/** Team and Settings: the views of the signed-in studio itself, not its clients. */
-function ownPage(view: View, loaded: Ready, people: PeopleStore, onSaved: () => void) {
+/** Team, Settings and Internal: the views of the signed-in studio itself, not its clients. */
+function ownPage(
+  view: View,
+  loaded: Ready,
+  {
+    people,
+    onSaved,
+    internal,
+    query,
+  }: { people: PeopleStore; onSaved: () => void; internal: Client | null; query: string },
+) {
+  if (view === 'internal')
+    return <InternalBody internal={internal} query={query} owner={managesStudio(loaded.role)} />;
   if (view === 'people') return <StudioPeople store={people} me={loaded.me} role={loaded.role} />;
   if (view === 'settings')
     return <Settings me={loaded.me} role={loaded.role} brand={loaded.brand} studio onSaved={onSaved} />;
@@ -294,6 +360,7 @@ function Body({
   view,
   query,
   shown,
+  internal,
   home,
   people,
   onSaved,
@@ -302,6 +369,7 @@ function Body({
   view: View;
   query: string;
   shown: Client[];
+  internal: Client | null;
   home: Home;
   people: PeopleStore;
   onSaved: () => void;
@@ -311,7 +379,7 @@ function Body({
   if (view === 'guide') return <StudioGuide host={location.host} />;
   if (loaded.status === 'loading') return <Loading />;
   if (loaded.status === 'error') return <Failed signedOut={loaded.signedOut} />;
-  const own = ownPage(view, loaded, people, onSaved);
+  const own = ownPage(view, loaded, { people, onSaved, internal, query });
   if (own) return own;
   if (!loaded.clients.length)
     return (
@@ -342,6 +410,61 @@ function Body({
         />
       ))}
     </div>
+  );
+}
+
+/**
+ * The Internal view (internal.md, I10): the studio's own projects as tiles,
+ * each opening its home, then the owner's requests and New project, as a
+ * client's home has them. A search keeps the projects it matches.
+ */
+function InternalBody({
+  internal,
+  query,
+  owner,
+}: {
+  internal: Client | null;
+  query: string;
+  owner: boolean;
+}) {
+  if (!internal || internal.waiting) return <InternalSetup waiting={Boolean(internal)} owner={owner} />;
+  const q = query.trim().toLowerCase();
+  const projects = q ? internal.projects.filter((p) => hit(q, p.name, p.slug)) : internal.projects;
+  if (q && !projects.length) return <NoMatch query={query} />;
+  return (
+    <div className="studio-internal">
+      <p className="studio-internal-lead">The studio’s own work. Only the studio’s people can open it.</p>
+      <HomeProjects
+        client={{ ...internal, projects }}
+        requests={owner && !q ? (internal.requests ?? []) : []}
+      />
+    </div>
+  );
+}
+
+/** Internal before its address is proven: the owner gets the prompt that sets it up, a member is told who does. */
+function InternalSetup({ waiting, owner }: { waiting: boolean; owner: boolean }) {
+  return (
+    <section className="hub-empty">
+      <h2>{waiting ? 'Internal is almost ready' : 'Internal is not set up yet'}</h2>
+      <p>
+        {waiting
+          ? 'Its address is not proven yet.'
+          : 'A place for the studio’s own projects, for no client. Only the studio’s people can open it.'}{' '}
+        {owner
+          ? waiting
+            ? 'Claude can finish it.'
+            : 'Claude can set it up.'
+          : 'The studio’s owner sets it up.'}
+      </p>
+      {owner ? (
+        <AgentPrompt
+          prompt={internalPrompt(location.host, waiting)}
+          kind="primary"
+          label={waiting ? 'Copy a prompt to finish it' : 'Copy a prompt to set it up'}
+        />
+      ) : null}
+    </section>
   );
 }
 
@@ -749,7 +872,7 @@ const newClientPrompt = (host: string) =>
 
 /** The page's head action (headActionOf): the owner's, so a member sees none. */
 const headAction = (view: View, loaded: Loaded, mail: MailState | null) => {
-  if (view === 'guide' || view === 'settings') return undefined;
+  if (view === 'guide' || view === 'settings' || view === 'internal') return undefined;
   const ready = loaded.status === 'ready';
   const action = headActionOf(view, {
     loading: loaded.status === 'loading',
@@ -865,7 +988,12 @@ function HomeProjects({ client, requests }: { client: Client; requests: Request[
     <ul className="hub-tile-grid">
       {client.projects.map((p) => (
         <li key={p.slug}>
-          <a className="hub-card hub-tile" href={homeHash(projectId(client.slug, p.slug))}>
+          <a
+            className="hub-card hub-tile"
+            // On Internal the tiles are the list, so a home's close and J/K find them; a client's home has its rows for that.
+            id={isInternal(client) ? rowId(projectId(client.slug, p.slug)) : undefined}
+            href={homeHash(projectId(client.slug, p.slug))}
+          >
             <TileBody name={p.name} detail={noteOf(client, p, true)} />
           </a>
         </li>
@@ -899,7 +1027,7 @@ function ProjectHome({
       <div className="ix-modal-body">
         <article className="ix-read" aria-labelledby="ix-peek-title">
           <ProjectName client={client.slug} project={project} onChanged={onChanged} />
-          {open ? null : <p className="ix-read-summary">Not shared yet, so the client cannot open it.</p>}
+          {open ? null : <NotShared client={client} />}
           {work ? newcomer ? <FirstVisit /> : null : <NoRepo />}
           <Prototypes
             key={`${client.slug}/${project.slug}`}
@@ -909,10 +1037,7 @@ function ProjectHome({
           />
         </article>
         <dl className="ix-facts" aria-label="Details">
-          <div>
-            <dt>Client</dt>
-            <dd>{client.name}</dd>
-          </div>
+          <WhoFact client={client} />
           {open && project.shared ? (
             <div>
               <dt>Shared by</dt>
@@ -924,7 +1049,7 @@ function ProjectHome({
           <div>
             <dt>Address</dt>
             <dd className="studio-host">
-              {client.host}/{project.slug}/
+              <SlashBreaks text={`${client.host}/${project.slug}/`} />
             </dd>
           </div>
         </dl>
@@ -940,6 +1065,41 @@ function ProjectHome({
         {work ? <WorkOn client={client.slug} project={project.slug} name={project.name} /> : null}
       </footer>
     </>
+  );
+}
+
+/** An address that wraps only after a slash, never inside a name: an internal project's runs long. */
+function SlashBreaks({ text }: { text: string }) {
+  const parts = text.split('/');
+  return parts.map((part, i) => (
+    <Fragment key={parts.slice(0, i + 1).join('/')}>
+      {part}
+      {i < parts.length - 1 ? (
+        <>
+          /<wbr />
+        </>
+      ) : null}
+    </Fragment>
+  ));
+}
+
+/** A project not shared yet, in its home: a client's cannot be opened by the client; an internal one by nobody. */
+function NotShared({ client }: { client: Client }) {
+  return (
+    <p className="ix-read-summary">
+      {isInternal(client) ? 'Not shared yet.' : 'Not shared yet, so the client cannot open it.'}
+    </p>
+  );
+}
+
+/** Whom a project is for, in its home's details: its client, or, for an internal one, the studio's people. */
+function WhoFact({ client }: { client: Client }) {
+  const internal = isInternal(client);
+  return (
+    <div>
+      <dt>{internal ? 'Open to' : 'Client'}</dt>
+      <dd>{internal ? 'The studio’s people' : client.name}</dd>
+    </div>
   );
 }
 

@@ -58,6 +58,8 @@ body { background: var(--bg-primary); }
 @media (hover: hover) and (pointer: fine) { .studio-rows .ix-ms > .ix-row:hover :is(.ix-note, .ix-status) { opacity: 0; } }
 .studio-host, .studio-slug { font-family: var(--sys-font-mono); font-size: 12px; line-height: 18px; color: var(--text-tertiary); }
 .ix-facts .studio-host { overflow-wrap: anywhere; }
+/* A project's address breaks at its slashes (SlashBreaks) before it breaks a name. */
+.ix-facts dd.studio-host { overflow-wrap: break-word; }
 .studio-none { color: var(--text-tertiary); }
 /* An Open is a form around a button. In a list it keeps the row's columns; in a home it fills the row. */
 .studio-open { margin: 0; }
@@ -399,7 +401,7 @@ a.hub-pile:focus-visible .hub-sheet::after { opacity: 1; }
 
 /* A client's home on the studio hub: its projects as tiles, the pile's light kin. The name, then one quiet line of
    detail with what a press does at its end. Their outer edges are the heading's. */
-.ix-home-group .hub-tile-grid { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 10px; }
+.ix-home-group .hub-tile-grid, .studio-internal .hub-tile-grid { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 10px; }
 .hub-tile-grid > li { display: flex; min-width: 0; }
 .hub-tile { justify-content: space-between; gap: 10px; min-height: 112px; padding: 14px; box-shadow: var(--shadow-xs); }
 .hub-tile-name { font-size: 13px; line-height: 18px; font-weight: 500; text-wrap: pretty; overflow-wrap: anywhere; }
@@ -423,7 +425,11 @@ a.hub-pile:focus-visible .hub-sheet::after { opacity: 1; }
 }
 @media (hover: hover) and (pointer: fine) { .hub-tile-new:hover { background: var(--bg-primary_hover); color: var(--text-primary); } }
 /* Copied by hand, the prompt takes the grid's whole width. */
-.ix-read .hub-tile-by-hand { grid-column: 1 / -1; display: block; margin-top: 0; }
+.ix-read .hub-tile-by-hand, .studio-internal .hub-tile-by-hand { grid-column: 1 / -1; display: block; margin-top: 0; }
+/* Internal (internal.md, I10): the studio's own projects as a client's home shows its own, on the page's edge. */
+.studio-internal { padding-inline: 12px; }
+.studio-internal-lead { margin-bottom: 6px; color: var(--text-tertiary); max-width: 52ch; text-wrap: pretty; }
+@media (max-width: 1023px) { .studio-internal { padding-inline: 8px; } }
 
 /* A project's prototypes in its home, as the index lists (../index.css): one grid, so title, milestone and status run
    down a column each, and a row a prototype that opens it on the client's site in a new tab (the arrow says so on

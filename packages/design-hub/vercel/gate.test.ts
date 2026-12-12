@@ -1508,6 +1508,7 @@ test('studio: the host proof answers only its own ask on its own client’s host
 // ── The studio's own host and the handoff ───────────────────────────────────
 
 const STUDIO = 'studio.studio.test';
+const INTERNAL = 'internal.studio.test';
 
 /** Both clients added (their hosts proven), the studio's own host set, and a Studio person signed in there. */
 async function studioHostSite(mail: { mailer?: Mailer | null } = {}) {
@@ -1685,6 +1686,31 @@ test('a client host answers the studio hub’s page and its op as any unknown pa
       `${kind}, the review function alone`,
     );
   }
+});
+
+test('internal space: Studio opens it from the studio’s host; a Client session is never one there (internal.md)', async () => {
+  const { site, ed, cookie } = await studioHostSite();
+  const r = review();
+  const space = await r.addClient(root, { slug: 'internal', host: INTERNAL, name: 'Internal' });
+  await r.endProof({ client: 'internal' }, root);
+  const token = handoffTo(await site.gate(openOn(cookie, 'client=internal')), INTERNAL);
+  const onIt = cookieOf(await site.gate(claimAt(INTERNAL, token)));
+  assert.ok(passed(await site.gate(at(INTERNAL, '/', { cookie: onIt }))));
+  const me = await site.api.fetch(at(INTERNAL, '/api/review?op=me', { cookie: onIt }));
+  assert.equal(((await me.json()) as { person: { id: string } }).person.id, ed.id);
+  // A Client's claim signed to the space itself, which no link or handoff ever makes, signs out all the same.
+  const keys = readGate(process.env);
+  assert.ok(keys);
+  const rae = (await r.addPerson(S, root, { name: 'Rae', team: 'Acme' })).person;
+  const forged = await issuePersonToken(
+    { ...keys, client: 'internal', since: space.createdAt },
+    rae,
+    null,
+    new Date(clock),
+  );
+  const refused = await site.gate(at(INTERNAL, '/', { cookie: `__Host-hub_person=${forged}` }));
+  assert.equal(refused.status, 401);
+  assert.ok(cleared(refused));
 });
 
 test('a handoff opens the client’s hub on its host once, with that host’s own Studio cookie', async () => {

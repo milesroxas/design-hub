@@ -94,6 +94,8 @@ When the project lives in a GitHub repo, add `--repo <owner>/<name>`, the repo `
 
 `<project>` is the project's path on the client's address, so pick a slug that does not name anything the client should not see. It writes `.design-hub/studio.json`. Commit that file: it holds no secret, and every machine reads it to know where the project goes.
 
+The studio's own work, for no client (its site, a kit, an experiment), goes under `--client internal`. The owner sets the space up once with `design-hub client add internal --studio <s>`: no `--name`, no `--person`, a host of its own at `internal.<apex>`, proven as a client's is. Only the studio's people open it, from Internal on the studio page; it has no people of its own, so `people` there is refused. `project new --client internal` names its repo `internal-<project>`.
+
 ## Before every link goes out
 
 `pnpm share` runs the pre-flight first and stops on a failure. Run it alone to check without sharing:

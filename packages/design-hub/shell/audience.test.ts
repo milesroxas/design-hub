@@ -46,6 +46,10 @@ test('Studio’s controls show outside Client view only; the Client view note fo
   // A Client's stored Client view changes nothing; nobody signed in gets neither.
   assert.deepEqual(lensOf(client, 'studio'), { controls: false, clientView: false });
   assert.deepEqual(lensOf(null, 'studio'), { controls: false, clientView: false });
+  // The internal space has no client: Studio there gets no audience switch and no Client view.
+  assert.deepEqual(lensOf(studio, 'studio', 'internal'), { controls: false, clientView: false });
+  assert.deepEqual(lensOf(studio, 'client', 'internal'), { controls: false, clientView: false });
+  assert.deepEqual(lensOf(studio, 'studio', 'acme'), { controls: true, clientView: false });
 });
 
 test('the empty index speaks to its view', () => {

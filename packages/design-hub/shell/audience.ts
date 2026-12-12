@@ -3,6 +3,7 @@
 // and the client-facing slugs; the server and the gate decide what reaches
 // whom, and nothing here is the boundary.
 import type { Audience, Person, PersonKind } from '../core/review/model';
+import { hasAudiences } from '../core/review/policy.ts';
 
 /** The index read (`prototypes`): the view the caller gets, and every client-facing slug. */
 export type HubAnswer = { view: PersonKind; clientFacing: string[] };
@@ -25,10 +26,11 @@ export const slugsFor = (answer: HubAnswer, all: readonly string[]): string[] =>
 /**
  * How the index treats the person: Studio outside Client view sees each
  * prototype's audience and its switch; Studio in Client view sees what a
- * Client sees, with the note to leave it; anyone else sees neither.
+ * Client sees, with the note to leave it; anyone else sees neither. In the
+ * internal space (`client`, from `me`) nothing has an audience, so neither.
  */
-export function lensOf(me: Pick<Person, 'kind'> | null, view: PersonKind) {
-  const studio = me?.kind === 'studio';
+export function lensOf(me: Pick<Person, 'kind'> | null, view: PersonKind, client?: string | null) {
+  const studio = me?.kind === 'studio' && (!client || hasAudiences({ client }));
   return { controls: studio && view === 'studio', clientView: studio && view === 'client' };
 }
 

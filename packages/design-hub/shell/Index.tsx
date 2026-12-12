@@ -131,7 +131,7 @@ function useClientView(): [boolean, (on: boolean) => void] {
 export function Index() {
   const [clientView, setView] = useClientView();
   const { loaded, onSwitch, saving } = useHub(clientView);
-  const lens = loaded.status === 'ready' ? lensOf(loaded.hub.me, loaded.hub.view) : null;
+  const lens = loaded.status === 'ready' ? lensOf(loaded.hub.me, loaded.hub.view, loaded.hub.client) : null;
   return (
     <>
       <IndexPage

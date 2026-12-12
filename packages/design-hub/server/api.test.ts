@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { filePath, memoryFiles } from '../core/files.ts';
-import { KEY_HOLDER, type Person, STUDIO_SITE } from '../core/review/model.ts';
+import { INTERNAL_SPACE, KEY_HOLDER, type Person, STUDIO_SITE } from '../core/review/model.ts';
 import { can } from '../core/review/policy.ts';
 import { createReview, REUSE_SECONDS, type Review } from '../core/review/service.ts';
 import { type KV, keyOf, memoryKV } from '../core/review/store.ts';
@@ -1089,6 +1089,58 @@ test('the studio hub’s clients list each client’s requests (M5): its id, nam
     const acme = body.clients.find((c: { slug: string }) => c.slug === 'acme');
     assert.deepEqual(acme.requests, [{ id: asked.id, name: 'Rebrand', by: 'Mo' }]);
   }
+});
+
+test('the studio hub lists the internal space apart from the clients, with its projects and requests (internal.md)', async () => {
+  const { mo } = await owned();
+  await review.addClient(studio, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
+  await review.addClient(studio, { slug: INTERNAL_SPACE, host: 'internal.studio.test', name: 'Internal' });
+  await review.endProof({ client: INTERNAL_SPACE }, studio);
+  await review.addProject({ client: INTERNAL_SPACE }, studio, { slug: 'site', name: 'Studio site' });
+  const asked = await review.fileRequest({ client: INTERNAL_SPACE }, mo, 'Kit');
+  const { body } = await onStudio(get('clients'), mo);
+  assert.deepEqual(
+    body.clients.map((c: { slug: string }) => c.slug),
+    ['acme'],
+  );
+  assert.equal(body.internal.host, 'internal.studio.test');
+  assert.equal(body.internal.waiting, false);
+  assert.deepEqual(
+    body.internal.projects.map((p: { slug: string }) => p.slug),
+    ['site'],
+  );
+  assert.deepEqual(body.internal.requests, [{ id: asked.id, name: 'Kit', by: 'Mo' }]);
+});
+
+test('the studio hub has no internal space until the owner adds it', async () => {
+  await review.addClient(studio, { slug: 'acme', host: 'acme.studio.test', name: 'Acme' });
+  const { body } = await onStudio(get('clients'), studio);
+  assert.equal('internal' in body, false);
+});
+
+test('in the internal space Studio’s Client view asks for nothing: the index and the comments are Studio’s', async () => {
+  await review.addClient(studio, { slug: INTERNAL_SPACE, host: 'internal.studio.test', name: 'Internal' });
+  await review.endProof({ client: INTERNAL_SPACE }, studio);
+  await review.addProject({ client: INTERNAL_SPACE }, studio, { slug: 'site', name: 'Studio site' });
+  const scope = { client: INTERNAL_SPACE, project: 'site' };
+  const at = async (r: Request) => {
+    const res = await handleReview(r, { review, actor: studio, scope });
+    return (await res.json()) as Record<string, any>;
+  };
+  const anchor = {
+    prototype: 'p',
+    feature: '',
+    url: '/p/',
+    dials: {},
+    target: null,
+    offset: null,
+    viewport: { width: 1, height: 1 },
+  };
+  await review.add(scope, studio, { body: 'Ours', anchor });
+  assert.equal((await at(get('prototypes', '&viewAs=client'))).view, 'studio');
+  // An internal comment, which Client view would hide anywhere else.
+  assert.equal((await at(get('comments', '&prototype=p&viewAs=client'))).comments.length, 1);
+  assert.equal((await at(get('me'))).client, INTERNAL_SPACE);
 });
 
 test('the studio page renames a project: any Studio person, the name alone, and never in a client that is not there', async () => {

@@ -59,6 +59,7 @@ import {
   type Handoff,
   HOST_SECONDS,
   hasAccess,
+  INTERNAL_SPACE,
   isAdded,
   isGithub,
   isProfile,
@@ -562,12 +563,15 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
 
   /**
    * Who an address signs in where `at` is: on a client's host, that client's
-   * people only; on the studio's own host, the studio's own. A Studio address
-   * on a client's host is nobody (E4), and so is another client's address.
-   * Null too for someone who may not sign in, or whose profile has moved on.
+   * people only; on the studio's own host, the studio's own, and on the
+   * internal space's too, which has no people but the studio's (internal.md).
+   * A Studio address on a client's host is nobody (E4), and so is another
+   * client's address. Null too for someone who may not sign in, or whose
+   * profile has moved on.
    */
   async function emailPerson(at: HostScope, address: string): Promise<Person | null> {
-    const home: Home = at === STUDIO_SITE ? 'studio' : { client: at.client };
+    const studioHome = at === STUDIO_SITE || at.client === INTERNAL_SPACE;
+    const home: Home = studioHome ? 'studio' : { client: at.client };
     const id = await kv.hget(keyOf(home, 'emails'), address);
     const p = id === null ? null : await personAt(home, id);
     return active(p) && p.email === address && reaches(p, at) ? p : null;

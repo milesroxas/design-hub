@@ -233,6 +233,15 @@ export type Scope = { client: string; project?: string };
  */
 export const LOCAL_CLIENT = 'site';
 
+/**
+ * The studio's own projects (internal.md, I4): a client record like any
+ * other, on its own host (`internal.<apex>`), added and proven by `client
+ * add internal`, but Studio's alone. No Client is ever in its scope and it
+ * has no people of its own (inScope and can in policy.ts), and only a Studio
+ * session holds on its host (the gate).
+ */
+export const INTERNAL_SPACE = 'internal';
+
 /** A slug a studio's client can have: a client slug, and never the local store's. */
 export const isStudioClient = (slug: unknown): slug is string => isClientSlug(slug) && slug !== LOCAL_CLIENT;
 /** What a slug that cannot be a studio's client is told. */

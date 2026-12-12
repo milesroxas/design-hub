@@ -10,7 +10,7 @@ import { areCommentsHidden, isClientView, setClientView, setCommentsHidden } fro
 import { Button, toast } from '@kit/ui';
 import { type Dispatch, lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { type Anchor, type Audience, type Comment, isRoot } from '../../core/review/model';
-import { can, viewOf } from '../../core/review/policy';
+import { can, hasAudiences, viewOf } from '../../core/review/policy';
 import {
   captureAnchor,
   currentUrl,
@@ -282,7 +282,8 @@ type ModeProps = {
 
 /** Everything comment mode puts on the page: the surface, the pins, the bar and the one card. */
 function Commenting({ store, s: real, v, dispatch, url, where, states, roots }: ModeProps) {
-  const lens = lensOf(viewOf(real.me) === 'studio', v);
+  // In the internal space nothing has an audience: Studio is Studio there, with no marks and no Client view.
+  const lens = lensOf(viewOf(real.me) === 'studio' && hasAudiences(real), v);
   const s = lens.clientView ? asClient(real) : real;
   const currentId = threadOf(v.card);
   const current = roots.find((c) => c.id === currentId);

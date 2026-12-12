@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { INTERNAL_SPACE } from '../core/review/model.ts';
 import { createReview } from '../core/review/service.ts';
 import { memoryKV } from '../core/review/store.ts';
 import {
@@ -70,7 +71,8 @@ test('the dev studio fills an empty store once, with every sample', async () => 
         .map((p) => p.slug)
         .sort(),
     );
-    if (!sample.proven) continue;
+    // The internal space has no people of its own to list (internal.md, I5).
+    if (!sample.proven || sample.slug === INTERNAL_SPACE) continue;
     const people = await review.listPeople({ client: sample.slug }, actor);
     assert.deepEqual(
       people

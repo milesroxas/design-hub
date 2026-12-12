@@ -79,7 +79,7 @@ type Sample = {
   people: { name: string; email: string | null }[];
 };
 
-/** What a studio with a little history holds: two open clients with projects and people, and one still being added. */
+/** What a studio with a little history holds: two open clients with projects and people, one still being added, and its internal space. */
 export const SAMPLE_CLIENTS: Sample[] = [
   {
     slug: 'northwind',
@@ -103,6 +103,17 @@ export const SAMPLE_CLIENTS: Sample[] = [
     people: [{ name: 'Sam Ortiz', email: 'sam@acme.example' }],
   },
   { slug: 'harbor', name: 'Harbor Bank', proven: false, projects: [], people: [] },
+  // The studio's own space (internal.md): the page lists it as Internal, apart from the clients.
+  {
+    slug: 'internal',
+    name: 'Internal',
+    proven: true,
+    projects: [
+      { slug: 'studio-site', name: 'Studio site', built: true, repo: 'studio-example/internal-studio-site' },
+      { slug: 'kit', name: 'Shared kit', built: false },
+    ],
+    people: [],
+  },
 ];
 
 export const SAMPLE_STUDIO_PEOPLE = [{ name: 'Dana Lee', email: 'dana@studio.example' }];

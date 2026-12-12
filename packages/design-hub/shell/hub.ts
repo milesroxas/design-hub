@@ -9,23 +9,25 @@ import { type Entry, everySlug, getEntries } from './registry';
 import { call, type Me, noApi } from './review/client';
 
 /** `failed` counts entries that did not load for a reason other than not being there. */
-export type Hub = HubAnswer & { me: Me | null; entries: Entry[]; failed: number };
+export type Hub = HubAnswer & { me: Me | null; client: string | null; entries: Entry[]; failed: number };
 
 /**
  * Who is signed in and the index read. With no review API at all (a local
  * preview of the build), Studio's view. Signed out (the gate's 401) is
  * thrown like any other failure, for the index to say so: never Studio's view.
  */
-export async function readHub(viewAs?: PersonKind): Promise<HubAnswer & { me: Me | null }> {
+export async function readHub(
+  viewAs?: PersonKind,
+): Promise<HubAnswer & { me: Me | null; client: string | null }> {
   try {
     // Asked together: neither answer needs the other.
-    const [{ person }, answer] = await Promise.all([
-      call<{ person: Me | null }>('me'),
+    const [{ person, client }, answer] = await Promise.all([
+      call<{ person: Me | null; client?: string }>('me'),
       call<HubAnswer>('prototypes', undefined, viewAs ? { viewAs } : {}),
     ]);
-    return { me: person, ...answer };
+    return { me: person, client: client ?? null, ...answer };
   } catch (error) {
-    if (noApi(error)) return { me: null, view: 'studio', clientFacing: [] };
+    if (noApi(error)) return { me: null, client: null, view: 'studio', clientFacing: [] };
     throw error;
   }
 }

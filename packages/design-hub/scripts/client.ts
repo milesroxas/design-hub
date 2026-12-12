@@ -23,7 +23,14 @@
 // (a record to add, a certificate still coming) leaves the client waiting for
 // its proof, and the same command run again with the same flags finishes it.
 import { clearPrefix, clientPrefix } from '../core/files.ts';
-import { ACCESS, type Client, isAdded, isStudioClient, STUDIO_CLIENT_SLUG } from '../core/review/model.ts';
+import {
+  ACCESS,
+  type Client,
+  INTERNAL_SPACE,
+  isAdded,
+  isStudioClient,
+  STUDIO_CLIENT_SLUG,
+} from '../core/review/model.ts';
 import { REUSE_SECONDS, type Review } from '../core/review/service.ts';
 import { localStudio } from '../server/local.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
@@ -45,20 +52,21 @@ export const spec = {
       name: 'action',
       required: true,
       description:
-        'add <slug>: the client, its host and its first person’s link (Studio opens it from studio.<apex>). list: every client, with its host, state and project count. archive <slug>: remove it, its people, projects, comments and files, then its DNS record (only one this studio made) and its host on the site; run it again to finish one that stopped part way. An archived slug or host can be added again two minutes later. access [slug]: read or set (--access) the client’s default access length; without a slug, the studio’s.',
+        'add <slug>: the client, its host and its first person’s link (Studio opens it from studio.<apex>). add internal: the studio’s own space for work that is for no client, on internal.<apex>, with no people and no link: only the studio’s people open it, from Internal on the studio page. list: every client, with its host, state and project count. archive <slug>: remove it, its people, projects, comments and files, then its DNS record (only one this studio made) and its host on the site; run it again to finish one that stopped part way. An archived slug or host can be added again two minutes later. access [slug]: read or set (--access) the client’s default access length; without a slug, the studio’s.',
     },
     { name: 'slug', description: 'The client, kebab-case; never studio, www, api, mail or site.' },
   ],
   flags: {
     studio: { type: 'string', description: 'The studio’s slug. Absent, the studio folder this runs in.' },
-    name: { type: 'string', description: 'For add: the client’s name.' },
+    name: { type: 'string', description: 'For add: the client’s name. For add internal, absent, Internal.' },
     host: {
       type: 'string',
       description: `For add: a codename for the host, served as <codename>.<apex> (or that full host): one label under the apex, never studio, www or api. Absent, <slug>.<apex>. ${PUBLIC_HOST}`,
     },
     person: {
       type: 'string',
-      description: 'For add: the client’s first person, by name, who gets the first sign-in link.',
+      description:
+        'For add: the client’s first person, by name, who gets the first sign-in link. Never for add internal.',
     },
     team: {
       type: 'string',
@@ -72,7 +80,7 @@ export const spec = {
     },
   },
   output:
-    'add: { ok, client, host, dns, links: { client }, notice?, next }. list: { ok, clients: [{ slug, name, host, state: added | waiting | archived, projects }] } (waiting: its add has not finished; archived: its archive has not finished). archive: { ok, client, host, domain: removed | absent | wildcard | kept (another client has the host) | unknown, files, dns?: { removed, left, fix? } | { record, fix } }. access: { ok, client?, access, default }',
+    'add: { ok, client, host, dns, links: { client } (empty for internal), notice?, next }. list: { ok, clients: [{ slug, name, host, state: added | waiting | archived, projects }] } (waiting: its add has not finished; archived: its archive has not finished). archive: { ok, client, host, domain: removed | absent | wildcard | kept (another client has the host) | unknown, files, dns?: { removed, left, fix? } | { record, fix } }. access: { ok, client?, access, default }',
 } as const satisfies CommandSpec;
 
 type Flags = Args<typeof spec>['flags'];
@@ -80,6 +88,9 @@ type Flags = Args<typeof spec>['flags'];
 type Ctx = { studio: Studio; review: Review; deps: StudioDeps; flags: Flags; slug: string | undefined };
 
 const actor = () => localStudio('cli', 'CLI');
+
+/** The internal space's name, on the studio page and its own hub. */
+const INTERNAL_NAME = 'Internal';
 
 /** What `client add` says to run again, and how to drop a client being added instead. */
 const SAME_FLAGS = 'run this again with the same flags';
@@ -166,15 +177,44 @@ async function whereStudioOpens(review: Review, { config }: Studio): Promise<str
     : `You open clients from ${own}, which is not set up yet: run design-hub studio deploy --studio ${config.slug} first.`;
 }
 
-async function add(ctx: Ctx) {
-  const { studio, review, deps, flags } = ctx;
-  const slug = needSlug('add', ctx.slug);
+/**
+ * What the internal space's add answers once its host is proven
+ * (internal.md, I4): no person and no link, since only the studio's own
+ * people ever sign in there, each opening it from the studio's host.
+ */
+async function internalAdded({ review, studio }: Ctx, client: Client, dns: Ensured) {
+  return {
+    client: { slug: client.slug, name: client.name },
+    host: client.host,
+    dns,
+    links: {},
+    ...(studio.config.dns.mode === 'wildcard' ? {} : { notice: PUBLIC_HOST }),
+    next: `Internal is ready: the studio’s own projects go under --client ${INTERNAL_SPACE} and open from Internal on the studio page, for the studio’s people alone. ${await whereStudioOpens(review, studio)}`,
+  };
+}
+
+/** The name and first person an add needs: the internal space takes neither (its name is Internal, and it has no people). */
+function addFlags(slug: string, flags: Flags): { name: string; person: string | null } {
+  if (slug === INTERNAL_SPACE) {
+    if (flags.person)
+      throw new CliError('Internal has no people of its own: leave out --person.', {
+        fix: 'The studio’s people reach it already. Run this again without --person.',
+      });
+    return { name: flags.name ?? INTERNAL_NAME, person: null };
+  }
   if (!flags.name) throw new CliError('--name is required: the client’s name.');
   if (!flags.person)
     throw new CliError('--person is required: the client’s first person, who gets the first link.');
+  return { name: flags.name, person: flags.person };
+}
+
+async function add(ctx: Ctx) {
+  const { studio, review, deps, flags } = ctx;
+  const slug = needSlug('add', ctx.slug);
+  const asked = addFlags(slug, flags);
   const { config } = studio;
   const name = clientHost(slug, config.apex, flags.host);
-  const waiting = await free(ctx, slug, name);
+  const waiting = await free({ ...ctx, flags: { ...flags, name: asked.name } }, slug, name);
   const host = deps.host(studio.dir, config);
   const dns = await pointHost(host, deps.dns(studio, host), name, {
     run: SAME_FLAGS,
@@ -183,7 +223,7 @@ async function add(ctx: Ctx) {
   });
   // The client goes in before the host is asked anything, so the gate never keeps the host as unknown
   // (server/hosts.ts) and the link opens at once; nobody can sign in until the proof passes.
-  const client = waiting ?? (await review.addClient(actor(), { slug, host: name, name: flags.name }));
+  const client = waiting ?? (await review.addClient(actor(), { slug, host: name, name: asked.name }));
   // Its files start clean too, now the slug is its own: whatever a share that raced an archive of an
   // earlier client of the slug left. Again on a run that finishes one, in case the last stopped first;
   // but only while the client is still not added, read again now: another run may have finished it
@@ -191,10 +231,11 @@ async function add(ctx: Ctx) {
   const current = await recordOf(review, slug);
   if (current && !isAdded(current)) await clearPrefix(await openFiles(deps, studio), clientPrefix(slug));
   await prove(ctx, host, client, dns);
+  if (asked.person === null) return internalAdded(ctx, client, dns);
   const at = (token: string) => `https://${client.host}/invite/${token}`;
   try {
     const first = await review.addPerson({ client: slug }, actor(), {
-      name: flags.person,
+      name: asked.person,
       team: flags.team ?? flags.name,
       kind: 'client',
     });
@@ -204,7 +245,7 @@ async function add(ctx: Ctx) {
       dns,
       links: { client: at(first.token) },
       ...(config.dns.mode === 'wildcard' ? {} : { notice: PUBLIC_HOST }),
-      next: `Send the link to ${flags.person}. It signs in one device on this host, then stops working; one that shows Not found opens within a minute, since the site keeps a host’s answer that long. ${await whereStudioOpens(review, studio)}`,
+      next: `Send the link to ${asked.person}. It signs in one device on this host, then stops working; one that shows Not found opens within a minute, since the site keeps a host’s answer that long. ${await whereStudioOpens(review, studio)}`,
     };
   } catch (error) {
     throw new CliError(`Client ${slug} was added, but its first link was not: ${(error as Error).message}`, {

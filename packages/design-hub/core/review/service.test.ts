@@ -7,6 +7,7 @@ import {
   authorOf,
   CODE,
   type Comment,
+  INTERNAL_SPACE,
   KEY_HOLDER,
   LIMITS,
   LOCAL_CLIENT,
@@ -1437,6 +1438,59 @@ test('every op from client A’s person on client B’s scope answers as an unkn
   assert.equal((await review.peekLink(B, b.bee.token))?.id, b.bee.person.id);
 });
 
+test('internal space: a Client is in no scope of it, and every op there answers as an unknown id does, changing nothing', async () => {
+  let snapshot = '';
+  review = createReview(
+    suiteKV(live('acme', INTERNAL_SPACE), (s) => {
+      snapshot = JSON.stringify(s);
+    }),
+  );
+  studio = (
+    await review.addPerson(A, { ...studio, id: 'cli' }, { name: 'Ed', team: 'Studio', kind: 'studio' })
+  ).person;
+  client = (await review.addPerson(A, studio, { name: 'Rae', team: 'Acme' })).person;
+  const I: Scope = { client: INTERNAL_SPACE, project: 'site' };
+  await review.addProject({ client: INTERNAL_SPACE }, studio, { slug: 'site', name: 'Studio site' });
+  const thread = await review.add(I, studio, { body: 'For the studio', anchor });
+  const ids: Ids = { person: studio.id, thread: thread.id, token: 'b'.repeat(43) };
+  for (const [name, op] of OPS) {
+    const before = snapshot;
+    const out = await outcome(op(I, client, ids));
+    assert.equal(snapshot, before, `${name} wrote nothing`);
+    if (name === 'locate') assert.deepEqual(out, { value: null });
+    else assert.equal((out as { code?: string }).code, 'not_found', name);
+  }
+});
+
+/** The refusal's code an op answers, or null when it answers at all. */
+const codeOf = async (p: Promise<unknown>) => {
+  const out = await outcome(p);
+  return 'code' in out ? out.code : null;
+};
+
+test('internal space: Studio starts and comments on its projects, and it has no people of its own, Client or Studio', async () => {
+  review = createReview(suiteKV(live('acme', INTERNAL_SPACE)));
+  studio = (
+    await review.addPerson(A, { ...studio, id: 'cli' }, { name: 'Ed', team: 'Studio', kind: 'studio' })
+  ).person;
+  const at: Scope = { client: INTERNAL_SPACE };
+  await review.addProject(at, studio, { slug: 'site', name: 'Studio site' });
+  const I = { ...at, project: 'site' };
+  await review.startBuild(I, studio, 'c'.repeat(16));
+  await review.setBuild(I, studio, 'c'.repeat(16));
+  await review.add(I, studio, { body: 'Tighten the hero', anchor });
+  assert.equal((await review.allComments(I, studio)).length, 1);
+  // Its people are the studio's own, run on the studio's host: nobody is added to it or listed in it.
+  for (const kind of ['client', 'studio'])
+    assert.equal(
+      await codeOf(review.addPerson(at, studio, { name: 'Oz', team: 'Studio', kind })),
+      'forbidden',
+    );
+  assert.equal(await codeOf(review.listPeople(at, studio)), 'forbidden');
+  // A Studio person reaches it; nobody else is ever signed in there.
+  assert.equal((await review.sessionPerson(at, studio.id, studio.epoch))?.id, studio.id);
+});
+
 /** The ops on a client's record itself, which run while it is absent or archived: adding, reading, archiving, forgetting it. */
 const ON_RECORD = new Set(['addClient', 'clientRecord', 'archiveClient', 'forgetClient']);
 
@@ -2799,9 +2853,9 @@ const MINUTE = 60_000;
 const tryCode = (r: Review, ...args: Parameters<Review['useCode']>) => r.useCode.apply(r, args);
 
 /** Clients acme and bravo, live; Studio's Ed; a service given a code key, on a clock a test moves. */
-async function mailStudio() {
+async function mailStudio(at: Snapshot = LIVE) {
   let snapshot = '';
-  const kv = suiteKV(LIVE, (s) => {
+  const kv = suiteKV(at, (s) => {
     snapshot = JSON.stringify(s);
   });
   let t = Date.parse('2030-01-01T00:00:00Z');
@@ -3123,6 +3177,17 @@ test('E4: an address answers only where its person signs in; anywhere else it is
   // Bravo's person with the same address is Bravo's alone.
   const bea = await add(BRAVO, 'Bea', 'rae@acme.test');
   assert.equal((await r.askCode(BRAVO, 'rae@acme.test'))?.person.id, bea.id);
+});
+
+test('internal space: a Studio address signs in there by code, as on the studio’s host; a Client’s is nobody', async () => {
+  const { r, add } = await mailStudio(live('acme', INTERNAL_SPACE));
+  const I = { client: INTERNAL_SPACE };
+  const sam = await add('studio', 'Sam', 'sam@studio.test');
+  await add(ACME, 'Rae', 'rae@acme.test');
+  assert.equal(await r.askCode(I, 'rae@acme.test'), null);
+  const sent = await r.askCode(I, 'sam@studio.test');
+  assert.equal(sent?.person.id, sam.id);
+  assert.equal((await r.useCode(I, 'sam@studio.test', sent?.code ?? ''))?.id, sam.id);
 });
 
 test('a sign out everywhere ends the live code, and a revoke between the compare and the claim signs nobody in', async () => {
