@@ -48,7 +48,7 @@ pnpm guide <feature>                      # the feature's walkthrough, docs/spri
 pnpm export <slug>                        # brand artboards to exports/<slug>/: PNG for posts, PDF for slides and print (miles-brand)
 pnpm check                                # TypeScript and Biome; must pass before you report done
 pnpm fix                                  # Biome format and safe fixes
-pnpm project link --studio <s> --client <c> --project <p>   # put the project in a client of a studio, once (miles-deploy)
+pnpm project link --studio <s> --client <c> --project <p>   # put the project in a client of a studio, once; --client internal for the studio's own work (miles-deploy)
 pnpm project rename --studio <s> --client <c> --project <p> --name "New name"   # the project's name in the studio and on the client's hub; its address stays (miles-deploy)
 pnpm preflight                            # every check a share link needs (miles-deploy)
 pnpm share                                # preflight, build, upload into the studio, print the address (miles-deploy)
