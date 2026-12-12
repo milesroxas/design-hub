@@ -25,6 +25,11 @@ export const spec = {
     },
     'no-install': { type: 'boolean', description: 'Skip pnpm install.' },
     'typesafe-key': { type: 'string', description: "Turn TypeSafe's Jev checks on with this API key." },
+    'typesafe-key-file': {
+      type: 'string',
+      description:
+        "Turn TypeSafe's Jev checks on with the API key this file holds, so the key never shows in a command line, a transcript or a shell's history. The file may be deleted after.",
+    },
   },
   output: '{ ok, node, port, install, typesafe, worktree?, warnings }',
 } as const satisfies CommandSpec;
@@ -149,10 +154,22 @@ function install(skip: boolean): 'ran' | 'skipped' {
   return 'ran';
 }
 
+/** The key a --typesafe-key-file holds, read here so it never passes through a command line. */
+export function keyFromFile(file: string | undefined): string | undefined {
+  if (file === undefined) return undefined;
+  try {
+    return readFileSync(file, 'utf8').trim();
+  } catch {
+    throw new CliError('--typesafe-key-file could not be read.', {
+      fix: 'Pass the path of a file that holds the key, never the key itself.',
+    });
+  }
+}
+
 /** The key in use after this run: the one given, else the one already in .env. */
 function typesafe(given: string | undefined, current: string | undefined): string {
   if (given === undefined) return current ?? '';
-  if (!/^[\w.-]{16,}$/.test(given)) throw new CliError('--typesafe-key does not look like an API key.');
+  if (!/^[\w.-]{16,}$/.test(given)) throw new CliError('The TypeSafe key does not look like an API key.');
   writeEnv(ROOT, { TYPESAFE_API_KEY: given });
   return given;
 }
@@ -181,7 +198,10 @@ export function main({ flags }: Args<typeof spec>) {
   const env = readEnv(ROOT);
   const port = settlePort(flags.port, envPort(env), warnings);
   const installed = install(flags['no-install']);
-  const typesafeKey = typesafe(flags['typesafe-key'], env.TYPESAFE_API_KEY);
+  const typesafeKey = typesafe(
+    flags['typesafe-key'] ?? keyFromFile(flags['typesafe-key-file']),
+    env.TYPESAFE_API_KEY,
+  );
   const result: Record<string, unknown> = {
     node,
     port,

@@ -36,6 +36,7 @@ import { localStudio } from '../server/local.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
 import { type Ensured, pointHost, type Released, waitServed } from './lib/dns.ts';
 import type { Host } from './lib/host.ts';
+import { COPY_FLAG } from './lib/links.ts';
 import { openFiles, openReview, realDeps, recordOf, type StudioDeps } from './lib/studio-deps.ts';
 import { clientHost, findStudio, type Studio, studioHost } from './lib/studios.ts';
 
@@ -57,6 +58,7 @@ export const spec = {
     { name: 'slug', description: 'The client, kebab-case; never studio, www, api, mail or site.' },
   ],
   flags: {
+    copy: COPY_FLAG,
     studio: { type: 'string', description: 'The studio’s slug. Absent, the studio folder this runs in.' },
     name: { type: 'string', description: 'For add: the client’s name. For add internal, absent, Internal.' },
     host: {

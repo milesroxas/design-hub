@@ -90,3 +90,13 @@ test('bootstrap sets the project up on this machine and nothing else: no secret,
   assert.match(envIn(dir), new RegExp(`^PORT=${result.port}$`, 'm'));
   assert.doesNotMatch(envIn(dir), /GATE_SECRET|KV_REST/);
 });
+
+test('--typesafe-key-file reads the key from its file, and names the fix when it cannot', async () => {
+  const { keyFromFile } = await import('./bootstrap.ts');
+  const dir = project();
+  const file = join(dir, 'key.txt');
+  writeFileSync(file, '  ts_live_0123456789abcdef\n');
+  assert.equal(keyFromFile(file), 'ts_live_0123456789abcdef');
+  assert.equal(keyFromFile(undefined), undefined);
+  assert.throws(() => keyFromFile(join(dir, 'missing.txt')), /could not be read/);
+});

@@ -55,6 +55,7 @@ import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
 import { keepingGitignore } from './lib/deploy.ts';
 import { type DnsRecord, pointHost, type Recorded, waitServed } from './lib/dns.ts';
 import { deployAlone, type Host } from './lib/host.ts';
+import { COPY_FLAG } from './lib/links.ts';
 import { type ResendAccount, type ResendDomain, type ResendRecord, resendAccount } from './lib/resend.ts';
 import { brand } from './lib/studio-brand.ts';
 import { openReview, realDeps, type StudioDeps } from './lib/studio-deps.ts';
@@ -91,6 +92,7 @@ export const spec = {
     },
   ],
   flags: {
+    copy: COPY_FLAG,
     dir: { type: 'string', description: 'For create and link: the studio folder.' },
     slug: { type: 'string', description: 'For create: the studio’s slug, kebab-case.' },
     apex: {

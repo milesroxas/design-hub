@@ -631,6 +631,7 @@ test('people in a linked project are its client’s, and each link is on the cli
   assert.deepEqual(Object.keys(peopleSpec.flags).sort(), [
     'access',
     'clear',
+    'copy',
     'email',
     'github',
     'kind',

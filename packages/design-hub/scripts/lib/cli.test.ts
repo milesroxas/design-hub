@@ -78,3 +78,12 @@ test('a result with ok false exits 1; errors carry their detail or problems', as
   });
   assert.deepEqual(domain, { ok: false, error: 'Invalid.', problems: ['name: required'] });
 });
+
+test('--copy on a command that has it keeps the answer whole when it holds no link', async () => {
+  const copying = {
+    ...spec,
+    flags: { ...spec.flags, copy: { type: 'boolean', description: 'Copy.' } },
+  } as const;
+  await runCommand(copying, (() => ({ person: 'Rae' })) as never, ['x', '--name', 'n', '--copy']);
+  assert.deepEqual(printed[0], { ok: true, person: 'Rae' });
+});

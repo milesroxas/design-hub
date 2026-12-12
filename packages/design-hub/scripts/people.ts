@@ -22,6 +22,7 @@ import { localStudio } from '../server/local.ts';
 import { type Mailed, type Mailer, sendInvite } from '../server/mailer.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
 import { type ProjectDeps, readLink, realProjectDeps } from './lib/linked.ts';
+import { COPY_FLAG } from './lib/links.ts';
 import { cliReview, type DoorCall, type ProjectReview, type Shown } from './lib/review.ts';
 import { openReview } from './lib/studio-deps.ts';
 import { findStudio, isStudioFolder, studioHost } from './lib/studios.ts';
@@ -39,6 +40,7 @@ export const spec = {
     { name: 'id', description: 'The person, for link, sign-out, revoke, email, github and access' },
   ],
   flags: {
+    copy: COPY_FLAG,
     name: { type: 'string', description: 'For add: their name as it shows on comments.' },
     team: {
       type: 'string',

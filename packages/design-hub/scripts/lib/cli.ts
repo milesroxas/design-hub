@@ -7,6 +7,7 @@
 import { parseArgs } from 'node:util';
 import { MarkError } from '../../server/mark.ts';
 import { closeStores } from '../../server/stores/index.ts';
+import { copyLinks } from './links.ts';
 
 export type Flag =
   | { type: 'string'; description: string; required?: boolean; default?: string; choices?: readonly string[] }
@@ -121,7 +122,13 @@ export async function runCommand<S extends CommandSpec>(
 ): Promise<void> {
   if (argv.includes('--help') || argv.includes('-h')) return print(schema(spec));
   try {
-    const { ok = true, ...rest } = await main(parse(spec, argv));
+    const args = parse(spec, argv);
+    const result = await main(args);
+    // A command with --copy keeps its sign-in links off stdout (lib/links.ts).
+    const { ok = true, ...rest } =
+      'copy' in spec.flags && (args.flags as Record<string, unknown>).copy === true
+        ? copyLinks(result)
+        : result;
     print({ ok, ...rest });
     if (!ok) process.exitCode = 1;
   } catch (error) {

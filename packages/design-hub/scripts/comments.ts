@@ -175,7 +175,7 @@ async function triage({ review, store, scope, actor, roots }: Context) {
   const triager = jevTriager(readEnv(ROOT).TYPESAFE_API_KEY ?? '', checks);
   if (!triager)
     throw new CliError('TypeSafe is off.', {
-      fix: 'pnpm bootstrap --typesafe-key <key>, or sort them in the panel.',
+      fix: 'pnpm bootstrap --typesafe-key-file <file holding the key>, or sort them in the panel.',
     });
   const statesOf = new Map(prototypes().map((p) => [p.slug, (p.states ?? []).map((s) => s.name)]));
   const sorted: string[] = [];

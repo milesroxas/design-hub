@@ -77,7 +77,9 @@ export function asset(path: string, flag: string): ImageAsset {
 
 export async function main({ positionals: [prototype], flags }: Args<typeof spec>) {
   if (!typesafeKey())
-    throw new CliError('TypeSafe is off.', { fix: 'design-hub bootstrap --typesafe-key <key>' });
+    throw new CliError('TypeSafe is off.', {
+      fix: 'design-hub bootstrap --typesafe-key-file <file holding the key>',
+    });
   if (!checks)
     throw new CliError('checks.json is invalid; every Jev check is off.', {
       fix: 'design-hub preflight names the problem.',

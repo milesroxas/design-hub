@@ -1196,6 +1196,7 @@ const peopleFlags = (given: Record<string, unknown> = {}) =>
     ...Object.fromEntries(Object.keys(peopleSpec.flags).map((k) => [k, undefined])),
     clear: false,
     'no-mail': false,
+    copy: false,
     local: false,
     ...given,
   }) as Parameters<typeof people>[0]['flags'];
