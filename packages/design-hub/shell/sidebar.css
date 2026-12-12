@@ -37,6 +37,8 @@
 /* Search is the same 32px as a view link, so the rail reads as one column of
    controls. A hairline ring, not a border, so focus can replace it cleanly. */
 .index-search { position: relative; display: flex; align-items: center; }
+/* Search's glyph and Cancel are a phone's (below); a wider screen always shows the field. */
+.index-search-toggle, .index-search-cancel { display: none; }
 .index-search > svg { position: absolute; left: 8px; color: var(--fg-quaternary); pointer-events: none; }
 .index-search input { width: 100%; height: 32px; padding: 0 32px; border: 0; border-radius: var(--radius-sm); background: var(--bg-primary); box-shadow: inset 0 0 0 1px var(--border-primary); font: inherit; font-size: 14px; line-height: 20px; color: var(--text-primary); transition: box-shadow var(--dur-hover) var(--ease-hover); }
 .index-search input::placeholder { color: var(--text-placeholder); }
@@ -152,23 +154,38 @@
    the home indicator. Rows scroll under the bar's material, and under the status bar its own strip of page. */
 @media (max-width: 640px) {
   .index-rail { gap: 8px; padding: calc(6px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px)) 8px calc(16px + env(safe-area-inset-left, 0px)); border-bottom: 0; }
+  /* The bar is one row: Search's glyph (and the way back) at the left, the brand centred on the screen, Settings at
+     the right. The brand is placed on the bar's centre, not the space left over, so it sits where a native title does,
+     and stops short of the controls either side. */
+  .index-rail { position: relative; min-height: calc(50px + env(safe-area-inset-top, 0px)); }
   .index-rail-brand, .index-rail-back { min-height: 44px; }
+  .index-rail > .index-rail-brand { position: absolute; top: calc(6px + env(safe-area-inset-top, 0px)); left: 50%; translate: -50% 0; max-width: calc(100% - 216px); margin: 0; justify-content: center; }
   .index-rail-brand-name { font-size: 17px; line-height: 22px; }
-  /* The way back leads the bar, where a native back button sits, the brand after it. */
-  .index-rail-back { order: -1; margin: 0 0 0 -8px; }
+  .index-rail-foot, .index-rail:has(> .index-rail-brand) .index-rail-foot { margin-left: auto; }
+  /* The way back sits beside Search as a glyph alone, so the centred brand keeps its room; its name stays for a
+     screen reader. */
+  .index-rail-back { order: -3; justify-content: center; width: 44px; margin: 0 0 0 -10px; padding: 0; font-size: 0; }
+  .index-rail:has(> .index-rail-back) :is(.btn.index-search-toggle, .index-search-open) { margin-left: 0; }
   .index-rail:has(> .index-rail-brand) .index-rail-back { margin-right: 0; }
+  .index-rail-back svg { width: 22px; height: 22px; color: var(--fg-secondary); }
   .index-rail-foot .btn.index-rail-settings { width: 44px; height: 44px; padding: 11px; border-radius: var(--radius-full); color: var(--fg-secondary); }
   .index-rail-settings svg { width: 22px; height: 22px; }
   .index-rail-settings::before { content: none; }
   .index-rail-foot { margin-right: -6px; }
-  /* Search as iOS draws it: a filled field with no edge, a little rounder than a button. */
-  .index-search, .index-search-open { margin-right: 4px; }
+  /* Search is a glyph at the bar's left, the same 44px as Settings at its right. Tapped, the field opens under the
+     bar as iOS draws one, filled with no edge, with Cancel beside it; it stays open while it holds a query. */
+  .index-rail .btn.index-search-toggle, .index-rail .index-search-open { order: -2; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; margin-left: -10px; padding: 11px; border-radius: var(--radius-full); background: none; box-shadow: none; color: var(--fg-secondary); }
+  .index-search-toggle svg, .index-search-open > svg { width: 22px; height: 22px; color: inherit; }
+  .index-search-open > span { display: none; }
+  .index-search-toggle[aria-expanded="true"] { background: var(--bg-active); }
+  .index-search { display: none; gap: 4px; }
+  .index-search[data-open] { display: flex; }
   .index-search > svg { left: 10px; }
-  .index-search input, .index-search-open { height: 44px; border-radius: var(--radius-lg); background: var(--bg-tertiary); box-shadow: none; font-size: 16px; }
-  .index-search input { padding: 0 36px 0 34px; }
-  .index-search-open { padding-inline: 10px; color: var(--text-tertiary); }
-  .index-search-clear { right: 8px; }
+  .index-search input { flex: 1; min-width: 0; height: 44px; padding: 0 36px 0 34px; border-radius: var(--radius-lg); background: var(--bg-tertiary); box-shadow: none; font-size: 16px; }
+  .index-search-clear { right: 76px; }
   .index-search-key { display: none; }
+  .index-search-cancel { display: inline-flex; flex: none; align-items: center; height: 44px; padding: 0 4px 0 8px; border: 0; background: none; font: inherit; font-size: 16px; color: var(--text-primary); cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+  .index-search-cancel:active { opacity: 0.6; }
 
   .index-rail-nav { position: fixed; z-index: 4; inset: auto 0 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); border-top: 1px solid var(--border-secondary); background: var(--bg-primary); }
   .index-rail-nav .index-rail-link { flex-direction: column; justify-content: center; gap: 3px; width: 100%; min-height: 52px; padding: 7px 4px 5px; border-radius: 0; background: none; font-size: 11px; line-height: 13px; font-weight: 500; letter-spacing: 0.01em; color: var(--text-quaternary); touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: color var(--dur-hover) var(--ease-hover); }

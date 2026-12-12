@@ -8,6 +8,7 @@ import { Icon, type IconName } from '@kit/Icon';
 import { setAppearance, useAppearance } from '@kit/prefs';
 import { Button, useMenu } from '@kit/ui';
 import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 import type { Brand } from '../core/review/brand';
 import { ByHand, usePromptCopy } from './AgentPrompt';
 import { isBehind, updatePromptFor, useLatestRelease } from './release.ts';
@@ -80,7 +81,13 @@ export function Sidebar({
         </a>
       ) : null}
       {noSearch ? null : onSearch ? (
-        <button type="button" className="index-search-open" aria-keyshortcuts="Meta+K /" onClick={onSearch}>
+        <button
+          type="button"
+          className="index-search-open"
+          aria-label="Search"
+          aria-keyshortcuts="Meta+K /"
+          onClick={onSearch}
+        >
           <Icon name="search-md" size={16} />
           <span>Search</span>
           <span className="index-search-key" aria-hidden="true">
@@ -333,8 +340,82 @@ function Search({
     search?.setQuery(q);
     search?.onType?.();
   };
+  // On a phone Search is a glyph in the bar until tapped; the field opens under the bar, and stays while it holds a query.
+  const [open, setOpen] = useState(false);
+  const shown = open || Boolean(query);
+  const reveal = () => {
+    flushSync(() => setOpen(true));
+    input.current?.focus();
+  };
+  const cancel = () => {
+    set('');
+    setOpen(false);
+    input.current?.blur();
+  };
   return (
-    <search className="index-search">
+    <>
+      <SearchToggle shown={shown} disabled={!search} onOpen={reveal} />
+      <SearchField
+        input={input}
+        label={label}
+        query={query}
+        set={set}
+        disabled={!search}
+        shown={shown}
+        onCancel={cancel}
+        onLeave={() => setOpen(false)}
+      />
+    </>
+  );
+}
+
+/** Search's glyph in a phone's top bar (sidebar.css hides it on a wide screen, where the field always shows). */
+function SearchToggle({
+  shown,
+  disabled,
+  onOpen,
+}: {
+  shown: boolean;
+  disabled: boolean;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="btn btn-tertiary btn-icon index-search-toggle"
+      aria-label="Search"
+      aria-expanded={shown}
+      aria-controls="index-search"
+      disabled={disabled}
+      onClick={onOpen}
+    >
+      <Icon name="search-md" size={16} />
+    </button>
+  );
+}
+
+/** The field: `/` reaches it, Escape clears it and then leaves it; on a phone, Cancel closes it. */
+function SearchField({
+  input,
+  label,
+  query,
+  set,
+  disabled,
+  shown,
+  onCancel,
+  onLeave,
+}: {
+  input: RefObject<HTMLInputElement | null>;
+  label: string;
+  query: string;
+  set: (q: string) => void;
+  disabled: boolean;
+  shown: boolean;
+  onCancel: () => void;
+  onLeave: () => void;
+}) {
+  return (
+    <search className="index-search" data-open={shown || undefined}>
       <Icon name="search-md" size={16} />
       <label className="sr-only" htmlFor="index-search">
         {label}
@@ -347,9 +428,12 @@ function Search({
         autoComplete="off"
         spellCheck={false}
         aria-keyshortcuts="/"
-        disabled={!search}
+        disabled={disabled}
         value={query}
         onChange={(e) => set(e.target.value)}
+        onBlur={() => {
+          if (!query) onLeave();
+        }}
         onKeyDown={(e) => {
           if (e.key !== 'Escape') return;
           if (query) {
@@ -375,6 +459,9 @@ function Search({
           /
         </span>
       )}
+      <button type="button" className="index-search-cancel" onClick={onCancel}>
+        Cancel
+      </button>
     </search>
   );
 }
