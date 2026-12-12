@@ -284,7 +284,9 @@
   .ix-rows[data-audience] > .ix-item > .index-audience { grid-column: 3; }
   .ix-date, .ix-cue { display: none; }
   .ix-toolbar-actions .btn-label { display: none; }
-  .ix-toolbar { padding-left: 16px; }
+  /* The title as a native list's large title, as on the hubs (studio/hub.css): no hairline, its tools beside it. */
+  .ix-toolbar { padding-left: 16px; border-bottom: 0; }
+  .ix-toolbar h1 { font-size: 30px; line-height: 36px; font-weight: 700; letter-spacing: -0.02em; }
 }
 
 /* On touch the peek's controls grow to 44px; the bar's buttons lose their gap so their areas never overlap. */

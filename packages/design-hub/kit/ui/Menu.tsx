@@ -64,6 +64,8 @@ export function useMenu(config: MenuConfig) {
   const triggerRef = useRef<HTMLElement | null>(null);
   const popupRef = useRef<HTMLDivElement | null>(null);
   const [phase, setPhase] = useState<Phase>('closed');
+  // Whether a pointer opened the menu (a click's detail counts its presses; Enter and Space give 0).
+  const byPointer = useRef(false);
 
   const quietClose = useCallback(() => setPhase((p) => (p === 'open' ? 'closing' : p)), []);
 
@@ -120,14 +122,21 @@ export function useMenu(config: MenuConfig) {
     };
   }, [phase, close]);
 
-  const onExited = useCallback(() => setPhase((p) => (p === 'closing' ? 'closed' : p)), []);
+  const onExited = useCallback(() => {
+    byPointer.current = false;
+    setPhase((p) => (p === 'closing' ? 'closed' : p));
+  }, []);
   const isOpen = phase === 'open';
 
   const triggerProps = {
     ref: (el: HTMLElement | null) => {
       triggerRef.current = el;
     },
-    onClick: () => (isOpen ? close() : open()),
+    onClick: (e: { detail: number }) => {
+      byPointer.current = e.detail > 0;
+      if (isOpen) close();
+      else open();
+    },
     'aria-haspopup': config.role === 'listbox' ? ('listbox' as const) : ('menu' as const),
     'aria-expanded': isOpen,
   };
@@ -141,6 +150,7 @@ export function useMenu(config: MenuConfig) {
             phase={phase}
             triggerRef={triggerRef}
             popupRef={popupRef}
+            byPointer={byPointer}
             close={close}
             onExited={onExited}
           />,
@@ -155,6 +165,7 @@ function MenuPopup({
   phase,
   triggerRef,
   popupRef,
+  byPointer,
   close,
   onExited,
 }: {
@@ -162,6 +173,7 @@ function MenuPopup({
   phase: Phase;
   triggerRef: RefObject<HTMLElement | null>;
   popupRef: RefObject<HTMLDivElement | null>;
+  byPointer: RefObject<boolean>;
   close: (focusTrigger?: boolean) => void;
   onExited: () => void;
 }) {
@@ -169,6 +181,7 @@ function MenuPopup({
   const [shown, setShown] = useState(false);
   // Decided once, on open: a sheet stays a sheet until it closes, whatever the window does meanwhile.
   const { asSheet, scrimRef } = useSheet(config.sheet, popupRef);
+  useSheetDrag(asSheet, popupRef, scrimRef, () => close(true));
   const typed = useRef({ text: '', at: 0 });
 
   const enabled = () => [
@@ -189,9 +202,11 @@ function MenuPopup({
         config.within,
       );
     const frame = requestAnimationFrame(() => setShown(true));
+    // A sheet a finger opened takes focus itself, so no row is lit before the finger picks one (an arrow key still
+    // reaches the first); opened from the keyboard, focus goes to the first row, as a menu button's does.
     const focus = setTimeout(() => {
       const picked = selected != null ? menu.querySelector<HTMLElement>('.menu-item.is-selected') : null;
-      (picked ?? enabled()[0])?.focus();
+      (picked ?? (asSheet && byPointer.current ? menu : enabled()[0]))?.focus({ preventScroll: true });
     }, 20);
     return () => {
       cancelAnimationFrame(frame);
@@ -249,6 +264,7 @@ function MenuPopup({
         aria-label={config.label ?? header}
         onKeyDown={onKeyDown}
       >
+        {asSheet ? <div className="menu-grabber" aria-hidden="true" /> : null}
         <MenuHead header={header} title={asSheet ? config.label : undefined} />
         {items.map((item, n) => {
           // biome-ignore lint/a11y/useSemanticElements: an <hr> brings borders the menu rule does not want
@@ -296,6 +312,119 @@ function useSheet(sheet: boolean | undefined, popupRef: RefObject<HTMLDivElement
     return () => document.body.classList.remove('has-sheet');
   }, [asSheet, popupRef]);
   return { asSheet, scrimRef };
+}
+
+/** How far down, or how fast, a sheet must be pulled to let go of it: a quarter of its height, or a flick. */
+const DISMISS_SHARE = 0.25;
+const DISMISS_SPEED = 0.5; // px per ms
+/** How far a finger travels before a press on a sheet becomes a drag, so a tap on a row still picks it. */
+const DRAG_SLOP = 6;
+/** How much of a drag's end its release speed is read over. */
+const FLICK_WINDOW = 100; // ms
+
+/** Keeps a dragged sheet's moves coming to it when the finger leaves it; a pointer already up has none to keep. */
+function capture(el: HTMLElement, pointerId: number) {
+  try {
+    el.setPointerCapture(pointerId);
+  } catch {
+    // No longer down: the drag still follows its moves.
+  }
+}
+
+/**
+ * A sheet follows a finger pulled down and closes when let go far enough or fast enough, as a native sheet does;
+ * let go short of that, it settles back on its own curve. A sheet whose rows all fit is dragged from anywhere on
+ * it (`touch-action: none` there, set by `data-fits`); one that scrolls only from its grabber, so its list still
+ * scrolls. A drag that ends over a row never picks it.
+ */
+function useSheetDrag(
+  asSheet: boolean,
+  popupRef: RefObject<HTMLDivElement | null>,
+  scrimRef: RefObject<HTMLDivElement | null>,
+  dismiss: () => void,
+) {
+  const done = useRef(dismiss);
+  done.current = dismiss;
+  useEffect(() => {
+    const menu = popupRef.current;
+    if (!asSheet || !menu) return;
+    if (menu.scrollHeight <= menu.clientHeight) menu.dataset.fits = '';
+    let id: number | null = null;
+    let startY = 0;
+    let dy = 0;
+    let dragging = false;
+    // The last moves, so a flick is judged by its speed as the finger leaves, not its average since the press.
+    let trail: { y: number; t: number }[] = [];
+    const follow = (y: number) => {
+      dy = Math.max(0, y);
+      menu.style.transform = `translateY(${dy}px)`;
+      if (scrimRef.current) scrimRef.current.style.opacity = String(1 - Math.min(1, dy / menu.offsetHeight));
+    };
+    const hold = () => {
+      for (const el of [menu, scrimRef.current]) el?.style.setProperty('transition', 'none');
+    };
+    const settle = () => {
+      for (const el of [menu, scrimRef.current]) el?.style.removeProperty('transition');
+      menu.style.removeProperty('transform');
+      scrimRef.current?.style.removeProperty('opacity');
+      id = null;
+      // The click a drag ends on, dispatched right after this, is the drag's: the flag outlives it by one task.
+      setTimeout(() => {
+        dragging = false;
+      });
+    };
+    const onDown = (e: PointerEvent) => {
+      const grab = menu.hasAttribute('data-fits') || (e.target as Element).closest('.menu-grabber');
+      id = grab && e.isPrimary ? e.pointerId : null;
+      startY = e.clientY;
+      dy = 0;
+      trail = [{ y: e.clientY, t: e.timeStamp }];
+    };
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerId !== id) return;
+      if (!dragging && e.clientY - startY < DRAG_SLOP) return;
+      if (!dragging) {
+        dragging = true;
+        capture(menu, e.pointerId);
+        hold();
+      }
+      trail = [...trail.filter((p) => e.timeStamp - p.t < FLICK_WINDOW), { y: e.clientY, t: e.timeStamp }];
+      follow(e.clientY - startY - DRAG_SLOP);
+    };
+    const onUp = (e: PointerEvent) => {
+      if (e.pointerId !== id || !dragging) {
+        id = null;
+        return;
+      }
+      const from = trail[0];
+      const fast = (e.clientY - from.y) / Math.max(1, e.timeStamp - from.t) > DISMISS_SPEED;
+      const far = dy > menu.offsetHeight * DISMISS_SHARE;
+      settle();
+      if (fast || far) done.current();
+    };
+    // The system took the pointer (an edge swipe, a call): the sheet settles back and stays.
+    const onCancel = (e: PointerEvent) => {
+      if (e.pointerId === id && dragging) settle();
+      else id = null;
+    };
+    const onClick = (e: MouseEvent) => {
+      if (!dragging) return;
+      e.stopPropagation();
+      e.preventDefault();
+    };
+    menu.addEventListener('pointerdown', onDown);
+    menu.addEventListener('pointermove', onMove);
+    menu.addEventListener('pointerup', onUp);
+    menu.addEventListener('pointercancel', onCancel);
+    menu.addEventListener('click', onClick, true);
+    return () => {
+      menu.removeEventListener('pointerdown', onDown);
+      menu.removeEventListener('pointermove', onMove);
+      menu.removeEventListener('pointerup', onUp);
+      menu.removeEventListener('pointercancel', onCancel);
+      menu.removeEventListener('click', onClick, true);
+    };
+  }, [asSheet, popupRef, scrimRef]);
 }
 
 /** The menu's own header, or on a sheet its label as a title, since the trigger that named it is out of view. */

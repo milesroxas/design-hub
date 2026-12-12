@@ -146,4 +146,51 @@
 @media (max-width: 1023px) and (pointer: coarse) {
   .index-rail-settings::before { content: ''; position: absolute; inset: -6px; }
 }
+/* A phone holds the shell as an app does. The bar at the top keeps one row (the brand or the way back, and
+   Settings as a bare glyph) over Search, filled and a thumb tall. The views leave it for a tab bar pinned to the
+   bottom edge, where the thumb already rests: a glyph over a short label, the current one in full ink, clear of
+   the home indicator. Rows scroll under the bar's material, and under the status bar its own strip of page. */
+@media (max-width: 640px) {
+  .index-rail { gap: 8px; padding: calc(6px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px)) 8px calc(16px + env(safe-area-inset-left, 0px)); border-bottom: 0; }
+  .index-rail-brand, .index-rail-back { min-height: 44px; }
+  .index-rail-brand-name { font-size: 17px; line-height: 22px; }
+  /* The way back leads the bar, where a native back button sits, the brand after it. */
+  .index-rail-back { order: -1; margin: 0 0 0 -8px; }
+  .index-rail:has(> .index-rail-brand) .index-rail-back { margin-right: 0; }
+  .index-rail-foot .btn.index-rail-settings { width: 44px; height: 44px; padding: 11px; border-radius: var(--radius-full); color: var(--fg-secondary); }
+  .index-rail-settings svg { width: 22px; height: 22px; }
+  .index-rail-settings::before { content: none; }
+  .index-rail-foot { margin-right: -6px; }
+  /* Search as iOS draws it: a filled field with no edge, a little rounder than a button. */
+  .index-search, .index-search-open { margin-right: 4px; }
+  .index-search > svg { left: 10px; }
+  .index-search input, .index-search-open { height: 44px; border-radius: var(--radius-lg); background: var(--bg-tertiary); box-shadow: none; font-size: 16px; }
+  .index-search input { padding: 0 36px 0 34px; }
+  .index-search-open { padding-inline: 10px; color: var(--text-tertiary); }
+  .index-search-clear { right: 8px; }
+  .index-search-key { display: none; }
+
+  .index-rail-nav { position: fixed; z-index: 4; inset: auto 0 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); border-top: 1px solid var(--border-secondary); background: var(--bg-primary); }
+  .index-rail-nav .index-rail-link { flex-direction: column; justify-content: center; gap: 3px; width: 100%; min-height: 52px; padding: 7px 4px 5px; border-radius: 0; background: none; font-size: 11px; line-height: 13px; font-weight: 500; letter-spacing: 0.01em; color: var(--text-quaternary); touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: color var(--dur-hover) var(--ease-hover); }
+  .index-rail-nav .index-rail-link svg { width: 24px; height: 24px; color: inherit; }
+  .index-rail-nav .index-rail-link[aria-current="page"] { background: none; color: var(--text-primary); }
+  .index-rail-nav .index-rail-link[aria-current="page"] svg { color: inherit; }
+  .index-rail-nav .index-rail-link:not([aria-current="page"], :disabled):active { background: none; }
+  .index-rail-nav .index-rail-link[data-empty] { color: var(--text-disabled); }
+  /* One view is the page's own title: no tab bar for it. The brand is the way home from Settings. */
+  .index-rail .index-rail-nav:has(> .index-rail-item:only-child) { display: none; }
+  /* While the keyboard is up the tab bar steps out, as a native one does, rather than ride on the keys. */
+  .index-frame:has(:is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="button"], [type="submit"], [type="range"], [type="color"]), textarea, select):focus) .index-rail-nav { display: none; }
+  /* The page clears the tab bar, and so do a toast and the Client view note. */
+  .index-frame:has(.index-rail-item + .index-rail-item) > main, .index-frame:has(.index-rail-item + .index-rail-item) > .ix-behind > main { padding-bottom: calc(53px + env(safe-area-inset-bottom, 0px)); }
+  :root:has(.index-rail-item + .index-rail-item) { --toast-lift: 53px; --tab-lift: 53px; }
+  /* The status bar's strip: what scrolls up passes under it rather than under the clock. */
+  .index-frame::before { content: ''; position: fixed; z-index: 4; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); background: var(--bg-primary); pointer-events: none; }
+}
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  @media (max-width: 640px) {
+    .index-rail-nav { background: color-mix(in oklch, var(--bg-primary) 82%, transparent); -webkit-backdrop-filter: saturate(1.8) blur(20px); backdrop-filter: saturate(1.8) blur(20px); }
+  }
+}
+@media (max-width: 640px) and (prefers-reduced-transparency: reduce) { .index-rail-nav { background: var(--bg-primary); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 :root[data-motion="reduce"] :is(.index-rail-link, .index-search input, .index-search-clear, .index-search-open) { transition: none; }

@@ -192,6 +192,11 @@ body.has-overlay, body.has-sheet { overflow: hidden; }
 .menu.is-sheet.is-open { transform: none; transition: transform 300ms var(--ease-drawer, cubic-bezier(0.32, 0.72, 0, 1)); }
 .menu.is-sheet .menu-item { min-height: 48px; padding: 12px; font-size: 16px; }
 .menu.is-sheet .menu-header { padding: 12px 12px 4px; font-size: 13px; }
+/* The grabber says the sheet can be pulled down to close; it stays at the top while a long sheet scrolls, and the
+   finger has its whole 20px strip. A sheet whose rows all fit is pulled from anywhere (Menu.tsx, useSheetDrag). */
+.menu-grabber { position: sticky; z-index: 1; top: -8px; flex: none; height: 20px; margin: -8px -8px 0; border-radius: var(--radius-2xl) var(--radius-2xl) 0 0; background: inherit; touch-action: none; cursor: grab; }
+.menu-grabber::after { content: ''; display: block; width: 36px; height: 5px; margin: 7px auto 0; border-radius: var(--radius-full, 9999px); background: var(--border-primary); }
+.menu.is-sheet[data-fits] { touch-action: none; }
 .menu-title { padding: 8px 12px 4px; font-size: 15px; line-height: 22px; font-weight: 600; color: var(--text-primary); }
 .menu-scrim { position: fixed; inset: 0; z-index: 49; background: rgb(0 0 0 / 0.32); opacity: 0; touch-action: none; transition: opacity 180ms var(--ease-out); }
 .menu-scrim.is-open { opacity: 1; transition-duration: 300ms; }

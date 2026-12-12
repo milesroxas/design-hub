@@ -28,7 +28,7 @@
   --button-tertiary-fg_hover: oklch(1 0 0);
   --button-tertiary-bg_hover: oklch(1 0 0 / 0.1);
   --focus-ring: 0 0 0 2px var(--harness-bg), 0 0 0 4px oklch(1 0 0 / 0.7);
-  position: fixed; z-index: 10; left: 50%; bottom: max(24px, env(safe-area-inset-bottom));
+  position: fixed; z-index: 10; left: 50%; bottom: calc(max(24px, env(safe-area-inset-bottom)) + var(--tab-lift, 0px));
   translate: -50% 0;
   display: flex; align-items: center; gap: 8px;
   width: max-content; max-width: min(480px, calc(100vw - 32px)); margin: 0;

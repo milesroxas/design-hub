@@ -29,6 +29,15 @@ body { background: var(--bg-primary); }
 .hub-head:has(textarea) { flex-wrap: wrap; }
 .hub-head-action:has(textarea) { flex-basis: 100%; padding-bottom: 8px; }
 @media (max-width: 1023px) { .hub-body { padding: 8px 4px 64px; } }
+/* On a phone the bar is a large title, as a native list's: the page's name in display size on the page itself, no
+   hairline, its one action beside it. The tab bar already says where you are, so the title is for reading. */
+@media (max-width: 640px) {
+  .hub-head.shell-bar { min-height: 0; padding: 4px 16px 4px; border-bottom: 0; }
+  .hub-head.shell-bar h1 { font-size: 30px; line-height: 36px; font-weight: 700; letter-spacing: -0.02em; }
+  .hub-body { padding: 4px 4px 32px; }
+  /* Cards are surfaces, not rows: they keep the title's 16px edge rather than the rows' 4px. */
+  .hub-body > .hub-pile-grid { margin-inline: 12px; }
+}
 
 .hub-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 /* Two rows' worth while the studio's list loads, so the page keeps its shape. Tertiary, so it reads on the page in both modes. */
@@ -76,9 +85,18 @@ body { background: var(--bg-primary); }
 .ix-modal-foot .studio-open { margin-left: auto; }
 /* While the list loads: two clients at their filled size. */
 .studio-skeleton-row { height: 72px; }
-@media (max-width: 640px) { .ix-rows.studio-rows { grid-template-columns: minmax(0, 1fr) minmax(0, 168px); } }
-/* At the narrowest the name keeps its room and the address gives way: the home shows it whole. */
-@media (max-width: 360px) { .ix-rows.studio-rows { grid-template-columns: minmax(0, 1fr) minmax(0, 104px); } }
+/* On a phone a row is a list cell: the name, and under it what it says at its end on a wide screen (the address,
+   who shared it), a step smaller and quieter, so neither is cut short at the screen's edge. No cue: a cell opens. */
+@media (max-width: 640px) {
+  .ix-rows.studio-rows { grid-template-columns: minmax(0, 1fr); }
+  .studio-rows .ix-row { height: auto; min-height: 56px; padding-block: 8px; grid-template-rows: auto auto; align-content: center; row-gap: 1px; -webkit-touch-callout: none; }
+  .studio-rows .ix-title { font-size: 16px; line-height: 22px; }
+  .studio-rows .ix-ms .ix-title { font-size: 17px; }
+  .studio-rows :is(.ix-note, .ix-status) { grid-column: 1; grid-row: 2; justify-self: start; font-size: 13px; line-height: 18px; }
+  .studio-rows .ix-lead + .ix-note { padding-left: 24px; }
+  .studio-rows .ix-ms > .ix-row:is(:hover, :focus-visible) :is(.ix-note, .ix-status) { opacity: 1; }
+}
+@media (max-width: 640px) and (pointer: coarse) { .studio-rows .ix-lead + .ix-note { padding-left: 32px; } }
 /* A client's home is as tall when its people are loading as when they have arrived, so the foot never moves. */
 .ix-modal:has(.studio-people.is-home) { height: min(880px, 100%); }
 .ix-overlay[data-full] .ix-modal:has(.studio-people.is-home) { height: 100%; }
