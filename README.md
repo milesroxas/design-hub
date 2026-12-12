@@ -114,7 +114,7 @@ Nothing to type: `design-hub signin` turns the Vercel sign-in into a link to cli
 
 ## TypeSafe checks (optional)
 
-With a key in the project's `.env` (`pnpm bootstrap --typesafe-key <key>`), Jev answers the judgments that must come out the same every run: the fidelity guard, the pre-flight's state and contact checks, comment triage, the skill hint. Thresholds are in `.design-hub/checks.json`; `pnpm calibrate` tunes them. Without a key, those checks are skipped.
+With a key in the project's `.env` (`pnpm bootstrap --typesafe-key-file <file>`, a file holding the key), Jev answers the judgments that must come out the same every run: the fidelity guard, the pre-flight's state and contact checks, comment triage, the skill hint. Thresholds are in `.design-hub/checks.json`; `pnpm calibrate` tunes them. Without a key, those checks are skipped.
 
 ## This repo
 
