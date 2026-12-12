@@ -20,7 +20,7 @@ WordPress is the CMS, headless: the site's pages are the front end in `website.f
 
 ## Content in
 
-The `real` items go in as drafts (`status: draft`) through WP-CLI, the REST API with an application password, or the admin. Never publish, never on production without the user's word.
+The `real` items go in as drafts (`status: draft`) through WP-CLI on the user's own setup, or the user adds them in the admin. Never ask for a password or an application password, and never put one in a request: the site's credentials stay with the user. Never publish, never on production without the user's word.
 
 ## Front end reads
 

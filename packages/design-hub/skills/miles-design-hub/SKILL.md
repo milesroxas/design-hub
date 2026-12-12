@@ -20,7 +20,7 @@ gh auth status                          # the signed-in account; none means "No 
 gh api user/orgs --jq '.[].login'       # the orgs that can own the repo
 ```
 
-The skills these lean on, installed globally: `emil-prototype`, `emil-writing-skills`, `impeccable`. Check `~/.claude/skills/` and install any that is missing with `npx skills add <source> -g -y`; say which were added.
+The project uses three other skills when they are there, and works without them: `emil-prototype` and `emil-writing-skills` (from Craftwork), and `impeccable` (`pbakaus/impeccable`) for a design pass. Never install a skill: installing changes the user's machine beyond this project. Check `~/.claude/skills/`, and name any that is missing, with where it comes from, in one line after the closing message.
 
 A cloud container (no `~/SITES`, a home such as `/home/user`, a fresh VM per session) loses anything installed under `~` when the session ends. There, default the location to the working directory and skip step 4a: T3 Code runs on the user's own machine.
 
@@ -46,7 +46,6 @@ The tracks decide everything a shell question used to: product draws `AppShell`,
 | Header | Question | Options |
 |---|---|---|
 | Platform | Where is the website built? | Webflow · Payload · WordPress · EmDash: Astro, deployed on Cloudflare. "Other": not decided yet, which leaves the platform unset until the port asks. |
-| Skills | Install the `miles-*` skills for this project only, or globally? | Project only: the project already has them (Recommended) · Globally |
 | TypeSafe | Turn on TypeSafe's Jev checks? | Off (Recommended) · On: I have an API key. Why opt-in: a template anyone can use cannot require a paid account. |
 
 **Round 3: the share link, and the front end.** Ask Front end only for Payload or WordPress: Webflow renders its own pages and EmDash is always Astro.
@@ -70,7 +69,7 @@ The tracks decide everything a shell question used to: product draws `AppShell`,
 **Round 4: typed answers, one short chat message each, only for what was chosen.**
 
 - Paper: the link to the Paper frame or page, and which frames hold the shell of each track: the sidebar and top bar for product, the header, footer and any pre-footer for website.
-- TypeSafe on: the API key. If the host has a secret field (such as `request_secret`), use it instead of chat, because a key typed in chat stays in the transcript.
+- TypeSafe on: the API key, as a file, never as text. With a secret field that saves to a file (`request_secret` with `delivery: "file"`), use it; else ask the user to save the key in a plain text file and send its path. Why: a key typed in chat, or written into a command, stays in the transcript.
 - Always, last: "Anything about the product for `PRODUCT.md`? Reply 'skip' to leave it empty."
 
 Without a question tool (another agent, or a host that lacks one), ask everything in one message with defaults in brackets, and wait for every answer. Nothing in steps 3 to 6 runs until every round is answered.
@@ -89,10 +88,10 @@ One `--track` per track picked. It copies the template, pins the `@milesroxas/de
 ## 4. Run the setup
 
 ```bash
-pnpm --dir <path> bootstrap [--typesafe-key <key>]
+pnpm --dir <path> bootstrap [--typesafe-key-file <file>]
 ```
 
-It picks a port nothing holds and no other project claims, writes it to `.env` and `.claude/launch.json`, and applies the flags. Read the JSON's `warnings`. With the skills answered globally: `npx skills add milesroxas/design-hub -g -y`.
+It picks a port nothing holds and no other project claims, writes it to `.env` and `.claude/launch.json`, and applies the flags. Read the JSON's `warnings`. The key file is copied into `.env`; tell the user they may delete it.
 
 ## 4a. Set it up for worktrees
 
@@ -102,12 +101,12 @@ Every project is ready for parallel work in T3 Code and Claude Code worktrees, u
 
 The user does nothing in a terminal here; each step that needs them is one link to click.
 
-1. A new client, with the owner's word: `pnpm --dir <path> signin` first (signed out, it prints a `url`: send it to the user, then `pnpm --dir <path> signin --wait 300`), then `pnpm --dir <path> client add <client> --studio <studio> --name "<client name>" --person "<client's first person>" --team "<their company>"`, with `--host <codename>` when one was picked, and `pnpm --dir <path> client access <client> --studio <studio> --access 6m|open` when Access was not 3 months. `links.client` is for that person only: put it in a message addressed to them, and tell the user not to open it, since it signs in whoever opens it first. It is the only link `client add` prints: the studio opens the client from `studio.<apex>`. `miles-deploy` has the rest.
+1. A new client, with the owner's word: `pnpm --dir <path> signin` first (signed out, it prints a `url`: send it to the user, then `pnpm --dir <path> signin --wait 300`), then `pnpm --dir <path> client add <client> --studio <studio> --name "<client name>" --person "<client's first person>" --team "<their company>"`, with `--copy` and `--host <codename>` when one was picked, and `pnpm --dir <path> client access <client> --studio <studio> --access 6m|open` when Access was not 3 months. `--copy` puts `links.client` on the clipboard instead of printing it: tell the user it is there, that it is for that person only, to paste it into a message to them and not to open it, since it signs in whoever opens it first. Wait for their word that it went (one question: Sent · Later) before step 4 makes another link, since the next `--copy` replaces it. With `copied: false` (no clipboard), give the link in one message addressed to that person. It is the only link `client add` makes: the studio opens the client from `studio.<apex>`. `miles-deploy` has the rest.
 2. `pnpm --dir <path> project link --studio <studio> --client <client> --project <path slug>`, with `--repo <owner>/<name>` when section 3 made a GitHub repo (`private` or `public`), then commit `.design-hub/studio.json`. With a repo, push it too: a share comes only from the pushed tip of the repo's default branch.
 3. `pnpm --dir <path> share`. On `ok: false`, follow `stage`, `code` and `fix` (the pre-flight steps and the git stops are in `miles-deploy`). With a repo, every later share starts the same way: pull, commit, push, then share. On "<name> shared newer work", get it first; never replace someone's work without asking the user, naming whose work goes. A conflict you cannot resolve goes to the user as two choices, never as conflict markers. Never force-push, reset or discard anyone's work without the user's yes, and never change origin or add a remote.
-4. The user's own Studio link, on `studio.<apex>`, only when they have no device signed in there: when `pnpm --dir <path> people --studio <studio>` lists them, `pnpm --dir <path> people link <id> --studio <studio>`; else `pnpm --dir <path> people add --name "<user>" --studio <studio>`.
+4. The user's own Studio link, on `studio.<apex>`, only when they have no device signed in there: when `pnpm --dir <path> people --studio <studio>` lists them, `pnpm --dir <path> people link <id> --studio <studio> --copy`; else `pnpm --dir <path> people add --name "<user>" --studio <studio> --copy`.
 
-Give the user the `address`, and their own `link` when step 4 made one, in the closing message. Say the link signs in one device and then stops working, that `studio.<apex>` lists every client and opens this one with one click, that each prototype is internal until they switch it to client-facing, and that the address shows the samples until the first feature replaces them.
+Give the user the `address` in the closing message, and, when step 4 made their own link, say it is on the clipboard to paste into their browser. Say the link signs in one device and then stops working, that `studio.<apex>` lists every client and opens this one with one click, that each prototype is internal until they switch it to client-facing, and that the address shows the samples until the first feature replaces them.
 
 ## 5. Record what was answered
 
@@ -130,7 +129,7 @@ Write the shell of each track under `DESIGN.md`, Shell: product is `AppShell`, w
 
 The user came to make something, so the closing message gets them making it. One short message, three parts, in this order:
 
-1. **What's ready.** The project's name and where it runs (`http://localhost:<port>`), and the repo link when there is one. With Share a yes, the client's address and the user's own link, as 4b says.
+1. **What's ready.** The project's name and where it runs (`http://localhost:<port>`), and the repo link when there is one. With Share a yes, the client's address, and where the user's own link is, as 4b says.
 2. **What to make first.** The message's one question. Give examples from the tracks they picked: product, a screen or a flow; website, a page or a section; brand, a post or a slide. Say they can describe it, paste a screenshot or send a Paper link. With a Paper start, say which frame you are starting from instead, and ask only if it is the wrong one.
 3. **Sharing, only when Share was Later.** One sentence: when they want a client to see it, they say "share this", and the first time Claude sets up their private review site.
 
