@@ -11,7 +11,11 @@ const toStyle = (p: Placement): CSSProperties => ({ left: p.left, top: p.top, tr
 
 function place(at: { x: number; y: number } | null, h: number, by?: string): CSSProperties {
   const vp = { width: innerWidth, height: innerHeight };
-  if (at) return toStyle(besidePoint(at, h, vp));
+  if (at) {
+    // The comment bar sits over the foot of the page: a card beside a low pin stops above it.
+    const bar = document.querySelector('.rv-bar-stack')?.getBoundingClientRect();
+    return toStyle(besidePoint(at, h, vp, bar));
+  }
   const control = by ? document.querySelector(by) : null;
   if (control) {
     const c = control.getBoundingClientRect();

@@ -28,6 +28,27 @@ test('beside a pin near the bottom: lifted to stay on screen', () => {
   assert.equal(besidePoint({ x: 400, y: 0 }, 300, vp).top, 16);
 });
 
+test('beside a pin near the bottom with the bar under it: lifted above the bar', () => {
+  // The bar spans 400 to 880 across and 740 to 784 down, as the comment bar does at the foot of the page.
+  const bar = { left: 400, right: 880, top: 740, bottom: 784 };
+  assert.equal(besidePoint({ x: 300, y: 740 }, 200, vp, bar).top, 740 - 12 - 200);
+});
+
+test('beside a pin near the bottom, clear of the bar across: only kept on screen', () => {
+  const bar = { left: 400, right: 880, top: 740, bottom: 784 };
+  assert.equal(besidePoint({ x: 900, y: 780 }, 200, vp, bar).top, 800 - 200 - 16);
+});
+
+test('beside a pin above the bar already: left where it is', () => {
+  const bar = { left: 400, right: 880, top: 740, bottom: 784 };
+  assert.equal(besidePoint({ x: 300, y: 300 }, 200, vp, bar).top, 272);
+});
+
+test('a card too tall for the room above the bar: its top stays on screen', () => {
+  const bar = { left: 400, right: 880, top: 740, bottom: 784 };
+  assert.equal(besidePoint({ x: 300, y: 740 }, 760, vp, bar).top, 16);
+});
+
 test('beside the button at the bottom right: above it, right edges lined up', () => {
   assert.deepEqual(besideButton(button(1224, 744), 200, vp), {
     left: 1264 - 320,

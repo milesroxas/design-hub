@@ -14,14 +14,19 @@ export type Placement = { left: number; top: number; origin: string };
 const clampTop = (top: number, h: number, vp: Viewport) =>
   Math.min(Math.max(EDGE, top), vp.height - h - EDGE);
 
-/** Beside a pin: to its right when that fits, else to its left; level with it, kept on screen. */
-export function besidePoint(at: Point, h: number, vp: Viewport): Placement {
+/**
+ * Beside a pin: to its right when that fits, else to its left; level with it,
+ * kept on screen. `bar` is the comment bar: a card that would reach across it
+ * stops above it instead, its top kept on screen when there is no room for both.
+ */
+export function besidePoint(at: Point, h: number, vp: Viewport, bar?: Rect | null): Placement {
   const right = at.x + PIN_GAP + CARD_WIDTH < vp.width - EDGE;
-  return {
-    left: right ? at.x + PIN_GAP : Math.max(EDGE, at.x - PIN_GAP - CARD_WIDTH),
-    top: clampTop(at.y - 28, h, vp),
-    origin: `${right ? 'left' : 'right'} top`,
-  };
+  const left = right ? at.x + PIN_GAP : Math.max(EDGE, at.x - PIN_GAP - CARD_WIDTH);
+  let top = clampTop(at.y - 28, h, vp);
+  if (bar && left < bar.right && left + CARD_WIDTH > bar.left && top + h > bar.top - AWAY) {
+    top = Math.max(EDGE, bar.top - AWAY - h);
+  }
+  return { left, top, origin: `${right ? 'left' : 'right'} top` };
 }
 
 /** Beside the button resting mid-edge: to its inner side, centred on it. */
