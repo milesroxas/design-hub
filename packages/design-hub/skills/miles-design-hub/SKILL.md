@@ -20,7 +20,7 @@ gh auth status                          # the signed-in account; none means "No 
 gh api user/orgs --jq '.[].login'       # the orgs that can own the repo
 ```
 
-The project uses two other skills when they are there, and works without them: `emil-prototype` (from Craftwork), and `impeccable` (`pbakaus/impeccable`) for a design pass. Never install a skill: installing changes the user's machine beyond this project. Check `~/.claude/skills/`, and name any that is missing, with where it comes from, in one line after the closing message.
+The project uses `impeccable` (`pbakaus/impeccable`) for a design pass when it is there, and works without it. Never install a skill: installing changes the user's machine beyond this project. Check `~/.claude/skills/`, and when it is missing, name it, with where it comes from, in one line after the closing message.
 
 A cloud container (no `~/SITES`, a home such as `/home/user`, a fresh VM per session) loses anything installed under `~` when the session ends. There, default the location to the working directory and skip step 4a: T3 Code runs on the user's own machine.
 

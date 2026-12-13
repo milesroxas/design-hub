@@ -1,6 +1,6 @@
-/* Harness chrome, not part of any design under review. The picker is
-   emil-prototype's PICKER.md, verbatim except the face, which is the hub's
-   Geist (_shell/system.css). Never restyle it otherwise. */
+/* Harness chrome, not part of any design under review. The picker's look
+   is fixed; only its face is the hub's Geist (_shell/system.css). Never
+   restyle it otherwise. */
 
 .proto-picker {
   position: fixed;
