@@ -43,6 +43,11 @@ export const SPEC = {
       choices: ['astro', 'next'],
       description: 'With Payload or WordPress: the front end. Webflow takes none; EmDash is always Astro.',
     },
+    '--blank': {
+      type: 'boolean',
+      description:
+        "With --track: start with an empty index. The kept tracks' samples are archived, still on disk as Claude's reference, and their walkthroughs go.",
+    },
     '--no-install': { type: 'boolean', description: 'Copy the template and stop before pnpm install.' },
   },
   output: '{ ok, path, repo, created, tracks?, next }',
@@ -83,15 +88,16 @@ export function tracksProblem({ track = [], platform, frontend }) {
 }
 
 /** Flags for `design-hub tracks set`, which records the tracks and drops the other tracks' samples. */
-export function tracksArgs({ track = [], platform, frontend }) {
+export function tracksArgs({ track = [], platform, frontend, blank }) {
   const args = ['tracks', 'set', ...track.flatMap((t) => ['--track', t]), '--remove-samples'];
+  if (blank) args.push('--hide-samples');
   if (platform) args.push('--platform', platform);
   if (frontend) args.push('--frontend', frontend);
   return args;
 }
 
 /** The problems with a create request, by flag; empty when it is valid. */
-export function validate({ path, visibility = 'none', template, link, track, platform, frontend }) {
+export function validate({ path, visibility = 'none', template, link, track, platform, frontend, blank }) {
   const errors = {};
   if (!path || !isAbsolute(path)) errors.path = '--path takes an absolute folder.';
   else if (!/^[\w.-]+$/.test(basename(path)))
@@ -103,6 +109,7 @@ export function validate({ path, visibility = 'none', template, link, track, pla
   if (link !== undefined && !isAbsolute(link)) errors.link = '--link takes an absolute path.';
   const tracks = tracksProblem({ track, platform, frontend });
   if (tracks) errors.track = tracks;
+  if (blank && !track?.length) errors.blank = '--blank needs --track: it hides the samples of the tracks kept.';
   return errors;
 }
 

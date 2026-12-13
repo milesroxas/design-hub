@@ -61,3 +61,16 @@ test('the tracks command line drops the other samples', () => {
     'astro',
   ]);
 });
+
+test('a blank start hides the kept samples, and needs a track', () => {
+  assert.deepEqual(tracksArgs({ track: ['brand'], blank: true }), [
+    'tracks',
+    'set',
+    '--track',
+    'brand',
+    '--remove-samples',
+    '--hide-samples',
+  ]);
+  assert.ok(validate({ path: '/tmp/x', blank: true }).blank);
+  assert.deepEqual(validate({ path: '/tmp/x', track: ['brand'], blank: true }), {});
+});

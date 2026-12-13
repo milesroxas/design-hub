@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // npm create @milesroxas/design-hub -- --path <absolute path> [--owner <gh account>] [--visibility private|public|none]
-//   [--track product|website|brand ...] [--platform webflow|payload|wordpress|emdash] [--frontend astro|next]
+//   [--track product|website|brand ...] [--platform webflow|payload|wordpress|emdash] [--frontend astro|next] [--blank]
 //
 // Copies the template into the folder, names the project after it, pins the
 // design-hub version, starts a git repo, installs, and puts the miles-*
 // skills in place. With --track it records the project's tracks and keeps
-// only their samples. With --visibility private or public it also creates the
+// only their samples; with --blank too, it archives those, so the index
+// starts empty and Claude keeps them as its reference. With --visibility private or public it also creates the
 // GitHub repo and pushes. Flags only, never a prompt, one JSON object on
 // stdout, `--help` prints the schema, a second run finds the project and
 // changes nothing.
@@ -60,6 +61,7 @@ try {
       track: { type: 'string', multiple: true },
       platform: { type: 'string' },
       frontend: { type: 'string' },
+      blank: { type: 'boolean' },
       'no-install': { type: 'boolean' },
     },
     strict: true,

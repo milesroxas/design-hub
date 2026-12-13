@@ -154,11 +154,14 @@ The `miles-*` skills in `.claude/skills/` come from the `@milesroxas/design-hub`
 | `miles-new-feature` | Starting a feature or a prototype: the folder, the README, `docs/sprints/<feature>/`. |
 | `miles-get-hostile` | Writing `fixtures.json` or deciding what an edge case looks like. |
 | `miles-paper-to-prototype` | Every Paper MCP read. Maps Paper output onto the kit's tokens and components. |
+| `miles-figma-to-prototype` | Every Figma MCP read. Maps Figma output onto the kit's tokens and components. `DESIGN.md`, Shell, names the comp's source. |
 | `miles-deploy` | Sharing or updating the link, the studio and its clients, linking this project to a client, signing in to Vercel, adding people and sending each their sign-in link, a new link for another device, how long access lasts, checking the work before any of those. The user never types these commands: run them and send any link they must click. |
 | `miles-review` | Comments on the shared prototypes, and who may comment. |
 | `miles-port` | Turning an approved prototype into production. |
 | `miles-brand` | Brand collateral: social posts, slides, print; artboards, formats and export. |
 | `miles-worktrees` | Worktrees, parallel agents, T3 Code and Claude Code project setup, and port collisions. |
 | `miles-writing-check` | After changing any Markdown file: READMEs, walkthroughs, design docs, `DESIGN.md`, this file. The Markdown hook asks for it. |
+
+TypeSafe's checks are off until `.env` holds `TYPESAFE_API_KEY`. When the user asks to turn TypeSafe on, never take the key in chat: in T3 Code, ask for it with `request_secret` (`delivery: "file"`) and run `pnpm bootstrap --typesafe-key-file <file>`; on a Mac, say a password box is opening and run `pnpm bootstrap --typesafe-key-dialog`; else ask the user to save the key in a text file and pass its path. Why: a key typed in chat stays in the transcript.
 
 The project needs no other skills. When `impeccable` is installed, use it for a design pass. If a skill disagrees with this file, this file wins.
