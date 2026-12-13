@@ -161,4 +161,4 @@ The `miles-*` skills in `.claude/skills/` come from the `@milesroxas/design-hub`
 | `miles-worktrees` | Worktrees, parallel agents, T3 Code and Claude Code project setup, and port collisions. |
 | `miles-writing-check` | After changing any Markdown file: READMEs, walkthroughs, design docs, `DESIGN.md`, this file. The Markdown hook asks for it. |
 
-The project needs no other skills. When installed, these add depth: `emil-prototype`, `emil-animations`, `emil-touch-and-accessibility` and `emil-performance` for prototype polish, `impeccable` for a design pass. If a skill disagrees with this file, this file wins.
+The project needs no other skills. When `impeccable` is installed, use it for a design pass. If a skill disagrees with this file, this file wins.
