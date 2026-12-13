@@ -26,6 +26,11 @@ function place(at: { x: number; y: number } | null, h: number, by?: string): CSS
   return b ? toStyle(besideButton(b, h, vp)) : { right: 16, bottom: 72 };
 }
 
+type Point = { x: number; y: number };
+
+/** Where a card's pin is this render, or null for a card with none. */
+const pinNow = (at: (() => Point | null) | null) => (at ? at() : null);
+
 /** Whether a change is the page's own, not the review layer's: the card moving must not move the card again. */
 const onPage = (r: MutationRecord) => {
   const el = r.target instanceof Element ? r.target : r.target.parentElement;
@@ -77,7 +82,11 @@ export function Card({
   onDismiss,
   children,
 }: {
-  at: { x: number; y: number } | null;
+  /**
+   * Where its pin is now, or null for a card with no pin. A function, read on
+   * every render, so the card follows its pin as the page scrolls and redraws.
+   */
+  at: (() => { x: number; y: number } | null) | null;
   /** A selector for the control that opened a card with no pin: the card sits by it, and by the Comments button when it is gone. */
   by?: string;
   label: string;
@@ -87,11 +96,12 @@ export function Card({
   children: ReactNode;
 }) {
   useFollow();
+  const point = pinNow(at);
   const ref = useRef<HTMLElement>(null);
   const narrow = useNarrow();
   const drag = useSheetDrag(ref, narrow, onDismiss);
   useKeyboardInset(ref, narrow);
-  useRevealPin(ref, at, narrow);
+  useRevealPin(ref, point, narrow);
   const [h, setH] = useState(0);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -119,7 +129,7 @@ export function Card({
       aria-label={label}
       data-resolved={resolved ? '' : undefined}
       data-sheet={narrow ? '' : undefined}
-      style={narrow ? undefined : place(at, h, by)}
+      style={narrow ? undefined : place(point, h, by)}
       {...drag}
     >
       {narrow && <span className="rv-grab" aria-hidden="true" />}

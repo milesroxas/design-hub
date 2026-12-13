@@ -471,7 +471,7 @@ function OpenThread({
       index={round.indexOf(root)}
       total={round.length}
       states={states}
-      at={here(root) ? pinPoint(root.anchor as Anchor, true) : null}
+      at={here(root) ? () => pinPoint(root.anchor as Anchor, true) : null}
       onStep={onStep}
       onClose={onClose}
       // A thread on this page is already in its state; one from another path or query reloads to it.
@@ -544,7 +544,7 @@ function DraftCard({
   return (
     // The highlight shows sighted people what it is on; the label tells everyone else.
     <Card
-      at={draftPoint(draft)}
+      at={() => draftPoint(draft)}
       label={`New comment on ${describe(draft.target)}`}
       onDismiss={() => dispatch({ type: 'close' })}
     >

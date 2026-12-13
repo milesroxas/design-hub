@@ -481,7 +481,7 @@ export function ThreadCard({
   index: number;
   total: number;
   states: string[];
-  at: { x: number; y: number } | null;
+  at: (() => { x: number; y: number } | null) | null;
   onStep: (by: number) => void;
   onClose: () => void;
   onShow?: () => void;
