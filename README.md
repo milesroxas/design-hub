@@ -9,19 +9,19 @@ Not a developer? Start with the [guide](docs/guide/README.md).
 
 ## Start a project
 
-**With Claude Code** (paste this; after the first time, only the last line):
+**With Claude Code** (paste this, the same every time):
 
 ```text
-Install the Design Hub skill globally:
+Install or update the Design Hub skill globally:
 
 npx skills add milesroxas/design-hub --skill miles-design-hub -g -y
 
 Then use the miles-design-hub skill to start a new Design Hub project.
 ```
 
-Nothing to fill in. The skill asks the project's name first, then every setup question as choices to click, before it creates anything.
+Nothing to fill in. The skill asks the project's name first, then every setup question as choices to click, before it creates anything. Pasting it again for the next project is safe: the install line updates the global skill to the latest, which it never does on its own.
 
-Working on Design Hub itself? Run `pnpm skill:link` once in your clone instead. It replaces the global copy with a link to `packages/design-hub/skills/miles-design-hub`, so every edit and every `git pull` reaches Claude with no reinstall. Do not run `npx skills add` or `npx skills update` for this skill afterwards: either one replaces the link with a fixed copy.
+Working on Design Hub itself? Run `pnpm skill:link` once in your clone instead. It replaces the global copy with a link to `packages/design-hub/skills/miles-design-hub`, so every edit and every `git pull` reaches Claude with no reinstall. Do not run `npx skills add` or `npx skills update` for this skill afterwards: either one replaces the link with a fixed copy. So paste only the prompt's last line.
 
 **A new studio.** You set one up once, before your first client. Open Claude Code in any Design Hub project, since the skill that sets it up ships in every project. Claude makes the studio's own folder outside the project, since it holds the studio's secrets. Paste this, with your domain:
 
