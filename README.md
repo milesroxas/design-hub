@@ -16,10 +16,10 @@ Install the Design Hub skill globally:
 
 npx skills add milesroxas/design-hub --skill miles-design-hub -g -y
 
-Then use the miles-design-hub skill to start a new Design Hub project called <project name>.
+Then use the miles-design-hub skill to start a new Design Hub project.
 ```
 
-The skill asks every setup question before it creates anything.
+Nothing to fill in. The skill asks the project's name first, then every setup question as choices to click, before it creates anything.
 
 Working on Design Hub itself? Run `pnpm skill:link` once in your clone instead. It replaces the global copy with a link to `packages/design-hub/skills/miles-design-hub`, so every edit and every `git pull` reaches Claude with no reinstall. Do not run `npx skills add` or `npx skills update` for this skill afterwards: either one replaces the link with a fixed copy.
 
