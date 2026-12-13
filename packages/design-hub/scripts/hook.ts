@@ -20,10 +20,10 @@ export function mdWriting(input: {
   const file = input.tool_input?.file_path ?? input.tool_response?.filePath ?? '';
   if (!MD.test(file) || file.includes('/node_modules/')) return null;
   return {
-    systemMessage: `Markdown changed: ${basename(file)}. Run /emil-writing-skills on it before reporting done.`,
+    systemMessage: `Markdown changed: ${basename(file)}. Run /miles-writing-check on it before reporting done.`,
     hookSpecificOutput: {
       hookEventName: 'PostToolUse',
-      additionalContext: `You changed the Markdown file ${file}. Before you report this work done, invoke the emil-writing-skills skill (Skill tool, skill: emil-writing-skills) and apply its checklist to that file: every line changes what a reader or agent does, no hedge words, rules carry their why, nothing stale against the current code and decisions, dates and paths it cites still exist. Fix what fails, then say in your reply that the pass ran.`,
+      additionalContext: `You changed the Markdown file ${file}. Before you report this work done, invoke the miles-writing-check skill (Skill tool, skill: miles-writing-check) and apply it to that file: the rules for its kind, the point first, short plain sentences, nothing stale, and every path, command and state it cites still exists. Fix what fails, then say in your reply that the pass ran.`,
     },
   };
 }
