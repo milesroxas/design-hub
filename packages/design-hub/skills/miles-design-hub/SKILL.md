@@ -1,6 +1,6 @@
 ---
 name: miles-design-hub
-description: "Start a new Design Hub project: ask every question up front, create it with `npm create @milesroxas/design-hub`, run the setup, hand off to the Paper skill. Global install only; never load inside a project. Triggers on: design hub, new design project, new client, add a client and start its project, start a project, new prototype repo, set up prototypes, from the template."
+description: "Start a new Design Hub project: ask every question up front, create it with `npm create @milesroxas/design-hub`, run the setup, hand off to the first feature or the Paper or Figma skill. Global install only; never load inside a project. Triggers on: design hub, new design project, new client, add a client and start its project, start a project, new prototype repo, set up prototypes, from the template."
 ---
 
 # Design Hub
@@ -22,7 +22,7 @@ gh api user/orgs --jq '.[].login'       # the orgs that can own the repo
 
 The project uses `impeccable` (`pbakaus/impeccable`) for a design pass when it is there, and works without it. Never install a skill: installing changes the user's machine beyond this project. Check `~/.claude/skills/`, and when it is missing, name it, with where it comes from, in one line after the closing message.
 
-A cloud container (no `~/SITES`, a home such as `/home/user`, a fresh VM per session) loses anything installed under `~` when the session ends. There, default the location to the working directory and skip step 4a: T3 Code runs on the user's own machine.
+A cloud container (a home such as `/home/user`, a fresh VM per session) loses anything installed under `~` when the session ends. There, default the location to the working directory and skip step 4a: T3 Code runs on the user's own machine.
 
 ## 2. Ask before anything is created
 
@@ -34,10 +34,10 @@ Ask with the host's question tool (`AskUserQuestion` in Claude Code), never as a
 
 | Header | Question | Options |
 |---|---|---|
-| Location | Where should `<name>` live? Its folder name becomes the repo name. | `~/SITES/<name>` (Recommended) · `~/Design/<name>`; in a cloud container, `<working dir>/<name>` (Recommended). "Other" takes any absolute path. |
+| Location | Where should `<name>` live? Its folder name becomes the repo name. | `~/Developer/<name>` (Recommended) · `~/Design/<name>`; in a cloud container, `<working dir>/<name>` (Recommended). "Other" takes any absolute path. |
 | GitHub | Who owns the repo, and who can see it? | `<gh login>`, private (Recommended) · `<gh login>`, public · `<org>`, private for the first org from step 1 · No GitHub repo. "Other" takes another owner. |
 | Tracks | What is this engagement? Pick every one that applies. (`multiSelect: true`) | Product: app screens, handed to the client's engineers as a spec · Website: pages on a CMS · Brand collateral: social posts, slides, print. A full-service project picks all three. |
-| Start | Start from a Paper comp or from the samples? | The samples (Recommended) · Paper comp |
+| Start | How should the project start? | Blank: an empty hub, ready for the first feature (Recommended) · From a Paper or Figma comp · The samples: a finished example of each track to look at first |
 
 The tracks decide everything a shell question used to: product draws `AppShell`, website draws `SiteShell`, brand draws fixed-size artboards with no shell. Never ask about a shell separately.
 
@@ -46,7 +46,7 @@ The tracks decide everything a shell question used to: product draws `AppShell`,
 | Header | Question | Options |
 |---|---|---|
 | Platform | Where is the website built? | Webflow · Payload · WordPress · EmDash: Astro, deployed on Cloudflare. "Other": not decided yet, which leaves the platform unset until the port asks. |
-| TypeSafe | Turn on TypeSafe's Jev checks? | Off (Recommended) · On: I have an API key. Why opt-in: a template anyone can use cannot require a paid account. |
+| TypeSafe | Turn on TypeSafe checks? They catch a prototype drifting from its brief, a state missing from its README and a private contact before you share, and you can turn them on later by asking Claude to turn on TypeSafe. | Off (Recommended) · On: I have an API key. Ask it in exactly these words: one sentence says what it gives and how to turn it on later, so Off is never a door closed. Why opt-in: a template anyone can use cannot require a paid account. |
 
 **Round 3: the share link, and the front end.** Ask Front end only for Payload or WordPress: Webflow renders its own pages and EmDash is always Astro.
 
@@ -68,8 +68,8 @@ The tracks decide everything a shell question used to: product draws `AppShell`,
 
 **Round 4: typed answers, one short chat message each, only for what was chosen.**
 
-- Paper: the link to the Paper frame or page, and which frames hold the shell of each track: the sidebar and top bar for product, the header, footer and any pre-footer for website.
-- TypeSafe on: the API key, as a file, never as text. With a secret field that saves to a file (`request_secret` with `delivery: "file"`), use it; else ask the user to save the key in a plain text file and send its path. Why: a key typed in chat, or written into a command, stays in the transcript.
+- Paper or Figma comp: the link to the frame or page, in Paper or Figma, and which frames hold the shell of each track: the sidebar and top bar for product, the header, footer and any pre-footer for website. A `figma.com` link is Figma; anything else is Paper.
+- TypeSafe on: the API key, pasted into a field, never into chat. Use the first that works: the host's secret field that saves to a file (`request_secret` with `delivery: "file"` in T3 Code), passed to bootstrap as `--typesafe-key-file`; else, on a Mac, `--typesafe-key-dialog` in step 4, which opens a password box for the user to paste into (tell them it is coming); else ask the user to save the key in a plain text file and send its path. Why: a key typed in chat, or written into a command, stays in the transcript.
 - Always, last: "Anything about the product for `PRODUCT.md`? Reply 'skip' to leave it empty."
 
 Without a question tool (another agent, or a host that lacks one), ask everything in one message with defaults in brackets, and wait for every answer. Nothing in steps 3 to 6 runs until every round is answered.
@@ -80,18 +80,18 @@ With Share answered Later, sharing comes later, with `miles-deploy`.
 
 ```bash
 npm create @milesroxas/design-hub@latest -- --path <path> --visibility private|public|none [--owner <owner>] \
-  --track <track> [--track <track> ...] [--platform webflow|payload|wordpress|emdash] [--frontend astro|next]
+  --track <track> [--track <track> ...] [--platform webflow|payload|wordpress|emdash] [--frontend astro|next] [--blank]
 ```
 
-One `--track` per track picked. It copies the template, pins the `@milesroxas/design-hub` package, installs, puts the `miles-*` skills in `.claude/skills/`, records the tracks and platform in `.design-hub/project.json`, keeps only the picked tracks' samples, makes the first commit, and with `private` or `public` creates the GitHub repo and pushes. It prints one JSON object; `ok: false` names the fix. A second run finds the project and changes nothing, so rerun it after a fix instead of finishing by hand.
+One `--track` per track picked; `--blank` with a Blank or comp start, which archives the kept samples, so the hub starts empty while they stay on disk as Claude's reference. It copies the template, pins the `@milesroxas/design-hub` package, installs, puts the `miles-*` skills in `.claude/skills/`, records the tracks and platform in `.design-hub/project.json`, keeps only the picked tracks' samples, makes the first commit, and with `private` or `public` creates the GitHub repo and pushes. It prints one JSON object; `ok: false` names the fix. A second run finds the project and changes nothing, so rerun it after a fix instead of finishing by hand.
 
 ## 4. Run the setup
 
 ```bash
-pnpm --dir <path> bootstrap [--typesafe-key-file <file>]
+pnpm --dir <path> bootstrap [--typesafe-key-file <file> | --typesafe-key-dialog]
 ```
 
-It picks a port nothing holds and no other project claims, writes it to `.env` and `.claude/launch.json`, and applies the flags. Read the JSON's `warnings`. The key file is copied into `.env`; tell the user they may delete it.
+It picks a port nothing holds and no other project claims, writes it to `.env` and `.claude/launch.json`, and applies the flags. Read the JSON's `warnings`. A key file is copied into `.env`; tell the user they may delete it. With the dialog, say a password box is opening for the key, then run it; it waits up to 5 minutes, and closed empty it changes nothing.
 
 ## 4a. Set it up for worktrees
 
@@ -106,15 +106,17 @@ The user does nothing in a terminal here; each step that needs them is one link 
 3. `pnpm --dir <path> share`. On `ok: false`, follow `stage`, `code` and `fix` (the pre-flight steps and the git stops are in `miles-deploy`). With a repo, every later share starts the same way: pull, commit, push, then share. On "<name> shared newer work", get it first; never replace someone's work without asking the user, naming whose work goes. A conflict you cannot resolve goes to the user as two choices, never as conflict markers. Never force-push, reset or discard anyone's work without the user's yes, and never change origin or add a remote.
 4. The user's own Studio link, on `studio.<apex>`, only when they have no device signed in there: when `pnpm --dir <path> people --studio <studio>` lists them, `pnpm --dir <path> people link <id> --studio <studio> --copy`; else `pnpm --dir <path> people add --name "<user>" --studio <studio> --copy`.
 
-Give the user the `address` in the closing message, and, when step 4 made their own link, say it is on the clipboard to paste into their browser. Say the link signs in one device and then stops working, that `studio.<apex>` lists every client and opens this one with one click, that each prototype is internal until they switch it to client-facing, and that the address shows the samples until the first feature replaces them.
+Give the user the `address` in the closing message, and, when step 4 made their own link, say it is on the clipboard to paste into their browser. Say the link signs in one device and then stops working, that `studio.<apex>` lists every client and opens this one with one click, that each prototype is internal until they switch it to client-facing, and that the address is empty until the first feature, or shows the samples with a sample start.
 
 ## 5. Record what was answered
 
-Write the shell of each track under `DESIGN.md`, Shell: product is `AppShell`, website is `SiteShell`, brand has none; add the Paper frames that hold each, or "from the sample" without Paper. It is built once and every later session reads it instead of asking. The tracks themselves live in `.design-hub/project.json`; never copy them into prose that could drift from it. Fill `PRODUCT.md` from what the user said about the product; leave a section empty only when they said nothing about it, and say so.
+Write the shell of each track under `DESIGN.md`, Shell: product is `AppShell`, website is `SiteShell`, brand has none; add the Paper or Figma frames that hold each, or "from the sample" without a comp. With a comp start, also write `Source: Paper` or `Source: Figma` and the link under `DESIGN.md`, Shell, so every later session loads `miles-paper-to-prototype` or `miles-figma-to-prototype` for it. It is built once and every later session reads it instead of asking. The tracks themselves live in `.design-hub/project.json`; never copy them into prose that could drift from it. Fill `PRODUCT.md` from what the user said about the product; leave a section empty only when they said nothing about it, and say so.
 
 ## 6. Hand off
 
-- **Paper start:** open the Paper link and load `miles-paper-to-prototype`. It reads the fonts and tokens first, then the shell frames, then the feature frame, and leaves the samples in place as the reference until the first feature exists.
+- **Blank start:** `pnpm dev`. The index is empty until the first feature; the samples are archived, and Claude still reads them as the reference. The next step is `miles-new-feature`.
+- **Paper comp:** open the Paper link and load `miles-paper-to-prototype`. It reads the fonts and tokens first, then the shell frames, then the feature frame.
+- **Figma comp:** load `miles-figma-to-prototype`, which needs the Figma MCP server connected; without it, ask the user to connect it or send a Paper link. Same order: variables, then the shell frames, then the feature frame.
 - **Sample start:** `pnpm dev`, then open each kept track's sample and point the user at its walkthrough:
 
   | Track | Sample | Walkthrough |
@@ -130,17 +132,17 @@ Write the shell of each track under `DESIGN.md`, Shell: product is `AppShell`, w
 The user came to make something, so the closing message gets them making it. One short message, three parts, in this order:
 
 1. **What's ready.** The project's name and where it runs (`http://localhost:<port>`), and the repo link when there is one. With Share a yes, the client's address, and where the user's own link is, as 4b says.
-2. **What to make first.** The message's one question. Give examples from the tracks they picked: product, a screen or a flow; website, a page or a section; brand, a post or a slide. Say they can describe it, paste a screenshot or send a Paper link. With a Paper start, say which frame you are starting from instead, and ask only if it is the wrong one.
+2. **What to make first.** The message's one question. Give examples from the tracks they picked: product, a screen or a flow; website, a page or a section; brand, a post or a slide. Say they can describe it, paste a screenshot or send a Paper or Figma link. With a comp start, say which frame you are starting from instead, and ask only if it is the wrong one.
 3. **Sharing, only when Share was Later.** One sentence: when they want a client to see it, they say "share this", and the first time Claude sets up their private review site.
 
 Leave out the path, the tracks, the platform, TypeSafe and every command. Why: Claude reads those from the project when it needs them, a list of settings reads as homework, and a command asks the user to do what Claude does. Say "private review site", not "studio", until they have one.
 
-For a product track, Share Later, sample start:
+For a product track, Share Later, blank start:
 
 ```text
 Northwind is set up and running at http://localhost:5174. Its repo is github.com/acme/northwind.
 
-What should we make first? Describe a screen or a flow, paste a screenshot, or send a Paper link, and I'll start building it.
+What should we make first? Describe a screen or a flow, paste a screenshot, or send a Paper or Figma link, and I'll start building it.
 
 When you want a client to see it, say "share this". The first time, I'll set up your private review site.
 ```
