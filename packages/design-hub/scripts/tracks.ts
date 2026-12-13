@@ -4,8 +4,10 @@
 // .design-hub/project.json (the tracks, and for a website its platform and
 // front end); with --remove-samples it also drops the sample prototype and
 // walkthrough of every track the project does not have, which is what setup
-// wants and nothing later should do unasked.
-import { existsSync, rmSync } from 'node:fs';
+// wants and nothing later should do unasked. With --hide-samples (a blank
+// start) the kept samples are archived: under Archived and out of every share,
+// still on disk as the reference Claude reads for each track's conventions.
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import {
   FRONTENDS,
@@ -13,6 +15,7 @@ import {
   needsPlatform,
   PLATFORMS,
   type Project,
+  SAMPLES,
   samplesOutside,
   TRACKS,
   type Track,
@@ -45,8 +48,13 @@ export const spec = {
       type: 'boolean',
       description: 'For set: delete the sample prototype and walkthrough of every track not set. Setup only.',
     },
+    'hide-samples': {
+      type: 'boolean',
+      description:
+        "For set, a blank start: archive the kept tracks' samples, so the index shows them only under Archived and no share includes them, and delete their walkthroughs. Their code stays as Claude's reference. Setup only.",
+    },
   },
-  output: '{ ok, tracks, website?, file, removed?, warnings }',
+  output: '{ ok, tracks, website?, file, removed?, hidden?, warnings }',
 } as const satisfies CommandSpec;
 
 /** Deletes the samples of the tracks a project does not keep; returns what went, relative to the project. */
@@ -60,6 +68,27 @@ export function removeSamples(keep: readonly Track[], prototypes = PROTOTYPES, d
     }
   }
   return removed;
+}
+
+/** The README with its frontmatter `status` set to archived. */
+export function archived(readme: string): string {
+  const block = readme.match(/^---\n([\s\S]*?)\n---\n?/);
+  if (!block) return readme;
+  const lines = block[1].split('\n').filter((l) => !/^\s*status\s*:/.test(l));
+  return `---\n${[...lines, 'status: archived'].join('\n')}\n---\n${readme.slice(block[0].length)}`;
+}
+
+/** Archives the samples of the tracks a project keeps and deletes their walkthroughs; returns the slugs hidden. */
+export function hideSamples(keep: readonly Track[], prototypes = PROTOTYPES, docs = DOCS) {
+  const hidden: string[] = [];
+  for (const { slug, feature } of keep.map((t) => SAMPLES[t])) {
+    const readme = join(prototypes, slug, 'README.md');
+    if (!existsSync(readme)) continue;
+    writeFileSync(readme, archived(readFileSync(readme, 'utf8')));
+    rmSync(join(docs, 'sprints', feature), { recursive: true, force: true });
+    hidden.push(slug);
+  }
+  return hidden;
 }
 
 const warningsFor = (project: Project) =>
@@ -91,10 +120,12 @@ function set({ flags }: Args<typeof spec>) {
     throw new CliError(made.problems.join(' '), { fix: 'design-hub tracks --help lists the choices.' });
   writeProject(made.project);
   const removed = flags['remove-samples'] ? removeSamples(made.project.tracks) : undefined;
+  const hidden = flags['hide-samples'] ? hideSamples(made.project.tracks) : undefined;
   return {
     ...made.project,
     file: relative(ROOT, PROJECT_JSON),
     ...(removed ? { removed } : {}),
+    ...(hidden ? { hidden } : {}),
     warnings: warningsFor(made.project),
   };
 }

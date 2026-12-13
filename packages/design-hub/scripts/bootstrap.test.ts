@@ -100,3 +100,11 @@ test('--typesafe-key-file reads the key from its file, and names the fix when it
   assert.equal(keyFromFile(undefined), undefined);
   assert.throws(() => keyFromFile(join(dir, 'missing.txt')), /could not be read/);
 });
+
+test('--typesafe-key-dialog takes the pasted key, and changes nothing when the box closes empty', async () => {
+  const { keyFromDialog } = await import('./bootstrap.ts');
+  assert.equal(keyFromDialog(undefined, () => 'never asked'), undefined);
+  assert.equal(keyFromDialog(true, () => 'ts_live_0123456789abcdef'), 'ts_live_0123456789abcdef');
+  assert.throws(() => keyFromDialog(true, () => null), /closed without a key/);
+  assert.throws(() => keyFromDialog(true, () => ''), /closed without a key/);
+});

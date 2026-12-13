@@ -51,7 +51,7 @@ const PLATFORM_RULES: Record<Platform, { frontend: Frontend | null | 'choose'; h
 };
 
 /** The sample prototype and walkthrough feature each track ships with, so setup can drop the ones a project does not use. */
-const SAMPLES: Record<Track, { slug: string; feature: string }> = {
+export const SAMPLES: Record<Track, { slug: string; feature: string }> = {
   product: { slug: 'sample-list', feature: 'sample' },
   website: { slug: 'sample-page', feature: 'sample-site' },
   brand: { slug: 'sample-social', feature: 'sample-brand' },

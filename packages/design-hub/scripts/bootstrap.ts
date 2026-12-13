@@ -30,6 +30,11 @@ export const spec = {
       description:
         "Turn TypeSafe's Jev checks on with the API key this file holds, so the key never shows in a command line, a transcript or a shell's history. The file may be deleted after.",
     },
+    'typesafe-key-dialog': {
+      type: 'boolean',
+      description:
+        "macOS: open a password box for the user to paste the TypeSafe API key into. The key goes straight into .env, never through a command line or a transcript. Waits up to 5 minutes; closed without a key, nothing changes. The one flag that waits on a person: pass it only when the user is at this Mac.",
+    },
   },
   output: '{ ok, node, port, install, typesafe, worktree?, warnings }',
 } as const satisfies CommandSpec;
@@ -166,6 +171,33 @@ export function keyFromFile(file: string | undefined): string | undefined {
   }
 }
 
+const DIALOG = [
+  'set r to display dialog "Paste your TypeSafe API key. It goes straight into this project\'s .env file." default answer "" with hidden answer with title "Design Hub" buttons {"Cancel", "Save"} default button "Save" giving up after 300',
+  'if gave up of r then error number -128',
+  'return text returned of r',
+];
+
+/** The key pasted into a native password box, or null when it was closed without one. */
+function askHidden(): string | null {
+  if (process.platform !== 'darwin')
+    throw new CliError('--typesafe-key-dialog needs macOS.', {
+      fix: 'Ask the user to save the key in a text file, then pass --typesafe-key-file <file>.',
+    });
+  const r = spawnSync('osascript', DIALOG.flatMap((line) => ['-e', line]), { encoding: 'utf8' });
+  return r.status === 0 ? r.stdout.trim() : null;
+}
+
+/** With --typesafe-key-dialog, the key the user pasted, so it never passes through Claude. */
+export function keyFromDialog(open: boolean | undefined, ask: () => string | null = askHidden): string | undefined {
+  if (!open) return undefined;
+  const key = ask();
+  if (!key)
+    throw new CliError('The key box was closed without a key. Nothing was changed.', {
+      fix: 'Run it again when the user has the key, or pass --typesafe-key-file <file>.',
+    });
+  return key;
+}
+
 /** The key in use after this run: the one given, else the one already in .env. */
 function typesafe(given: string | undefined, current: string | undefined): string {
   if (given === undefined) return current ?? '';
@@ -199,7 +231,7 @@ export function main({ flags }: Args<typeof spec>) {
   const port = settlePort(flags.port, envPort(env), warnings);
   const installed = install(flags['no-install']);
   const typesafeKey = typesafe(
-    flags['typesafe-key'] ?? keyFromFile(flags['typesafe-key-file']),
+    flags['typesafe-key'] ?? keyFromFile(flags['typesafe-key-file']) ?? keyFromDialog(flags['typesafe-key-dialog']),
     env.TYPESAFE_API_KEY,
   );
   const result: Record<string, unknown> = {
