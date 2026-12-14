@@ -44,3 +44,26 @@ test('a query rides along on the kit file it resolves to', () => {
   assert.equal(resolve('@kit/missing?url'), null);
   assert.equal(resolve('react'), null);
 });
+
+test("a package kit file's relative import resolves as @kit does, so the page holds one copy", () => {
+  const project = realpathSync(temp('kit-r-'));
+  const pkg = realpathSync(temp('kit-rk-'));
+  mkdirSync(join(pkg, 'ui'));
+  for (const f of ['audience.ts', 'dials.tsx', 'prefs.ts', join('ui', 'menu.ts')])
+    writeFileSync(join(pkg, f), '');
+  type Resolve = (id: string, importer?: string) => string | null;
+  const resolve = kitResolver(project, pkg).resolveId as Resolve;
+  const dials = join(pkg, 'dials.tsx');
+  // The same file `@kit/audience` resolves to, whether the importer carries Vite's `?v=` or not.
+  assert.equal(resolve('./audience', dials), resolve('@kit/audience'));
+  assert.equal(resolve('./audience', `${dials}?v=1ecdecb3`), join(pkg, 'audience.ts'));
+  assert.equal(resolve('./menu', join(pkg, 'ui', 'index.ts')), join(pkg, 'ui', 'menu.ts'));
+  assert.equal(resolve('../prefs', join(pkg, 'ui', 'menu.ts')), join(pkg, 'prefs.ts'));
+  // A project's shadow wins for the package's own imports too.
+  writeFileSync(join(project, 'prefs.ts'), '');
+  assert.equal(resolve('./prefs', dials), join(project, 'prefs.ts'));
+  // Imports that leave the kit, and imports from outside it, are Vite's.
+  assert.equal(resolve('../shell/controls', dials), null);
+  assert.equal(resolve('./audience', join(project, 'Thing.tsx')), null);
+  assert.equal(resolve('./missing', dials), null);
+});
