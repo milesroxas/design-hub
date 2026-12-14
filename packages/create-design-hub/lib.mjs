@@ -109,7 +109,8 @@ export function validate({ path, visibility = 'none', template, link, track, pla
   if (link !== undefined && !isAbsolute(link)) errors.link = '--link takes an absolute path.';
   const tracks = tracksProblem({ track, platform, frontend });
   if (tracks) errors.track = tracks;
-  if (blank && !track?.length) errors.blank = '--blank needs --track: it hides the samples of the tracks kept.';
+  if (blank && !track?.length)
+    errors.blank = '--blank needs --track: it hides the samples of the tracks kept.';
   return errors;
 }
 
