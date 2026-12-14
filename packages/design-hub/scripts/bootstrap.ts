@@ -33,7 +33,7 @@ export const spec = {
     'typesafe-key-dialog': {
       type: 'boolean',
       description:
-        "macOS: open a password box for the user to paste the TypeSafe API key into. The key goes straight into .env, never through a command line or a transcript. Waits up to 5 minutes; closed without a key, nothing changes. The one flag that waits on a person: pass it only when the user is at this Mac.",
+        'macOS: open a password box for the user to paste the TypeSafe API key into. The key goes straight into .env, never through a command line or a transcript. Waits up to 5 minutes; closed without a key, nothing changes. The one flag that waits on a person: pass it only when the user is at this Mac.',
     },
   },
   output: '{ ok, node, port, install, typesafe, worktree?, warnings }',
@@ -183,12 +183,19 @@ function askHidden(): string | null {
     throw new CliError('--typesafe-key-dialog needs macOS.', {
       fix: 'Ask the user to save the key in a text file, then pass --typesafe-key-file <file>.',
     });
-  const r = spawnSync('osascript', DIALOG.flatMap((line) => ['-e', line]), { encoding: 'utf8' });
+  const r = spawnSync(
+    'osascript',
+    DIALOG.flatMap((line) => ['-e', line]),
+    { encoding: 'utf8' },
+  );
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
 /** With --typesafe-key-dialog, the key the user pasted, so it never passes through Claude. */
-export function keyFromDialog(open: boolean | undefined, ask: () => string | null = askHidden): string | undefined {
+export function keyFromDialog(
+  open: boolean | undefined,
+  ask: () => string | null = askHidden,
+): string | undefined {
   if (!open) return undefined;
   const key = ask();
   if (!key)
@@ -231,7 +238,9 @@ export function main({ flags }: Args<typeof spec>) {
   const port = settlePort(flags.port, envPort(env), warnings);
   const installed = install(flags['no-install']);
   const typesafeKey = typesafe(
-    flags['typesafe-key'] ?? keyFromFile(flags['typesafe-key-file']) ?? keyFromDialog(flags['typesafe-key-dialog']),
+    flags['typesafe-key'] ??
+      keyFromFile(flags['typesafe-key-file']) ??
+      keyFromDialog(flags['typesafe-key-dialog']),
     env.TYPESAFE_API_KEY,
   );
   const result: Record<string, unknown> = {

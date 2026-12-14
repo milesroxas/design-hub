@@ -37,7 +37,10 @@ test('a blank start archives the kept samples and drops their walkthroughs, leav
     const prototypes = join(root, 'prototypes');
     const docs = join(root, 'docs');
     mkdirSync(join(prototypes, 'sample-page'), { recursive: true });
-    writeFileSync(join(prototypes, 'sample-page', 'README.md'), '---\ntitle: Page\nstatus: exploring\n---\n\n# Page\n');
+    writeFileSync(
+      join(prototypes, 'sample-page', 'README.md'),
+      '---\ntitle: Page\nstatus: exploring\n---\n\n# Page\n',
+    );
     writeFileSync(join(prototypes, 'sample-page', 'index.tsx'), 'export default 1;');
     mkdirSync(join(docs, 'sprints', 'sample-site'), { recursive: true });
 

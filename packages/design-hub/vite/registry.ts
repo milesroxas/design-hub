@@ -19,14 +19,7 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import postcss, { type Root } from 'postcss';
 import { createIdResolver, type Environment, type Plugin, type ResolvedConfig, type Rolldown } from 'vite';
 import { SLUG } from '../core/feature.ts';
-import {
-  ALL_FILE,
-  entryFile,
-  INDEX_FILE,
-  isPrototypeSlug,
-  type Listed,
-  PROTOTYPE_DIR,
-} from '../core/prototype.ts';
+import { ALL_FILE, entryFile, INDEX_FILE, isPrototypeSlug, PROTOTYPE_DIR } from '../core/prototype.ts';
 import { indexSource } from '../server/listed.ts';
 import { PACKAGE, PACKAGE_KIT, SHELL } from '../server/paths.ts';
 import {
