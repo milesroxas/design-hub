@@ -35,3 +35,7 @@ pnpm skill:link     # the global miles-design-hub skill becomes a link to this c
 - Every release reaches every npm-installed project on its next Claude session (`design-hub hook update`, `scripts/upgrade.ts`). A broken release spreads the same way, so `pnpm check`, `pnpm test`, `pnpm quality` and `release-check` are not optional, and the fix for a bad release is a newer one. A hook a project needs goes in the template's `.claude/settings.json` and in `scripts/lib/update.ts` (`SESSION_HOOK`), which `skills` adds to older projects; a test holds the two equal.
 - `@milesroxas/design-hub` and `@milesroxas/create-design-hub` publish in lockstep at the same version: the scaffolder pins the hub to its own version.
 - Before publishing a copy of this repo, `pnpm release-check --term <client name>` must be clean.
+
+## Board
+
+Work on this repo is tracked in Surface, on the board `Roxas/Products/Design Hub/Toolkit` (since 2026-12-14; the Obsidian vault board is read-only history). The session hook names it; `surface where` gives it too. Before moving an item, read the board's rules, the `Toolkit board rules` item: `surface show "Design Hub/Toolkit" "Toolkit board rules"`. It says what each status means here, when a change reaches `in-qa` or `released`, the priorities and the areas.
