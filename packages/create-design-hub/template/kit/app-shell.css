@@ -33,8 +33,8 @@
 
 .page { padding: 32px 24px 96px; max-width: 1532px; margin: 0 auto; }
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
-/* The title row is 42px, a header button's height, title centred in it. */
-.page-title { font-size: 24px; line-height: 32px; font-weight: 600; padding: 5px 0; }
+/* The title row is 40px, a header button's height, title centred in it. */
+.page-title { font-size: 24px; line-height: 32px; font-weight: 600; padding: 4px 0; }
 .page-desc { color: var(--text-tertiary); font-size: 16px; line-height: 24px; margin-top: 4px; }
 .page-actions { display: flex; gap: 12px; align-items: center; flex: none; }
 /* A 20px line with a 44px reach: the pseudo-element carries the finger's share without moving the title. */

@@ -115,7 +115,9 @@ How edges are drawn (hairline first, shadow second), the shadow vocabulary by na
 
 **The Hairline First Rule.** An edge is a 1px border in `--border-primary` or `--border-secondary`; a shadow may reinforce it but never replaces it. Why: dark mode draws no shadows, and the border has to be enough on its own.
 
-**The Hit Area Rule.** Nothing clickable is smaller than 40px on a side on desktop, 44px on touch. A small glyph gets padding or a pseudo-element, never a smaller target. Why: a target that is hard to hit is a defect the reviewer blames on the design.
+**The Row Height Rule.** Controls sit on a 32/40 scale (`--control-md`, `--control-sm`), and controls sharing a row share one height. 40px (Button `size="md"`, the default) for page header actions, forms and inputs, toolbars, floating bars and dialog feet; 32px (`size="sm"`) for controls inside a row, a card or a pill. The border sits inside the height. Why: one height per row keeps a row's edges in line, and two steps are enough for a dense app.
+
+**The Hit Area Rule.** A hit area is at least 32px a side with a mouse (`--hit-min`) and 44px under a finger (`--hit-touch`), and never under 24px. Hit area and visual size are separate: a small glyph or a compact control keeps its size and grows its hit area with a `::before`, and hit areas never overlap. Kit buttons grow to 44px under `pointer: coarse` on their own. Why: a target that is hard to hit is a defect the reviewer blames on the design, and 40px everywhere costs a table or a card its density without buying accuracy with a mouse.
 
 ## Shapes
 
