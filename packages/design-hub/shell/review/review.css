@@ -89,7 +89,7 @@
 .rv-title { margin: 0; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--rv-fg-strong); white-space: nowrap; }
 
 /* ---------- the kit's controls, at the layer's size ---------- */
-/* The product's rows are 38 to 42px; a 320px card of 13px text runs on 32. */
+/* The product's rows are 32 to 40px; a 320px card of 13px text runs on 32. */
 .rv .btn { height: 32px; padding: 0 12px; gap: 6px; font-weight: 500; border-radius: 8px; }
 .rv .btn.btn-icon { width: 32px; padding: 0; }
 .rv .btn:has(> .icon:first-child):not(.btn-icon),

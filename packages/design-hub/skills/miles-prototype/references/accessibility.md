@@ -29,7 +29,7 @@ The floor for every prototype, WCAG 2.2 AA. A prototype that only works with a m
 
 ## Pointer and touch
 
-- Targets at least 24×24px, 40px or more for primary touch targets. Extend small hit areas with padding or a pseudo-element.
+- Hit areas at least 32px with a mouse and 44px under a finger, never under 24px (WCAG 2.2 AA). Visual size is separate: a 32px control or a small glyph keeps its size and extends its hit area with a `::before`. Hit areas never overlap. Kit buttons already grow to 44px under `pointer: coarse`.
 - Hover-only affordances need a focus and touch equivalent.
 - Inputs use a 16px font on touch so iOS does not zoom.
 

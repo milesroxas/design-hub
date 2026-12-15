@@ -9,18 +9,26 @@ body.has-overlay, body.has-sheet { overflow: hidden; }
 .sheet-body { touch-action: pan-y; overscroll-behavior: contain; }
 
 /* ---------- buttons ---------- */
-/* One height per row: 42px (md) in heads and dialogs, 38px (sm) in tighter
-   rows. Fill steps rest, hover, then engaged while its menu is open or held. */
+/* Two heights on a 32/40 scale, border inside (the Row Height Rule): md 40px in heads, dialogs, forms, toolbars and
+   bars, the height of inputs and selects; sm 32px inside rows, cards and pills. A hit area is 32px or more with a
+   mouse and grows to 44px under a finger around the same edge (the Hit Area Rule). The sizes read the project's
+   --control-md, --control-sm and --hit-touch, with these values when tokens.css has none. Fill steps rest, hover,
+   then engaged while its menu is open or held. */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; border-radius: var(--radius-sm); font-weight: 600; cursor: pointer; border: 1px solid transparent; white-space: nowrap; text-decoration: none; transition: transform var(--dur-press) var(--ease-press), background-color var(--dur-hover) var(--ease-hover), border-color var(--dur-hover) var(--ease-hover), color var(--dur-hover) var(--ease-hover); }
 .btn .icon { transition: color var(--dur-hover) var(--ease-hover), transform var(--dur-menu) var(--ease-out); }
-.btn-md { height: 42px; padding: 10px 14px; }
-.btn-sm { height: 38px; padding: 8px 12px; }
-.btn.btn-icon { padding: 8px; width: 38px; height: 38px; }
-.btn.btn-icon.btn-md { width: 42px; height: 42px; padding: 10px; }
-/* Toolbar rows are 40px, the height of inputs and selects. */
-.toolbar .btn-md, .bulk-bar .btn-md { height: 40px; padding: 9px 14px; }
-.toolbar .btn.btn-icon.btn-md, .bulk-bar .btn.btn-icon { width: 40px; height: 40px; padding: 9px; }
-.btn-tertiary.btn-icon { width: 36px; height: 36px; padding: 10px; }
+.btn-md { height: var(--control-md, 40px); padding: 9px 14px; }
+.btn-sm { height: var(--control-sm, 32px); padding: 5px 12px; }
+.btn.btn-icon { width: var(--control-sm, 32px); height: var(--control-sm, 32px); padding: 5px; }
+.btn.btn-icon.btn-md { width: var(--control-md, 40px); height: var(--control-md, 40px); padding: 9px; }
+/* Under a finger: a labelled button grows to 44px tall only, so neighbours in a row never share a target; an icon
+   button grows to 44px square. Zero specificity, so a page's own ::before hit area wins. */
+@media (pointer: coarse) {
+  :where(.btn) { position: relative; }
+  :where(.btn)::before { content: ''; position: absolute; inset: calc((var(--control-md, 40px) - var(--hit-touch, 44px)) / 2) 0; }
+  :where(.btn-sm)::before { inset: calc((var(--control-sm, 32px) - var(--hit-touch, 44px)) / 2) 0; }
+  :where(.btn.btn-icon:not(.btn-md))::before { inset: calc((var(--control-sm, 32px) - var(--hit-touch, 44px)) / 2); }
+  :where(.btn.btn-icon.btn-md)::before { inset: calc((var(--control-md, 40px) - var(--hit-touch, 44px)) / 2); }
+}
 /* In over 90ms so the press lands under the finger; back over 160ms. A reversed CSS transition is shortened by how far it got, so a 90ms press-in keeps a quick tap's release near the full 160ms. */
 .btn:active:not(:disabled) { transform: scale(0.97); transition-duration: var(--dur-press-in), var(--dur-hover), var(--dur-hover), var(--dur-hover); }
 .btn:disabled { cursor: not-allowed; opacity: 0.55; }
@@ -84,7 +92,7 @@ body.has-overlay, body.has-sheet { overflow: hidden; }
 .checkbox:checked::after { --checkbox-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6L9 17L4 12'/%3E%3C/svg%3E"); }
 .checkbox:indeterminate::after { --checkbox-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M5 12H19'/%3E%3C/svg%3E"); }
 .segmented { display: inline-flex; border: 1px solid var(--border-primary); border-radius: var(--radius-sm); overflow: hidden; box-shadow: var(--shadow-xs); position: relative; background: var(--bg-primary); }
-.segmented button { flex: 1; height: 38px; padding: 0 16px; white-space: nowrap; background: transparent; border: 0; font-weight: 600; color: var(--text-secondary); cursor: pointer; position: relative; z-index: 1; }
+.segmented button { flex: 1; height: calc(var(--control-md, 40px) - 2px); padding: 0 16px; white-space: nowrap; background: transparent; border: 0; font-weight: 600; color: var(--text-secondary); cursor: pointer; position: relative; z-index: 1; }
 .segmented button + button { border-left: 1px solid var(--border-primary); }
 .segmented button { transition: background-color var(--dur-hover) var(--ease-hover), color var(--dur-hover) var(--ease-hover); }
 @media (hover: hover) and (pointer: fine) { .segmented button:hover:not([aria-pressed="true"]) { background: var(--button-secondary-bg_hover); color: var(--text-primary); } }
@@ -141,7 +149,6 @@ body.has-overlay, body.has-sheet { overflow: hidden; }
 .table-foot { display: flex; align-items: center; justify-content: space-between; height: 56px; padding: 0 16px; border-top: 1px solid var(--border-secondary); color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
 .table-foot .foot-sum, .table-foot .pager { display: flex; align-items: center; gap: 4px; }
 .table-foot .foot-sum { gap: 8px; }
-.table-foot .btn-md { height: 40px; padding: 9px 14px; }
 .table-foot .btn:has(> .btn-chevron:last-child) { padding-right: 10px; }
 .empty { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 96px 24px; gap: 8px; color: var(--text-tertiary); min-height: 320px; }
 .empty h3 { color: var(--text-primary); font-size: 16px; line-height: 24px; font-weight: 600; }
@@ -223,9 +230,9 @@ body.has-overlay, body.has-sheet { overflow: hidden; }
 .sheet-title { font-size: 18px; line-height: 28px; font-weight: 600; }
 .sheet-body { flex: 1; overflow: auto; padding: 0 24px 24px; display: flex; flex-direction: column; gap: 20px; }
 .sheet-foot { display: flex; justify-content: flex-end; gap: 12px; padding: 16px 24px calc(24px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border-secondary); }
-/* A 36px glyph button at a sheet's or the rail's edge reaches 44px; nothing sits within 4px of it. */
+/* A 32px glyph button at a sheet's or the rail's edge reaches 44px; nothing sits within 6px of it. */
 .sheet-head .btn-icon, .user .btn-icon { position: relative; }
-.sheet-head .btn-icon::before, .user .btn-icon::before { content: ''; position: absolute; inset: -4px; }
+.sheet-head .btn-icon::before, .user .btn-icon::before { content: ''; position: absolute; inset: -6px; }
 
 /* ---------- toasts ---------- */
 /* In and out through the bottom on transitions, so a second toast retargets. --toast-lift stacks the host above a floating bar. */
