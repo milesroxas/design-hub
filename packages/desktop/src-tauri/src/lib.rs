@@ -251,6 +251,41 @@ fn close_project(desk: State<'_, Desk>) {
     desk.close();
 }
 
+/// Whether the open project's dev server still runs: the app's own can crash, and one started
+/// in a terminal goes with it.
+#[tauri::command(async)]
+fn hub_lives(desk: State<'_, Desk>) -> bool {
+    desk.of(|o| o.hub.port).map_or(true, project::lives)
+}
+
+/// Start the open project's dev server again, on the same port. The chat and the window stay.
+#[tauri::command(async)]
+fn restart_hub(desk: State<'_, Desk>) -> Result<(), String> {
+    let _one = desk.opening.lock().unwrap_or_else(|p| p.into_inner());
+    let (folder, port) = desk.of(|o| (o.folder.clone(), o.hub.port))?;
+    if project::lives(port) {
+        return Ok(());
+    }
+    desk.of(|o| o.hub.stop())?;
+    let hub = project::open(&desk.env, &folder, &|_| {}).map_err(|why| match why {
+        OpenError::Failed { message } => message,
+        _ => "Close the project and open it again.".into(),
+    })?;
+    // The window's pages are on the old address.
+    if hub.port != port {
+        return Err("The project's port changed. Close the project and open it again.".into());
+    }
+    let mut open = desk
+        .open
+        .lock()
+        .map_err(|_| "The app lost track of the project.")?;
+    // One closed meanwhile takes its new server with it.
+    if let Some(o) = open.as_mut().filter(|o| o.folder == folder) {
+        o.hub = hub;
+    }
+    Ok(())
+}
+
 #[tauri::command(async)]
 fn upgrade_project(desk: State<'_, Desk>, folder: String) -> Result<(), OpenError> {
     project::upgrade(&desk.env, Path::new(&folder))
@@ -409,6 +444,8 @@ pub fn run() {
             forget_project,
             open_project,
             close_project,
+            hub_lives,
+            restart_hub,
             upgrade_project,
             prototypes,
             set_screen,

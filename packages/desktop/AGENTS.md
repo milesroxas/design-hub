@@ -18,7 +18,7 @@ From `packages/desktop`:
 ```bash
 pnpm app            # the app, on the window's dev server (port 3099)
 pnpm app -- -- /abs/project   # the same, opening that project at once
-pnpm dev            # the window alone in a browser, on mock.ts (?state=gate|missing|empty|old|fresh, ?hub=<port>)
+pnpm dev            # the window alone in a browser, on mock.ts (?state=gate|missing|empty|old|fresh|stopped, ?hub=<port>)
 pnpm check          # tsc, Biome, cargo fmt, clippy
 pnpm test           # node:test for src/, cargo test for the crates
 scripts/release.sh  # the release build; it uploads nothing

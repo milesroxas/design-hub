@@ -2,6 +2,7 @@
 //! server. The app never rebuilds the hub: it runs the project's own `design-hub dev` and
 //! shows it, so what the person sees is the hub the project's own version serves.
 
+use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::sync::Mutex;
@@ -316,6 +317,13 @@ pub fn ask(port: u16) -> Asked {
         Ok(mut response) => read_answer(&response.body_mut().read_to_string().unwrap_or_default()),
         Err(_) => Asked::Silent,
     }
+}
+
+/// Whether something still listens on `port`. A server busy with a build answers this too.
+pub fn lives(port: u16) -> bool {
+    ("localhost", port).to_socket_addrs().is_ok_and(|mut at| {
+        at.any(|a| TcpStream::connect_timeout(&a, Duration::from_secs(1)).is_ok())
+    })
 }
 
 /// The token a hand edit carries, in a file only this person reads: the app makes it once, and
@@ -863,6 +871,15 @@ mod tests {
             Err(OpenError::Failed { .. })
         ));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_server_that_stopped_is_told_from_one_that_runs() {
+        let listener = std::net::TcpListener::bind("localhost:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        assert!(lives(port));
+        drop(listener);
+        assert!(!lives(port));
     }
 
     #[test]

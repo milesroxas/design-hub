@@ -1,11 +1,14 @@
 // A stand-in for the app's Rust side, for looking at the window in a browser on the dev
 // server (`pnpm dev`, then http://localhost:3099). `?state=` picks what it shows: `gate`
 // (Claude Code signed out), `missing` (not installed), `empty` (no projects), `old` (a project
-// on an older Design Hub), `fresh` (a chat with no rows). A build never carries this file.
+// on an older Design Hub), `fresh` (a chat with no rows),
+// `stopped` (its dev server ended). A build never carries this file.
 
 import type { Backend, Claude, Item, Newer, Opened, Told, View } from './api.ts';
 
 const state = new URLSearchParams(location.search).get('state') ?? '';
+// With `stopped`, the dev server is gone until it is started again.
+let started = false;
 const heard = new Map<string, Set<(said: never) => void>>();
 const say = (name: string, said: unknown) => {
   for (const one of heard.get(name) ?? []) one(said as never);
@@ -221,6 +224,12 @@ export const mock: Backend = {
         await wait(700);
         if (state === 'old') throw { why: 'update-design-hub', version: '0.17.2' };
         return { ...project, chat: view };
+      case 'hub_lives':
+        return state !== 'stopped' || started;
+      case 'restart_hub':
+        await wait(900);
+        started = true;
+        return null;
       case 'upgrade_project':
         await wait(700);
         throw {

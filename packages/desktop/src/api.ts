@@ -100,6 +100,8 @@ type Commands = {
   forget_project: { args: { folder: string }; answer: null };
   open_project: { args: { folder: string }; answer: Opened };
   close_project: { args: undefined; answer: null };
+  hub_lives: { args: undefined; answer: boolean };
+  restart_hub: { args: undefined; answer: null };
   upgrade_project: { args: { folder: string }; answer: null };
   prototypes: { args: undefined; answer: Prototype[] };
   set_screen: { args: { screen: unknown }; answer: null };

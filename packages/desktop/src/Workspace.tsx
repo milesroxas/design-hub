@@ -17,6 +17,7 @@ import { useBridge } from './useBridge.ts';
 import { useChat } from './useChat.ts';
 import { type Hub, useHub } from './useHub.ts';
 import { useKeys } from './useKeys.ts';
+import { useServer } from './useServer.ts';
 import { HUB, useStage } from './useStage.ts';
 
 type Props = {
@@ -87,6 +88,27 @@ function HubFrame({
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Over the stage, whatever it shows: its pages stand still without their server. */
+function Stopped({ onStarted }: { onStarted: () => void }) {
+  const { stopped, starting, refused, start } = useServer();
+  const was = useRef(false);
+  useEffect(() => {
+    // Back, by this button or by the person's own terminal.
+    if (was.current && !stopped) onStarted();
+    was.current = stopped;
+  }, [stopped, onStarted]);
+  if (!stopped) return null;
+  return (
+    <div className="stage__silent" role="alert">
+      <h2>The project’s dev server stopped</h2>
+      <p>{refused ?? 'Your changes that are not kept yet are still here.'}</p>
+      <button type="button" className="button button--primary" onClick={start} disabled={starting}>
+        {starting ? 'Starting…' : 'Start it again'}
+      </button>
     </div>
   );
 }
@@ -256,6 +278,7 @@ export function Workspace({ project, claude, onClaude, onClose }: Props) {
             size={size}
             root={root}
           />
+          <Stopped onStarted={hub.reload} />
         </div>
       </section>
       {mode === 'canvas' && <Inspector stage={stage} boards={boards} running={view.running} />}
