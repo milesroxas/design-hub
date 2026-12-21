@@ -60,6 +60,9 @@ export function setDials(values: Values = initial): string[] {
   return dials?.restoreDials?.(values) ?? Object.keys(values);
 }
 
+/** Presses a dial that is a button. */
+export const pressDial = (panel: string, path: string) => dials?.pressDial?.(panel, path);
+
 /** The picker's variants, by name, and the open one's place among them. */
 function variantsNow(): { variants: string[]; variant: number } {
   // The picker's tools (replay, choose) are buttons in it too, and name no variant.
@@ -86,6 +89,7 @@ export function pageStateNow(): PageState {
     ...variantsNow(),
     height: heightNow(),
     dials: now,
+    panels: dials?.dialPanels?.() ?? [],
     moved: movedIn(now),
   };
 }

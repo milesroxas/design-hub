@@ -13,7 +13,7 @@ import {
   read,
   readTokens,
 } from './elements';
-import { pageStateNow, setDials, showHarness } from './page';
+import { pageStateNow, pressDial, setDials, showHarness } from './page';
 import { preview, putBack } from './preview';
 import { typeOver } from './type';
 
@@ -129,8 +129,17 @@ const answers: { [K in Ask['ask']]: (ask: Extract<Ask, { ask: K }>) => void } = 
   track: ({ refs }) => track(refs),
   preview: ({ previews }) => show(previews),
   type: ({ ref }) => type(ref),
+  dial: ({ panel, path, value }) => {
+    setDials({ [panel]: { [path]: value } });
+    tellState();
+  },
+  press: ({ panel, path }) => {
+    pressDial(panel, path);
+    tellState();
+  },
   'reset-dials': () => {
     setDials();
+    tellState();
   },
 };
 

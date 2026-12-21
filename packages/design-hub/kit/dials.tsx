@@ -20,6 +20,8 @@ import {
   readConfig,
   withDefaults,
 } from '../core/controls.ts';
+import type { DialPanel } from '../core/desktop.ts';
+import { dialOf, PATH_SEP } from '../core/dials.ts';
 import { isStudioPerson, markControl, useControls } from './audience';
 import { type IconName, iconMarkup } from './Icon';
 import { isClientView, setClientView } from './prefs';
@@ -215,7 +217,6 @@ const labelOf = (key: string) =>
     .replace(/([A-Z])/g, ' $1')
     .replace(/^./, (s) => s.toUpperCase())
     .trim();
-const PATH_SEP = ' / ';
 
 // An action's row is its button, labelled by the config's `label` when it has one.
 const actionLabel = (c: unknown) =>
@@ -589,4 +590,18 @@ export function restoreDials(snapshot: Record<string, Record<string, unknown>>):
     else missing.push(name);
   }
   return missing;
+}
+
+// The dials as the desktop app draws them in its own rail (core/desktop.ts).
+
+/** Every registered panel with something in it, in the order the Controls panel has them. */
+export const dialPanels = (): DialPanel[] =>
+  DialStore.getPanels('panel')
+    .filter((p) => p.controls.length > 0)
+    .map((p) => ({ name: p.name, dials: p.controls.map((c) => dialOf(c, hints.get(p.name))) }));
+
+/** Presses a dial that is a button. */
+export function pressDial(panel: string, path: string): void {
+  const found = DialStore.getPanels('panel').find((p) => p.name === panel);
+  if (found) DialStore.triggerAction(found.id, path);
 }

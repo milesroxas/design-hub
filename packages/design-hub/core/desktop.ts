@@ -106,6 +106,34 @@ export type Condition = { kind: 'media' | 'supports' | 'layer' | 'container'; pa
 /** A dial a person moved: its panel and name, what it says now and what the prototype opened with. */
 export type Moved = { panel: string; name: string; value: unknown; initial: unknown };
 
+/** One control of a prototype's Controls panel, as the app draws it. */
+export type Dial = {
+  /** Its key in its panel's values: `gap`, or `card.gap` in a folder. */
+  path: string;
+  label: string;
+  hint?: string;
+  type:
+    | 'slider'
+    | 'toggle'
+    | 'transition'
+    | 'folder'
+    | 'action'
+    | 'select'
+    | 'color'
+    | 'image'
+    | 'text'
+    | 'pad';
+  min?: number;
+  max?: number;
+  step?: number;
+  options?: { value: string; label: string }[];
+  /** A pad's two axes. */
+  axes?: Record<'x' | 'y', { label: string; min: number; max: number; step: number }>;
+  /** A folder's own. */
+  dials?: Dial[];
+};
+export type DialPanel = { name: string; dials: Dial[] };
+
 export type PageState = {
   url: string;
   title: string;
@@ -116,6 +144,8 @@ export type PageState = {
   /** The whole page's height, whatever the frame shows of it. */
   height: number;
   dials: Record<string, Record<string, unknown>>;
+  /** What sets each of them. Empty for a project whose own kit/dials cannot say. */
+  panels: DialPanel[];
   moved: Moved[];
 };
 
@@ -132,6 +162,9 @@ export type Ask =
   | { ask: 'preview'; previews: Preview[] }
   /** Let the person type over an element's words in place. */
   | { ask: 'type'; ref: number }
+  | { ask: 'dial'; panel: string; path: string; value: unknown }
+  /** Press a dial that is a button. */
+  | { ask: 'press'; panel: string; path: string }
   | { ask: 'reset-dials' };
 
 /** What a page tells the app's window. */
