@@ -102,11 +102,15 @@ function chainOf(el: Element): string[] {
 const DEV_STYLE = 'style[data-vite-dev-id]';
 const sheets = new Map<string, Promise<SourceRule[]>>();
 
+/** Fails when the dev server is gone: "no rule sets this" would be a wrong answer, not an empty one. */
 const readSheet = (id: string): Promise<SourceRule[]> =>
   fetch(`${SHEET_PATH}?file=${encodeURIComponent(id)}`)
     .then((r) => (r.ok ? (r.json() as Promise<{ rules: SourceRule[] }>) : { rules: [] }))
     .then((body) => body.rules)
-    .catch(() => []);
+    .catch((error) => {
+      sheets.delete(id);
+      throw error;
+    });
 
 /** Every rule on the page the project or the hub wrote, in the order the page has them. */
 async function pageRules(): Promise<SourceRule[]> {
@@ -201,10 +205,9 @@ async function textOf(el: Element): Promise<Picked['text']> {
   const prototype = prototypeOf();
   if (!prototype) return { value, fixture: null };
   const query = new URLSearchParams({ prototype, text: value });
-  const found = await fetch(`${WORDS_PATH}?${query}`)
-    .then((r) => r.json() as Promise<{ fixture: NonNullable<Picked['text']>['fixture'] }>)
-    .catch(() => ({ fixture: null }));
-  return { value, fixture: found.fixture };
+  const answer = await fetch(`${WORDS_PATH}?${query}`);
+  const { fixture } = (await answer.json()) as Pick<NonNullable<Picked['text']>, 'fixture'>;
+  return { value, fixture };
 }
 
 /** The whole record of an element. */

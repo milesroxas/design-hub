@@ -35,7 +35,13 @@ function tellState(): void {
   tell({ tell: 'state', state });
 }
 
-const tellTokens = async () => tell({ tell: 'tokens', tokens: await readTokens() });
+/** The dev server is gone: nothing read now is true, so nothing is said. Vite reloads the page when it is back. */
+const gone = () => null;
+
+const tellTokens = async () => {
+  const tokens = await readTokens().catch(gone);
+  if (tokens) tell({ tell: 'tokens', tokens });
+};
 
 let sheets = -1;
 /** A prototype's styles arrive after the page, and with each part it loads later. */
@@ -89,7 +95,7 @@ function show(list: Preview[]): void {
 
 async function tellPicked(n: number, el: Element | null): Promise<void> {
   // What the source says, not what a preview shows over it.
-  tell({ tell: 'picked', n, picked: el && (await read(el)) });
+  tell({ tell: 'picked', n, picked: el && (await read(el).catch(gone)) });
 }
 
 /** How long a page that just loaded has to draw what is looked for: less than the app waits. */
@@ -164,7 +170,7 @@ export function connect(app: string): void {
   addEventListener('keydown', onKey);
   // React draws over the page as it left it, never over what a preview wrote there.
   import.meta.hot?.on('vite:beforeUpdate', putBack);
-  import.meta.hot?.on('vite:afterUpdate', ({ updates }) => void reread(updates.map((u) => u.path)));
+  import.meta.hot?.on('vite:afterUpdate', ({ updates }) => reread(updates.map((u) => u.path)).catch(gone));
   // The theme is a class on the page, and the tokens follow it.
   new MutationObserver(() => void tellTokens()).observe(document.documentElement, {
     attributeFilter: ['class'],
