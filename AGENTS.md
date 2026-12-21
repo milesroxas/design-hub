@@ -7,6 +7,7 @@ This repo is the product. A project that uses it is a different thing: the thin 
 | `packages/design-hub/` | The npm package: the hub (`shell/`), the kit (`kit/`), the pure kernel (`core/`), the Node side (`server/`), the Vite plugin (`vite/`), the Vercel entries (`vercel/`), the `design-hub` CLI (`scripts/`), the `miles-*` skills (`skills/`), the scaffolds `design-hub new` copies (`templates/`). `AGENTS.md` there holds its layers and rules. |
 | `packages/create-design-hub/` | `npm create @milesroxas/design-hub`: the scaffolder (`index.mjs`), the thin project it copies (`template/`), and the setup app for people without a terminal (`setup/`). |
 | `packages/create-design-hub/template/` | Also the sample project: a workspace member on `@milesroxas/design-hub: workspace:*`, so `pnpm dev` at the root runs the hub on it. |
+| `packages/desktop/` | The Mac app (Tauri): a project's hub and a chat with the person's own Claude Code in one window. Not on npm; it ships as a DMG. `AGENTS.md` there holds its layers and rules. |
 | `Design Hub.command` | Double-click: the setup app, linking this checkout's package into the project it makes. |
 
 ## Commands
@@ -16,8 +17,9 @@ From the root:
 ```bash
 pnpm install        # builds packages/design-hub/dist on the way (prepare)
 pnpm dev            # the hub on the sample project
-pnpm check          # tsc and Biome over every package
-pnpm test           # node:test suites of both packages
+pnpm check          # tsc and Biome over every package, and cargo fmt and clippy over the app
+pnpm test           # node:test suites of the packages, and cargo test for the app
+pnpm desktop        # the Mac app, in dev
 pnpm quality        # fallow over real test coverage, zero findings
 pnpm build          # packages/design-hub/dist from the TypeScript sources
 pnpm template --path /abs/new-project --visibility none --link "$PWD/packages/design-hub"   # a project on this checkout
