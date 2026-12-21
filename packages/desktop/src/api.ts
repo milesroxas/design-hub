@@ -4,11 +4,15 @@
 
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import type { Kept } from './canvas/layout.ts';
+import type { Edit } from './contract.ts';
 
 export type Ask = 'waiting' | 'approved' | 'declined';
 
 export type ItemKind =
-  | { kind: 'user'; text: string; images?: string[]; model?: string; effort?: string }
+  | { kind: 'user'; text: string; images?: string[]; model?: string; effort?: string; selected?: string[] }
+  /** What the person changed by hand and kept: a line for each change, and the files. */
+  | { kind: 'edited'; changes: string[]; files: string[] }
   | { kind: 'text'; text: string }
   | { kind: 'thinking'; text: string }
   | {
@@ -83,6 +87,9 @@ export type OpenError =
 
 export type Picture = { media_type: string; data: string };
 
+/** What is selected, for a turn: each thing's name, and the note that says where it is written. */
+export type Selection = { labels: string[]; note: string };
+
 export type Frame = { href: string; width: number; height: number; title: string };
 
 type Commands = {
@@ -95,9 +102,18 @@ type Commands = {
   close_project: { args: undefined; answer: null };
   upgrade_project: { args: { folder: string }; answer: null };
   prototypes: { args: undefined; answer: Prototype[] };
-  set_frame: { args: { frame: Frame }; answer: null };
+  set_screen: { args: { screen: unknown }; answer: null };
+  canvas_read: { args: undefined; answer: unknown };
+  canvas_write: { args: { folder: string; canvas: Kept }; answer: null };
+  keep_edits: { args: { edits: Edit[]; said: string[] }; answer: null };
   chat_send: {
-    args: { text: string; images: Picture[]; model: string | null; effort: string | null };
+    args: {
+      text: string;
+      images: Picture[];
+      model: string | null;
+      effort: string | null;
+      selection: Selection | null;
+    };
     answer: null;
   };
   chat_stop: { args: undefined; answer: null };
@@ -113,7 +129,7 @@ type Commands = {
 type Events = {
   'chat://told': Told;
   'open://progress': string;
-  'hub://show': string;
+  'hub://show': { path: string; source?: string };
 };
 
 export type Call = <K extends keyof Commands>(

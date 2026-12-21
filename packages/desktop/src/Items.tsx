@@ -135,16 +135,39 @@ function ToolRow({
   );
 }
 
-function UserRow({
-  item,
-  canRevert,
-  onRevert,
-}: {
-  item: Extract<Item, { kind: 'user' }>;
-  canRevert: boolean;
-  onRevert: () => void;
-}) {
+/** Puts the files back, once the person says yes. */
+function Revert({ before, onRevert }: { before: string; onRevert: () => void }) {
   const [asking, setAsking] = useState(false);
+  if (!asking)
+    return (
+      <button type="button" className="link-button said__revert" onClick={() => setAsking(true)}>
+        <Undo />
+        Revert
+      </button>
+    );
+  return (
+    <span className="said__confirm">
+      Put the files back as they were before {before}?
+      <button type="button" className="link-button" onClick={() => setAsking(false)}>
+        Cancel
+      </button>
+      <button
+        type="button"
+        className="link-button link-button--strong"
+        onClick={() => {
+          setAsking(false);
+          onRevert();
+        }}
+      >
+        Revert
+      </button>
+    </span>
+  );
+}
+
+type Said = { canRevert: boolean; onRevert: () => void };
+
+function UserRow({ item, canRevert, onRevert }: Said & { item: Extract<Item, { kind: 'user' }> }) {
   return (
     <div className="said">
       <div className="said__bubble">
@@ -155,35 +178,31 @@ function UserRow({
             ))}
           </div>
         )}
+        {item.selected && item.selected.length > 0 && (
+          <p className="said__selected">{item.selected.join(', ')}</p>
+        )}
         {item.text && <p>{item.text}</p>}
       </div>
       <div className="said__meta">
         {item.local && <span>From Terminal</span>}
-        {canRevert &&
-          (asking ? (
-            <span className="said__confirm">
-              Put the files back as they were before this message?
-              <button type="button" className="link-button" onClick={() => setAsking(false)}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="link-button link-button--strong"
-                onClick={() => {
-                  setAsking(false);
-                  onRevert();
-                }}
-              >
-                Revert
-              </button>
-            </span>
-          ) : (
-            <button type="button" className="link-button said__revert" onClick={() => setAsking(true)}>
-              <Undo />
-              Revert
-            </button>
-          ))}
+        {canRevert && <Revert before="this message" onRevert={onRevert} />}
       </div>
+    </div>
+  );
+}
+
+function EditedRow({ item, canRevert, onRevert }: Said & { item: Extract<Item, { kind: 'edited' }> }) {
+  return (
+    <div className="edited said">
+      <div className="edited__what">
+        <p className="edited__head">You changed by hand</p>
+        <ul>
+          {item.changes.map((change) => (
+            <li key={change}>{change}</li>
+          ))}
+        </ul>
+      </div>
+      <div className="said__meta">{canRevert && <Revert before="this change" onRevert={onRevert} />}</div>
     </div>
   );
 }
@@ -211,6 +230,8 @@ const Row = memo(function Row({
   switch (item.kind) {
     case 'user':
       return <UserRow item={item} canRevert={canRevert} onRevert={() => onRevert(item.turn)} />;
+    case 'edited':
+      return <EditedRow item={item} canRevert={canRevert} onRevert={() => onRevert(item.turn)} />;
     case 'text':
       return <Prose text={item.text} />;
     case 'thinking':
@@ -243,7 +264,7 @@ const Row = memo(function Row({
       );
     case 'reverted':
       return (
-        <p className="note">Files put back as they were before a message. The chat goes on from there.</p>
+        <p className="note">Files put back as they were before that step. The chat goes on from there.</p>
       );
   }
 });
@@ -275,7 +296,11 @@ export function Rows({
           item={item}
           showCost={showCost}
           cut={item.kind === 'tool' && view.items[n + 1]?.kind === 'stopped'}
-          canRevert={!view.running && item.kind === 'user' && view.checkpoints.includes(item.turn)}
+          canRevert={
+            !view.running &&
+            (item.kind === 'user' || item.kind === 'edited') &&
+            view.checkpoints.includes(item.turn)
+          }
           onAnswer={onAnswer}
           onRevert={onRevert}
         />

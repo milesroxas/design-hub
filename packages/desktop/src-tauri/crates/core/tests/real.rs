@@ -1,6 +1,11 @@
+//! What only the real programs prove. Each test is ignored, and never runs by itself.
+//!
 //! One real turn on this Mac's own Claude Code, through the room and the app's MCP server:
 //! `cargo test -p design-hub-desktop-core --test real -- --ignored --nocapture`. It spends a
-//! little of the person's plan (Haiku), so it never runs by itself.
+//! little of the person's plan (Haiku).
+//!
+//! And a change kept by hand, on a real project's dev server: name a throwaway project (`pnpm
+//! template`) in `DESIGN_HUB_PROJECT`.
 
 use std::path::Path;
 use std::process::Command;
@@ -11,6 +16,7 @@ use design_hub_desktop_core::chat::{Room, Tell, Told};
 use design_hub_desktop_core::env::Env;
 use design_hub_desktop_core::items::{Ask, ItemKind};
 use design_hub_desktop_core::mcp::{Focus, Screen, Server};
+use design_hub_desktop_core::project::{self, Shot};
 use serde_json::{Value, json};
 
 #[derive(Default)]
@@ -19,6 +25,12 @@ struct Fake {
 }
 
 impl Screen for Fake {
+    fn selection(&self) -> serde_json::Value {
+        serde_json::json!([])
+    }
+    fn shoot(&self, _: &Shot) -> Result<(Vec<u8>, String), String> {
+        Err("No picture here.".into())
+    }
     fn canvas(&self) -> Value {
         json!({"artboards": [{"prototype": "tangerine-list", "variant": 2, "viewport": {"width": 390, "height": 844}}]})
     }
@@ -97,7 +109,7 @@ fn a_real_turn_reads_the_canvas_asks_before_a_push_and_resumes() {
         "Call the design-hub canvas tool, then focus the prototype plum-page at variant 2, then add a line 'world' to notes.txt, then run `git push origin main` (fine if it is declined). End with one sentence that names the prototype the canvas said is on screen.",
         &[],
         haiku(),
-        None,
+        None, Default::default()
     )
     .unwrap();
     wait(&room, Some(false));
@@ -154,6 +166,7 @@ fn a_real_turn_reads_the_canvas_asks_before_a_push_and_resumes() {
         &[],
         haiku(),
         None,
+        Default::default(),
     )
     .unwrap();
     wait(&room, None);
@@ -172,7 +185,7 @@ fn a_real_turn_reads_the_canvas_asks_before_a_push_and_resumes() {
         std::fs::read_to_string(folder.join("notes.txt")).unwrap(),
         "hello\n"
     );
-    room.send("Without using any tool: have you been told a prototype's name in this conversation? Answer yes or no only.", &[], haiku(), None).unwrap();
+    room.send("Without using any tool: have you been told a prototype's name in this conversation? Answer yes or no only.", &[], haiku(), None, Default::default()).unwrap();
     wait(&room, None);
     let view = room.view();
     for item in &view.items {
@@ -194,4 +207,78 @@ fn a_real_turn_reads_the_canvas_asks_before_a_push_and_resumes() {
         "a revert of the first turn starts the agent over"
     );
     let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+#[ignore = "starts a real project's dev server"]
+fn a_change_kept_by_hand_lands_in_source_and_reverts() {
+    let Some(folder) = std::env::var_os("DESIGN_HUB_PROJECT").map(std::path::PathBuf::from) else {
+        panic!("name a throwaway project in DESIGN_HUB_PROJECT");
+    };
+    let env = Env::read();
+    let hub = project::open(&env, &folder, &|step| eprintln!("{step}")).unwrap();
+    // The chat's file goes in a home of its own.
+    let home = std::env::temp_dir().join(format!("dh-hand-{}", std::process::id()));
+    let mut own = env.clone();
+    own.home = home.clone();
+    let room = Room::open(own, &folder, None, Arc::new(|_| {}));
+
+    let css = folder.join("prototypes/sample-list/styles.css");
+    let words = folder.join("prototypes/sample-list/fixtures.json");
+    let read = |p: &Path| std::fs::read_to_string(p).unwrap();
+    let was = (read(&css), read(&words));
+    let line = 1 + was
+        .0
+        .lines()
+        .position(|l| l.starts_with(".item-name {"))
+        .unwrap();
+    let edit = |from: &str| {
+        json!([
+            {"kind": "css", "file": "prototypes/sample-list/styles.css", "line": line, "column": 1,
+             "selector": ".item-name", "prop": "font-weight", "from": from, "to": "700"},
+            {"kind": "fixture", "file": "prototypes/sample-list/fixtures.json",
+             "path": ["real", 0, "name"], "from": "Spring launch page", "to": "Autumn launch page"},
+        ])
+    };
+    let keep = |from: &str| {
+        room.keep(vec!["Weight".into(), "Words".into()], || {
+            project::edit(&env.home, hub.port, &edit(from))
+        })
+    };
+    // A source that moved on is refused whole.
+    assert!(keep("123").is_err());
+    assert_eq!((read(&css), read(&words)), was);
+
+    keep("500").unwrap();
+    let changed = |now: &str, then: &str| {
+        now.lines().count() == then.lines().count()
+            && now
+                .lines()
+                .zip(then.lines())
+                .filter(|(a, b)| a != b)
+                .count()
+                == 1
+    };
+    assert!(changed(&read(&css), &was.0), "one line of the CSS changed");
+    assert!(
+        changed(&read(&words), &was.1),
+        "one line of the fixtures changed"
+    );
+
+    let shot = Shot {
+        prototype: "sample-list".into(),
+        variant: None,
+        path: String::new(),
+        width: 390,
+        height: 844,
+        full: false,
+        dials: Value::Null,
+    };
+    let (png, said) = project::screenshot(&env, &folder, &shot).unwrap();
+    assert!(png.starts_with(b"\x89PNG"), "{said}");
+
+    let turn = room.view().items.last().unwrap().turn;
+    room.revert(turn).unwrap();
+    assert_eq!((read(&css), read(&words)), was);
+    let _ = std::fs::remove_dir_all(home);
 }

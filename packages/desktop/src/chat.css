@@ -229,6 +229,12 @@
   white-space: pre-wrap;
 }
 
+.said__selected {
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
 .said__images {
   display: flex;
   flex-wrap: wrap;
@@ -276,6 +282,32 @@
   justify-content: flex-end;
   gap: var(--space-1) var(--space-3);
   color: var(--text-2);
+}
+
+.edited {
+  align-items: stretch;
+}
+
+.edited__what {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  font-size: var(--text-sm);
+}
+
+.edited__head {
+  font-weight: var(--weight-medium);
+}
+
+.edited ul {
+  margin: 0;
+  padding: 0;
+  color: var(--text-2);
+  list-style: none;
+}
+
+.edited li {
+  overflow-wrap: anywhere;
 }
 
 .prose {
@@ -671,6 +703,56 @@
 
 .composer textarea:disabled::placeholder {
   color: var(--text-disabled);
+}
+
+.composer__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-2) var(--space-2) 0;
+  list-style: none;
+}
+
+.chip {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  height: 24px;
+  padding-left: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--bg-active);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chip button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-3);
+}
+
+.chip button:hover {
+  color: var(--text);
+}
+
+.chip svg {
+  width: 12px;
+  height: 12px;
 }
 
 .composer__images {

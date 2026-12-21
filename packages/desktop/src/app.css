@@ -523,9 +523,13 @@ textarea {
 
 .workspace {
   display: grid;
-  /* A third column joins in slice 2: the properties of the selected element. */
-  grid-template-columns: clamp(340px, 30vw, 440px) minmax(0, 1fr);
+  grid-template-columns: clamp(320px, 28vw, 440px) minmax(0, 1fr);
   height: 100%;
+}
+
+/* With the canvas, the properties of what is selected stand at the right. */
+.workspace[data-mode='canvas'] {
+  grid-template-columns: clamp(320px, 28vw, 400px) minmax(0, 1fr) 241px;
 }
 
 .list {
@@ -617,7 +621,12 @@ textarea {
   color: var(--text);
 }
 
-.segments__one[aria-selected='true'] {
+.segments__one:disabled {
+  color: var(--text-disabled);
+}
+
+.segments__one[aria-selected='true'],
+.segments__one[aria-pressed='true'] {
   background: var(--segment-thumb);
   color: var(--text);
   box-shadow: 0 0 0 1px var(--border), 0 1px 2px oklch(0 0 0 / 0.12);
@@ -650,47 +659,70 @@ textarea {
   inset: -6px 0;
 }
 
-.crumbs {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-  font-size: var(--text-sm);
-}
-
-.crumbs__one {
-  flex: none;
-  height: 28px;
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--text-3);
-  font-weight: var(--weight-medium);
-  transition:
-    background-color var(--fast) var(--ease-out),
-    color var(--fast) var(--ease-out);
-}
-
-.crumbs__one:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
-.crumbs__one[aria-current='page'] {
-  color: var(--text);
-}
-
-.crumbs__gap {
-  color: var(--text-disabled);
-}
-
-.crumbs__here {
+.stage__here {
+  flex: 1;
   overflow: hidden;
-  padding: 0 var(--space-2);
+  min-width: 0;
+  padding: 0 var(--space-1);
+  font-size: var(--text-sm);
   font-weight: var(--weight-medium);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.stage__bar .segments {
+  flex: none;
+}
+
+.tools {
+  display: flex;
+  flex: none;
+}
+
+/* Two buttons side by side: a hit area wider than the button would overlap. */
+.tools .icon-button::before {
+  inset: -6px 0;
+}
+
+/* The canvas's tools, at the properties' size. */
+:is(.tools, .stage__canvas) .icon-button {
+  width: var(--control);
+  height: var(--control);
+}
+
+.stage__canvas {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+}
+
+.stage__canvas .icon-button::before {
+  inset: -8px 0;
+}
+
+.icon-button[aria-pressed='true'] {
+  background: var(--bg-active);
+  color: var(--text);
+}
+
+.zoom {
+  position: relative;
+  flex: none;
+  min-width: 40px;
+  height: var(--control);
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-2);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.zoom:hover {
+  background: var(--bg-hover);
+  color: var(--text);
 }
 
 .stage__hold {
@@ -698,6 +730,18 @@ textarea {
   display: flex;
   flex: 1;
   min-height: 0;
+}
+
+.stage__hub {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+
+/* Both keep their pages while the other shows. */
+.stage__hub[data-hidden],
+.canvas[data-hidden] {
+  visibility: hidden;
 }
 
 .stage__silent {
@@ -868,22 +912,19 @@ textarea {
 }
 
 .pick__list {
-  position: absolute;
-  bottom: calc(100% + 6px);
-  left: 0;
+  /* Fixed, so no scroller it is in cuts it off. `Pick.tsx` places it. */
+  position: fixed;
   z-index: var(--z-menu);
   display: flex;
   flex-direction: column;
   width: max-content;
   min-width: 200px;
   max-width: 300px;
-  max-height: 320px;
   overflow-y: auto;
   padding: var(--space-1);
   border-radius: var(--radius-lg);
   background: var(--bg-raised);
   box-shadow: var(--shadow-menu);
-  transform-origin: bottom left;
   animation: rise 140ms var(--ease-out);
 }
 
@@ -910,6 +951,24 @@ textarea {
   background: var(--bg-hover);
 }
 
+.swatch {
+  flex: none;
+  overflow: hidden;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  /* A checked ground: a color that is see-through reads as that. */
+  background: repeating-conic-gradient(oklch(0.8 0 0) 0 25%, oklch(1 0 0) 0 50%) 0 0 / 8px 8px;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.swatch > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
 .pick__words {
   display: flex;
   flex-direction: column;
@@ -928,6 +987,71 @@ textarea {
   flex: none;
   width: 16px;
   color: var(--text-2);
+}
+
+/* The properties' size: a filled control, and each option on one line. */
+.pick--compact .pick__button {
+  justify-content: space-between;
+  width: 100%;
+  height: var(--control);
+  padding-left: 7px;
+  border-radius: 5px;
+  background: var(--bg-hover);
+  color: var(--text);
+  font-size: var(--text-2xs);
+}
+
+.pick--compact .pick__button svg {
+  width: 12px;
+  height: 12px;
+}
+
+.pick--compact .pick__list {
+  min-width: 140px;
+  max-width: 280px;
+  border-radius: var(--radius-md);
+}
+
+.pick--compact .pick__option {
+  gap: var(--space-2);
+  min-height: var(--control);
+  padding: 2px 6px;
+  /* The list's 8px radius less its 4px padding. */
+  border-radius: 4px;
+  font-size: var(--text-2xs);
+}
+
+.pick--compact .pick__words {
+  flex-direction: row;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.pick--compact .pick__words > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pick--compact .pick__words > :first-child {
+  flex: none;
+  max-width: 100%;
+}
+
+.pick--compact .pick__note {
+  font-size: var(--text-2xs);
+}
+
+.pick--compact .pick__check svg {
+  width: 12px;
+  height: 12px;
+}
+
+.pick--compact .swatch,
+.field .swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
 }
 
 /* --- In the app: the window's buttons sit over the headers --- */

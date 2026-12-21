@@ -5,70 +5,52 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use design_hub_desktop_core::agent::claude::{self, ClaudeState, Offers};
-use design_hub_desktop_core::chat::{Image, Room, Tell, Told, View};
+use design_hub_desktop_core::chat::{Image, Room, Selection, Tell, Told, View};
 use design_hub_desktop_core::env::Env;
 use design_hub_desktop_core::items::now_ms;
 use design_hub_desktop_core::keychain;
 use design_hub_desktop_core::mcp::{Focus, Screen, Server};
-use design_hub_desktop_core::project::{self, Hub, Known, OpenError, Prototype};
+use design_hub_desktop_core::project::{self, Hub, Known, OpenError, Prototype, Shot};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
 
-/// What the app's window shows, as the agent reads it through `canvas`.
+/// What the app's window shows, as the agent reads it.
 struct Window {
     app: AppHandle,
+    env: Env,
     folder: PathBuf,
     hub: String,
-    /// The hub frame as the window last reported it: its address, size and title.
-    frame: Mutex<Value>,
+    /// The stage as the window last reported it (`src/screen.ts`): its mode, its artboards and
+    /// the elements the person selected.
+    screen: Mutex<Value>,
 }
 
-/// The part of a hub address that names a prototype: its first path segment, unless it is one
-/// of the hub's own pages.
-fn prototype_of(path: &str, prototypes: &[String]) -> Option<String> {
-    let first = path.trim_start_matches('/').split('/').next()?;
-    prototypes.iter().find(|p| *p == first).cloned()
-}
-
-/// The artboard a frame's address is: its prototype and variant, read from the address alone.
-fn artboard(frame: &Value, hub: &str, prototypes: &[String]) -> Value {
-    let href = frame["href"].as_str().unwrap_or("");
-    let rest = href.strip_prefix(hub).unwrap_or("/");
-    let (path, query) = rest
-        .split('#')
-        .next()
-        .unwrap_or("/")
-        .split_once('?')
-        .unwrap_or((rest.split('#').next().unwrap_or("/"), ""));
-    let variant = query
-        .split('&')
-        .find_map(|pair| pair.strip_prefix("v="))
-        .and_then(|v| v.parse::<i64>().ok());
-    let prototype = prototype_of(path, prototypes);
-    json!({
-        "address": rest,
-        "prototype": prototype,
-        // A prototype with variants shows its first when the address names none.
-        "variant": variant,
-        "title": frame["title"],
-        "viewport": {"width": frame["width"], "height": frame["height"]},
-        "dials": null,
-    })
+impl Window {
+    fn screen(&self) -> Value {
+        self.screen.lock().map(|s| s.clone()).unwrap_or_default()
+    }
 }
 
 impl Screen for Window {
     fn canvas(&self) -> Value {
-        let prototypes = self.prototypes();
-        let frame = self.frame.lock().map(|f| f.clone()).unwrap_or(Value::Null);
+        let screen = self.screen();
         json!({
             "project": {"name": self.folder.file_name().map(|n| n.to_string_lossy().into_owned()), "folder": self.folder},
             "hub": self.hub,
-            "mode": "hub",
-            "artboards": [artboard(&frame, &self.hub, &prototypes)],
-            "prototypes": prototypes,
-            "note": "One full-size hub frame. `dials` is null: dial values on screen are not readable until the project serves the desktop bridge. `variant` is null when the address names none (the prototype then shows its first).",
+            "mode": screen["mode"],
+            "artboards": screen["artboards"],
+            "prototypes": self.prototypes(),
+            "note": "In `hub` mode the one artboard is the hub's own page, full size. `moved` holds the dials the person set away from what the prototype opens with.",
         })
+    }
+
+    fn selection(&self) -> Value {
+        self.screen()["selection"].clone()
+    }
+
+    fn shoot(&self, shot: &Shot) -> Result<(Vec<u8>, String), String> {
+        project::screenshot(&self.env, &self.folder, shot)
     }
 
     fn prototypes(&self) -> Vec<String> {
@@ -80,7 +62,7 @@ impl Screen for Window {
 
     fn show(&self, focus: Focus) -> Result<String, String> {
         self.app
-            .emit("hub://show", &focus.path)
+            .emit("hub://show", &focus)
             .map_err(|e| format!("The app's window did not take it: {e}"))?;
         Ok(format!("Showing {} in the app's window.", focus.path))
     }
@@ -125,14 +107,19 @@ struct Desk {
 }
 
 impl Desk {
-    fn room(&self) -> Result<Arc<Room>, String> {
+    /// What `read` takes from the open project.
+    fn of<T>(&self, read: impl FnOnce(&Open) -> T) -> Result<T, String> {
         let open = self
             .open
             .lock()
             .map_err(|_| "The app lost track of the project.")?;
         open.as_ref()
-            .map(|o| o.room.clone())
+            .map(read)
             .ok_or_else(|| "No project is open.".into())
+    }
+
+    fn room(&self) -> Result<Arc<Room>, String> {
+        self.of(|o| o.room.clone())
     }
 
     /// Close the project: stop its turn, and the dev server the app started.
@@ -219,15 +206,18 @@ fn open_project(
         return Ok(o.opened());
     }
     desk.close();
+    // The project's dev server reads the token when an edit comes.
+    project::edit_token(&desk.env.home).map_err(failed)?;
     let progress = app.clone();
     let hub = project::open(&desk.env, &folder, &|step| {
         let _ = progress.emit("open://progress", step);
     })?;
     let window = Arc::new(Window {
         app: app.clone(),
+        env: desk.env.clone(),
         folder: folder.clone(),
         hub: hub.url(),
-        frame: Mutex::new(json!({"href": format!("{}/", hub.url())})),
+        screen: Mutex::new(json!({"mode": "hub", "artboards": [], "selection": []})),
     });
     let mcp = Server::start(window.clone()).map_err(failed)?;
     let config = mcp
@@ -276,18 +266,39 @@ fn prototypes(desk: State<'_, Desk>) -> Vec<Prototype> {
     folder.map(|f| project::prototypes(&f)).unwrap_or_default()
 }
 
-/// The window says where its hub frame is now.
+/// The window says what its stage shows now.
 #[tauri::command]
-fn set_frame(desk: State<'_, Desk>, frame: Value) {
-    if let Ok(open) = desk.open.lock()
-        && let Some(o) = open.as_ref()
-        && frame["href"]
-            .as_str()
-            .is_some_and(|h| h.starts_with(&o.window.hub))
-        && let Ok(mut kept) = o.window.frame.lock()
-    {
-        *kept = frame;
+fn set_screen(desk: State<'_, Desk>, screen: Value) -> Result<(), String> {
+    let window = desk.of(|o| o.window.clone())?;
+    if let Ok(mut kept) = window.screen.lock() {
+        *kept = screen;
     }
+    Ok(())
+}
+
+/// The project's canvas as the person left it.
+#[tauri::command]
+fn canvas_read(desk: State<'_, Desk>) -> Result<Value, String> {
+    Ok(project::read_canvas(&desk.of(|o| o.folder.clone())?))
+}
+
+/// Keep the canvas of the project at `folder`. The window names it, because a write can arrive
+/// after the person moved to another project.
+#[tauri::command(async)]
+fn canvas_write(desk: State<'_, Desk>, folder: String, canvas: Value) -> Result<(), String> {
+    let open = desk.of(|o| o.folder.clone())?;
+    if open != Path::new(&folder) {
+        return Ok(());
+    }
+    project::write_canvas(&open, &canvas)
+}
+
+/// Write what the person changed by hand to the project's source, as one step of the chat they
+/// can revert. `said` is each change as a line.
+#[tauri::command(async)]
+fn keep_edits(desk: State<'_, Desk>, edits: Value, said: Vec<String>) -> Result<(), String> {
+    let (room, port) = desk.of(|o| (o.room.clone(), o.hub.port))?;
+    room.keep(said, || project::edit(&desk.env.home, port, &edits))
 }
 
 #[tauri::command]
@@ -302,8 +313,10 @@ fn chat_send(
     images: Vec<Image>,
     model: Option<String>,
     effort: Option<String>,
+    selection: Option<Selection>,
 ) -> Result<(), String> {
-    desk.room()?.send(&text, &images, model, effort)
+    desk.room()?
+        .send(&text, &images, model, effort, selection.unwrap_or_default())
 }
 
 #[tauri::command]
@@ -398,7 +411,10 @@ pub fn run() {
             close_project,
             upgrade_project,
             prototypes,
-            set_frame,
+            set_screen,
+            canvas_read,
+            canvas_write,
+            keep_edits,
             chat_view,
             chat_send,
             chat_stop,
@@ -418,30 +434,4 @@ pub fn run() {
             handle.state::<Desk>().close();
         }
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_artboard_is_read_from_the_frames_address() {
-        let protos = vec!["sample-list".to_string(), "sample-page".to_string()];
-        let frame = json!({"href": "http://localhost:3100/sample-list/?theme=dark&v=2#/items/4", "width": 900, "height": 700, "title": "Sample list"});
-        let a = artboard(&frame, "http://localhost:3100", &protos);
-        assert_eq!(a["prototype"], "sample-list");
-        assert_eq!(a["variant"], 2);
-        assert_eq!(a["address"], "/sample-list/?theme=dark&v=2#/items/4");
-        assert_eq!(a["viewport"]["width"], 900);
-        // The index, a guide and the dev studio are no prototype.
-        for href in [
-            "http://localhost:3100/",
-            "http://localhost:3100/guide/sample/",
-            "http://localhost:3100/_studio/#/",
-        ] {
-            let a = artboard(&json!({"href": href}), "http://localhost:3100", &protos);
-            assert_eq!(a["prototype"], Value::Null, "{href}");
-            assert_eq!(a["variant"], Value::Null);
-        }
-    }
 }

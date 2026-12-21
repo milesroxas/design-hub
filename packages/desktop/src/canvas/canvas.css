@@ -1,0 +1,254 @@
+/* The canvas: its ground, the artboards, and the marks over them. `--zoom` is the view's, so
+   what belongs to the app keeps its size on the screen whatever the zoom. */
+
+.canvas {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--bg-canvas);
+  /* The canvas takes every wheel and pinch itself. */
+  overscroll-behavior: none;
+  touch-action: none;
+}
+
+.canvas[data-hand],
+.canvas[data-hand] * {
+  cursor: grab;
+}
+
+.canvas[data-panning],
+.canvas[data-panning] * {
+  cursor: grabbing;
+}
+
+/* A frame under the pointer would take the drag. */
+.canvas[data-hand] iframe {
+  pointer-events: none;
+}
+
+.canvas__world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+}
+
+.canvas__notice {
+  position: absolute;
+  bottom: var(--space-4);
+  left: 50%;
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-menu);
+  font-size: var(--text-xs);
+  transform: translateX(-50%);
+}
+
+.canvas__empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  pointer-events: none;
+}
+
+.canvas__empty h2 {
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
+}
+
+.canvas__empty p {
+  margin-bottom: var(--space-2);
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
+
+.canvas__empty button {
+  pointer-events: auto;
+}
+
+.artboard {
+  position: absolute;
+}
+
+.artboard[data-dragging] {
+  z-index: 1;
+}
+
+.artboard__page {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  /* A page paints its own ground; white until it does, as a browser tab is. */
+  background: #fff;
+  box-shadow: 0 0 0 calc(1px / var(--zoom)) var(--border);
+}
+
+.artboard[data-active] .artboard__page {
+  box-shadow: 0 0 0 calc(1.5px / var(--zoom)) var(--mark);
+}
+
+.artboard iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.artboard iframe[data-inert] {
+  pointer-events: none;
+}
+
+/* The name keeps its size on the screen, over the artboard's corner. */
+.artboard__name {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  display: flex;
+  /* A size that does not fit wraps out of sight: half of one reads as another. */
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  overflow: hidden;
+  max-width: calc(100% * var(--zoom));
+  height: 28px;
+  padding: 0 var(--space-1) 0 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  line-height: 28px;
+  white-space: nowrap;
+  transform: scale(calc(1 / var(--zoom)));
+  transform-origin: bottom left;
+}
+
+.artboard__name > :first-child {
+  flex: none;
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+
+.artboard__name:hover,
+.artboard[data-active] .artboard__name {
+  color: var(--text);
+}
+
+.canvas__world[data-far] .artboard:not([data-active]) .artboard__name {
+  visibility: hidden;
+}
+
+.artboard__size {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-normal);
+}
+
+.artboard__cover,
+.artboard__marks {
+  position: absolute;
+  inset: 0;
+}
+
+.artboard__marks {
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.mark {
+  position: absolute;
+  outline: calc(1.5px / var(--zoom)) solid var(--mark);
+  outline-offset: calc(-0.75px / var(--zoom));
+}
+
+.mark--hover {
+  outline-width: calc(1px / var(--zoom));
+}
+
+.mark[data-typing] {
+  outline-style: dashed;
+}
+
+.mark[data-pointed] {
+  background: color-mix(in oklch, var(--mark) 25%, transparent);
+}
+
+/* An element's name stands over it, so it hides none of it; inside at the page's top edge. */
+.artboard__label {
+  position: absolute;
+  z-index: 1;
+  padding: 1px 5px;
+  background: var(--mark);
+  color: var(--on-mark);
+  font-size: var(--text-2xs);
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: scale(calc(1 / var(--zoom))) translateY(-100%);
+  transform-origin: top left;
+}
+
+.artboard__label[data-inside] {
+  transform: scale(calc(1 / var(--zoom)));
+}
+
+/* What Claude just changed: it shows, then goes. */
+.mark--touched {
+  outline-width: calc(2px / var(--zoom));
+  animation: touched 1.8s var(--ease-out) both;
+}
+
+@keyframes touched {
+  0%,
+  60% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+/* The sides a person drags: 8px on the screen, half of it outside the page. */
+.artboard__edge {
+  --reach: calc(8px / var(--zoom));
+  position: absolute;
+  touch-action: none;
+}
+
+.artboard__edge--right {
+  top: 0;
+  right: calc(var(--reach) / -2);
+  bottom: 0;
+  width: var(--reach);
+  cursor: ew-resize;
+}
+
+.artboard__edge--bottom {
+  right: 0;
+  bottom: calc(var(--reach) / -2);
+  left: 0;
+  height: var(--reach);
+  cursor: ns-resize;
+}
+
+.artboard__edge--corner {
+  --reach: calc(14px / var(--zoom));
+  right: calc(var(--reach) / -2);
+  bottom: calc(var(--reach) / -2);
+  width: var(--reach);
+  height: var(--reach);
+  cursor: nwse-resize;
+}

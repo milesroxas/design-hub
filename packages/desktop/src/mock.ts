@@ -86,6 +86,9 @@ const items: Item[] = [
   },
 ];
 
+// A canvas lives as long as the page.
+let canvas: unknown = null;
+
 let view: View = {
   items: state === 'fresh' ? [] : items,
   running: state !== 'fresh',
@@ -110,8 +113,8 @@ const project: Opened = {
   id: 'sample',
   name: 'acme-design-hub',
   folder: '/Users/you/Developer/acme-design-hub',
-  // The sample project's hub, when `pnpm dev` runs at the repo's root.
-  url: 'http://localhost:3100',
+  // The sample project's hub, when `pnpm dev` runs at the repo's root: `?hub=` is its port.
+  url: `http://localhost:${new URLSearchParams(location.search).get('hub') ?? 3100}`,
   version: '0.18.21',
   adopted: true,
   prototypes: [
@@ -226,6 +229,32 @@ export const mock: Backend = {
         };
       case 'prototypes':
         return project.prototypes;
+      case 'canvas_read':
+        return canvas;
+      case 'canvas_write':
+        canvas = args?.canvas;
+        return null;
+      case 'set_screen':
+        // For a look from the browser's console: what the agent would read.
+        Object.assign(window, { screenSaid: args?.screen });
+        return null;
+      case 'keep_edits': {
+        // No file is written here: the page's preview goes, and the source shows again.
+        await wait(300);
+        if (view.running) throw 'Claude is working. Keep your changes when it is done.';
+        const turn = view.items.reduce((most, i) => Math.max(most, i.turn), 0) + 1;
+        const kept: Item = {
+          id: `e${turn}`,
+          turn,
+          at: Date.now(),
+          kind: 'edited',
+          changes: (args?.said as string[]) ?? [],
+          files: [],
+        };
+        view = { ...view, items: [...view.items, kept], checkpoints: [...view.checkpoints, turn] };
+        show();
+        return null;
+      }
       case 'chat_send': {
         const turn = view.items.reduce((most, i) => Math.max(most, i.turn), 0) + 1;
         const said: Item = {
@@ -234,6 +263,7 @@ export const mock: Backend = {
           at: Date.now(),
           kind: 'user',
           text: String(args?.text ?? ''),
+          selected: (args?.selection as { labels: string[] } | null)?.labels ?? [],
         };
         view = {
           ...view,

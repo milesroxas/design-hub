@@ -19,6 +19,11 @@ type Props = {
   offers: Offers | null;
   view: View;
   disabled: boolean;
+  /** What is selected on the canvas, by name: the message is about these. */
+  selected: readonly string[];
+  onUnpick: (n: number) => void;
+  /** The pointer or the focus is on a chip, or on none. */
+  onPoint: (n: number | null) => void;
   onSend: (text: string, images: Picture[], model: string | null, effort: string | null) => Promise<void>;
   onStop: () => void;
   /** The person typed: a notice about the last turn is stale. */
@@ -40,7 +45,17 @@ const read = (file: File) =>
     reader.readAsDataURL(file);
   });
 
-export function Composer({ offers, view, disabled, onSend, onStop, onEdit }: Props) {
+export function Composer({
+  offers,
+  view,
+  disabled,
+  selected,
+  onUnpick,
+  onPoint,
+  onSend,
+  onStop,
+  onEdit,
+}: Props) {
   const [text, setText] = useState('');
   const [images, setImages] = useState<Attached[]>([]);
   const [note, setNote] = useState<string | null>(null);
@@ -211,6 +226,33 @@ export function Composer({ offers, view, disabled, onSend, onStop, onEdit }: Pro
         </div>
       )}
       <div className="composer__box">
+        {selected.length > 0 && (
+          <ul className="composer__chips" aria-label="Selected on the canvas">
+            {selected.map((label, n) => (
+              <li
+                // biome-ignore lint/suspicious/noArrayIndexKey: two selected elements can have one name
+                key={n}
+                className="chip"
+                onPointerEnter={() => onPoint(n)}
+                onPointerLeave={() => onPoint(null)}
+                onFocus={() => onPoint(n)}
+                onBlur={() => onPoint(null)}
+              >
+                <span>{label}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onPoint(null);
+                    onUnpick(n);
+                  }}
+                  aria-label={`Let go of ${label}`}
+                >
+                  <Close />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         {images.length > 0 && (
           <ul className="composer__images">
             {images.map((image) => (
@@ -235,6 +277,7 @@ export function Composer({ offers, view, disabled, onSend, onStop, onEdit }: Pro
         )}
         <textarea
           ref={area}
+          id="ask"
           rows={1}
           value={text}
           onChange={(event) => {
@@ -255,7 +298,9 @@ export function Composer({ offers, view, disabled, onSend, onStop, onEdit }: Pro
               ? 'Claude Code is not ready'
               : view.running
                 ? 'Claude is working. Esc stops it.'
-                : 'Ask for a change, or type / for skills'
+                : selected.length > 0
+                  ? 'What should change here?'
+                  : 'Ask for a change, or type / for skills'
           }
           role="combobox"
           aria-expanded={menuOpen}

@@ -15,6 +15,10 @@
   --weight-medium: 500;
   --weight-semibold: 600;
 
+  /* The properties and the canvas's tools, at the size design apps use. */
+  --text-2xs: 0.6875rem;
+  --control: 24px;
+
   --text-xs: 0.75rem;
   --text-sm: 0.8125rem;
   --text-md: 0.875rem;
@@ -70,6 +74,10 @@
   --removed-bg: oklch(0.955 0.03 25);
   --scrollbar: oklch(0 0 0 / 0.2);
   --selection: oklch(0 0 0 / 0.12);
+  --bg-canvas: oklch(0.93 0 0);
+  /* The marks over a prototype: the one hue that is no status, so it reads on any design. */
+  --mark: oklch(0.58 0.2 255);
+  --on-mark: oklch(1 0 0);
   --tip-bg: oklch(0.25 0 0);
   --tip-text: oklch(0.97 0 0);
   --shadow-menu: 0 0 0 1px oklch(0 0 0 / 0.08), 0 2px 4px oklch(0 0 0 / 0.06), 0 8px 24px oklch(0 0 0 / 0.1);
@@ -108,6 +116,9 @@
     --removed-bg: oklch(0.27 0.045 25);
     --scrollbar: oklch(1 0 0 / 0.2);
     --selection: oklch(1 0 0 / 0.2);
+    --bg-canvas: oklch(0.15 0 0);
+    --mark: oklch(0.65 0.18 255);
+    --on-mark: oklch(0.15 0 0);
     --tip-bg: oklch(0.92 0 0);
     --tip-text: oklch(0.2 0 0);
     --shadow-menu: 0 0 0 1px oklch(0.34 0 0), 0 2px 4px oklch(0 0 0 / 0.3), 0 8px 24px oklch(0 0 0 / 0.45);

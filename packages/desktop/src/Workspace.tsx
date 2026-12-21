@@ -1,10 +1,23 @@
 // The open project: the chat on the left, where the person works, with the project's
-// prototypes behind a switch in its header; the hub the project itself serves beside it.
+// prototypes behind a switch in its header; the stage beside it, which is the hub the project
+// serves or a prototype's canvas; and, with the canvas, the properties on the right.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { type Claude, call, type Frame, type Opened, on, type Prototype } from './api.ts';
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type Claude, call, type Opened, on as onEvent } from './api.ts';
 import { Chat } from './Chat.tsx';
-import { Back, Forward, Home, Reload } from './icons.tsx';
+import { CanvasView } from './canvas/CanvasView.tsx';
+import { SIZES, type Size } from './canvas/layout.ts';
+import { useBoards } from './canvas/useBoards.ts';
+import type { Tell } from './contract.ts';
+import { Inspector } from './inspect/Inspector.tsx';
+import { Prototypes } from './Prototypes.tsx';
+import { type Mode, StageBar } from './StageBar.tsx';
+import { canvasBoard, hubBoard, selectionFor } from './screen.ts';
+import { useBridge } from './useBridge.ts';
+import { useChat } from './useChat.ts';
+import { type Hub, useHub } from './useHub.ts';
+import { useKeys } from './useKeys.ts';
+import { HUB, useStage } from './useStage.ts';
 
 type Props = {
   project: Opened;
@@ -13,250 +26,239 @@ type Props = {
   onClose: () => void;
 };
 
-/** A milestone's slug as words: `sample-site` is Sample site. */
-const words = (slug: string) => {
-  const said = slug.replace(/[-_]+/g, ' ').trim();
-  return said.charAt(0).toUpperCase() + said.slice(1);
-};
+/** Where `focus` points: a prototype, and maybe a variant of it and an element. */
+type Wanted = { slug: string; variant: number | null; source: string | null };
 
-/** The prototypes under their milestones, in the order the project lists them; tools last. */
-function groups(prototypes: Prototype[]): { name: string; items: Prototype[] }[] {
-  const by = new Map<string, Prototype[]>();
-  for (const p of prototypes) {
-    const name = p.feature ? words(p.feature) : p.kind === 'tool' ? 'Tools' : 'Other';
-    by.set(name, [...(by.get(name) ?? []), p]);
-  }
-  const all = [...by].map(([name, items]) => ({ name, items }));
-  return [...all.filter((g) => g.name !== 'Tools'), ...all.filter((g) => g.name === 'Tools')];
+/** The size of `root`, whenever it changes: read at once in a new `mode`, before a canvas is fitted to it. */
+function useSize(root: RefObject<HTMLElement | null>, mode: Mode): Size {
+  const [size, setSize] = useState<Size>({ width: 0, height: 0 });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the rail comes and goes with the mode
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const read = () => setSize({ width: el.clientWidth, height: el.clientHeight });
+    read();
+    const watch = new ResizeObserver(read);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [root, mode]);
+  return size;
+}
+
+/** The project's prototypes: one the agent made shows when the window is looked at, or a turn ends. */
+function usePrototypes(project: Opened, running: boolean) {
+  const [prototypes, setPrototypes] = useState(project.prototypes);
+  useEffect(() => {
+    const read = () => call('prototypes').then(setPrototypes);
+    if (!running) read();
+    addEventListener('focus', read);
+    return () => removeEventListener('focus', read);
+  }, [running]);
+  return prototypes;
+}
+
+function HubFrame({
+  hub,
+  name,
+  hidden,
+  attach,
+}: {
+  hub: Hub;
+  name: string;
+  hidden: boolean;
+  attach: (el: HTMLIFrameElement | null) => void;
+}) {
+  return (
+    <div className="stage__hub" data-hidden={hidden || undefined}>
+      <iframe
+        key={hub.loads}
+        ref={attach}
+        className="stage__frame"
+        src={hub.src}
+        title={`${name} hub`}
+        allow="clipboard-read; clipboard-write; fullscreen"
+      />
+      {hub.silent && (
+        <div className="stage__silent" role="alert">
+          <h2>The hub did not answer</h2>
+          <p>The project’s dev server may have stopped. Reload, or close the project and open it again.</p>
+          <button type="button" className="button" onClick={hub.reload}>
+            Reload
+          </button>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function Workspace({ project, claude, onClaude, onClose }: Props) {
-  const [prototypes, setPrototypes] = useState(project.prototypes);
-  const [frame, setFrame] = useState<Frame | null>(null);
-  // The frame's address as the app set it. The hub moves inside the frame on its own after
-  // that; `frame` says where it is.
-  const [src, setSrc] = useState(`${project.url}/`);
-  const [loads, setLoads] = useState(0);
-  const element = useRef<HTMLIFrameElement>(null);
-  // The frame was loaded and never said where it is: the hub is not answering.
-  const [silent, setSilent] = useState(false);
+  const { url } = project;
+  const view = useChat(project.chat);
+  const prototypes = usePrototypes(project, view.running);
+  const hub = useHub(url);
+  const [mode, setMode] = useState<Mode>('hub');
+  const [slug, setSlug] = useState<string | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const size = useSize(root, mode);
+  const boards = useBoards(project.folder, size);
+  const { canvas, open, fit, activate, add } = boards;
+  // The pages' messages reach the stage, which asks the pages things through the bridge.
+  const heard = useRef<(id: string, said: Tell) => void>(() => {});
+  const bridge = useBridge(
+    url,
+    useCallback((id: string, said: Tell) => heard.current(id, said), []),
+  );
+  const stage = useStage(boards, bridge, view);
+  heard.current = stage.onTell;
+  const { seek } = stage;
+  useKeys(mode === 'canvas', boards, stage, size, view.running);
 
-  // Whether the frame has said where it is: then it takes messages, and moves as a browser
-  // tab does, so Back leads out of a prototype.
-  const talks = useRef(false);
-
-  // Where the frame has been, as a browser tab keeps it, so Back and Forward are offered only
-  // when there is somewhere to go. `moving` is the step the app just asked for.
-  const [trail, setTrail] = useState<{ list: string[]; at: number }>({ list: [], at: -1 });
-  const moving = useRef<-1 | 0 | 1>(0);
-
-  const show = useCallback(
-    (path: string) => {
-      const href = project.url + (path.startsWith('/') ? path : `/${path}`);
-      const frame = element.current?.contentWindow;
-      if (talks.current && frame) {
-        frame.postMessage({ dh: 'to', href }, project.url);
-      } else {
-        setTrail({ list: [], at: -1 });
-        setSrc(href);
-        setLoads((n) => n + 1);
-      }
+  const { element } = hub;
+  const attachHub = useCallback(
+    (el: HTMLIFrameElement | null) => {
+      element.current = el;
+      bridge.attach(HUB)(el);
     },
-    [project.url],
+    [element, bridge],
   );
 
-  const go = (delta: -1 | 1) => {
-    moving.current = delta;
-    element.current?.contentWindow?.postMessage({ dh: 'go', delta }, project.url);
-  };
+  const inHub = hub.path.split(/[/?#]/)[1] ?? '';
+  const known = useCallback((one: string) => prototypes.some((p) => p.slug === one), [prototypes]);
+  const slugs = useMemo(() => prototypes.map((p) => p.slug), [prototypes]);
+  const titleOf = (one: string) => prototypes.find((p) => p.slug === one)?.title || one;
 
-  useEffect(() => on('hub://show', show), [show]);
-
-  // What the hub's frame says (src-tauri/src/frame.js): where it is, and links that leave it.
-  useEffect(() => {
-    const heard = (event: MessageEvent) => {
-      if (event.origin !== project.url || event.source !== element.current?.contentWindow) return;
-      const said = event.data;
-      if (said?.dh === 'frame' && typeof said.href === 'string') {
-        const next: Frame = {
-          href: said.href,
-          width: said.width,
-          height: said.height,
-          title: said.title ?? '',
-        };
-        talks.current = true;
-        setSilent(false);
-        setFrame(next);
-        const step = moving.current;
-        setTrail((had) => {
-          if (had.list[had.at] === next.href) return had;
-          const to = had.at + step;
-          if (step !== 0 && had.list[to] !== undefined) {
-            // A step back or forward: the list holds; a page that sent us elsewhere is kept.
-            const list = had.list.with(to, next.href);
-            return { list, at: to };
-          }
-          return { list: [...had.list.slice(0, had.at + 1), next.href], at: had.at + 1 };
-        });
-        moving.current = 0;
-        call('set_frame', { frame: next });
-      } else if (said?.dh === 'open' && typeof said.href === 'string') {
-        call('open_web', { url: said.href });
-      }
-    };
-    addEventListener('message', heard);
-    return () => removeEventListener('message', heard);
-  }, [project.url]);
-
-  // A prototype the agent made shows in the list when the window is looked at again.
-  useEffect(() => {
-    const read = () => call('prototypes').then(setPrototypes);
-    addEventListener('focus', read);
-    return () => removeEventListener('focus', read);
+  const toCanvas = useCallback((one: string) => {
+    setSlug(one);
+    setMode('canvas');
   }, []);
-
-  const reload = () => {
-    // Reload where the hub is now, not where the app last sent it. A new frame: this works
-    // when the page in it is one that cannot hear the app, such as an error page.
-    talks.current = false;
-    // A new frame has no past.
-    setTrail({ list: [], at: -1 });
-    if (frame) setSrc(frame.href);
-    setLoads((n) => n + 1);
+  const { show } = hub;
+  const toHub = useCallback(() => {
+    setMode('hub');
+    show('/');
+  }, [show]);
+  const onMode = (to: Mode) => {
+    if (to === 'hub') setMode('hub');
+    // From a prototype's page in the hub, its own canvas; else the one that was open.
+    else toCanvas(known(inHub) ? inHub : (slug ?? prototypes[0].slug));
   };
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new frame starts the wait again
+  // After the layout, so a canvas is fitted to the room it has.
   useEffect(() => {
-    setSilent(false);
-    const wait = setTimeout(() => setSilent(!talks.current), 6000);
-    return () => clearTimeout(wait);
-  }, [loads]);
+    if (mode === 'canvas' && slug) void open(slug);
+  }, [mode, slug, open]);
 
-  const path = frame ? frame.href.slice(project.url.length) || '/' : '/';
-  const current = path.split(/[/?#]/)[1] ?? '';
-  const grouped = useMemo(() => groups(prototypes), [prototypes]);
-  // The page in the frame, as words: the prototype's title, else what the page calls itself.
-  const here = prototypes.find((p) => p.slug === current)?.title || frame?.title || path;
+  // What the agent shows the person.
+  const [wanted, setWanted] = useState<Wanted | null>(null);
+  useEffect(
+    () =>
+      onEvent('hub://show', ({ path, source }) => {
+        const to = new URL(path, url);
+        const one = to.pathname.split('/')[1] ?? '';
+        if (!one) return toHub();
+        toCanvas(one);
+        setWanted({ slug: one, variant: Number(to.searchParams.get('v')) || null, source: source ?? null });
+      }),
+    [url, toHub, toCanvas],
+  );
+  useEffect(() => {
+    if (!wanted || canvas?.slug !== wanted.slug || canvas.boards.length === 0) return;
+    const { variant, source } = wanted;
+    const board = canvas.boards.find((b) => variant === null || b.variant === variant);
+    if (board) {
+      activate(board.id);
+      fit(board.id);
+      if (source) seek(board.id, source);
+    } else if (canvas.fresh) {
+      // Its variants are not laid out yet.
+      return;
+    } else {
+      add(SIZES[2], variant ?? 1);
+      // The next run finds it.
+      return;
+    }
+    setWanted(null);
+  }, [wanted, canvas, activate, fit, add, seek]);
+
+  // The canvas on the stage, without its view: a pan changes nothing the agent reads.
+  const on = mode === 'canvas' ? canvas : null;
+  const [shown, layout, active] = [on?.slug, on?.boards, on?.active];
+  const { pages, selected } = stage;
+  const selection = useMemo(
+    () => (shown && layout ? selectionFor(shown, layout, selected) : null),
+    [shown, layout, selected],
+  );
+
+  // What the agent's tools read of the window.
+  const screen = useMemo(() => {
+    if (!shown || !layout)
+      return { mode: 'hub', artboards: [hubBoard(url, slugs, hub.frame, pages[HUB])], selection: [] };
+    return {
+      mode: 'canvas',
+      artboards: layout.map((b) => canvasBoard(shown, b, pages[b.id], b.id === active)),
+      selection: selected.map(({ board, picked }) => {
+        const b = layout.find((one) => one.id === board);
+        return { ...picked, artboard: { prototype: shown, variant: b?.variant, width: b?.width } };
+      }),
+    };
+  }, [url, slugs, hub.frame, pages, shown, layout, active, selected]);
+  useEffect(() => {
+    call('set_screen', { screen });
+  }, [screen]);
+
+  const onOpen = toCanvas;
+  const current = mode === 'canvas' ? slug : known(inHub) ? inHub : null;
+  const list = useMemo(
+    () => <Prototypes prototypes={prototypes} current={current} onHub={toHub} onOpen={onOpen} />,
+    [prototypes, current, toHub, onOpen],
+  );
 
   return (
-    <div className="workspace">
+    <div className="workspace" data-mode={mode}>
       <Chat
         project={project}
         claude={claude}
         onClaude={onClaude}
         onClose={onClose}
-        prototypes={
-          <nav className="list" aria-label="Prototypes">
-            <button
-              type="button"
-              className="list__item"
-              aria-current={path === '/' ? 'page' : undefined}
-              onClick={() => show('/')}
-            >
-              <Home />
-              <span>Hub</span>
-            </button>
-            {grouped.length === 0 && (
-              <p className="list__empty">
-                No prototypes yet. Ask Claude for one in the chat, and it shows here.
-              </p>
-            )}
-            {grouped.map((group) => (
-              <section key={group.name} className="list__group">
-                <h3>{group.name}</h3>
-                {group.items.map((p) => (
-                  <button
-                    key={p.slug}
-                    type="button"
-                    className="list__item"
-                    aria-current={current === p.slug ? 'page' : undefined}
-                    onClick={() => show(`/${p.slug}/`)}
-                  >
-                    <span>{p.title || p.slug}</span>
-                  </button>
-                ))}
-              </section>
-            ))}
-          </nav>
-        }
+        view={view}
+        selection={selection}
+        onUnpick={stage.unpick}
+        onPoint={stage.setPointed}
+        prototypes={list}
       />
-      <section className="stage" aria-label="Hub">
-        <header className="stage__bar" data-tauri-drag-region>
-          <div className="stage__moves">
-            <button
-              type="button"
-              className="icon-button"
-              onClick={() => go(-1)}
-              disabled={trail.at <= 0}
-              aria-label="Back"
-              data-tip="Back"
-            >
-              <Back />
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              onClick={() => go(1)}
-              disabled={trail.at >= trail.list.length - 1}
-              aria-label="Forward"
-              data-tip="Forward"
-            >
-              <Forward />
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              onClick={reload}
-              aria-label="Reload the hub"
-              data-tip="Reload"
-            >
-              <Reload />
-            </button>
-          </div>
-          <nav className="crumbs" aria-label="Where the hub is">
-            <button
-              type="button"
-              className="crumbs__one"
-              onClick={() => show('/')}
-              aria-current={path === '/' ? 'page' : undefined}
-            >
-              {project.name}
-            </button>
-            {path !== '/' && (
-              <>
-                <span className="crumbs__gap" aria-hidden="true">
-                  /
-                </span>
-                <span className="crumbs__here" aria-current="page">
-                  {here}
-                </span>
-              </>
-            )}
-          </nav>
-        </header>
+      <section className="stage" aria-label={mode === 'hub' ? 'Hub' : 'Canvas'}>
+        <StageBar
+          mode={mode}
+          onMode={onMode}
+          canCanvas={prototypes.length > 0}
+          here={
+            mode === 'canvas' && slug
+              ? titleOf(slug)
+              : known(inHub)
+                ? titleOf(inHub)
+                : hub.path === '/'
+                  ? project.name
+                  : hub.frame?.title || hub.path
+          }
+          hub={hub}
+          boards={boards}
+          stage={stage}
+          size={size}
+        />
         <div className="stage__hold">
-          <iframe
-            key={loads}
-            ref={element}
-            className="stage__frame"
-            src={src}
-            title={`${project.name} hub`}
-            allow="clipboard-read; clipboard-write; fullscreen"
+          <HubFrame hub={hub} name={project.name} hidden={mode !== 'hub'} attach={attachHub} />
+          <CanvasView
+            url={url}
+            title={canvas ? titleOf(canvas.slug) : ''}
+            hidden={mode !== 'canvas'}
+            boards={boards}
+            stage={stage}
+            bridge={bridge}
+            size={size}
+            root={root}
           />
-          {silent && (
-            <div className="stage__silent" role="alert">
-              <h2>The hub did not answer</h2>
-              <p>
-                The project’s dev server may have stopped. Reload, or close the project and open it again.
-              </p>
-              <button type="button" className="button" onClick={reload}>
-                Reload
-              </button>
-            </div>
-          )}
         </div>
       </section>
-      {/* The right rail is kept for slice 2: properties of the selected element. */}
+      {mode === 'canvas' && <Inspector stage={stage} boards={boards} running={view.running} />}
     </div>
   );
 }

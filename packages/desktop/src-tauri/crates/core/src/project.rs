@@ -15,9 +15,11 @@ use crate::env::Env;
 
 /// The desktop API numbers this app works with (`core/desktop.ts` in the package): a project
 /// below the range updates Design Hub first, one above it needs a newer app.
-pub const DESKTOP_APIS: (i64, i64) = (1, 1);
+pub const DESKTOP_APIS: (i64, i64) = (2, 2);
 /// Where a project's dev server answers its number.
 const DESKTOP_PATH: &str = "/_dh/desktop";
+/// Where it takes a hand edit.
+const EDIT_PATH: &str = "/_dh/edit";
 /// How long a dev server has to answer after it starts.
 const START_WAIT: Duration = Duration::from_secs(90);
 /// How long an install or a setup step may take.
@@ -316,6 +318,123 @@ pub fn ask(port: u16) -> Asked {
     }
 }
 
+/// The token a hand edit carries, in a file only this person reads: the app makes it once, and
+/// each project's dev server reads it there.
+pub fn edit_token(home: &Path) -> Result<String, String> {
+    let dir = state_dir(home);
+    let kept = std::fs::read_to_string(dir.join("edit-token")).unwrap_or_default();
+    if !kept.trim().is_empty() {
+        return Ok(kept.trim().to_string());
+    }
+    let token = crate::mcp::new_token();
+    crate::agent::turn::private_file(&dir, "edit-token", &token)
+        .map_err(|e| format!("The app could not write its edit token: {e}"))?;
+    Ok(token)
+}
+
+/// Have the project's dev server write hand edits to source. Answers the files it wrote; an
+/// error means it wrote none.
+pub fn edit(home: &Path, port: u16, edits: &Value) -> Result<Vec<String>, String> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_global(Some(Duration::from_secs(10)))
+        .build()
+        .into();
+    let mut response = agent
+        .post(format!("http://localhost:{port}{EDIT_PATH}"))
+        .header("Content-Type", "application/json")
+        .header("Authorization", format!("Bearer {}", edit_token(home)?))
+        .send(serde_json::json!({ "edits": edits }).to_string())
+        .map_err(|_| "The project's dev server did not answer, so nothing was written.")?;
+    let body = response.body_mut().read_to_string().unwrap_or_default();
+    let answer: Value = serde_json::from_str(&body).unwrap_or_default();
+    if answer["ok"] != true {
+        let why = answer["error"]
+            .as_str()
+            .unwrap_or("The dev server refused the change.");
+        return Err(why.to_string());
+    }
+    let files = answer["files"].as_array().cloned().unwrap_or_default();
+    Ok(files
+        .iter()
+        .filter_map(|f| f.as_str().map(str::to_string))
+        .collect())
+}
+
+/// Where the canvas is kept: in the project, in the folder its git ignores.
+fn canvas_file(folder: &Path) -> PathBuf {
+    folder.join(".design-hub").join("canvas.json")
+}
+
+/// The project's canvas as it was left, or null.
+pub fn read_canvas(folder: &Path) -> Value {
+    std::fs::read_to_string(canvas_file(folder))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+pub fn write_canvas(folder: &Path, canvas: &Value) -> Result<(), String> {
+    let file = canvas_file(folder);
+    let tmp = file.with_extension("json.tmp");
+    std::fs::create_dir_all(folder.join(".design-hub")).map_err(|e| e.to_string())?;
+    let text = serde_json::to_string_pretty(canvas).map_err(|e| e.to_string())?;
+    std::fs::write(&tmp, text + "\n").map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &file).map_err(|e| e.to_string())
+}
+
+/// A picture of a prototype: its size, variant, page and dials.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shot {
+    pub prototype: String,
+    pub variant: Option<i64>,
+    /// What follows `/<prototype>/` in its address.
+    pub path: String,
+    pub width: i64,
+    pub height: i64,
+    pub full: bool,
+    pub dials: Value,
+}
+
+/// The arguments of `design-hub screenshot` for a picture written to `out`.
+fn shot_args(shot: &Shot, out: &Path) -> Vec<String> {
+    let mut args = vec![
+        "screenshot".to_string(),
+        shot.prototype.clone(),
+        format!("--width={}", shot.width),
+        format!("--height={}", shot.height),
+        format!("--out={}", out.display()),
+    ];
+    if !shot.path.is_empty() {
+        args.push(format!("--path={}", shot.path));
+    }
+    if let Some(v) = shot.variant {
+        args.push(format!("--variant={v}"));
+    }
+    if shot.full {
+        args.push("--full".into());
+    }
+    if shot.dials.as_object().is_some_and(|d| !d.is_empty()) {
+        args.push(format!("--dials={}", shot.dials));
+    }
+    args
+}
+
+/// Take the picture with the project's own command: the PNG's bytes, and what the command said.
+pub fn screenshot(env: &Env, folder: &Path, shot: &Shot) -> Result<(Vec<u8>, String), String> {
+    let name = format!("design-hub-shot-{}.png", &crate::mcp::new_token()[..12]);
+    let out = std::env::temp_dir().join(name);
+    let mut cmd = env.command(cli(folder));
+    cmd.args(shot_args(shot, &out)).current_dir(folder);
+    let said = step(cmd, "design-hub screenshot").map_err(|why| match why {
+        OpenError::Failed { message } => message,
+        _ => "The picture could not be taken.".into(),
+    })?;
+    let bytes = std::fs::read(&out).map_err(|e| format!("The picture was not written: {e}"));
+    let _ = std::fs::remove_file(&out);
+    Ok((bytes?, said))
+}
+
 /// Why a project did not open.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "why", rename_all = "kebab-case")]
@@ -596,6 +715,46 @@ mod tests {
             "---\ntitle: \"Sample: list\"\nfeature: sample\nkind: sprint\nstatus: exploring\n---\n\n# Sample list\n",
         )
         .unwrap();
+    }
+
+    #[test]
+    fn a_picture_names_its_size_and_only_what_was_asked_for() {
+        let shot = Shot {
+            prototype: "sample-list".into(),
+            variant: None,
+            path: String::new(),
+            width: 390,
+            height: 844,
+            full: false,
+            dials: Value::Null,
+        };
+        let out = Path::new("/tmp/a.png");
+        assert_eq!(
+            shot_args(&shot, out),
+            [
+                "screenshot",
+                "sample-list",
+                "--width=390",
+                "--height=844",
+                "--out=/tmp/a.png"
+            ]
+        );
+        let more = Shot {
+            variant: Some(2),
+            path: "?q=1#/items/4".into(),
+            full: true,
+            dials: serde_json::json!({"View": {"gap": 2}}),
+            ..shot
+        };
+        assert_eq!(
+            shot_args(&more, out)[5..],
+            [
+                "--path=?q=1#/items/4",
+                "--variant=2",
+                "--full",
+                r#"--dials={"View":{"gap":2}}"#
+            ]
+        );
     }
 
     #[test]

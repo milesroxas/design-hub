@@ -30,11 +30,31 @@ const SAVE_EVERY: Duration = Duration::from_secs(1);
 /// What the next turn is told after a revert that could not rewind the agent's memory.
 const REVERT_NOTE: &str = "(The person reverted the project's files to before an earlier turn of this chat. What is on disk now is the truth: read a file again before you rely on what you remember of it.)";
 
+/// What the next turn is told after the person changed values by hand.
+const HAND_NOTE: &str = "(Since your last turn the person changed these by hand in the Design Hub app. The files hold them already: keep them.)";
+
 /// An image the person attached: its media type and its bytes as base64.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Image {
     pub media_type: String,
     pub data: String,
+}
+
+/// What the person had selected on the canvas when they sent a turn: a name for each thing,
+/// for the chat to show, and the note that tells the agent where each is written.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Selection {
+    pub labels: Vec<String>,
+    pub note: String,
+}
+
+/// A change made by hand, and the turn that told the agent about it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Hand {
+    pub turn: i64,
+    pub said: Vec<String>,
+    #[serde(default)]
+    pub told: Option<i64>,
 }
 
 /// A chat, as its file keeps it.
@@ -64,6 +84,10 @@ pub struct Chat {
     /// After a revert that could not rewind the agent: the next turn says the files changed.
     #[serde(default)]
     pub reverted: bool,
+    /// What the person changed by hand: the agent's memory of those files is stale until a
+    /// turn tells it.
+    #[serde(default)]
+    pub hand: Vec<Hand>,
     /// The person's last pick, for the composer.
     #[serde(default)]
     pub model: Option<String>,
@@ -251,6 +275,7 @@ impl Chat {
                     images: vec![],
                     model: None,
                     effort: None,
+                    selected: vec![],
                 };
                 changes.push(self.push(format!("local-{turn}-{n}"), turn, false, true, kind));
             }
@@ -267,6 +292,33 @@ impl Chat {
         changes
     }
 
+    /// Record what the person changed by hand as `turn`. The agent's session is where it was, so
+    /// a revert to after it resumes the agent at the same line.
+    fn edited(&mut self, turn: i64, changes: Vec<String>, files: Vec<String>) {
+        self.turns = turn;
+        self.checkpoints.insert(turn);
+        if let Some(leaf) = self.leaf.clone() {
+            self.leaves.insert(turn, leaf);
+        }
+        self.hand.push(Hand {
+            turn,
+            said: changes.clone(),
+            told: None,
+        });
+        let id = format!("edited-{turn}-{}", now_ms());
+        self.push(id, turn, false, false, ItemKind::Edited { changes, files });
+    }
+
+    /// What the agent has not been told of the person's own changes, told by `turn`.
+    fn tell_hand(&mut self, turn: i64) -> Option<String> {
+        let mut lines = Vec::new();
+        for h in self.hand.iter_mut().filter(|h| h.told.is_none()) {
+            h.told = Some(turn);
+            lines.extend(h.said.iter().map(|s| format!("- {s}")));
+        }
+        (!lines.is_empty()).then(|| format!("{HAND_NOTE}\n{}", lines.join("\n")))
+    }
+
     /// Take the chat back to before `turn`: that turn and every later one are gone, and the
     /// next turn resumes the agent from there.
     pub fn rewind(&mut self, turn: i64) {
@@ -274,6 +326,11 @@ impl Chat {
         self.turns = turn - 1;
         self.leaves.retain(|t, _| *t < turn);
         self.checkpoints.retain(|t| *t < turn);
+        self.hand.retain(|h| h.turn < turn);
+        for h in &mut self.hand {
+            // The turn that told the agent is gone, and what it said with it.
+            h.told = h.told.filter(|t| *t < turn);
+        }
         let before = self.leaves.get(&(turn - 1)).cloned();
         self.leaf = before.clone();
         match (turn, before) {
@@ -523,6 +580,7 @@ impl Room {
         images: &[Image],
         model: Option<String>,
         effort: Option<String>,
+        selection: Selection,
     ) -> Result<(), String> {
         let text = text.trim();
         if text.is_empty() && images.is_empty() {
@@ -540,7 +598,7 @@ impl Room {
             }
             *running = Some(control.clone());
         }
-        let started = self.begin(text, images, model, effort);
+        let started = self.begin(text, images, model, effort, selection);
         let order = match started {
             Ok(order) => order,
             Err(why) => {
@@ -562,6 +620,7 @@ impl Room {
         images: &[Image],
         model: Option<String>,
         effort: Option<String>,
+        selection: Selection,
     ) -> Result<(i64, Order), String> {
         let cwd = self.cwd();
         let turn = self.chat().turns + 1;
@@ -587,6 +646,7 @@ impl Room {
             images: kept,
             model: model.clone(),
             effort: effort.clone(),
+            selected: selection.labels,
         };
         chat.push(
             format!("user-{turn}-{}", now_ms()),
@@ -595,10 +655,15 @@ impl Room {
             false,
             kind,
         );
-        let told = match std::mem::take(&mut chat.reverted) {
-            true => format!("{REVERT_NOTE}\n\n{text}"),
-            false => text.to_string(),
-        };
+        // The person's words first: a turn that starts with `/` runs a skill.
+        let mut told = vec![text.to_string()];
+        if std::mem::take(&mut chat.reverted) {
+            told.insert(0, REVERT_NOTE.into());
+        }
+        told.extend(chat.tell_hand(turn));
+        told.push(selection.note);
+        told.retain(|part| !part.trim().is_empty());
+        let told = told.join("\n\n");
         let order = Order {
             text: told,
             images: images
@@ -648,6 +713,34 @@ impl Room {
         control.ended();
         self.save();
         self.tell_view();
+    }
+
+    /// Keep what the person changed by hand: a checkpoint of the files as they are, then
+    /// `write`, which writes them and answers which files it wrote. A write that fails leaves no
+    /// trace in the chat. Refused while a turn runs: a revert could not tell the two apart.
+    pub fn keep(
+        &self,
+        changes: Vec<String>,
+        write: impl FnOnce() -> Result<Vec<String>, String>,
+    ) -> Result<(), String> {
+        let control = Arc::new(Control::default());
+        {
+            let mut running = self.running.lock().unwrap_or_else(|p| p.into_inner());
+            if running.as_ref().is_some_and(|c| !c.done()) {
+                return Err("Claude is working. Keep your changes when it is done.".into());
+            }
+            *running = Some(control.clone());
+        }
+        let turn = self.chat().turns + 1;
+        let kept = Repo::of(&self.folder)
+            .ok_or("The project is not in a git repo, so a change could not be reverted.".into())
+            .and_then(|repo| repo.take(&project_id(&self.folder), turn))
+            .and_then(|_| write());
+        control.ended();
+        self.chat().edited(turn, changes, kept?);
+        self.save();
+        self.tell_view();
+        Ok(())
     }
 
     /// Stop the running turn: its whole process group.
@@ -764,6 +857,7 @@ mod tests {
             .iter()
             .map(|i| match &i.kind {
                 ItemKind::User { .. } => "user".to_string(),
+                ItemKind::Edited { changes, .. } => format!("edited:{}", changes.join(",")),
                 ItemKind::Text { text } => format!("text:{text}"),
                 ItemKind::Thinking { .. } => "thinking".into(),
                 ItemKind::Tool {
@@ -1103,8 +1197,14 @@ mod tests {
     fn a_turn_that_touched_three_files_is_reverted_exactly_and_the_chat_with_it() {
         let script = "read said; echo two > a.css; echo two > kit/b.css; rm kit/c.css; echo \"$said\"; echo 'result leaf-x'";
         let (room, folder, told) = room("revert", script);
-        room.send("change three files", &[], Some("sonnet".into()), None)
-            .unwrap();
+        room.send(
+            "change three files",
+            &[],
+            Some("sonnet".into()),
+            None,
+            Selection::default(),
+        )
+        .unwrap();
         wait(&room);
         assert_eq!(
             std::fs::read_to_string(folder.join("a.css")).unwrap(),
@@ -1121,7 +1221,8 @@ mod tests {
         );
 
         // A second turn, then revert the first: both are gone, and all three files are back.
-        room.send("again", &[], None, None).unwrap();
+        room.send("again", &[], None, None, Selection::default())
+            .unwrap();
         wait(&room);
         assert_eq!(room.view().checkpoints, [1, 2]);
         assert_eq!(room.revert(1), Ok(3));
@@ -1146,18 +1247,86 @@ mod tests {
     }
 
     #[test]
+    fn a_hand_edit_is_a_step_the_agent_hears_of_and_a_revert_undoes_alone() {
+        let (room, folder, _told) = room("hand", "read said; echo 'result leaf-1'");
+        let write = |text: &'static str| {
+            let file = folder.join("a.css");
+            move || {
+                std::fs::write(&file, text).unwrap();
+                Ok(vec!["a.css".to_string()])
+            }
+        };
+        let css = || std::fs::read_to_string(folder.join("a.css")).unwrap();
+        room.send("first", &[], None, None, Selection::default())
+            .unwrap();
+        wait(&room);
+        // A write the dev server refused leaves no trace.
+        assert!(
+            room.keep(vec!["x".into()], || Err("moved on".into()))
+                .is_err()
+        );
+        assert_eq!(room.view().checkpoints, [1]);
+        assert!(!room.running());
+
+        room.keep(vec!["padding 4px to 8px".into()], write("two\n"))
+            .unwrap();
+        assert_eq!(room.view().checkpoints, [1, 2]);
+        assert_eq!(
+            kinds(&room.chat()).last().unwrap(),
+            "edited:padding 4px to 8px"
+        );
+        // The next turn is told once, after the person's own words and before what they picked.
+        let picked = Selection {
+            labels: vec!["h3.title".into()],
+            note: "Selected: h3.title".into(),
+        };
+        let (turn, order) = room.begin("/fix it", &[], None, None, picked).unwrap();
+        assert_eq!(turn, 3);
+        assert!(order.text.starts_with("/fix it\n\n("), "{}", order.text);
+        assert!(
+            order
+                .text
+                .ends_with("- padding 4px to 8px\n\nSelected: h3.title"),
+            "{}",
+            order.text
+        );
+        let begin = |text: &str| {
+            let none = Selection::default();
+            room.begin(text, &[], None, None, none).unwrap().1.text
+        };
+        assert_eq!(begin("and"), "and");
+
+        // Reverting the turn that was told tells the next one again, and the edit stays.
+        room.revert(3).unwrap();
+        assert_eq!(css(), "two\n");
+        assert_eq!(room.chat().resume_at.as_deref(), Some("leaf-1"));
+        assert!(begin("once more").contains("- padding 4px to 8px"));
+        // Reverting the edit puts the file back and forgets it, and the agent stays where it was.
+        room.revert(2).unwrap();
+        assert_eq!(css(), "one\n");
+        assert_eq!(room.chat().resume_at.as_deref(), Some("leaf-1"));
+        assert_eq!(begin("after"), "after");
+        let _ = std::fs::remove_dir_all(folder.parent().unwrap());
+    }
+
+    #[test]
     fn one_turn_at_a_time_and_a_stop_ends_it() {
         let (room, folder, _told) = room("stop", "sleep 30 & wait");
-        room.send("wait", &[], None, None).unwrap();
+        room.send("wait", &[], None, None, Selection::default())
+            .unwrap();
         assert!(room.running());
-        assert!(room.send("another", &[], None, None).is_err());
+        assert!(
+            room.send("another", &[], None, None, Selection::default())
+                .is_err()
+        );
         assert!(room.revert(1).is_err());
         assert!(room.clear().is_err());
         room.stop();
         wait(&room);
         assert_eq!(kinds(&room.chat()), ["user", "stopped"]);
         assert!(
-            room.send("", &[], None, None).is_err(),
+            room.send("", &[], None, None, Selection::default())
+                .is_err(),
             "an empty turn is not sent"
         );
         let _ = std::fs::remove_dir_all(folder.parent().unwrap());
@@ -1171,8 +1340,14 @@ mod tests {
             media_type: "image/png".into(),
             data: png,
         };
-        room.send("look", std::slice::from_ref(&image), None, None)
-            .unwrap();
+        room.send(
+            "look",
+            std::slice::from_ref(&image),
+            None,
+            None,
+            Selection::default(),
+        )
+        .unwrap();
         wait(&room);
         let kept = match &room.chat().items[0].kind {
             ItemKind::User { images, .. } => images.clone(),
@@ -1184,7 +1359,10 @@ mod tests {
             media_type: "image/svg+xml".into(),
             data: String::new(),
         };
-        assert!(room.send("x", &[bad], None, None).is_err());
+        assert!(
+            room.send("x", &[bad], None, None, Selection::default())
+                .is_err()
+        );
         assert!(!room.running(), "a refused turn leaves the room free");
         room.clear().unwrap();
         assert!(room.chat().items.is_empty());

@@ -112,3 +112,30 @@ export const Sort = () => (
     <path d="m5.5 6.25 2.5-2.5 2.5 2.5M5.5 9.75l2.5 2.5 2.5-2.5" />
   </Svg>
 );
+export const Pointer = () => (
+  <Svg>
+    <path d="m3.25 2.75 9.5 4-4 1.75-1.75 4.25Z" />
+  </Svg>
+);
+export const Press = () => (
+  <Svg>
+    <path d="M6 9V3.75a1.25 1.25 0 0 1 2.5 0V7.5l3 .6c.9.2 1.5 1 1.4 1.9l-.4 3.25H6.75L3.6 10.1a1.1 1.1 0 0 1 1.6-1.5L6 9.25" />
+  </Svg>
+);
+export const Fit = () => (
+  <Svg>
+    <path d="M2.5 5.5v-3h3M10.5 2.5h3v3M13.5 10.5v3h-3M5.5 13.5h-3v-3" />
+  </Svg>
+);
+export const Swap = () => (
+  <Svg>
+    <circle cx="8" cy="8" r="5.5" />
+    <circle cx="8" cy="8" r="2" />
+  </Svg>
+);
+export const Outer = () => (
+  <Svg>
+    <rect x="2.5" y="2.5" width="11" height="11" rx="2" strokeDasharray="2.2 2.2" />
+    <rect x="5.75" y="5.75" width="4.5" height="4.5" rx="1" />
+  </Svg>
+);

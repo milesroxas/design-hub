@@ -1,17 +1,7 @@
 // The chat with the person's own Claude Code: its rows, and the composer under them.
 
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
-import {
-  type Change,
-  type Claude,
-  call,
-  type Item,
-  type Offers,
-  type Opened,
-  on,
-  type View,
-  words,
-} from './api.ts';
+import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type Claude, call, type Offers, type Opened, type Selection, type View, words } from './api.ts';
 import { ClaudeGate } from './ClaudeGate.tsx';
 import { Composer } from './Composer.tsx';
 import { Rows } from './Items.tsx';
@@ -24,7 +14,14 @@ type Props = {
   onClose: () => void;
   /** The project's prototypes, shown in place of the chat when the person switches to them. */
   prototypes: ReactNode;
+  view: View;
+  /** What is selected on the canvas, which a message is about. */
+  selection: Selection | null;
+  onUnpick: (n: number) => void;
+  onPoint: (n: number | null) => void;
 };
+
+const NOTHING: string[] = [];
 
 type Tab = 'chat' | 'prototypes';
 const TABS: { id: Tab; label: string }[] = [
@@ -32,35 +29,13 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'prototypes', label: 'Prototypes' },
 ];
 
-type Told = { told: 'view'; view: View } | { told: 'changes'; changes: Change[] };
-
-function apply(view: View, told: Told): View {
-  if (told.told === 'view') return told.view;
-  let items = view.items;
-  for (const change of told.changes) {
-    if (change.change === 'item') {
-      const at = items.findIndex((i) => i.id === change.item.id);
-      items = at < 0 ? [...items, change.item] : items.map((i, n) => (n === at ? change.item : i));
-    } else if (change.change === 'delta') {
-      items = items.map(
-        (i): Item => (i.id === change.id && 'text' in i ? { ...i, text: i.text + change.text } : i),
-      );
-    } else {
-      items = items.filter((i) => i.id !== change.id);
-    }
-  }
-  return { ...view, items };
-}
-
-export function Chat({ project, claude, onClaude, onClose, prototypes }: Props) {
+export const Chat = memo(function Chat(props: Props) {
+  const { project, claude, onClaude, onClose, prototypes, view, selection, onUnpick, onPoint } = props;
   const [tab, setTab] = useState<Tab>('chat');
-  const [view, tell] = useReducer(apply, project.chat);
   const [offers, setOffers] = useState<Offers | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
-
-  useEffect(() => on('chat://told', tell), []);
 
   const ready = claude?.installed && (claude.signed_in || claude.has_key);
   useEffect(() => {
@@ -209,9 +184,12 @@ export function Chat({ project, claude, onClaude, onClose, prototypes }: Props) 
           offers={offers}
           view={view}
           disabled={!ready}
+          selected={selection?.labels ?? NOTHING}
+          onUnpick={onUnpick}
+          onPoint={onPoint}
           onSend={(text, images, model, effort) => {
             pinned.current = true;
-            return run(() => call('chat_send', { text, images, model, effort }));
+            return run(() => call('chat_send', { text, images, model, effort, selection }));
           }}
           onStop={() => run(() => call('chat_stop'))}
         />
@@ -227,4 +205,4 @@ export function Chat({ project, claude, onClaude, onClose, prototypes }: Props) 
       </div>
     </aside>
   );
-}
+});

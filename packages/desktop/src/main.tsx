@@ -5,6 +5,8 @@ import { Broken } from './Broken.tsx';
 import './tokens.css';
 import './app.css';
 import './chat.css';
+import './canvas/canvas.css';
+import './inspect/inspect.css';
 
 // In the app the window has no title bar of its own: the headers hold the window's buttons.
 if ('__TAURI_INTERNALS__' in window) document.documentElement.classList.add('in-app');

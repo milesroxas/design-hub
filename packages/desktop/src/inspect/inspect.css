@@ -1,0 +1,328 @@
+/* The right rail: the selected element's values, or the active artboard's, and the changes. */
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+  background: var(--bg-side);
+  font-size: var(--text-2xs);
+  line-height: 16px;
+}
+
+.rail__head {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: 48px;
+  padding: 0 var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.rail__head .icon-button {
+  width: var(--control);
+  height: var(--control);
+  margin-right: calc(var(--space-1) * -1);
+}
+
+.rail__head h2 {
+  flex: 1;
+  overflow: hidden;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.rail__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 10px var(--space-4) var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+
+.rail__section h3 {
+  margin-bottom: var(--space-1);
+  font-size: inherit;
+  font-weight: var(--weight-semibold);
+}
+
+.rail__source {
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+.rail__words {
+  overflow: hidden;
+  color: var(--text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail__note,
+.rail__empty {
+  color: var(--text-3);
+  text-wrap: pretty;
+}
+
+.rail__empty {
+  padding: var(--space-4);
+}
+
+.rail__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+/* The buttons at the properties' size. */
+.rail .button--small {
+  height: var(--control);
+  padding: 0 var(--space-2);
+  border-radius: 5px;
+  font-size: var(--text-2xs);
+}
+
+.rail .link-button {
+  font-size: var(--text-2xs);
+}
+
+.rail__moved {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rail__moved li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.rail__moved li > :first-child {
+  color: var(--text-3);
+}
+
+/* Two fields to a row, as design apps have them: a small name over what sets it. */
+.fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.field[data-wide] {
+  grid-column: 1 / -1;
+}
+
+/* Width and height stand side by side, whatever comes before them. */
+.field[data-prop='width'] {
+  grid-column-start: 1;
+}
+
+.field__name {
+  position: relative;
+  align-self: flex-start;
+  max-width: 100%;
+  color: var(--text-2);
+  line-height: 14px;
+}
+
+.field__name[data-unset] {
+  color: var(--text-3);
+}
+
+/* A rule's place can be longer than the rail. */
+.field__name[data-tip]::after {
+  width: max-content;
+  max-width: 208px;
+  font-size: var(--text-2xs);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* A name in the right column: its tip opens to the left. */
+.field:nth-child(even):not([data-wide]) .field__name[data-tip]::after {
+  max-width: 100px;
+}
+
+.field__value {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: var(--control);
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: var(--bg-hover);
+  transition: border-color var(--fast) var(--ease-out);
+}
+
+.field__value:hover {
+  border-color: var(--border-strong);
+}
+
+.field__value:focus-within {
+  border-color: var(--focus);
+}
+
+.field__value:has([aria-invalid]) {
+  border-color: var(--error);
+}
+
+.field__value > .swatch {
+  margin-left: 4px;
+}
+
+.value {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  /* The box around it shows focus. */
+  outline: none;
+}
+
+.value::placeholder {
+  color: var(--text-3);
+  opacity: 1;
+}
+
+.value[data-changed] {
+  font-weight: var(--weight-semibold);
+}
+
+/* A token reads as a thing of its own, not as typed text. */
+.value[data-token] {
+  flex: 0 1 auto;
+  width: auto;
+  height: 16px;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--bg-active);
+  field-sizing: content;
+}
+
+/* The tokens wait behind the value until the pointer or the keyboard is there. */
+.field__value > .pick {
+  position: absolute;
+  right: 1px;
+  opacity: 0;
+}
+
+.field__value:is(:hover, :focus-within) > .pick {
+  opacity: 1;
+}
+
+.field__value:is(:hover, :focus-within):has(> .pick) .value {
+  margin-right: 22px;
+}
+
+.field__value > .pick .icon-button {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+}
+
+.field__value > .pick .icon-button::before {
+  inset: -2px;
+}
+
+.field__value > .pick svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* What changed and is not kept. */
+.changes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  flex: none;
+  max-height: 45%;
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--border);
+  background: var(--bg-raised);
+}
+
+.changes__list {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.changes__list li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding: var(--space-1) 0;
+}
+
+.changes__list li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.changes__list .icon-button {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+}
+
+.changes__list .icon-button svg {
+  width: 12px;
+  height: 12px;
+}
+
+.changes__list .icon-button::before {
+  inset: 0 -6px;
+}
+
+.changes__what {
+  overflow-wrap: anywhere;
+}
+
+.changes__what s {
+  color: var(--text-3);
+}
+
+.changes__where {
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+.changes__failed {
+  color: var(--error);
+  overflow-wrap: anywhere;
+}
+
+.changes__buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}

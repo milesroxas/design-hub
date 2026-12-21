@@ -35,6 +35,15 @@ pub enum ItemKind {
         model: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         effort: Option<String>,
+        /// What they had selected on the canvas, as its chips named it.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        selected: Vec<String>,
+    },
+    /// The person changed values by hand and kept them: each change as a line, and the files
+    /// it wrote.
+    Edited {
+        changes: Vec<String>,
+        files: Vec<String>,
     },
     /// A piece of the agent's answer.
     Text { text: String },

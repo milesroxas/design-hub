@@ -18,14 +18,14 @@ From `packages/desktop`:
 ```bash
 pnpm app            # the app, on the window's dev server (port 3099)
 pnpm app -- -- /abs/project   # the same, opening that project at once
-pnpm dev            # the window alone in a browser, on mock.ts (?state=gate|missing|empty|old|fresh)
+pnpm dev            # the window alone in a browser, on mock.ts (?state=gate|missing|empty|old|fresh, ?hub=<port>)
 pnpm check          # tsc, Biome, cargo fmt, clippy
 pnpm test           # node:test for src/, cargo test for the crates
 scripts/release.sh  # the release build; it uploads nothing
 node scripts/version.mjs 0.2.0   # set the version in every file that carries it
 ```
 
-`cargo test -- --ignored` in `src-tauri` runs the tests that start the real `claude`: they need Claude Code signed in, and they spend tokens.
+`cargo test -- --ignored` in `src-tauri` runs the tests that start the real `claude`: they need Claude Code signed in, and they spend tokens. One starts a real project's dev server instead: name a throwaway project in `DESIGN_HUB_PROJECT`.
 
 ## Releasing
 
@@ -45,7 +45,10 @@ The signing secrets live in the repo's `release` environment, limited to `main` 
 - What a turn may do without asking is `agent/rules.rs` (`ALLOWED`, `ASKED`). A rule that is wrong either way is a line there, with a test.
 - A project's Design Hub and the app meet at the desktop API number (D8): `DESKTOP_API` in `packages/design-hub/core/desktop.ts`, and the range the app takes, `DESKTOP_APIS` in `project.rs`. Change the number only when the bridge or an endpoint changes shape.
 - Two opens never run at once (`Desk.opening`): each would start a dev server on the same port.
-- The MCP server holds only what lives in the window (D5): `canvas` and `focus`. Anything the `design-hub` CLI can do stays in the CLI.
+- The MCP server holds only what lives in the window (D5): `canvas`, `selection`, `screenshot` and `focus`. Anything the `design-hub` CLI can do stays in the CLI.
+- The canvas is `src/canvas/` (artboards, never within 80px of each other), the properties are `src/inspect/`, and `useStage.ts` holds what both and the composer share. The page's side of the bridge is the package's (`packages/design-hub/shell/desktop/`); the messages are `core/desktop.ts`, which the app reads by source (`src/contract.ts`).
+- A hand edit shows as a preview and writes only on Keep, through the project's dev server. The app writes it when one exact place holds it (`inspect/drafts.ts`); Claude gets every other as an instruction.
+- Properties and canvas tools are at a design app's density: a 240px rail, 24px controls, 11px text (`--control`, `--text-2xs`), two fields to a row. The chat keeps the window's own scale.
 - The window's look is the hub's own unbranded system (`tokens.css`): neutrals, hue only for status. It must never read as the design under review.
 - Nothing in the window is the system's default: no native scrollbar, select, tooltip (`title`), disclosure triangle, page menu or title bar. A choice is `Pick.tsx`, a tip is `data-tip`, and the window's buttons sit over the headers (`in-app`). The folder and file choosers are the Mac's own, as in any Mac app.
 - The window never goes blank: `Broken.tsx` catches a part that fails to draw.

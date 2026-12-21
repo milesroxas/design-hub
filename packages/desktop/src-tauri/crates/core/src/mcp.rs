@@ -1,5 +1,6 @@
 //! The app's own MCP server: what lives in the app's window and nowhere else. `canvas` says
-//! what is on screen, `focus` shows a prototype. Everything else the agent does through the
+//! what is on screen, `selection` what the person picked, `screenshot` pictures an artboard and
+//! `focus` shows a prototype or an element. Everything else the agent does through the
 //! `design-hub` CLI and the project's skills, as in a terminal: a tool that repeats a command
 //! drifts from it.
 //!
@@ -11,9 +12,12 @@ use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 
+use base64::Engine;
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::agent::rules::MCP_NAME;
+use crate::project::Shot;
 
 /// The MCP protocol versions this server speaks, newest first.
 const PROTOCOLS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -21,16 +25,23 @@ const PROTOCOLS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
 const BODY_MOST: u64 = 256 * 1024;
 
 /// What the agent may ask the window to show.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Focus {
     /// A path on the project's hub: `/sample-list/?v=2`.
     pub path: String,
+    /// The element to bring into view, by the line that wrote it: `prototypes/a/index.tsx:42`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 /// The app's window, as the server reads and steers it.
 pub trait Screen: Send + Sync {
     /// What is on screen now.
     fn canvas(&self) -> Value;
+    /// The elements the person selected, each whole.
+    fn selection(&self) -> Value;
+    /// A picture of a prototype: a PNG, and what taking it said.
+    fn shoot(&self, shot: &Shot) -> Result<(Vec<u8>, String), String>;
     /// The project's prototypes, by slug.
     fn prototypes(&self) -> Vec<String>;
     /// Show `focus`. The words answer the agent.
@@ -39,21 +50,47 @@ pub trait Screen: Send + Sync {
 
 /// The tools, as `tools/list` answers them.
 fn tools() -> Value {
+    let prototype = json!({"type": "string", "description": "The prototype's slug (the folder under prototypes/)."});
+    let variant =
+        json!({"type": "integer", "minimum": 1, "description": "The variant, counted from 1."});
     json!([
         {
             "name": "canvas",
-            "description": "What the person has on screen in the Design Hub app: the project, the hub's address, and each artboard with its prototype, variant, address and viewport. Read it before you act on \"this\", \"here\" or \"the one I am looking at\".",
+            "description": "What the person has on screen in the Design Hub app: the project, the hub's address, and each artboard with its prototype, variant, address, viewport and dial values. `active` marks the one they work on. Read it before you act on \"this\", \"here\" or \"the one I am looking at\".",
             "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
             "annotations": {"readOnlyHint": true}
         },
         {
-            "name": "focus",
-            "description": "Show a prototype in the app's window, so the person sees what you changed. Give its slug (the folder under prototypes/), and a variant number to show that variant. With no prototype, shows the hub's index.",
+            "name": "selection",
+            "description": "The elements the person selected on the canvas, each whole: the file and line that wrote it (`src`) and those around it (`chain`), the project's CSS rules that match it with their file and line (`rules`), what each style is and where it comes from (`rows`), its words, its box, and its artboard. Read it when a message names a selection and the short note is not enough.",
+            "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
+            "annotations": {"readOnlyHint": true}
+        },
+        {
+            "name": "screenshot",
+            "description": "A picture of a prototype as a person sees it, to check your own work. With no arguments, the artboard the person works on, at its size, variant and dial values. Name a prototype, a variant or a size to see another.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "prototype": {"type": "string", "description": "The prototype's slug."},
-                    "variant": {"type": "integer", "minimum": 1, "description": "The variant to show, counted from 1."}
+                    "prototype": prototype,
+                    "variant": variant,
+                    "width": {"type": "integer", "minimum": 200, "maximum": 4000, "description": "The viewport's width in px."},
+                    "height": {"type": "integer", "minimum": 200, "maximum": 4000, "description": "The viewport's height in px."},
+                    "full": {"type": "boolean", "description": "The whole page, not the viewport alone."}
+                },
+                "additionalProperties": false
+            },
+            "annotations": {"readOnlyHint": true}
+        },
+        {
+            "name": "focus",
+            "description": "Show a prototype in the app's window, so the person sees what you changed. Give its slug, a variant number to show that variant, and `source` to bring one element into view. With no prototype, shows the hub's index.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "prototype": prototype,
+                    "variant": variant,
+                    "source": {"type": "string", "description": "The line that wrote the element, from the project's root: prototypes/sample-list/index.tsx:42."}
                 },
                 "additionalProperties": false
             }
@@ -61,33 +98,88 @@ fn tools() -> Value {
     ])
 }
 
-/// The path a `focus` call names, checked against the project's prototypes.
-pub fn focus_of(args: &Value, prototypes: &[String]) -> Result<Focus, String> {
-    let variant = match &args["variant"] {
-        Value::Null => None,
-        v => Some(
-            v.as_i64()
-                .filter(|n| (1..=99).contains(n))
-                .ok_or("variant is a number from 1")?,
-        ),
-    };
-    let Some(slug) = args["prototype"].as_str().filter(|s| !s.is_empty()) else {
-        return match variant {
-            None => Ok(Focus { path: "/".into() }),
-            Some(_) => Err("A variant needs its prototype.".into()),
-        };
-    };
-    if !prototypes.iter().any(|p| p == slug) {
-        return Err(format!(
+fn variant_of(args: &Value) -> Result<Option<i64>, String> {
+    match &args["variant"] {
+        Value::Null => Ok(None),
+        v => match v.as_i64().filter(|n| (1..=99).contains(n)) {
+            Some(n) => Ok(Some(n)),
+            None => Err("variant is a number from 1".into()),
+        },
+    }
+}
+
+fn known<'a>(slug: &'a str, prototypes: &[String]) -> Result<&'a str, String> {
+    match prototypes.iter().any(|p| p == slug) {
+        true => Ok(slug),
+        false => Err(format!(
             "No prototype {slug:?} in this project. It has: {}.",
             prototypes.join(", ")
-        ));
+        )),
     }
+}
+
+/// The path a `focus` call names, checked against the project's prototypes.
+pub fn focus_of(args: &Value, prototypes: &[String]) -> Result<Focus, String> {
+    let variant = variant_of(args)?;
+    let source = args["source"].as_str().filter(|s| !s.is_empty());
+    let Some(slug) = args["prototype"].as_str().filter(|s| !s.is_empty()) else {
+        return match (variant, source) {
+            (None, None) => Ok(Focus {
+                path: "/".into(),
+                source: None,
+            }),
+            (Some(_), _) => Err("A variant needs its prototype.".into()),
+            (_, Some(_)) => Err("A source needs its prototype.".into()),
+        };
+    };
+    let slug = known(slug, prototypes)?;
     Ok(Focus {
         path: match variant {
             Some(v) => format!("/{slug}/?v={v}"),
             None => format!("/{slug}/"),
         },
+        source: source.map(str::to_string),
+    })
+}
+
+/// The picture a `screenshot` call asks for: what it names, and the rest from the artboard that
+/// shows it, the one the person works on first.
+pub fn shot_of(args: &Value, canvas: &Value, prototypes: &[String]) -> Result<Shot, String> {
+    let variant = variant_of(args)?;
+    let named = args["prototype"].as_str().filter(|s| !s.is_empty());
+    let boards = canvas["artboards"].as_array().cloned().unwrap_or_default();
+    let fits = |b: &&Value| {
+        b["prototype"].is_string()
+            && named.is_none_or(|n| b["prototype"] == n)
+            && variant.is_none_or(|v| b["variant"] == v)
+    };
+    let board = boards
+        .iter()
+        .filter(fits)
+        .find(|b| b["active"] == true)
+        .or_else(|| boards.iter().find(fits))
+        .cloned()
+        .unwrap_or_default();
+    let slug = named
+        .or(board["prototype"].as_str())
+        .ok_or("No prototype is on screen. Name one.")?;
+    let slug = known(slug, prototypes)?.to_string();
+    let side = |name: &str, usual: i64| {
+        let asked = args[name].as_i64().or(board["viewport"][name].as_i64());
+        asked.unwrap_or(usual).clamp(200, 4000)
+    };
+    let path = board["address"]
+        .as_str()
+        .and_then(|a| a.strip_prefix(&format!("/{slug}/")))
+        .unwrap_or("");
+    Ok(Shot {
+        variant: variant.or(board["variant"].as_i64()),
+        path: path.to_string(),
+        width: side("width", 1280),
+        height: side("height", 800),
+        full: args["full"] == true,
+        dials: board["moved"].clone(),
+        prototype: slug,
     })
 }
 
@@ -105,6 +197,28 @@ fn call(params: &Value, screen: &dyn Screen) -> Result<Value, (i64, String)> {
         Some("focus") => Ok(
             match focus_of(args, &screen.prototypes()).and_then(|f| screen.show(f)) {
                 Ok(said) => text_result(said, false),
+                Err(why) => text_result(why, true),
+            },
+        ),
+        Some("selection") => {
+            let picked = screen.selection();
+            let none = picked.as_array().is_none_or(|p| p.is_empty());
+            Ok(text_result(
+                match none {
+                    true => "Nothing is selected.".into(),
+                    false => serde_json::to_string_pretty(&picked).unwrap_or_default(),
+                },
+                false,
+            ))
+        }
+        Some("screenshot") => Ok(
+            match shot_of(args, &screen.canvas(), &screen.prototypes())
+                .and_then(|shot| screen.shoot(&shot))
+            {
+                Ok((png, said)) => json!({"content": [
+                    {"type": "image", "mimeType": "image/png", "data": base64::engine::general_purpose::STANDARD.encode(png)},
+                    {"type": "text", "text": said},
+                ], "isError": false}),
                 Err(why) => text_result(why, true),
             },
         ),
@@ -126,7 +240,7 @@ pub fn answer(message: &Value, screen: &dyn Screen) -> Option<Value> {
                 "protocolVersion": version,
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": MCP_NAME, "version": env!("CARGO_PKG_VERSION")},
-                "instructions": "The Design Hub app's window. `canvas` says what the person is looking at; `focus` shows them a prototype. Everything else is the design-hub CLI and the project's skills.",
+                "instructions": "The Design Hub app's window. `canvas` says what the person is looking at, `selection` what they picked, `screenshot` pictures it and `focus` shows them a prototype or an element. Everything else is the design-hub CLI and the project's skills.",
             }))
         }
         "ping" => Ok(json!({})),
@@ -269,6 +383,15 @@ mod tests {
         fn canvas(&self) -> Value {
             json!({"artboards": [{"prototype": "sample-list", "variant": 2}]})
         }
+        fn selection(&self) -> Value {
+            json!([])
+        }
+        fn shoot(&self, shot: &Shot) -> Result<(Vec<u8>, String), String> {
+            Ok((
+                b"png".to_vec(),
+                format!("{} at {}", shot.prototype, shot.width),
+            ))
+        }
         fn prototypes(&self) -> Vec<String> {
             vec!["sample-list".into(), "sample-page".into()]
         }
@@ -283,7 +406,7 @@ mod tests {
     }
 
     #[test]
-    fn it_offers_canvas_and_focus_and_nothing_else() {
+    fn it_offers_what_the_window_holds_and_nothing_else() {
         let fake = Fake::default();
         let init = answer(
             &rpc("initialize", json!({"protocolVersion": "2025-03-26"})),
@@ -305,7 +428,7 @@ mod tests {
             .iter()
             .filter_map(|t| t["name"].as_str())
             .collect();
-        assert_eq!(names, ["canvas", "focus"]);
+        assert_eq!(names, ["canvas", "selection", "screenshot", "focus"]);
         assert!(
             answer(
                 &json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
@@ -354,7 +477,7 @@ mod tests {
             "a prototype that is not there is never shown"
         );
         assert_eq!(
-            answer(&rpc("tools/call", json!({"name": "selection"})), &fake).unwrap()["error"]["code"],
+            answer(&rpc("tools/call", json!({"name": "comments"})), &fake).unwrap()["error"]["code"],
             -32602
         );
     }
@@ -364,12 +487,16 @@ mod tests {
         let protos = vec!["sample-list".to_string()];
         assert_eq!(
             focus_of(&json!({}), &protos),
-            Ok(Focus { path: "/".into() })
+            Ok(Focus {
+                path: "/".into(),
+                source: None
+            })
         );
         assert_eq!(
             focus_of(&json!({"prototype": "sample-list"}), &protos),
             Ok(Focus {
-                path: "/sample-list/".into()
+                path: "/sample-list/".into(),
+                source: None
             })
         );
         assert!(focus_of(&json!({"prototype": "sample-list", "variant": 0}), &protos).is_err());
@@ -382,6 +509,57 @@ mod tests {
         );
         assert!(focus_of(&json!({"variant": 2}), &protos).is_err());
         assert!(focus_of(&json!({"prototype": "//evil.example"}), &protos).is_err());
+    }
+
+    #[test]
+    fn a_picture_is_of_the_artboard_the_person_works_on_unless_another_is_named() {
+        let protos = vec!["sample-list".to_string(), "sample-page".to_string()];
+        let canvas = json!({"artboards": [
+            {"prototype": "sample-list", "variant": 1, "address": "/sample-list/?v=1", "viewport": {"width": 1280, "height": 800}},
+            {"prototype": "sample-list", "variant": 2, "address": "/sample-list/?v=2#/a", "viewport": {"width": 390, "height": 844}, "active": true, "moved": {"Space": {"gap": 4}}},
+        ]});
+        let here = shot_of(&json!({}), &canvas, &protos).unwrap();
+        assert_eq!((here.variant, here.width, here.height), (Some(2), 390, 844));
+        assert_eq!(here.path, "?v=2#/a");
+        assert_eq!(here.dials, json!({"Space": {"gap": 4}}));
+        let first = shot_of(&json!({"variant": 1, "width": 700}), &canvas, &protos).unwrap();
+        assert_eq!(
+            (first.variant, first.width, first.height),
+            (Some(1), 700, 800)
+        );
+        assert_eq!(first.dials, Value::Null);
+        // One that is on no artboard still has its picture.
+        let other = shot_of(
+            &json!({"prototype": "sample-page", "full": true}),
+            &canvas,
+            &protos,
+        )
+        .unwrap();
+        assert_eq!(
+            (other.variant, other.path.as_str(), other.width),
+            (None, "", 1280)
+        );
+        assert!(other.full);
+        assert!(shot_of(&json!({}), &json!({"artboards": []}), &protos).is_err());
+        assert!(shot_of(&json!({"prototype": "--out=x"}), &canvas, &protos).is_err());
+    }
+
+    #[test]
+    fn a_picture_answers_as_an_image_and_an_empty_selection_says_so() {
+        let fake = Fake::default();
+        let ask = |name: &str, args: Value| {
+            let params = json!({"name": name, "arguments": args});
+            answer(&rpc("tools/call", params), &fake).unwrap()["result"].clone()
+        };
+        let shot = ask(
+            "screenshot",
+            json!({"prototype": "sample-page", "width": 390}),
+        );
+        assert_eq!(shot["content"][0]["type"], "image");
+        assert_eq!(shot["content"][0]["data"], "cG5n");
+        assert_eq!(shot["content"][1]["text"], "sample-page at 390");
+        let none = ask("selection", json!({}));
+        assert_eq!(none["content"][0]["text"], "Nothing is selected.");
     }
 
     fn post(port: u16, token: Option<&str>, origin: Option<&str>, body: &str) -> (u16, String) {

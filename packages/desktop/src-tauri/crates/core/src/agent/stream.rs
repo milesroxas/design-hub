@@ -116,6 +116,8 @@ pub fn summary(name: &str, input: &Value, cwd: &str) -> String {
         "TodoWrite" => "Updated the to-do list".into(),
         n => match n.strip_prefix("mcp__").and_then(|r| r.split_once("__")) {
             Some((MCP_NAME, "canvas")) => "Looked at what is on screen".into(),
+            Some((MCP_NAME, "selection")) => "Looked at what is selected".into(),
+            Some((MCP_NAME, "screenshot")) => "Took a picture of the prototype".into(),
             Some((MCP_NAME, "focus")) => format!("Showed {}", focus_target(input)),
             Some((server, tool)) => format!("Used {server}'s {tool}"),
             None => format!("Used {n}"),

@@ -1,0 +1,18 @@
+// The package's side of the bridge, by its source: the messages, the records and the edits
+// (`packages/design-hub/core/desktop.ts`). The app speaks the number a project answers.
+
+export type { Row } from '../../design-hub/core/cascade.ts';
+export {
+  type Ask,
+  type Box,
+  type Edit,
+  isSealed,
+  type Moved,
+  type PageState,
+  type Picked,
+  type Place,
+  type Preview,
+  seal,
+  type Tell,
+  type Token,
+} from '../../design-hub/core/desktop.ts';

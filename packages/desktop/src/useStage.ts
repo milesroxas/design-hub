@@ -1,0 +1,333 @@
+// What the person does on the canvas: which elements are picked, what they changed by hand,
+// and how it is kept. It holds the state the canvas, the inspector and the composer share,
+// and keeps the pages in step with it over the bridge.
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { type View as ChatView, call, words } from './api.ts';
+import type { Boards } from './canvas/useBoards.ts';
+import type { Box, PageState, Picked, Tell, Token } from './contract.ts';
+import { type Draft, keepPlan, previewsFor, withDraft, wordsDraft } from './inspect/drafts.ts';
+import type { Selected } from './screen.ts';
+import type { Bridge } from './useBridge.ts';
+
+/** The hub's frame, beside the artboards' ids. */
+export const HUB = 'hub';
+/** How long the page has to show a kept change before its preview goes anyway. */
+const SHOWN_MS = 1500;
+/** How long what Claude just changed stays outlined. */
+const TOUCHED_MS = 1800;
+
+export type Tool = 'select' | 'use';
+const NO_DRAFTS: Draft[] = [];
+type Seek = { id: string; source: string };
+
+export function useStage(boards: Boards, bridge: Bridge, chat: ChatView) {
+  const { canvas } = boards;
+  const [tool, setTool] = useState<Tool>('select');
+  const [pages, setPages] = useState<Record<string, PageState>>({});
+  const [tokens, setTokens] = useState<Token[]>([]);
+  const [selected, setSelected] = useState<Selected[]>([]);
+  const [boxes, setBoxes] = useState<Record<string, Record<number, Box | null>>>({});
+  // Each prototype's own: another one on the canvas loses none of them.
+  const [allDrafts, setAllDrafts] = useState<Record<string, Draft[]>>({});
+  const slug = canvas?.slug ?? '';
+  const drafts = allDrafts[slug] ?? NO_DRAFTS;
+  const setDrafts = useCallback(
+    (to: (had: Draft[]) => Draft[]) => setAllDrafts((all) => ({ ...all, [slug]: to(all[slug] ?? []) })),
+    [slug],
+  );
+  const [pointed, setPointed] = useState<number | null>(null);
+  const [typing, setTyping] = useState<string | null>(null);
+  const [touched, setTouched] = useState<Record<string, Box[]>>({});
+  const [controls, setControls] = useState<readonly string[]>([]);
+  const [keeping, setKeeping] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [ready, setReady] = useState<readonly string[]>([]);
+
+  // What the message handler reads: it is one function for the life of the project.
+  const now = useRef({ selected, drafts, controls, running: chat.running, pages });
+  now.current = { selected, drafts, controls, running: chat.running, pages };
+  /** The element being typed over: the words come back after it may be let go of. */
+  const typed = useRef<Selected | null>(null);
+  const seek = useRef<Seek | null>(null);
+  const onRead = useRef<(() => void) | null>(null);
+
+  const flash = useCallback((id: string, marks: Box[]) => {
+    setTouched((had) => ({ ...had, [id]: marks }));
+    setTimeout(
+      () =>
+        setTouched((had) => {
+          if (had[id] !== marks) return had;
+          const { [id]: _, ...rest } = had;
+          return rest;
+        }),
+      TOUCHED_MS,
+    );
+  }, []);
+
+  const seekIn = useCallback(
+    async ({ id, source }: Seek) => {
+      const found = await bridge.find(id, { src: source, scroll: true });
+      if (!found) return;
+      seek.current = null;
+      flash(id, [found.box]);
+    },
+    [bridge, flash],
+  );
+
+  /** A page (re)loaded: it knows no number it gave out before, and shows its harness again. */
+  const restore = useCallback(
+    async (id: string) => {
+      const { selected, drafts, controls } = now.current;
+      if (id === HUB) return;
+      bridge.tell(id, { ask: 'harness', show: controls.includes(id) });
+      const mine = selected.filter((s) => s.board === id);
+      const again = new Map<number, Picked | null>();
+      for (const { picked } of mine) {
+        const { src, selector, ref } = picked;
+        again.set(ref, await bridge.find(id, { selector, ...(src ? { src } : {}) }));
+      }
+      setSelected((had) =>
+        had.flatMap((s) => {
+          if (s.board !== id || !again.has(s.picked.ref)) return [s];
+          const picked = again.get(s.picked.ref);
+          return picked ? [{ board: id, picked }] : [];
+        }),
+      );
+      const mineToo = await Promise.all(
+        drafts
+          .filter((d) => d.board === id)
+          .map(async (d) => [d.key, (await bridge.find(id, d.find))?.ref ?? 0] as const),
+      );
+      const refs = new Map(mineToo);
+      // The page shows them again once they name its new elements.
+      setDrafts((had) => had.map((d) => ({ ...d, ref: refs.get(d.key) ?? d.ref })));
+    },
+    [bridge, setDrafts],
+  );
+
+  const { sized, shows } = boards;
+  const onTell = useCallback(
+    (id: string, said: Tell) => {
+      switch (said.tell) {
+        case 'ready': {
+          setReady((had) => [...had.filter((one) => one !== id), id]);
+          void restore(id);
+          if (seek.current?.id === id) void seekIn(seek.current);
+          return;
+        }
+        case 'state': {
+          const had = now.current.pages[id];
+          // The person changed the variant in the page itself: its artboard is that variant's now.
+          if (had && had.variants.length > 0 && had.variant !== said.state.variant)
+            shows(id, said.state.variant);
+          setPages((had) => ({ ...had, [id]: said.state }));
+          // The page draws its picker a moment after it loads; one with none says so by then.
+          if (id !== HUB && said.state.variants.length > 1) sized(said.state.variants.length);
+          return;
+        }
+        case 'tokens':
+          return setTokens(said.tokens);
+        case 'boxes':
+          return setBoxes((had) => ({ ...had, [id]: said.boxes }));
+        case 'read':
+          onRead.current?.();
+          return setSelected((had) =>
+            had.map((s) => {
+              const again = s.board === id && said.picked.find((p) => p.ref === s.picked.ref);
+              return again ? { board: id, picked: again } : s;
+            }),
+          );
+        case 'typed': {
+          setTyping(null);
+          window.focus();
+          const on = typed.current;
+          typed.current = null;
+          const from = on?.picked.text?.value;
+          if (on && from !== undefined && said.to !== null)
+            setDrafts((had) => withDraft(had, wordsDraft(on, from, said.to ?? from)));
+          return;
+        }
+        case 'key':
+          // As if it was pressed in the window. The hub keeps its own keys.
+          if (id !== HUB) dispatchEvent(new KeyboardEvent('keydown', { key: said.key, metaKey: said.meta }));
+          return;
+        case 'touched':
+          if (now.current.running) flash(id, said.boxes);
+      }
+    },
+    [restore, seekIn, sized, shows, flash, setDrafts],
+  );
+
+  // Another prototype's canvas: nothing of the last one is picked.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the prototype changes
+  useEffect(() => {
+    setSelected([]);
+    setBoxes({});
+    setTyping(null);
+    setFailed(null);
+  }, [slug]);
+
+  // The pages say where the picked elements are, each time one moves.
+  const tracked = useRef<string[]>([]);
+  useEffect(() => {
+    const on = [...new Set(selected.map((s) => s.board))];
+    for (const id of new Set([...tracked.current, ...on]))
+      bridge.tell(id, {
+        ask: 'track',
+        refs: selected.filter((s) => s.board === id).map((s) => s.picked.ref),
+      });
+    tracked.current = on;
+  }, [selected, bridge]);
+
+  // Every page shows what is not kept yet.
+  useEffect(() => {
+    for (const id of ready)
+      if (id !== HUB) bridge.tell(id, { ask: 'preview', previews: previewsFor(id, drafts) });
+  }, [drafts, ready, bridge]);
+
+  const { activate } = boards;
+  const pick = useCallback(
+    async (id: string, x: number, y: number, more: boolean) => {
+      activate(id);
+      const picked = await bridge.pick(id, x, y);
+      setSelected((had) => {
+        if (!picked) return more ? had : [];
+        if (!more) return [{ board: id, picked }];
+        const same = (s: Selected) => s.board === id && s.picked.ref === picked.ref;
+        return had.some(same) ? had.filter((s) => !same(s)) : [...had, { board: id, picked }];
+      });
+      return picked;
+    },
+    [bridge, activate],
+  );
+
+  const pickParent = useCallback(async () => {
+    const [one, ...more] = now.current.selected;
+    if (!one || more.length > 0) return;
+    const parent = one.picked.selector.split(' > ').slice(0, -1).join(' > ');
+    // The page itself is no element to pick.
+    if (!parent || parent === 'body' || parent === '#root') return;
+    const picked = await bridge.find(one.board, { selector: parent });
+    if (picked) setSelected([{ board: one.board, picked }]);
+  }, [bridge]);
+
+  const type = useCallback(
+    async (id: string, x: number, y: number) => {
+      const picked = await pick(id, x, y, false);
+      if (!picked?.text) return;
+      typed.current = { board: id, picked };
+      setTyping(id);
+      bridge.tell(id, { ask: 'type', ref: picked.ref });
+    },
+    [bridge, pick],
+  );
+
+  const clear = useCallback(() => setSelected([]), []);
+
+  const send = useCallback(
+    (text: string) =>
+      call('chat_send', { text, images: [], model: chat.model, effort: chat.effort, selection: null }),
+    [chat.model, chat.effort],
+  );
+
+  /** Run something that can be refused, and say why it was. */
+  const attempt = useCallback(async (does: () => Promise<unknown>) => {
+    setKeeping(true);
+    setFailed(null);
+    try {
+      await does();
+    } catch (why) {
+      setFailed(words(why));
+    } finally {
+      setKeeping(false);
+    }
+  }, []);
+
+  const keep = useCallback(
+    () =>
+      attempt(async () => {
+        const plan = keepPlan(drafts);
+        if (plan.edits.length > 0) {
+          // The page reads its source again before the preview goes, so nothing flickers back.
+          const shown = new Promise<void>((done) => {
+            onRead.current = done;
+          });
+          await call('keep_edits', { edits: plan.edits, said: plan.said });
+          await Promise.race([shown, new Promise((done) => setTimeout(done, SHOWN_MS))]);
+          onRead.current = null;
+          setDrafts((had) => had.filter((d) => keepPlan([d]).ask !== null || !drafts.includes(d)));
+        }
+        if (plan.ask) {
+          await send(plan.ask);
+          setDrafts((had) => had.filter((d) => !drafts.includes(d)));
+        }
+      }),
+    [attempt, drafts, send, setDrafts],
+  );
+
+  const toggleControls = useCallback(
+    (id: string) => {
+      const show = !now.current.controls.includes(id);
+      setControls((had) => (show ? [...had, id] : had.filter((one) => one !== id)));
+      bridge.tell(id, { ask: 'harness', show });
+    },
+    [bridge],
+  );
+
+  // Back to selecting: the keys are the window's again, not the page's last used.
+  useEffect(() => {
+    if (tool === 'select' && document.activeElement instanceof HTMLIFrameElement)
+      document.activeElement.blur();
+  }, [tool]);
+
+  return {
+    tool,
+    setTool,
+    pages,
+    tokens,
+    selected,
+    boxes,
+    drafts,
+    typing,
+    touched,
+    /** The selected element whose chip the person points at. */
+    pointed: pointed === null ? null : (selected[pointed] ?? null),
+    setPointed,
+    controls,
+    keeping,
+    failed,
+    onTell,
+    pick,
+    pickParent,
+    type,
+    clear,
+    unpick: useCallback((n: number) => setSelected((had) => had.filter((_, at) => at !== n)), []),
+    draft: useCallback(
+      (one: Draft) => {
+        setFailed(null);
+        setDrafts((had) => withDraft(had, one));
+      },
+      [setDrafts],
+    ),
+    undraft: useCallback((key: string) => setDrafts((had) => had.filter((d) => d.key !== key)), [setDrafts]),
+    discard: useCallback(() => {
+      setDrafts(() => []);
+      setFailed(null);
+    }, [setDrafts]),
+    keep,
+    ask: useCallback((text: string) => attempt(() => send(text)), [attempt, send]),
+    toggleControls,
+    resetDials: useCallback((id: string) => bridge.tell(id, { ask: 'reset-dials' }), [bridge]),
+    /** Bring the element a source line wrote into view, now or once its page has loaded. */
+    seek: useCallback(
+      (id: string, source: string) => {
+        // A page that is not there yet looks once it is.
+        seek.current = { id, source };
+        if (ready.includes(id)) void seekIn(seek.current);
+      },
+      [ready, seekIn],
+    ),
+  };
+}
+export type Stage = ReturnType<typeof useStage>;
