@@ -2,7 +2,7 @@
 // written nowhere: a rule's value after every sheet, an element's own style
 // where no rule can take it, and words typed over.
 import type { Condition, Preview } from '../../core/desktop';
-import { elementOf, textNodeOf } from './elements';
+import { elementOf, textNodeOf, typedOver } from './elements';
 
 type Rule = Extract<Preview, { kind: 'rule' }>;
 
@@ -28,16 +28,23 @@ function onWords(ref: number, value: string): void {
   if (!node) return;
   const was = node.data;
   node.data = value;
-  // Only while it still says what was typed: the source may have written it anew.
+  typedOver.set(node, was);
   undo.push(() => {
+    typedOver.delete(node);
+    // Only while it still says what was typed: the page may have written it anew.
     if (node.data === value) node.data = was;
   });
 }
 
-/** Shows these and nothing else. An empty list puts the page back. */
-export function preview(list: readonly Preview[]): void {
+/** Puts back what previews changed on elements. The sheet's stay: no render writes over them. */
+export function putBack(): void {
   for (const back of undo.reverse()) back();
   undo = [];
+}
+
+/** Shows these and nothing else. An empty list puts the page back. */
+export function preview(list: readonly Preview[]): void {
+  putBack();
   sheet.textContent = list
     .filter((p) => p.kind === 'rule')
     .map(ruleText)

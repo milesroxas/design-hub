@@ -191,9 +191,13 @@ export function textNodeOf(el: Element): Text | null {
   return more.length === 0 && only instanceof Text && only.data.trim() ? only : null;
 }
 
+/** Words a preview typed over, by their node: what the source still says there. */
+export const typedOver = new Map<Text, string>();
+
 async function textOf(el: Element): Promise<Picked['text']> {
-  const value = textNodeOf(el)?.data;
-  if (value === undefined) return null;
+  const node = textNodeOf(el);
+  if (!node) return null;
+  const value = typedOver.get(node) ?? node.data;
   const prototype = prototypeOf();
   if (!prototype) return { value, fixture: null };
   const query = new URLSearchParams({ prototype, text: value });

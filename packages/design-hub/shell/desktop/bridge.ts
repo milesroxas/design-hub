@@ -14,26 +14,39 @@ import {
   readTokens,
 } from './elements';
 import { pageStateNow, setDials, showHarness } from './page';
-import { preview } from './preview';
+import { preview, putBack } from './preview';
 import { typeOver } from './type';
 
 /** How often the page is looked at for a change of route, variant or dial. */
 const LOOK_MS = 400;
+/** How long React may take to draw after a module changed: it gathers a few before it renders. */
+const DRAWN_MS = 120;
 
 let origin = '';
 const tell = (message: Tell) => window.parent.postMessage(seal(message), origin);
 
 let said = '';
 /** The page's state, when it is not what was said last. */
-function tellState(again = false): void {
+function tellState(): void {
   const state = pageStateNow();
   const now = JSON.stringify(state);
-  if (now === said && !again) return;
+  if (now === said) return;
   said = now;
   tell({ tell: 'state', state });
 }
 
 const tellTokens = async () => tell({ tell: 'tokens', tokens: await readTokens() });
+
+let sheets = -1;
+/** A prototype's styles arrive after the page, and with each part it loads later. */
+function look(): void {
+  tellState();
+  const now = document.styleSheets.length;
+  if (now === sheets) return;
+  sheets = now;
+  forgetRules();
+  void tellTokens();
+}
 
 // The boxes of what is selected, said each time one moves.
 let tracked: number[] = [];
@@ -79,10 +92,18 @@ async function tellPicked(n: number, el: Element | null): Promise<void> {
   tell({ tell: 'picked', n, picked: el && (await read(el)) });
 }
 
-function find(ask: Extract<Ask, { ask: 'find' }>): void {
-  const el = elementBy(ask);
+/** How long a page that just loaded has to draw what is looked for: less than the app waits. */
+const FIND_MS = 2000;
+
+async function find(ask: Extract<Ask, { ask: 'find' }>): Promise<void> {
+  const until = Date.now() + FIND_MS;
+  let el = elementBy(ask);
+  while (!el && Date.now() < until) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    el = elementBy(ask);
+  }
   if (el && ask.scroll) el.scrollIntoView({ block: 'center', behavior: 'instant' });
-  void tellPicked(ask.n, el);
+  await tellPicked(ask.n, el);
 }
 
 function type(ref: number): void {
@@ -91,10 +112,6 @@ function type(ref: number): void {
 }
 
 const answers: { [K in Ask['ask']]: (ask: Extract<Ask, { ask: K }>) => void } = {
-  hello: () => {
-    tellState(true);
-    void tellTokens();
-  },
   harness: (ask) => showHarness(ask.show),
   at: ({ n, x, y }) => {
     const el = elementAt(x, y);
@@ -102,7 +119,7 @@ const answers: { [K in Ask['ask']]: (ask: Extract<Ask, { ask: K }>) => void } = 
     tell({ tell: 'at', n, hit });
   },
   pick: ({ n, x, y }) => void tellPicked(n, elementAt(x, y)),
-  find,
+  find: (ask) => void find(ask),
   track: ({ refs }) => track(refs),
   preview: ({ previews }) => show(previews),
   type: ({ ref }) => type(ref),
@@ -114,7 +131,7 @@ const answers: { [K in Ask['ask']]: (ask: Extract<Ask, { ask: K }>) => void } = 
 /** After the source changed: what is selected is read again, and what changed is pointed at. */
 async function reread(paths: string[]): Promise<void> {
   forgetRules();
-  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  await new Promise((resolve) => setTimeout(resolve, DRAWN_MS));
   // A preview that is still wanted goes back after the new sheets.
   preview(shown);
   const { files, boxes } = await drawnFrom(paths);
@@ -125,6 +142,18 @@ async function reread(paths: string[]): Promise<void> {
   tellState();
 }
 
+/** The app's keys on the canvas that no page has a use for: zoom, fit and keep. */
+const APP_KEYS = ['0', '1', '=', '-', 's'];
+
+function onKey(event: KeyboardEvent): void {
+  const { key, metaKey, defaultPrevented } = event;
+  const meta = metaKey && APP_KEYS.includes(key);
+  // Escape is the page's first: one that closed a menu there is spent.
+  if (!meta && (key !== 'Escape' || defaultPrevented)) return;
+  if (meta) event.preventDefault();
+  tell({ tell: 'key', key, meta });
+}
+
 export function connect(app: string): void {
   origin = app;
   addEventListener('message', (event) => {
@@ -132,12 +161,15 @@ export function connect(app: string): void {
     const ask = event.data as unknown as Ask;
     (answers[ask.ask] as ((ask: Ask) => void) | undefined)?.(ask);
   });
+  addEventListener('keydown', onKey);
+  // React draws over the page as it left it, never over what a preview wrote there.
+  import.meta.hot?.on('vite:beforeUpdate', putBack);
   import.meta.hot?.on('vite:afterUpdate', ({ updates }) => void reread(updates.map((u) => u.path)));
   // The theme is a class on the page, and the tokens follow it.
   new MutationObserver(() => void tellTokens()).observe(document.documentElement, {
     attributeFilter: ['class'],
   });
-  setInterval(() => tellState(), LOOK_MS);
-  tellState(true);
-  void tellTokens();
+  setInterval(look, LOOK_MS);
+  tell({ tell: 'ready' });
+  look();
 }

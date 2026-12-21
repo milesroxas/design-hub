@@ -59,10 +59,13 @@ export function writable(root: string, file: string, extensions: readonly string
   return WRITTEN.includes(own.split('/')[0]) && !own.includes('node_modules/') ? path : null;
 }
 
+/** From the bottom of a stylesheet up, so a declaration added to one rule moves no rule still to be edited. */
+const upward = (a: Edit, b: Edit) => (a.kind === 'css' && b.kind === 'css' ? b.line - a.line : 0);
+
 /** Every edit, or none: all are worked out before the first file is written. */
 export function applyEdits(root: string, edits: readonly Edit[]): string[] {
   const texts = new Map<string, string>();
-  for (const edit of edits) {
+  for (const edit of edits.toSorted(upward)) {
     const path = writable(root, edit.file, edit.kind === 'css' ? SHEETS : ['.json']);
     if (!path) throw new EditRefused(`${edit.file} is not a file of this project a hand edit may write.`);
     const text = texts.get(path) ?? readFileSync(path, 'utf8');

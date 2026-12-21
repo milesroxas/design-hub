@@ -107,6 +107,19 @@ test('every edit of a request is written, or none is', () => {
   assert.equal(text('kit/tokens.css'), TOKENS.replace('20px', '24px'));
 });
 
+test('a declaration added to one rule moves no other rule of the same request', () => {
+  put('prototypes/one/two.css', '.a {\n  gap: 1px;\n}\n.b {\n  gap: 1px;\n}\n');
+  const at = { file: 'prototypes/one/two.css', to: '2px' };
+  applyEdits(root, [
+    padding({ ...at, line: 1, prop: 'margin', from: null }),
+    padding({ ...at, line: 4, selector: '.b', prop: 'gap', from: '1px' }),
+  ]);
+  assert.equal(
+    text('prototypes/one/two.css'),
+    '.a {\n  gap: 1px;\n  margin: 2px;\n}\n.b {\n  gap: 2px;\n}\n',
+  );
+});
+
 test('a request that is no list of edits is refused whole', () => {
   const read = (edits: unknown) => readEdits(JSON.stringify({ edits }));
   assert.deepEqual(read([padding(), name]), [padding(), name]);

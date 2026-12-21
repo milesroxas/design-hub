@@ -121,7 +121,6 @@ export type PageState = {
 
 /** What the app's window asks a page. */
 export type Ask =
-  | { ask: 'hello' }
   | { ask: 'harness'; show: boolean }
   /** Which element is at a point, in the page's own pixels. */
   | { ask: 'at'; n: number; x: number; y: number }
@@ -137,6 +136,8 @@ export type Ask =
 
 /** What a page tells the app's window. */
 export type Tell =
+  /** The bridge listens, first or again after a reload: every number it gave out before is void. */
+  | { tell: 'ready' }
   | { tell: 'state'; state: PageState }
   | { tell: 'tokens'; tokens: Token[] }
   | { tell: 'at'; n: number; hit: { label: string; box: Box; src: string | null } | null }
@@ -145,6 +146,8 @@ export type Tell =
   /** Tracked elements read again, after the source changed. */
   | { tell: 'read'; picked: Picked[] }
   | { tell: 'typed'; ref: number; from: string; to: string | null }
+  /** A key of the app's that was pressed in the page, where the app cannot hear it. */
+  | { tell: 'key'; key: string; meta: boolean }
   /** Source files that just changed, and where the page draws them. */
   | { tell: 'touched'; files: string[]; boxes: Box[] };
 
