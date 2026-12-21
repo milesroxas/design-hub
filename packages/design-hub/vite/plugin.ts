@@ -17,6 +17,7 @@ import { devPort, readEnv } from '../server/env.ts';
 import { GATE_FONT, gatePreview } from '../server/gate.ts';
 import { PACKAGE, PACKAGE_KIT, SHELL } from '../server/paths.ts';
 import { buildInfo } from './build-info.ts';
+import { desktop } from './desktop.ts';
 import { kitResolver } from './kit.ts';
 import { lapse } from './lapse.ts';
 import { markdownDocs } from './markdown.ts';
@@ -86,6 +87,7 @@ export function designHub({ root }: HubOptions): PluginOption[] {
     lapse(root),
     markdownDocs(),
     buildInfo(),
+    desktop(root),
     // Before devReview: a request from a studio page is the dev studio's, every other the project's.
     devStudio(),
     devReview(),

@@ -111,6 +111,18 @@ test('the dev server starts cold with no dependency-scan failure, and serves the
   await optimized(server);
 });
 
+test('the dev server answers the desktop app its API number, version and folder', async () => {
+  assert.ok(server, 'the dev server from the test above');
+  const { DESKTOP_API, DESKTOP_PATH } = await import('../core/desktop.ts');
+  const response = await fetch(`http://localhost:${server.config.server.port}${DESKTOP_PATH}`);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type') ?? '', /^application\/json/);
+  const answer = (await response.json()) as { api: number; version: string; root: string };
+  assert.equal(answer.api, DESKTOP_API);
+  assert.match(answer.version, /^\d+\.\d+\.\d+/);
+  assert.equal(answer.root, root);
+});
+
 test('in dev a prototype importing Sass is refused, naming the file and saying to use plain CSS', async () => {
   assert.ok(server, 'the dev server from the test above');
   const dir = join(root, 'prototypes', 'beta-proto');
