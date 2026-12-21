@@ -45,6 +45,11 @@ export function Workspace({ project, claude, onClaude, onClose }: Props) {
   // tab does, so Back leads out of a prototype.
   const talks = useRef(false);
 
+  // Where the frame has been, as a browser tab keeps it, so Back and Forward are offered only
+  // when there is somewhere to go. `moving` is the step the app just asked for.
+  const [trail, setTrail] = useState<{ list: string[]; at: number }>({ list: [], at: -1 });
+  const moving = useRef<-1 | 0 | 1>(0);
+
   const show = useCallback(
     (path: string) => {
       const href = project.url + (path.startsWith('/') ? path : `/${path}`);
@@ -52,6 +57,7 @@ export function Workspace({ project, claude, onClaude, onClose }: Props) {
       if (talks.current && frame) {
         frame.postMessage({ dh: 'to', href }, project.url);
       } else {
+        setTrail({ list: [], at: -1 });
         setSrc(href);
         setLoads((n) => n + 1);
       }
@@ -59,7 +65,10 @@ export function Workspace({ project, claude, onClaude, onClose }: Props) {
     [project.url],
   );
 
-  const go = (delta: -1 | 1) => element.current?.contentWindow?.postMessage({ dh: 'go', delta }, project.url);
+  const go = (delta: -1 | 1) => {
+    moving.current = delta;
+    element.current?.contentWindow?.postMessage({ dh: 'go', delta }, project.url);
+  };
 
   useEffect(() => on('hub://show', show), [show]);
 
@@ -78,6 +87,18 @@ export function Workspace({ project, claude, onClaude, onClose }: Props) {
         talks.current = true;
         setSilent(false);
         setFrame(next);
+        const step = moving.current;
+        setTrail((had) => {
+          if (had.list[had.at] === next.href) return had;
+          const to = had.at + step;
+          if (step !== 0 && had.list[to] !== undefined) {
+            // A step back or forward: the list holds; a page that sent us elsewhere is kept.
+            const list = had.list.with(to, next.href);
+            return { list, at: to };
+          }
+          return { list: [...had.list.slice(0, had.at + 1), next.href], at: had.at + 1 };
+        });
+        moving.current = 0;
         call('set_frame', { frame: next });
       } else if (said?.dh === 'open' && typeof said.href === 'string') {
         call('open_web', { url: said.href });
@@ -98,6 +119,8 @@ export function Workspace({ project, claude, onClaude, onClose }: Props) {
     // Reload where the hub is now, not where the app last sent it. A new frame: this works
     // when the page in it is one that cannot hear the app, such as an error page.
     talks.current = false;
+    // A new frame has no past.
+    setTrail({ list: [], at: -1 });
     if (frame) setSrc(frame.href);
     setLoads((n) => n + 1);
   };
@@ -158,14 +181,15 @@ export function Workspace({ project, claude, onClaude, onClose }: Props) {
         }
       />
       <section className="stage" aria-label="Hub">
-        <header className="stage__bar">
+        <header className="stage__bar" data-tauri-drag-region>
           <div className="stage__moves">
             <button
               type="button"
               className="icon-button"
               onClick={() => go(-1)}
+              disabled={trail.at <= 0}
               aria-label="Back"
-              title="Back"
+              data-tip="Back"
             >
               <Back />
             </button>
@@ -173,8 +197,9 @@ export function Workspace({ project, claude, onClaude, onClose }: Props) {
               type="button"
               className="icon-button"
               onClick={() => go(1)}
+              disabled={trail.at >= trail.list.length - 1}
               aria-label="Forward"
-              title="Forward"
+              data-tip="Forward"
             >
               <Forward />
             </button>
@@ -183,7 +208,7 @@ export function Workspace({ project, claude, onClaude, onClose }: Props) {
               className="icon-button"
               onClick={reload}
               aria-label="Reload the hub"
-              title="Reload"
+              data-tip="Reload"
             >
               <Reload />
             </button>
@@ -194,7 +219,6 @@ export function Workspace({ project, claude, onClaude, onClose }: Props) {
               className="crumbs__one"
               onClick={() => show('/')}
               aria-current={path === '/' ? 'page' : undefined}
-              title={`${project.folder}\nDesign Hub ${project.version}`}
             >
               {project.name}
             </button>
@@ -203,7 +227,7 @@ export function Workspace({ project, claude, onClaude, onClose }: Props) {
                 <span className="crumbs__gap" aria-hidden="true">
                   /
                 </span>
-                <span className="crumbs__here" aria-current="page" title={frame?.href}>
+                <span className="crumbs__here" aria-current="page">
                   {here}
                 </span>
               </>

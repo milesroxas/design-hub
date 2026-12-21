@@ -107,3 +107,8 @@ export const Grid = () => (
     <rect x="9" y="9" width="4.5" height="4.5" rx="1" />
   </Svg>
 );
+export const Sort = () => (
+  <Svg>
+    <path d="m5.5 6.25 2.5-2.5 2.5 2.5M5.5 9.75l2.5 2.5 2.5-2.5" />
+  </Svg>
+);

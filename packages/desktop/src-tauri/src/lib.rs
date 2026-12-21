@@ -379,6 +379,10 @@ pub fn run() {
                 .title("Design Hub")
                 .inner_size(1440.0, 900.0)
                 .min_inner_size(960.0, 600.0)
+                // No title bar of the system's: the window's own headers sit under its buttons.
+                .title_bar_style(tauri::TitleBarStyle::Overlay)
+                .hidden_title(true)
+                .traffic_light_position(tauri::LogicalPosition::new(18.0, 24.0))
                 // In the hub's frame only: it says where the frame is (frame.js).
                 .initialization_script_for_all_frames(include_str!("frame.js"))
                 .build()?;

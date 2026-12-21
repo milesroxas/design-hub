@@ -34,5 +34,7 @@ scripts/release.sh  # the release build; it uploads nothing
 - Two opens never run at once (`Desk.opening`): each would start a dev server on the same port.
 - The MCP server holds only what lives in the window (D5): `canvas` and `focus`. Anything the `design-hub` CLI can do stays in the CLI.
 - The window's look is the hub's own unbranded system (`tokens.css`): neutrals, hue only for status. It must never read as the design under review.
+- Nothing in the window is the system's default: no native scrollbar, select, tooltip (`title`), disclosure triangle, page menu or title bar. A choice is `Pick.tsx`, a tip is `data-tip`, and the window's buttons sit over the headers (`in-app`). The folder and file choosers are the Mac's own, as in any Mac app.
+- The window never goes blank: `Broken.tsx` catches a part that fails to draw.
 - WebKit, not Chrome: Tab skips buttons unless the person turned keyboard navigation on, so an action needs a key of its own when the keyboard must reach it (Esc stops a turn).
 - Signing identities and the updater's private key are named by the environment (`scripts/release.sh`), never written in the repo.

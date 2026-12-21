@@ -13,6 +13,7 @@ import {
 } from 'react';
 import type { Offers, Picture, View } from './api.ts';
 import { ArrowUp, Close, Image, Stop } from './icons.tsx';
+import { Pick } from './Pick.tsx';
 
 type Props = {
   offers: Offers | null;
@@ -269,7 +270,9 @@ export function Composer({ offers, view, disabled, onSend, onStop, onEdit }: Pro
             onClick={() => files.current?.click()}
             disabled={disabled}
             aria-label="Attach images"
-            title="Attach images"
+            data-tip="Attach images"
+            data-tip-side="top"
+            data-tip-align="start"
           >
             <Image />
           </button>
@@ -285,35 +288,25 @@ export function Composer({ offers, view, disabled, onSend, onStop, onEdit }: Pro
             }}
           />
           {models.length > 0 && (
-            <select
-              className="composer__pick"
+            <Pick
+              label="Model"
               value={picked?.id ?? ''}
-              onChange={(event) => setModel(event.target.value)}
-              aria-label="Model"
+              options={models.map((m) => ({ value: m.id, label: m.name, note: m.description }))}
               disabled={view.running}
-            >
-              {models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
+              onPick={setModel}
+            />
           )}
           {efforts.length > 0 && (
-            <select
-              className="composer__pick"
+            <Pick
+              label="Effort"
               value={effort && efforts.includes(effort) ? effort : ''}
-              onChange={(event) => setEffort(event.target.value || null)}
-              aria-label="Effort"
+              options={[
+                { value: '', label: 'Default effort' },
+                ...efforts.map((e) => ({ value: e, label: `${e[0].toUpperCase()}${e.slice(1)} effort` })),
+              ]}
               disabled={view.running}
-            >
-              <option value="">Default effort</option>
-              {efforts.map((e) => (
-                <option key={e} value={e}>
-                  {e[0].toUpperCase() + e.slice(1)}
-                </option>
-              ))}
-            </select>
+              onPick={(picked) => setEffort(picked || null)}
+            />
           )}
           <span className="composer__space" />
           {view.running ? (
@@ -323,7 +316,9 @@ export function Composer({ offers, view, disabled, onSend, onStop, onEdit }: Pro
               className="send send--stop"
               onClick={onStop}
               aria-label="Stop Claude"
-              title="Stop"
+              data-tip="Stop (Esc)"
+              data-tip-side="top"
+              data-tip-align="end"
             >
               <Stop />
             </button>
@@ -334,7 +329,9 @@ export function Composer({ offers, view, disabled, onSend, onStop, onEdit }: Pro
               className="send"
               disabled={!canSend}
               aria-label="Send message"
-              title="Send"
+              data-tip="Send"
+              data-tip-side="top"
+              data-tip-align="end"
             >
               <ArrowUp />
             </button>

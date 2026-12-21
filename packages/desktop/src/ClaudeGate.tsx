@@ -3,7 +3,7 @@
 
 import { useState } from 'react';
 import { type Claude, call, words } from './api.ts';
-import { Check } from './icons.tsx';
+import { Check, Chevron } from './icons.tsx';
 
 function Command({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -80,7 +80,10 @@ export function ClaudeGate({ claude, onCheck }: { claude: Claude; onCheck: () =>
       </button>
       {still}
       <details className="gate__key">
-        <summary>Use an Anthropic API key instead</summary>
+        <summary>
+          <Chevron />
+          Use an Anthropic API key instead
+        </summary>
         <form
           onSubmit={async (event) => {
             event.preventDefault();

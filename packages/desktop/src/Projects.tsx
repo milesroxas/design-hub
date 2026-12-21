@@ -86,6 +86,7 @@ export function Projects({ known, opening, refused, onOpen, onUpgrade, onDismiss
   const busy = opening !== null;
   return (
     <main className="projects">
+      <div className="projects__bar" data-tauri-drag-region />
       <div className="projects__inner">
         <header className="projects__head">
           <h1>Projects</h1>
@@ -131,7 +132,8 @@ export function Projects({ known, opening, refused, onOpen, onUpgrade, onDismiss
                     onClick={() => onForget(project.folder)}
                     disabled={busy}
                     aria-label={`Remove ${project.name} from this list`}
-                    title="Remove from this list. The folder stays."
+                    data-tip="Remove from this list"
+                    data-tip-side="left"
                   >
                     <Close />
                   </button>

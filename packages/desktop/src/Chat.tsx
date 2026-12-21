@@ -98,13 +98,14 @@ export function Chat({ project, claude, onClaude, onClose, prototypes }: Props) 
 
   return (
     <aside className="chat" aria-label={project.name}>
-      <header className="chat__head">
+      <header className="chat__head" data-tauri-drag-region>
         <button
           type="button"
           className="icon-button"
           onClick={onClose}
           aria-label="All projects"
-          title="All projects"
+          data-tip="All projects"
+          data-tip-align="start"
         >
           <Grid />
         </button>
@@ -139,7 +140,7 @@ export function Chat({ project, claude, onClaude, onClose, prototypes }: Props) 
             onClick={() => run(() => call('chat_terminal'))}
             disabled={!view.session || view.running}
             aria-label="Open this chat in Terminal"
-            title={
+            data-tip={
               view.running
                 ? 'Wait for Claude to finish'
                 : view.session
@@ -155,7 +156,8 @@ export function Chat({ project, claude, onClaude, onClose, prototypes }: Props) 
             onClick={() => run(() => call('chat_new'))}
             disabled={empty || view.running}
             aria-label="Start a new chat"
-            title="New chat"
+            data-tip="New chat"
+            data-tip-align="end"
           >
             <Plus />
           </button>

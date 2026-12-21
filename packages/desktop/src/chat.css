@@ -36,8 +36,6 @@
 
 .chat__panel--list {
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar) transparent;
 }
 
 .chat__tools {
@@ -56,8 +54,6 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: var(--space-4);
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar) transparent;
   user-select: text;
   cursor: auto;
 }
@@ -133,8 +129,29 @@
 }
 
 .gate__key summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   color: var(--text-2);
+  list-style: none;
   cursor: default;
+  transition: color var(--fast) var(--ease-out);
+}
+
+.gate__key summary::-webkit-details-marker {
+  display: none;
+}
+
+.gate__key summary:hover {
+  color: var(--text);
+}
+
+.gate__key summary svg {
+  transition: transform var(--fast) var(--ease-out);
+}
+
+.gate__key[open] summary svg {
+  transform: rotate(90deg);
 }
 
 .gate__key form {
@@ -318,8 +335,6 @@
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   line-height: 1.6;
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar) transparent;
 }
 
 .prose pre {
@@ -712,29 +727,6 @@
   flex: 1;
 }
 
-.composer__pick {
-  flex: 0 1 auto;
-  min-width: 0;
-  height: 28px;
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--text-2);
-  font-size: var(--text-xs);
-  text-overflow: ellipsis;
-  transition: background-color var(--fast) var(--ease-out);
-}
-
-.composer__pick:hover:not(:disabled) {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
-.composer__pick:disabled {
-  color: var(--text-disabled);
-}
-
 .send {
   position: relative;
   display: grid;
@@ -793,8 +785,6 @@
   border-radius: var(--radius-lg);
   background: var(--bg-raised);
   box-shadow: var(--shadow-menu);
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar) transparent;
 }
 
 .slash__item {

@@ -84,7 +84,9 @@ export function App() {
         className="icon-button"
         onClick={() => setNewer(null)}
         aria-label="Later"
-        title="Later"
+        data-tip="Later"
+        data-tip-side="top"
+        data-tip-align="end"
       >
         <Close />
       </button>
