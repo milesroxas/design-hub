@@ -1,0 +1,195 @@
+// The app's commands and events, as the Rust side (src-tauri/src/lib.rs) names them. Outside
+// the app, in a browser on the dev server, the same calls answer from `mock.ts`, so the window
+// can be looked at without a build.
+
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+
+export type Ask = 'waiting' | 'approved' | 'declined';
+
+export type ItemKind =
+  | { kind: 'user'; text: string; images?: string[]; model?: string; effort?: string }
+  | { kind: 'text'; text: string }
+  | { kind: 'thinking'; text: string }
+  | {
+      kind: 'tool';
+      name: string;
+      summary: string;
+      input: unknown;
+      result?: { ok: boolean; output: string };
+      ask?: Ask;
+    }
+  | { kind: 'result'; ok: boolean; duration_ms: number; cost_usd_micros?: number }
+  | { kind: 'stopped' }
+  | { kind: 'error'; message: string }
+  | { kind: 'reverted'; before: number };
+
+export type Item = { id: string; turn: number; at: number; streaming?: boolean; local?: boolean } & ItemKind;
+
+export type Change =
+  | { change: 'item'; item: Item }
+  | { change: 'delta'; id: string; text: string }
+  | { change: 'gone'; id: string };
+
+export type View = {
+  items: Item[];
+  running: boolean;
+  /** The turns the person can revert. */
+  checkpoints: number[];
+  /** Whether Claude Code in a terminal can open this chat. */
+  session: boolean;
+  model: string | null;
+  effort: string | null;
+};
+
+export type Told = { told: 'changes'; changes: Change[] } | { told: 'view'; view: View };
+
+export type Claude = {
+  installed: boolean;
+  version: string | null;
+  signed_in: boolean;
+  auth: string | null;
+  has_key: boolean;
+};
+
+export type Model = {
+  id: string;
+  name: string;
+  description: string | null;
+  efforts: string[];
+  default: boolean;
+};
+export type SlashCommand = { name: string; description: string; hint: string };
+export type Offers = { models: Model[]; commands: SlashCommand[] };
+
+export type Known = { id: string; name: string; folder: string; opened: number };
+export type Prototype = { slug: string; title: string; feature: string; kind: string; status: string };
+
+export type Opened = {
+  id: string;
+  name: string;
+  folder: string;
+  url: string;
+  version: string;
+  adopted: boolean;
+  prototypes: Prototype[];
+  chat: View;
+};
+
+export type OpenError =
+  | { why: 'update-design-hub'; version: string | null }
+  | { why: 'update-app'; version: string }
+  | { why: 'failed'; message: string };
+
+export type Picture = { media_type: string; data: string };
+
+export type Frame = { href: string; width: number; height: number; title: string };
+
+type Commands = {
+  claude_state: { args: undefined; answer: Claude };
+  claude_offers: { args: undefined; answer: Offers | null };
+  launch_folder: { args: undefined; answer: string | null };
+  projects: { args: undefined; answer: Known[] };
+  forget_project: { args: { folder: string }; answer: null };
+  open_project: { args: { folder: string }; answer: Opened };
+  close_project: { args: undefined; answer: null };
+  upgrade_project: { args: { folder: string }; answer: null };
+  prototypes: { args: undefined; answer: Prototype[] };
+  set_frame: { args: { frame: Frame }; answer: null };
+  chat_send: {
+    args: { text: string; images: Picture[]; model: string | null; effort: string | null };
+    answer: null;
+  };
+  chat_stop: { args: undefined; answer: null };
+  chat_answer: { args: { id: string; allow: boolean }; answer: null };
+  chat_revert: { args: { turn: number }; answer: number };
+  chat_terminal: { args: undefined; answer: null };
+  chat_new: { args: undefined; answer: null };
+  key_set: { args: { key: string }; answer: null };
+  key_clear: { args: undefined; answer: null };
+  open_web: { args: { url: string }; answer: null };
+};
+
+type Events = {
+  'chat://told': Told;
+  'open://progress': string;
+  'hub://show': string;
+};
+
+export type Call = <K extends keyof Commands>(
+  name: K,
+  args?: Commands[K]['args'],
+) => Promise<Commands[K]['answer']>;
+export type On = <K extends keyof Events>(name: K, heard: (said: Events[K]) => void) => () => void;
+export type Backend = {
+  call: Call;
+  on: On;
+  pick: () => Promise<string | null>;
+  file: (path: string) => string;
+};
+
+const inApp = '__TAURI_INTERNALS__' in window;
+
+const app: Backend = {
+  call: (name, args) => invoke(name, args as Record<string, unknown> | undefined),
+  on: (name, heard) => {
+    const stop = listen(name, (event) => heard(event.payload as never));
+    return () => {
+      stop.then((off) => off());
+    };
+  },
+  pick: async () => {
+    const { open } = await import('@tauri-apps/plugin-dialog');
+    const folder = await open({ directory: true, title: 'Open a Design Hub project' });
+    return typeof folder === 'string' ? folder : null;
+  },
+  file: (path) => convertFileSrc(path),
+};
+
+// The mock is a dev-only stand-in: a build never carries it.
+const backend: Promise<Backend> =
+  inApp || !import.meta.env.DEV ? Promise.resolve(app) : import('./mock.ts').then((m) => m.mock);
+
+export const call: Call = async (name, args) => (await backend).call(name, args);
+
+export const on: On = (name, heard) => {
+  let off = () => {};
+  let gone = false;
+  backend.then((b) => {
+    if (!gone) off = b.on(name, heard);
+  });
+  return () => {
+    gone = true;
+    off();
+  };
+};
+
+export const pickFolder = async () => (await backend).pick();
+
+/** The address the window shows a kept file at (a chat's image). */
+export const fileSrc = (path: string) => (inApp ? convertFileSrc(path) : path);
+
+/** A newer app, if there is one: it is downloaded and installed, and `restart` starts it. */
+export async function update(): Promise<{ version: string; restart: () => Promise<void> } | null> {
+  if (!inApp) return null;
+  try {
+    const { check } = await import('@tauri-apps/plugin-updater');
+    const found = await check();
+    if (!found) return null;
+    await found.downloadAndInstall();
+    return {
+      version: found.version,
+      restart: async () => {
+        const { relaunch } = await import('@tauri-apps/plugin-process');
+        await relaunch();
+      },
+    };
+  } catch {
+    // No release to read, or no network: the app runs as it is.
+    return null;
+  }
+}
+
+/** What a refused command said, as words. */
+export const words = (why: unknown) =>
+  typeof why === 'string' ? why : why instanceof Error ? why.message : 'That did not work.';

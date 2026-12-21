@@ -1,0 +1,1202 @@
+//! A project's chat: its items, kept in `~/.design-hub/desktop/chats/<project id>.json`, and
+//! the room that runs its turns. One chat per project at a time, and one turn at a time: a
+//! desktop app for one person needs no database.
+//!
+//! [`Chat`] is the data and how a turn's events change it. [`Room`] is the chat while its
+//! project is open: it sends turns, stops them, takes the person's answers, takes and reverts
+//! checkpoints, and hands the chat to Claude Code in a terminal and back.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use base64::Engine;
+use serde::{Deserialize, Serialize};
+
+use crate::agent::session;
+use crate::agent::stream::{TEXT_MOST, cut, summary};
+use crate::agent::turn::{self, Agent, ClaudeCode, Control, Order, Say};
+use crate::checkpoint::Repo;
+use crate::env::Env;
+use crate::items::{Ask, Change, Event, Item, ItemKind, now_ms};
+use crate::project::{project_id, state_dir};
+
+/// The most images one turn carries, and the most bytes of one.
+pub const IMAGES_MOST: usize = 8;
+pub const IMAGE_BYTES_MOST: usize = 8 * 1024 * 1024;
+/// How often a running turn's chat is written while it changes.
+const SAVE_EVERY: Duration = Duration::from_secs(1);
+/// What the next turn is told after a revert that could not rewind the agent's memory.
+const REVERT_NOTE: &str = "(The person reverted the project's files to before an earlier turn of this chat. What is on disk now is the truth: read a file again before you rely on what you remember of it.)";
+
+/// An image the person attached: its media type and its bytes as base64.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Image {
+    pub media_type: String,
+    pub data: String,
+}
+
+/// A chat, as its file keeps it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Chat {
+    pub items: Vec<Item>,
+    /// How many turns it has had.
+    #[serde(default)]
+    pub turns: i64,
+    /// The agent's session, resumed by the next turn.
+    #[serde(default)]
+    pub session: Option<String>,
+    /// The session's last line the chat holds: what was typed in a terminal after it comes in
+    /// before the next turn. None after a turn that did not end on its own, so nothing is
+    /// brought in twice.
+    #[serde(default)]
+    pub leaf: Option<String>,
+    /// Each finished turn's last line, so a revert can rewind the agent to before a turn.
+    #[serde(default)]
+    pub leaves: BTreeMap<i64, String>,
+    /// The turns with a checkpoint of the files before them.
+    #[serde(default)]
+    pub checkpoints: BTreeSet<i64>,
+    /// After a revert: the line the next turn resumes the session at.
+    #[serde(default)]
+    pub resume_at: Option<String>,
+    /// After a revert that could not rewind the agent: the next turn says the files changed.
+    #[serde(default)]
+    pub reverted: bool,
+    /// The person's last pick, for the composer.
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
+}
+
+impl Chat {
+    /// A chat read from its file's text, with nothing left half-done by an app that quit
+    /// mid-turn: nothing streams, and a step that waited was never answered.
+    pub fn read(text: &str) -> Option<Chat> {
+        let mut chat: Chat = serde_json::from_str(text).ok()?;
+        chat.settle();
+        Some(chat)
+    }
+
+    /// End everything a turn left open: nothing streams, and an ask no one answered is
+    /// declined.
+    fn settle(&mut self) -> Vec<Change> {
+        let mut changes = Vec::new();
+        for item in &mut self.items {
+            let waiting = matches!(
+                item.kind,
+                ItemKind::Tool {
+                    ask: Some(Ask::Waiting),
+                    ..
+                }
+            );
+            if !item.streaming && !waiting {
+                continue;
+            }
+            item.streaming = false;
+            if let ItemKind::Tool { ask, .. } = &mut item.kind
+                && waiting
+            {
+                *ask = Some(Ask::Declined);
+            }
+            changes.push(Change::Item { item: item.clone() });
+        }
+        changes
+    }
+
+    fn find(&mut self, id: &str) -> Option<&mut Item> {
+        self.items.iter_mut().rev().find(|i| i.id == id)
+    }
+
+    fn push(
+        &mut self,
+        id: String,
+        turn: i64,
+        streaming: bool,
+        local: bool,
+        kind: ItemKind,
+    ) -> Change {
+        let item = Item {
+            id,
+            turn,
+            at: now_ms(),
+            streaming,
+            local,
+            kind,
+        };
+        self.items.push(item.clone());
+        Change::Item { item }
+    }
+
+    /// What one event of `turn` changes. `cwd` is the folder paths are shown from; `local`
+    /// marks what happened in a terminal, outside the app.
+    pub fn apply(&mut self, turn: i64, event: Event, cwd: &str, local: bool) -> Vec<Change> {
+        match event {
+            Event::Session(s) => {
+                self.session = Some(s);
+                vec![]
+            }
+            Event::Open { id, kind } => vec![self.push(id, turn, true, local, kind)],
+            Event::Delta { id, text } => {
+                let Some(item) = self.find(&id) else {
+                    return vec![];
+                };
+                match &mut item.kind {
+                    ItemKind::Text { text: t } | ItemKind::Thinking { text: t }
+                        if t.len() < TEXT_MOST =>
+                    {
+                        t.push_str(&text);
+                        vec![Change::Delta { id, text }]
+                    }
+                    _ => vec![],
+                }
+            }
+            // Thinking the agent keeps to itself arrives as no words: no row for it.
+            Event::Set {
+                id,
+                kind: ItemKind::Thinking { text },
+            } if text.trim().is_empty() => {
+                let before = self.items.len();
+                self.items.retain(|i| i.id != id);
+                match self.items.len() < before {
+                    true => vec![Change::Gone { id }],
+                    false => vec![],
+                }
+            }
+            Event::Set { id, kind } => {
+                let Some(item) = self.find(&id) else {
+                    return vec![self.push(id, turn, false, local, kind)];
+                };
+                item.streaming = false;
+                item.kind = merged(&item.kind, kind);
+                vec![Change::Item { item: item.clone() }]
+            }
+            Event::Answered { id, result } => {
+                let Some(item) = self.find(&id) else {
+                    return vec![];
+                };
+                if let ItemKind::Tool { result: r, .. } = &mut item.kind {
+                    *r = Some(result);
+                }
+                vec![Change::Item { item: item.clone() }]
+            }
+            Event::Asked { id, ask } => {
+                let Some(item) = self.find(&id) else {
+                    return vec![];
+                };
+                if let ItemKind::Tool {
+                    ask: a,
+                    name,
+                    input,
+                    summary: s,
+                    ..
+                } = &mut item.kind
+                {
+                    *a = Some(ask);
+                    // It ran: the line says what it did, not what it asked to do.
+                    if ask == Ask::Approved {
+                        *s = summary(name, input, cwd);
+                    }
+                }
+                vec![Change::Item { item: item.clone() }]
+            }
+            Event::Result {
+                ok,
+                duration_ms,
+                cost_usd_micros,
+                leaf,
+            } => {
+                let mut changes = self.settle();
+                self.leaf = leaf.clone();
+                if let Some(leaf) = leaf {
+                    self.leaves.insert(turn, leaf);
+                }
+                let kind = ItemKind::Result {
+                    ok,
+                    duration_ms,
+                    cost_usd_micros,
+                };
+                changes.push(self.push(
+                    format!("result-{turn}-{}", now_ms()),
+                    turn,
+                    false,
+                    local,
+                    kind,
+                ));
+                changes
+            }
+            Event::Stopped => self.end(turn, ItemKind::Stopped),
+            Event::Error(message) => self.end(turn, ItemKind::Error { message }),
+        }
+    }
+
+    /// A turn that did not end on its own.
+    fn end(&mut self, turn: i64, kind: ItemKind) -> Vec<Change> {
+        let mut changes = self.settle();
+        self.leaf = None;
+        changes.push(self.push(format!("end-{turn}-{}", now_ms()), turn, false, false, kind));
+        changes
+    }
+
+    /// Bring in what was typed in Claude Code in a terminal since the chat's leaf, as local
+    /// items of `turn`.
+    fn bring_in(&mut self, lines: &[session::Line], turn: i64, cwd: &str) -> Vec<Change> {
+        let mut changes = Vec::new();
+        for (n, line) in lines.iter().enumerate() {
+            if let Some(text) = &line.typed {
+                let kind = ItemKind::User {
+                    text: text.clone(),
+                    images: vec![],
+                    model: None,
+                    effort: None,
+                };
+                changes.push(self.push(format!("local-{turn}-{n}"), turn, false, true, kind));
+            }
+            for event in &line.events {
+                // The terminal's own results end no turn of the app's.
+                if !matches!(event, Event::Result { .. } | Event::Session(_)) {
+                    changes.extend(self.apply(turn, event.clone(), cwd, true));
+                }
+            }
+        }
+        if let Some(leaf) = session::leaf(lines) {
+            self.leaf = Some(leaf.to_string());
+        }
+        changes
+    }
+
+    /// Take the chat back to before `turn`: that turn and every later one are gone, and the
+    /// next turn resumes the agent from there.
+    pub fn rewind(&mut self, turn: i64) {
+        self.items.retain(|i| i.turn < turn);
+        self.turns = turn - 1;
+        self.leaves.retain(|t, _| *t < turn);
+        self.checkpoints.retain(|t| *t < turn);
+        let before = self.leaves.get(&(turn - 1)).cloned();
+        self.leaf = before.clone();
+        match (turn, before) {
+            // Before the first turn: a new session.
+            (1, _) => {
+                self.session = None;
+                self.resume_at = None;
+                self.reverted = false;
+            }
+            (_, Some(leaf)) => {
+                self.resume_at = Some(leaf);
+                self.reverted = false;
+            }
+            // The turn before did not end on its own, so there is no line to resume at: the
+            // agent keeps what it remembers and is told the files changed.
+            (_, None) => {
+                self.resume_at = None;
+                self.reverted = true;
+            }
+        }
+        let kind = ItemKind::Reverted { before: turn };
+        self.push(
+            format!("reverted-{turn}-{}", now_ms()),
+            turn - 1,
+            false,
+            false,
+            kind,
+        );
+    }
+}
+
+/// A tool's new content over its old: an answer or an approval it already has is kept, and a
+/// step still waiting keeps the line that says what it asks.
+fn merged(old: &ItemKind, new: ItemKind) -> ItemKind {
+    match (old, new) {
+        (
+            ItemKind::Tool {
+                result: old_result,
+                ask: old_ask,
+                summary: old_summary,
+                ..
+            },
+            ItemKind::Tool {
+                name,
+                summary,
+                input,
+                result,
+                ask,
+            },
+        ) => {
+            let ask = ask.or(*old_ask);
+            ItemKind::Tool {
+                summary: match (ask, result.is_none() && old_ask == &Some(Ask::Waiting)) {
+                    (Some(Ask::Waiting), true) => old_summary.clone(),
+                    _ => summary,
+                },
+                name,
+                input,
+                result: result.or_else(|| old_result.clone()),
+                ask,
+            }
+        }
+        (_, new) => new,
+    }
+}
+
+/// The chat as the window shows it.
+#[derive(Debug, Clone, Serialize)]
+pub struct View {
+    pub items: Vec<Item>,
+    pub running: bool,
+    /// The turns the person can revert.
+    pub checkpoints: Vec<i64>,
+    /// Whether the chat has a session Claude Code in a terminal can open.
+    pub session: bool,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
+/// What a room tells the window.
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "told", rename_all = "kebab-case")]
+pub enum Told {
+    /// Items changed while a turn runs.
+    Changes { changes: Vec<Change> },
+    /// The whole chat again: a turn began or ended, or the chat was reverted or cleared.
+    View { view: View },
+}
+
+/// How a room tells the window.
+pub type Tell = Arc<dyn Fn(Told) + Send + Sync>;
+
+/// Makes the agent a turn runs behind. Claude Code; a test gives its own.
+pub type MakeAgent = Arc<dyn Fn() -> Box<dyn Agent> + Send + Sync>;
+
+/// A project's chat while the project is open.
+pub struct Room {
+    folder: PathBuf,
+    env: Env,
+    file: PathBuf,
+    chat: Mutex<Chat>,
+    running: Mutex<Option<Arc<Control>>>,
+    mcp_config: Option<PathBuf>,
+    tell: Tell,
+    agent: MakeAgent,
+    api_key: Arc<dyn Fn() -> Option<String> + Send + Sync>,
+}
+
+/// `~/.design-hub/desktop/chats/<project id>.json`.
+pub fn chat_file(home: &Path, folder: &Path) -> PathBuf {
+    state_dir(home)
+        .join("chats")
+        .join(format!("{}.json", project_id(folder)))
+}
+
+fn extension(media_type: &str) -> Option<&'static str> {
+    match media_type {
+        "image/png" => Some("png"),
+        "image/jpeg" => Some("jpg"),
+        "image/gif" => Some("gif"),
+        "image/webp" => Some("webp"),
+        _ => None,
+    }
+}
+
+impl Room {
+    /// The room for the project in `folder`, with its chat as it was left.
+    pub fn open(env: Env, folder: &Path, mcp_config: Option<PathBuf>, tell: Tell) -> Arc<Room> {
+        Room::with(
+            env,
+            folder,
+            mcp_config,
+            tell,
+            Arc::new(|| Box::new(ClaudeCode::default())),
+            Arc::new(crate::keychain::get),
+        )
+    }
+
+    pub fn with(
+        env: Env,
+        folder: &Path,
+        mcp_config: Option<PathBuf>,
+        tell: Tell,
+        agent: MakeAgent,
+        api_key: Arc<dyn Fn() -> Option<String> + Send + Sync>,
+    ) -> Arc<Room> {
+        let file = chat_file(&env.home, folder);
+        let chat = std::fs::read_to_string(&file)
+            .ok()
+            .and_then(|t| Chat::read(&t))
+            .unwrap_or_default();
+        Arc::new(Room {
+            folder: folder.to_path_buf(),
+            env,
+            file,
+            chat: Mutex::new(chat),
+            running: Mutex::new(None),
+            mcp_config,
+            tell,
+            agent,
+            api_key,
+        })
+    }
+
+    fn chat(&self) -> std::sync::MutexGuard<'_, Chat> {
+        self.chat.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn control(&self) -> Option<Arc<Control>> {
+        self.running
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+    }
+
+    pub fn running(&self) -> bool {
+        self.control().is_some_and(|c| !c.done())
+    }
+
+    pub fn view(&self) -> View {
+        let running = self.running();
+        let chat = self.chat();
+        View {
+            items: chat.items.clone(),
+            running,
+            checkpoints: chat.checkpoints.iter().copied().collect(),
+            session: chat.session.is_some(),
+            model: chat.model.clone(),
+            effort: chat.effort.clone(),
+        }
+    }
+
+    fn tell_view(&self) {
+        (self.tell)(Told::View { view: self.view() });
+    }
+
+    /// Write the chat to its file, through a temp file, so a crash never leaves half of one.
+    fn save(&self) {
+        let text = serde_json::to_string(&*self.chat()).unwrap_or_default();
+        let Some(dir) = self.file.parent() else {
+            return;
+        };
+        let tmp = self.file.with_extension("json.tmp");
+        if std::fs::create_dir_all(dir).is_ok() && std::fs::write(&tmp, text).is_ok() {
+            let _ = std::fs::rename(&tmp, &self.file);
+        }
+    }
+
+    fn cwd(&self) -> String {
+        self.folder.to_string_lossy().into_owned()
+    }
+
+    /// The folder beside the chat's file that keeps its images.
+    fn images_dir(&self) -> PathBuf {
+        self.file.with_extension("")
+    }
+
+    /// Keep a turn's images beside the chat: the files' paths, for the chat to show.
+    fn keep_images(&self, turn: i64, images: &[Image]) -> Result<Vec<String>, String> {
+        if images.len() > IMAGES_MOST {
+            return Err(format!("A turn takes at most {IMAGES_MOST} images."));
+        }
+        let dir = self.images_dir();
+        let mut kept = Vec::new();
+        for (n, image) in images.iter().enumerate() {
+            let ext = extension(&image.media_type).ok_or("Images are PNG, JPEG, GIF or WebP.")?;
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(&image.data)
+                .map_err(|_| "An image could not be read.")?;
+            if bytes.len() > IMAGE_BYTES_MOST {
+                return Err("An image is larger than 8 MB.".into());
+            }
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let file = dir.join(format!("{turn}-{}-{n}.{ext}", now_ms()));
+            std::fs::write(&file, bytes).map_err(|e| e.to_string())?;
+            kept.push(file.to_string_lossy().into_owned());
+        }
+        Ok(kept)
+    }
+
+    /// Send the person's turn. It runs on a thread of its own; what it does reaches the window
+    /// through the room's `tell`. Refused while a turn runs, and while Claude Code has the
+    /// chat's session open in a terminal.
+    pub fn send(
+        self: &Arc<Self>,
+        text: &str,
+        images: &[Image],
+        model: Option<String>,
+        effort: Option<String>,
+    ) -> Result<(), String> {
+        let text = text.trim();
+        if text.is_empty() && images.is_empty() {
+            return Err("Write something first.".into());
+        }
+        let control = Arc::new(Control::default());
+        {
+            let mut running = self.running.lock().unwrap_or_else(|p| p.into_inner());
+            if running.as_ref().is_some_and(|c| !c.done()) {
+                return Err("A turn is already running. Stop it, or wait for it to end.".into());
+            }
+            let session = self.chat().session.clone();
+            if session.as_deref().is_some_and(session::open_in_terminal) {
+                return Err(session::OPEN_ELSEWHERE.into());
+            }
+            *running = Some(control.clone());
+        }
+        let started = self.begin(text, images, model, effort);
+        let order = match started {
+            Ok(order) => order,
+            Err(why) => {
+                control.ended();
+                return Err(why);
+            }
+        };
+        self.tell_view();
+        let room = self.clone();
+        std::thread::spawn(move || room.run(order, control));
+        Ok(())
+    }
+
+    /// Everything before the agent starts: what came from a terminal, the person's item, the
+    /// checkpoint of the files as they are, and the order for the agent.
+    fn begin(
+        &self,
+        text: &str,
+        images: &[Image],
+        model: Option<String>,
+        effort: Option<String>,
+    ) -> Result<(i64, Order), String> {
+        let cwd = self.cwd();
+        let turn = self.chat().turns + 1;
+        let kept = self.keep_images(turn, images)?;
+        // A checkpoint is the files before the turn; a folder in no repo has none.
+        let checkpoint =
+            Repo::of(&self.folder).and_then(|r| r.take(&project_id(&self.folder), turn).ok());
+        let mut chat = self.chat();
+        if let (Some(s), Some(leaf)) = (chat.session.clone(), chat.leaf.clone())
+            && chat.resume_at.is_none()
+            && let Some(lines) = session::since(&self.env.home, &self.folder, &s, &leaf)
+        {
+            chat.bring_in(&lines, turn, &cwd);
+        }
+        chat.turns = turn;
+        chat.model = model.clone();
+        chat.effort = effort.clone();
+        if checkpoint.is_some() {
+            chat.checkpoints.insert(turn);
+        }
+        let kind = ItemKind::User {
+            text: cut(text, TEXT_MOST),
+            images: kept,
+            model: model.clone(),
+            effort: effort.clone(),
+        };
+        chat.push(
+            format!("user-{turn}-{}", now_ms()),
+            turn,
+            false,
+            false,
+            kind,
+        );
+        let told = match std::mem::take(&mut chat.reverted) {
+            true => format!("{REVERT_NOTE}\n\n{text}"),
+            false => text.to_string(),
+        };
+        let order = Order {
+            text: told,
+            images: images
+                .iter()
+                .map(|i| (i.media_type.clone(), i.data.clone()))
+                .collect(),
+            session: chat.session.clone(),
+            resume_at: chat.resume_at.take(),
+            model,
+            effort,
+            cwd: self.folder.clone(),
+            mcp_config: self.mcp_config.clone(),
+            api_key: (self.api_key)(),
+        };
+        drop(chat);
+        self.save();
+        Ok((turn, order))
+    }
+
+    /// The turn itself, on its own thread: each event changes the chat and is told to the
+    /// window, and the chat is written as it goes.
+    fn run(self: Arc<Self>, (turn, order): (i64, Order), control: Arc<Control>) {
+        let room = self.clone();
+        let cwd = self.cwd();
+        let saved = Mutex::new(Instant::now());
+        let say: Say = Box::new(move |event| {
+            let streamed = matches!(event, Event::Delta { .. });
+            let changes = room.chat().apply(turn, event, &cwd, false);
+            if changes.is_empty() {
+                return;
+            }
+            (room.tell)(Told::Changes { changes });
+            let mut at = saved.lock().unwrap_or_else(|p| p.into_inner());
+            if !streamed && at.elapsed() >= SAVE_EVERY {
+                room.save();
+                *at = Instant::now();
+            }
+        });
+        let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            turn::run_turn((self.agent)().as_mut(), &self.env, &order, &say, &control);
+        }));
+        // A turn that broke still ends, so the chat never stays running.
+        if ran.is_err() {
+            say(Event::Error("The turn broke inside the app.".into()));
+        }
+        drop(say);
+        control.ended();
+        self.save();
+        self.tell_view();
+    }
+
+    /// Stop the running turn: its whole process group.
+    pub fn stop(&self) {
+        if let Some(control) = self.control() {
+            control.stop();
+        }
+    }
+
+    /// The person's answer to a step that waits.
+    pub fn answer(&self, id: &str, allow: bool) -> Result<(), String> {
+        let control = self.control().ok_or("No turn is running.")?;
+        let event =
+            turn::answer(&control, id, allow).ok_or("That step no longer waits for an answer.")?;
+        let changes = self.chat().apply(0, event, &self.cwd(), false);
+        (self.tell)(Told::Changes { changes });
+        Ok(())
+    }
+
+    /// Revert the project's files to before `turn`, and the chat with them. Answers how many
+    /// files changed. An error means no file was changed.
+    pub fn revert(&self, turn: i64) -> Result<usize, String> {
+        if self.running() {
+            return Err("Stop the running turn before you revert.".into());
+        }
+        if !self.chat().checkpoints.contains(&turn) {
+            return Err(format!("There is no checkpoint before turn {turn}."));
+        }
+        let session = self.chat().session.clone();
+        if session.as_deref().is_some_and(session::open_in_terminal) {
+            return Err(session::OPEN_ELSEWHERE.into());
+        }
+        let repo = Repo::of(&self.folder)
+            .ok_or("The project is no longer in a git repo, so there is nothing to revert to.")?;
+        let chat_id = project_id(&self.folder);
+        let changed = repo.revert(&chat_id, turn)?;
+        repo.forget_from(&chat_id, turn);
+        self.chat().rewind(turn);
+        self.save();
+        self.tell_view();
+        Ok(changed)
+    }
+
+    /// Hand the chat to Claude Code in a terminal. What is typed there comes back into the
+    /// chat before its next turn here.
+    pub fn open_in_terminal(&self) -> Result<(), String> {
+        if self.running() {
+            return Err("Stop the running turn before you open the chat in Terminal.".into());
+        }
+        let session = self
+            .chat()
+            .session
+            .clone()
+            .ok_or("Send a turn first: there is no chat to open yet.")?;
+        session::open_terminal(&self.folder, &session)
+    }
+
+    /// Start a new chat. The old one's file is kept beside it, named by when it ended.
+    pub fn clear(&self) -> Result<(), String> {
+        if self.running() {
+            return Err("Stop the running turn before you start a new chat.".into());
+        }
+        if !self.chat().items.is_empty() {
+            let old = self.file.with_extension(format!("{}.json", now_ms()));
+            let _ = std::fs::rename(&self.file, old);
+        }
+        if let Some(repo) = Repo::of(&self.folder) {
+            repo.forget_from(&project_id(&self.folder), 0);
+        }
+        *self.chat() = Chat::default();
+        self.save();
+        self.tell_view();
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::stream::{Parser, Request, request};
+    use crate::items::ToolResult;
+    use std::process::Command;
+    use std::sync::mpsc::{Receiver, channel};
+
+    const TURN: &str = include_str!("fixtures/stream-turn.jsonl");
+
+    fn recorded(chat: &mut Chat, turn: i64) -> Vec<Change> {
+        let mut p = Parser::new("/work/rec");
+        let mut changes = Vec::new();
+        for line in TURN.lines() {
+            let events = match request(line) {
+                Some(Request::Tool {
+                    id, name, input, ..
+                }) => {
+                    let mut e = p.asked(&id, &name, &input);
+                    e.push(Event::Asked {
+                        id,
+                        ask: Ask::Declined,
+                    });
+                    e
+                }
+                Some(Request::Other { .. }) => vec![],
+                None => p.line(line),
+            };
+            for e in events {
+                changes.extend(chat.apply(turn, e, "/work/rec", false));
+            }
+        }
+        changes
+    }
+
+    fn kinds(chat: &Chat) -> Vec<String> {
+        chat.items
+            .iter()
+            .map(|i| match &i.kind {
+                ItemKind::User { .. } => "user".to_string(),
+                ItemKind::Text { text } => format!("text:{text}"),
+                ItemKind::Thinking { .. } => "thinking".into(),
+                ItemKind::Tool {
+                    summary,
+                    ask,
+                    result,
+                    ..
+                } => {
+                    format!("tool:{summary}:{ask:?}:{:?}", result.as_ref().map(|r| r.ok))
+                }
+                ItemKind::Result { ok, .. } => format!("result:{ok}"),
+                ItemKind::Stopped => "stopped".into(),
+                ItemKind::Error { .. } => "error".into(),
+                ItemKind::Reverted { before } => format!("reverted:{before}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_recorded_turn_becomes_one_row_per_item_updated_in_place() {
+        let mut chat = Chat::default();
+        let changes = recorded(&mut chat, 1);
+        assert_eq!(
+            kinds(&chat),
+            [
+                "tool:Read notes.txt:None:Some(true)",
+                "tool:Edited notes.txt:None:Some(true)",
+                "tool:Run git push origin main:Some(Declined):Some(false)",
+                "text:Added `world` to notes.txt; `git push origin main` was denied.",
+                "result:true",
+            ]
+        );
+        assert!(chat.items.iter().all(|i| !i.streaming && i.turn == 1));
+        assert_eq!(
+            chat.session.as_deref(),
+            Some("422e7164-640f-40b7-82d6-549317480be2")
+        );
+        assert!(chat.leaf.is_some() && chat.leaves.get(&1) == chat.leaf.as_ref());
+        assert!(
+            changes.iter().any(|c| matches!(c, Change::Delta { .. })),
+            "the answer streamed"
+        );
+        // It is kept and read back as it is.
+        let again = Chat::read(&serde_json::to_string(&chat).unwrap()).unwrap();
+        assert_eq!(again, chat);
+    }
+
+    #[test]
+    fn thinking_with_no_words_leaves_no_row() {
+        let mut chat = Chat::default();
+        let open = Event::Open {
+            id: "m:0".into(),
+            kind: ItemKind::Thinking {
+                text: String::new(),
+            },
+        };
+        chat.apply(1, open, "/w", false);
+        let set = Event::Set {
+            id: "m:0".into(),
+            kind: ItemKind::Thinking {
+                text: String::new(),
+            },
+        };
+        assert_eq!(
+            chat.apply(1, set.clone(), "/w", false),
+            [Change::Gone { id: "m:0".into() }]
+        );
+        assert!(chat.items.is_empty());
+        assert!(chat.apply(1, set, "/w", false).is_empty());
+        let said = Event::Set {
+            id: "m:1".into(),
+            kind: ItemKind::Thinking { text: "hm".into() },
+        };
+        chat.apply(1, said, "/w", false);
+        assert_eq!(kinds(&chat), ["thinking"]);
+    }
+
+    #[test]
+    fn an_approved_step_says_what_it_did() {
+        let mut chat = Chat::default();
+        let p = Parser::new("/w");
+        let input = serde_json::json!({"command": "git push"});
+        for e in p.asked("t1", "Bash", &input) {
+            chat.apply(1, e, "/w", false);
+        }
+        assert_eq!(kinds(&chat), ["tool:Run git push:Some(Waiting):None"]);
+        // The whole message arrives after the ask: the row still asks.
+        let late = Event::Set {
+            id: "t1".into(),
+            kind: ItemKind::Tool {
+                name: "Bash".into(),
+                summary: "Ran git push".into(),
+                input,
+                result: None,
+                ask: None,
+            },
+        };
+        chat.apply(1, late, "/w", false);
+        assert_eq!(kinds(&chat), ["tool:Run git push:Some(Waiting):None"]);
+        chat.apply(
+            1,
+            Event::Asked {
+                id: "t1".into(),
+                ask: Ask::Approved,
+            },
+            "/w",
+            false,
+        );
+        chat.apply(
+            1,
+            Event::Answered {
+                id: "t1".into(),
+                result: ToolResult {
+                    ok: true,
+                    output: "ok".into(),
+                },
+            },
+            "/w",
+            false,
+        );
+        assert_eq!(
+            kinds(&chat),
+            ["tool:Ran git push:Some(Approved):Some(true)"]
+        );
+    }
+
+    #[test]
+    fn a_turn_that_stops_leaves_nothing_streaming_or_waiting() {
+        let mut chat = Chat::default();
+        chat.apply(
+            1,
+            Event::Open {
+                id: "m:0".into(),
+                kind: ItemKind::Text {
+                    text: String::new(),
+                },
+            },
+            "/w",
+            false,
+        );
+        chat.apply(
+            1,
+            Event::Delta {
+                id: "m:0".into(),
+                text: "half".into(),
+            },
+            "/w",
+            false,
+        );
+        for e in Parser::new("/w").asked("t1", "Bash", &serde_json::json!({"command": "rm -rf x"}))
+        {
+            chat.apply(1, e, "/w", false);
+        }
+        chat.leaf = Some("old".into());
+        chat.apply(1, Event::Stopped, "/w", false);
+        assert_eq!(
+            kinds(&chat),
+            [
+                "text:half",
+                "tool:Run rm -rf x:Some(Declined):None",
+                "stopped"
+            ]
+        );
+        assert!(chat.items.iter().all(|i| !i.streaming));
+        assert_eq!(
+            chat.leaf, None,
+            "nothing is brought in twice after a turn that did not end"
+        );
+        // A file left by an app that quit mid-turn reads the same way.
+        let mut left = Chat::default();
+        left.apply(
+            1,
+            Event::Open {
+                id: "m:0".into(),
+                kind: ItemKind::Text { text: "x".into() },
+            },
+            "/w",
+            false,
+        );
+        let read = Chat::read(&serde_json::to_string(&left).unwrap()).unwrap();
+        assert!(!read.items[0].streaming);
+    }
+
+    #[test]
+    fn what_was_typed_in_a_terminal_comes_in_as_local_items() {
+        let lines = session::read(include_str!("fixtures/claude-session.jsonl"), "/work/rec");
+        let since = session::after(&lines, "acb1aae6-0d93-4ae3-9d51-51b5580ace49").unwrap();
+        let mut chat = Chat::default();
+        chat.bring_in(since, 3, "/work/rec");
+        assert_eq!(kinds(&chat), ["user", "text:done"]);
+        assert!(chat.items.iter().all(|i| i.local && i.turn == 3));
+        assert_eq!(
+            chat.leaf.as_deref(),
+            Some("641f4133-f3ce-41c6-a80d-d5be8efe4418")
+        );
+    }
+
+    #[test]
+    fn a_rewind_drops_the_turn_and_every_later_one_and_resumes_the_agent_before_it() {
+        let mut chat = Chat::default();
+        for turn in 1..=3 {
+            chat.push(
+                format!("u{turn}"),
+                turn,
+                false,
+                false,
+                ItemKind::Text {
+                    text: format!("turn {turn}"),
+                },
+            );
+            chat.leaves.insert(turn, format!("leaf-{turn}"));
+            chat.checkpoints.insert(turn);
+        }
+        chat.turns = 3;
+        chat.session = Some("s".into());
+        chat.rewind(2);
+        assert_eq!(kinds(&chat), ["text:turn 1", "reverted:2"]);
+        assert_eq!(
+            (chat.turns, chat.resume_at.as_deref(), chat.reverted),
+            (1, Some("leaf-1"), false)
+        );
+        assert_eq!(chat.checkpoints.iter().copied().collect::<Vec<_>>(), [1]);
+        assert_eq!(chat.session.as_deref(), Some("s"));
+        // Before the first turn: the agent starts over.
+        chat.rewind(1);
+        assert_eq!(
+            (chat.turns, chat.session.clone(), chat.resume_at.clone()),
+            (0, None, None)
+        );
+        // A turn before that never ended: the agent is told the files changed.
+        let mut cut_short = Chat {
+            turns: 2,
+            session: Some("s".into()),
+            ..Chat::default()
+        };
+        cut_short.rewind(2);
+        assert!(cut_short.reverted && cut_short.resume_at.is_none());
+    }
+
+    /// An agent that is a shell script: it edits files in the project and prints a result.
+    struct Script(String, bool);
+
+    impl Agent for Script {
+        fn name(&self) -> &'static str {
+            "Script"
+        }
+        fn command(&self, env: &Env, order: &Order) -> Command {
+            let mut cmd = env.command("sh");
+            cmd.args(["-c", &self.0]).current_dir(&order.cwd);
+            cmd
+        }
+        fn open(&mut self, order: &Order) -> Vec<String> {
+            vec![order.text.replace('\n', " ")]
+        }
+        fn line(&mut self, line: &str, _: &Control) -> Vec<Event> {
+            match line.strip_prefix("result ") {
+                Some(leaf) => {
+                    self.1 = true;
+                    vec![
+                        Event::Session("s1".into()),
+                        Event::Result {
+                            ok: true,
+                            duration_ms: 1,
+                            cost_usd_micros: None,
+                            leaf: Some(leaf.into()),
+                        },
+                    ]
+                }
+                None => vec![Event::Set {
+                    id: line.to_string(),
+                    kind: ItemKind::Text {
+                        text: line.to_string(),
+                    },
+                }],
+            }
+        }
+        fn ended(&self) -> bool {
+            self.1
+        }
+    }
+
+    fn sh(dir: &Path, line: &str) {
+        let out = Command::new("sh")
+            .arg("-c")
+            .arg(line)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{line}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    fn room(name: &str, script: &str) -> (Arc<Room>, PathBuf, Receiver<Told>) {
+        let root = std::env::temp_dir().join(format!("dh-room-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let folder = root.join("project");
+        std::fs::create_dir_all(folder.join("kit")).unwrap();
+        for file in ["a.css", "kit/b.css", "kit/c.css"] {
+            std::fs::write(folder.join(file), "one\n").unwrap();
+        }
+        sh(
+            &folder,
+            "git init -q -b main . && git add -A && git -c user.name=t -c user.email=t@t commit -q -m first",
+        );
+        let env = Env {
+            path: std::env::var_os("PATH").unwrap_or_default(),
+            home: root.join("home"),
+        };
+        let (tx, rx) = channel();
+        let tx = Mutex::new(tx);
+        let tell: Tell = Arc::new(move |t| {
+            let _ = tx.lock().unwrap().send(t);
+        });
+        let script = script.to_string();
+        let agent: MakeAgent = Arc::new(move || Box::new(Script(script.clone(), false)));
+        (
+            Room::with(env, &folder, None, tell, agent, Arc::new(|| None)),
+            folder,
+            rx,
+        )
+    }
+
+    fn wait(room: &Room) {
+        for _ in 0..500 {
+            if !room.running() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!("the turn did not end");
+    }
+
+    #[test]
+    fn a_turn_that_touched_three_files_is_reverted_exactly_and_the_chat_with_it() {
+        let script = "read said; echo two > a.css; echo two > kit/b.css; rm kit/c.css; echo \"$said\"; echo 'result leaf-x'";
+        let (room, folder, told) = room("revert", script);
+        room.send("change three files", &[], Some("sonnet".into()), None)
+            .unwrap();
+        wait(&room);
+        assert_eq!(
+            std::fs::read_to_string(folder.join("a.css")).unwrap(),
+            "two\n"
+        );
+        assert!(!folder.join("kit/c.css").exists());
+        let view = room.view();
+        assert_eq!(view.checkpoints, [1]);
+        assert!(view.session && !view.running);
+        assert_eq!(view.model.as_deref(), Some("sonnet"));
+        assert_eq!(
+            kinds(&room.chat()),
+            ["user", "text:change three files", "result:true"]
+        );
+
+        // A second turn, then revert the first: both are gone, and all three files are back.
+        room.send("again", &[], None, None).unwrap();
+        wait(&room);
+        assert_eq!(room.view().checkpoints, [1, 2]);
+        assert_eq!(room.revert(1), Ok(3));
+        for file in ["a.css", "kit/b.css", "kit/c.css"] {
+            assert_eq!(
+                std::fs::read_to_string(folder.join(file)).unwrap(),
+                "one\n",
+                "{file}"
+            );
+        }
+        assert_eq!(kinds(&room.chat()), ["reverted:1"]);
+        assert_eq!(room.view().checkpoints, Vec::<i64>::new());
+        assert!(room.revert(1).is_err(), "a turn is reverted once");
+        // The window heard the turns' changes and the whole chat after each step.
+        let heard: Vec<Told> = told.try_iter().collect();
+        assert!(heard.iter().any(|t| matches!(t, Told::Changes { .. })));
+        assert!(matches!(heard.last(), Some(Told::View { .. })));
+        // The chat is on disk as it stands, and a new room reads it.
+        let again = Chat::read(&std::fs::read_to_string(&room.file).unwrap()).unwrap();
+        assert_eq!(again.turns, 0);
+        let _ = std::fs::remove_dir_all(folder.parent().unwrap());
+    }
+
+    #[test]
+    fn one_turn_at_a_time_and_a_stop_ends_it() {
+        let (room, folder, _told) = room("stop", "sleep 30 & wait");
+        room.send("wait", &[], None, None).unwrap();
+        assert!(room.running());
+        assert!(room.send("another", &[], None, None).is_err());
+        assert!(room.revert(1).is_err());
+        assert!(room.clear().is_err());
+        room.stop();
+        wait(&room);
+        assert_eq!(kinds(&room.chat()), ["user", "stopped"]);
+        assert!(
+            room.send("", &[], None, None).is_err(),
+            "an empty turn is not sent"
+        );
+        let _ = std::fs::remove_dir_all(folder.parent().unwrap());
+    }
+
+    #[test]
+    fn a_turn_keeps_its_images_beside_the_chat_and_a_new_chat_keeps_the_old_file() {
+        let (room, folder, _told) = room("images", "read said; echo 'result leaf'");
+        let png = base64::engine::general_purpose::STANDARD.encode([0x89, b'P', b'N', b'G']);
+        let image = Image {
+            media_type: "image/png".into(),
+            data: png,
+        };
+        room.send("look", std::slice::from_ref(&image), None, None)
+            .unwrap();
+        wait(&room);
+        let kept = match &room.chat().items[0].kind {
+            ItemKind::User { images, .. } => images.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(kept.len(), 1);
+        assert_eq!(std::fs::read(&kept[0]).unwrap(), [0x89, b'P', b'N', b'G']);
+        let bad = Image {
+            media_type: "image/svg+xml".into(),
+            data: String::new(),
+        };
+        assert!(room.send("x", &[bad], None, None).is_err());
+        assert!(!room.running(), "a refused turn leaves the room free");
+        room.clear().unwrap();
+        assert!(room.chat().items.is_empty());
+        let dir = room.file.parent().unwrap();
+        assert_eq!(
+            std::fs::read_dir(dir)
+                .unwrap()
+                .filter_map(Result::ok)
+                .filter(|f| f.path().extension().is_some_and(|e| e == "json"))
+                .count(),
+            2
+        );
+        let _ = std::fs::remove_dir_all(folder.parent().unwrap());
+    }
+}

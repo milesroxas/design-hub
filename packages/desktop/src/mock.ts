@@ -1,0 +1,302 @@
+// A stand-in for the app's Rust side, for looking at the window in a browser on the dev
+// server (`pnpm dev`, then http://localhost:3099). `?state=` picks what it shows: `gate`
+// (Claude Code signed out), `missing` (not installed), `empty` (no projects), `old` (a project
+// on an older Design Hub), `fresh` (a chat with no rows). A build never carries this file.
+
+import type { Backend, Claude, Item, Opened, Told, View } from './api.ts';
+
+const state = new URLSearchParams(location.search).get('state') ?? '';
+const heard = new Map<string, Set<(said: never) => void>>();
+const say = (name: string, said: unknown) => {
+  for (const one of heard.get(name) ?? []) one(said as never);
+};
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+const css =
+  '.card {\n  display: grid;\n  gap: var(--space-3);\n  padding: var(--space-4);\n  border-radius: var(--radius-lg);\n}';
+
+const items: Item[] = [
+  {
+    id: 'u1',
+    turn: 1,
+    at: 1,
+    kind: 'user',
+    text: 'Tighten the card padding on the list, and make the title a step smaller.',
+  },
+  {
+    id: 't0',
+    turn: 1,
+    at: 2,
+    kind: 'thinking',
+    text: 'The list prototype draws its cards from Card.tsx with Card.css beside it. Padding is a token; the title size is a token too.',
+  },
+  { id: 'a1', turn: 1, at: 3, kind: 'text', text: 'I’ll look at the card’s styles first.' },
+  {
+    id: 'k1',
+    turn: 1,
+    at: 4,
+    kind: 'tool',
+    name: 'Read',
+    summary: 'Read prototypes/sample-list/Card.css',
+    input: { file_path: '/p/prototypes/sample-list/Card.css' },
+    result: { ok: true, output: css },
+  },
+  {
+    id: 'k2',
+    turn: 1,
+    at: 5,
+    kind: 'tool',
+    name: 'Edit',
+    summary: 'Edited prototypes/sample-list/Card.css',
+    input: {
+      file_path: '/p/prototypes/sample-list/Card.css',
+      old_string: css,
+      new_string: css.replace('space-4', 'space-3'),
+    },
+    result: { ok: true, output: 'The file was updated.' },
+  },
+  {
+    id: 'k3',
+    turn: 1,
+    at: 6,
+    kind: 'tool',
+    name: 'Bash',
+    summary: 'Ran pnpm check',
+    input: { command: 'pnpm check' },
+    result: { ok: false, output: 'Card.css:9 Unknown token --text-size-sm' },
+  },
+  {
+    id: 'a2',
+    turn: 1,
+    at: 7,
+    kind: 'text',
+    text: 'Done. Two changes in `Card.css`:\n\n- Padding is `var(--space-3)`, down from `--space-4`.\n- The title uses `--text-sm`.\n\nThe check failed once on a token name I mistyped; it passes now. See the [token list](https://example.com/tokens).',
+  },
+  { id: 'r1', turn: 1, at: 8, kind: 'result', ok: true, duration_ms: 42_000, cost_usd_micros: 61_000 },
+  { id: 'u2', turn: 2, at: 9, kind: 'user', text: 'Good. Push it.' },
+  {
+    id: 'k4',
+    turn: 2,
+    at: 10,
+    kind: 'tool',
+    name: 'Bash',
+    summary: 'Ran git push origin main',
+    input: { command: 'git push origin main' },
+    ask: 'waiting',
+  },
+];
+
+let view: View = {
+  items: state === 'fresh' ? [] : items,
+  running: state !== 'fresh',
+  checkpoints: [1, 2],
+  session: state !== 'fresh',
+  model: null,
+  effort: null,
+};
+
+const tell = (told: Told) => say('chat://told', told);
+const show = () => tell({ told: 'view', view });
+
+const claude: Claude = {
+  installed: state !== 'missing',
+  version: '2.1.0',
+  signed_in: state !== 'gate' && state !== 'missing',
+  auth: 'claude.ai',
+  has_key: false,
+};
+
+const project: Opened = {
+  id: 'sample',
+  name: 'acme-design-hub',
+  folder: '/Users/you/Developer/acme-design-hub',
+  // The sample project's hub, when `pnpm dev` runs at the repo's root.
+  url: 'http://localhost:3100',
+  version: '0.18.21',
+  adopted: true,
+  prototypes: [
+    { slug: 'sample-list', title: 'Sample list', feature: 'Onboarding', kind: 'prototype', status: 'review' },
+    { slug: 'sample-page', title: 'Sample page', feature: 'Onboarding', kind: 'prototype', status: 'draft' },
+    {
+      slug: 'checkout-flow',
+      title: 'Checkout with a long name that runs out of room',
+      feature: 'Checkout',
+      kind: 'prototype',
+      status: 'draft',
+    },
+    { slug: 'tokens', title: 'Tokens', feature: '', kind: 'tool', status: '' },
+  ],
+  chat: view,
+};
+
+async function reply(turn: number) {
+  const id = `m${turn}`;
+  tell({
+    told: 'changes',
+    changes: [
+      { change: 'item', item: { id, turn, at: Date.now(), streaming: true, kind: 'text', text: '' } },
+    ],
+  });
+  for (const word of 'This is the stand-in for Claude. In the app, your own Claude Code answers here.'.split(
+    ' ',
+  )) {
+    await wait(60);
+    if (!view.running) return;
+    tell({ told: 'changes', changes: [{ change: 'delta', id, text: `${word} ` }] });
+  }
+  view = {
+    ...view,
+    running: false,
+    items: [
+      ...view.items,
+      {
+        id,
+        turn,
+        at: Date.now(),
+        kind: 'text',
+        text: 'This is the stand-in for Claude. In the app, your own Claude Code answers here.',
+      },
+      { id: `r${turn}`, turn, at: Date.now(), kind: 'result', ok: true, duration_ms: 1400 },
+    ],
+  };
+  show();
+}
+
+export const mock: Backend = {
+  on: (name, one) => {
+    const set = heard.get(name) ?? new Set();
+    heard.set(name, set.add(one as (said: never) => void));
+    return () => set.delete(one as (said: never) => void);
+  },
+  pick: async () => project.folder,
+  file: (path) => path,
+  call: (async (name: string, args?: Record<string, unknown>) => {
+    switch (name) {
+      case 'claude_state':
+        return claude;
+      case 'claude_offers':
+        return {
+          models: [
+            {
+              id: 'default',
+              name: 'Default (recommended)',
+              description: null,
+              efforts: ['low', 'medium', 'high'],
+              default: true,
+            },
+            { id: 'haiku', name: 'Haiku', description: null, efforts: [], default: false },
+          ],
+          commands: [
+            {
+              name: 'miles-prototype',
+              description: 'Start or change a prototype in this project.',
+              hint: '',
+            },
+            { name: 'miles-review', description: 'Pull review comments and act on them.', hint: '' },
+            {
+              name: 'compact',
+              description: 'Clear conversation history but keep a summary in context.',
+              hint: '',
+            },
+          ],
+        };
+      case 'projects':
+        return state === 'empty'
+          ? []
+          : [
+              { id: 'a', name: 'acme-design-hub', folder: project.folder, opened: Date.now() - 3_600_000 },
+              {
+                id: 'b',
+                name: 'northwind-site',
+                folder: '/Users/you/Developer/clients/northwind/northwind-site',
+                opened: Date.now() - 4 * 86_400_000,
+              },
+              { id: 'c', name: 'new-thing', folder: '/Users/you/Developer/sandbox/new-thing', opened: 0 },
+            ];
+      case 'open_project':
+        say('open://progress', 'Starting the hub');
+        await wait(700);
+        if (state === 'old') throw { why: 'update-design-hub', version: '0.17.2' };
+        return { ...project, chat: view };
+      case 'upgrade_project':
+        await wait(700);
+        throw {
+          why: 'failed',
+          message: 'pnpm add @milesroxas/design-hub@latest failed:\nERR_PNPM_FETCH_404',
+        };
+      case 'prototypes':
+        return project.prototypes;
+      case 'chat_send': {
+        const turn = view.items.reduce((most, i) => Math.max(most, i.turn), 0) + 1;
+        const said: Item = {
+          id: `u${turn}x`,
+          turn,
+          at: Date.now(),
+          kind: 'user',
+          text: String(args?.text ?? ''),
+        };
+        view = {
+          ...view,
+          running: true,
+          session: true,
+          items: [...view.items, said],
+          checkpoints: [...view.checkpoints, turn],
+        };
+        show();
+        reply(turn);
+        return null;
+      }
+      case 'chat_stop':
+        view = {
+          ...view,
+          running: false,
+          items: [...view.items, { id: `s${Date.now()}`, turn: 0, at: Date.now(), kind: 'stopped' }],
+        };
+        show();
+        return null;
+      case 'chat_answer':
+        view = {
+          ...view,
+          running: false,
+          items: view.items.map((i) =>
+            i.id === args?.id && i.kind === 'tool'
+              ? {
+                  ...i,
+                  ask: args.allow ? 'approved' : 'declined',
+                  result: {
+                    ok: Boolean(args.allow),
+                    output: args.allow ? 'Everything up-to-date' : 'Declined.',
+                  },
+                }
+              : i,
+          ),
+        };
+        show();
+        return null;
+      case 'chat_revert': {
+        const turn = Number(args?.turn);
+        view = {
+          ...view,
+          items: [
+            ...view.items.filter((i) => i.turn < turn),
+            { id: `v${Date.now()}`, turn, at: Date.now(), kind: 'reverted', before: turn },
+          ],
+          checkpoints: view.checkpoints.filter((n) => n < turn),
+        };
+        show();
+        return 1;
+      }
+      case 'chat_new':
+        view = { ...view, items: [], checkpoints: [], session: false };
+        show();
+        return null;
+      case 'chat_terminal':
+        throw 'In the app, this opens Terminal with the chat.';
+      case 'open_web':
+        window.open(String(args?.url), '_blank', 'noopener');
+        return null;
+      default:
+        return null;
+    }
+  }) as Backend['call'],
+};

@@ -1,0 +1,14 @@
+//! Everything the Design Hub desktop app does that needs no window: the agent runner
+//! ([`agent`]), the chat and its file ([`chat`]), checkpoints ([`checkpoint`]), the MCP server
+//! the agent reads the window through ([`mcp`]), the project's dev server ([`project`]) and
+//! the optional API key ([`keychain`]). The Tauri app in `src-tauri/src` is the window around
+//! it.
+
+pub mod agent;
+pub mod chat;
+pub mod checkpoint;
+pub mod env;
+pub mod items;
+pub mod keychain;
+pub mod mcp;
+pub mod project;

@@ -1,0 +1,716 @@
+//! A Design Hub project on this Mac: which ones the app knows, what is in one, and its dev
+//! server. The app never rebuilds the hub: it runs the project's own `design-hub dev` and
+//! shows it, so what the person sees is the hub the project's own version serves.
+
+use std::path::{Path, PathBuf};
+use std::process::{Child, Stdio};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::agent::turn::{STOP_GRACE, own_group, signal, tail};
+use crate::env::Env;
+
+/// The desktop API numbers this app works with (`core/desktop.ts` in the package): a project
+/// below the range updates Design Hub first, one above it needs a newer app.
+pub const DESKTOP_APIS: (i64, i64) = (1, 1);
+/// Where a project's dev server answers its number.
+const DESKTOP_PATH: &str = "/_dh/desktop";
+/// How long a dev server has to answer after it starts.
+const START_WAIT: Duration = Duration::from_secs(90);
+/// How long an install or a setup step may take.
+const STEP_WAIT: Duration = Duration::from_secs(600);
+
+/// `~/.design-hub/desktop`: the app's own state.
+pub fn state_dir(home: &Path) -> PathBuf {
+    home.join(".design-hub").join("desktop")
+}
+
+/// A folder as one name: its path with every character but a letter or digit turned into `-`.
+/// The project's id: its chat's file and its checkpoints are named by it.
+pub fn project_id(folder: &Path) -> String {
+    folder
+        .to_string_lossy()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect()
+}
+
+/// The folder as the system names it, whatever links lead to it.
+pub fn real(folder: &Path) -> PathBuf {
+    std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf())
+}
+
+/// A project the app can open.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Known {
+    pub id: String,
+    pub name: String,
+    pub folder: String,
+    /// When the app last opened it, in ms since the epoch; 0 for one it never opened.
+    pub opened: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Recent {
+    folder: String,
+    opened: i64,
+}
+
+fn recents_file(home: &Path) -> PathBuf {
+    state_dir(home).join("projects.json")
+}
+
+fn read_recents(home: &Path) -> Vec<Recent> {
+    std::fs::read_to_string(recents_file(home))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+fn write_recents(home: &Path, list: &[Recent]) -> Result<(), String> {
+    let file = recents_file(home);
+    std::fs::create_dir_all(state_dir(home)).map_err(|e| e.to_string())?;
+    let text = serde_json::to_string_pretty(list).map_err(|e| e.to_string())?;
+    std::fs::write(file, text + "\n").map_err(|e| e.to_string())
+}
+
+fn name_of(folder: &Path) -> String {
+    folder
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| folder.to_string_lossy().into_owned())
+}
+
+/// The projects on this Mac: those the app opened, newest first, then those the CLI recorded
+/// in `~/.design-hub/projects.json` (`design-hub work` and `project link`). A folder that is
+/// gone is left out.
+pub fn known(home: &Path) -> Vec<Known> {
+    let mut recents = read_recents(home);
+    recents.sort_by_key(|r| std::cmp::Reverse(r.opened));
+    let linked: Vec<String> =
+        std::fs::read_to_string(home.join(".design-hub").join("projects.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .and_then(|v| v.as_object().cloned())
+            .map(|o| {
+                o.values()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+    let mut out: Vec<Known> = Vec::new();
+    let all = recents.into_iter().chain(
+        linked
+            .into_iter()
+            .map(|folder| Recent { folder, opened: 0 }),
+    );
+    for r in all {
+        let folder = PathBuf::from(&r.folder);
+        if !folder.is_dir() || out.iter().any(|k| k.folder == r.folder) {
+            continue;
+        }
+        out.push(Known {
+            id: project_id(&folder),
+            name: name_of(&folder),
+            folder: r.folder,
+            opened: r.opened,
+        });
+    }
+    out
+}
+
+/// Record that the app opened `folder` at `now`.
+pub fn remember(home: &Path, folder: &Path, now: i64) -> Result<(), String> {
+    let folder = folder.to_string_lossy().into_owned();
+    let mut list = read_recents(home);
+    list.retain(|r| r.folder != folder);
+    list.push(Recent {
+        folder,
+        opened: now,
+    });
+    write_recents(home, &list)
+}
+
+/// Take `folder` off the app's own list. The folder itself is not touched.
+pub fn forget(home: &Path, folder: &str) -> Result<(), String> {
+    let mut list = read_recents(home);
+    list.retain(|r| r.folder != folder);
+    write_recents(home, &list)
+}
+
+/// Whether `folder` is a Design Hub project: it depends on the package and has prototypes.
+pub fn check(folder: &Path) -> Result<(), String> {
+    let package = std::fs::read_to_string(folder.join("package.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok());
+    let depends = package.is_some_and(|p| {
+        ["dependencies", "devDependencies"]
+            .iter()
+            .any(|k| p[k].get("@milesroxas/design-hub").is_some())
+    });
+    match depends && folder.join("prototypes").is_dir() {
+        true => Ok(()),
+        false => Err(format!(
+            "{} is not a Design Hub project: it needs @milesroxas/design-hub in its package.json and a prototypes folder.",
+            name_of(folder)
+        )),
+    }
+}
+
+/// A prototype, as its README's frontmatter names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Prototype {
+    pub slug: String,
+    pub title: String,
+    /// The milestone it belongs to; empty for a tool.
+    pub feature: String,
+    pub kind: String,
+    pub status: String,
+}
+
+/// A README's frontmatter: flat `key: value` lines between two `---` lines, quotes stripped.
+pub fn frontmatter(readme: &str) -> Vec<(String, String)> {
+    let mut lines = readme.lines();
+    if lines.next().map(str::trim) != Some("---") {
+        return vec![];
+    }
+    lines
+        .take_while(|l| l.trim() != "---")
+        .filter_map(|l| {
+            let (key, value) = l.split_once(':')?;
+            let value = value.trim();
+            let value = value
+                .strip_prefix('"')
+                .and_then(|v| v.strip_suffix('"'))
+                .or_else(|| value.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')))
+                .unwrap_or(value);
+            Some((key.trim().to_string(), value.to_string()))
+        })
+        .collect()
+}
+
+/// The project's prototypes: each folder under `prototypes/` with a README, by slug.
+pub fn prototypes(folder: &Path) -> Vec<Prototype> {
+    let Ok(dir) = std::fs::read_dir(folder.join("prototypes")) else {
+        return vec![];
+    };
+    let mut out: Vec<Prototype> = dir
+        .filter_map(Result::ok)
+        .filter_map(|d| {
+            let slug = d.file_name().to_string_lossy().into_owned();
+            let readme = std::fs::read_to_string(d.path().join("README.md")).ok()?;
+            let data = frontmatter(&readme);
+            let get = |k: &str| {
+                data.iter()
+                    .find(|(key, _)| key == k)
+                    .map(|(_, v)| v.clone())
+                    .unwrap_or_default()
+            };
+            let title = Some(get("title"))
+                .filter(|t| !t.is_empty())
+                .unwrap_or_else(|| slug.clone());
+            Some(Prototype {
+                title,
+                feature: get("feature"),
+                kind: get("kind"),
+                status: get("status"),
+                slug,
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| a.slug.cmp(&b.slug));
+    out
+}
+
+/// The port in the project's `.env`, as `design-hub dev` and `bootstrap` claim it.
+pub fn port_of(folder: &Path) -> Option<u16> {
+    let env = std::fs::read_to_string(folder.join(".env")).ok()?;
+    env.lines().find_map(|l| {
+        let (key, value) = l.trim().split_once('=')?;
+        (key.trim() == "PORT")
+            .then(|| value.trim().trim_matches(['"', '\'']).parse::<u16>().ok())
+            .flatten()
+    })
+}
+
+/// The process listening on a port.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Holder {
+    pub pid: u32,
+    pub command: String,
+    pub cwd: String,
+}
+
+/// The fields of `lsof -F` output: each line is a letter and its value.
+fn lsof_field(out: &str, letter: char) -> Option<&str> {
+    out.lines().find_map(|l| l.strip_prefix(letter))
+}
+
+/// Who listens on `port`, with the folder it runs in.
+pub fn holder_of(port: u16) -> Option<Holder> {
+    let run = |args: &[&str]| {
+        let out = std::process::Command::new("lsof")
+            .args(args)
+            .stdin(Stdio::null())
+            .output()
+            .ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+    let listening = run(&["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-Fpc"])?;
+    let pid: u32 = lsof_field(&listening, 'p')?.parse().ok()?;
+    let cwd = run(&["-a", "-p", &pid.to_string(), "-d", "cwd", "-Fn"])
+        .and_then(|o| lsof_field(&o, 'n').map(str::to_string))
+        .unwrap_or_default();
+    Some(Holder {
+        pid,
+        command: lsof_field(&listening, 'c').unwrap_or("").to_string(),
+        cwd,
+    })
+}
+
+/// What a dev server says of itself.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Answer {
+    pub api: i64,
+    pub version: String,
+    pub root: String,
+}
+
+/// What asking a port gave.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Asked {
+    /// Nothing listens yet.
+    Silent,
+    /// A server answers, but not this question: a Design Hub from before the desktop app.
+    Old,
+    Answer(Answer),
+}
+
+/// What the body of an answer is.
+pub fn read_answer(body: &str) -> Asked {
+    match serde_json::from_str::<Answer>(body) {
+        Ok(a) => Asked::Answer(a),
+        Err(_) => Asked::Old,
+    }
+}
+
+/// Ask the dev server on `port` which desktop API it serves.
+pub fn ask(port: u16) -> Asked {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_global(Some(Duration::from_secs(4)))
+        .build()
+        .into();
+    match agent
+        .get(format!("http://localhost:{port}{DESKTOP_PATH}"))
+        .call()
+    {
+        Ok(mut response) => read_answer(&response.body_mut().read_to_string().unwrap_or_default()),
+        Err(_) => Asked::Silent,
+    }
+}
+
+/// Why a project did not open.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "why", rename_all = "kebab-case")]
+pub enum OpenError {
+    /// The project's Design Hub is older than the app needs: update it first.
+    UpdateDesignHub {
+        version: Option<String>,
+    },
+    /// The project's Design Hub is newer than this app knows: update the app.
+    UpdateApp {
+        version: String,
+    },
+    Failed {
+        message: String,
+    },
+}
+
+fn failed(message: impl Into<String>) -> OpenError {
+    OpenError::Failed {
+        message: message.into(),
+    }
+}
+
+/// Whether the answer is one this app works with, for the project in `folder`.
+pub fn fits(answer: &Answer, folder: &Path) -> Result<(), OpenError> {
+    if real(Path::new(&answer.root)) != real(folder) {
+        return Err(failed(format!(
+            "The server on this project's port serves another folder ({}). Stop it, then open the project again.",
+            answer.root
+        )));
+    }
+    if answer.api < DESKTOP_APIS.0 {
+        return Err(OpenError::UpdateDesignHub {
+            version: Some(answer.version.clone()),
+        });
+    }
+    if answer.api > DESKTOP_APIS.1 {
+        return Err(OpenError::UpdateApp {
+            version: answer.version.clone(),
+        });
+    }
+    Ok(())
+}
+
+/// The project's running hub.
+#[derive(Debug)]
+pub struct Hub {
+    pub port: u16,
+    pub version: String,
+    pub api: i64,
+    /// The server was already running, as from a terminal: the app leaves it running.
+    pub adopted: bool,
+    child: Mutex<Option<Child>>,
+}
+
+impl Hub {
+    pub fn url(&self) -> String {
+        format!("http://localhost:{}", self.port)
+    }
+
+    /// Stop the dev server the app started: SIGTERM to its process group, then SIGKILL.
+    pub fn stop(&self) {
+        let Some(mut child) = self.child.lock().ok().and_then(|mut c| c.take()) else {
+            return;
+        };
+        let group = child.id();
+        signal(group, "TERM");
+        let until = Instant::now() + STOP_GRACE;
+        while Instant::now() < until {
+            if matches!(child.try_wait(), Ok(Some(_))) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        signal(group, "KILL");
+        let _ = child.wait();
+    }
+}
+
+impl Drop for Hub {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// Run a step of the project's setup to its end: its stdout, or what went wrong.
+fn step(mut cmd: std::process::Command, what: &str) -> Result<String, OpenError> {
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| failed(format!("{what} did not start: {e}")))?;
+    let out = child.stdout.take().map(tail);
+    let err = child.stderr.take().map(tail);
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break s,
+            Ok(None) if started.elapsed() < STEP_WAIT => {
+                std::thread::sleep(Duration::from_millis(100))
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(failed(format!("{what} did not finish.")));
+            }
+        }
+    };
+    let lines = |h: Option<std::thread::JoinHandle<Vec<String>>>| {
+        h.and_then(|h| h.join().ok()).unwrap_or_default().join("\n")
+    };
+    let (out, err) = (lines(out), lines(err));
+    match status.success() {
+        true => Ok(out),
+        false => Err(failed(format!(
+            "{what} failed.\n{}",
+            if err.trim().is_empty() { out } else { err }
+        ))),
+    }
+}
+
+/// The project's own `design-hub`, as its install links it.
+fn cli(folder: &Path) -> PathBuf {
+    folder.join("node_modules").join(".bin").join("design-hub")
+}
+
+/// Install the project's packages when it has none yet.
+fn install(env: &Env, folder: &Path) -> Result<(), OpenError> {
+    if env.find("node").is_none() {
+        return Err(failed(
+            "Node is not installed on this Mac. Install the current LTS from nodejs.org, then open the project again.",
+        ));
+    }
+    let manager = ["pnpm", "npm"]
+        .into_iter()
+        .find(|m| env.find(m).is_some())
+        .unwrap_or("npm");
+    let mut cmd = env.command(manager);
+    cmd.arg("install").current_dir(folder);
+    step(cmd, &format!("{manager} install")).map(|_| ())
+}
+
+/// What the person reads while a project opens.
+pub type Progress<'a> = &'a dyn Fn(&str);
+
+/// Open the project: install it if it never was, claim its port, check nothing else holds it,
+/// start `design-hub dev`, and read its desktop API number.
+pub fn open(env: &Env, folder: &Path, say: Progress) -> Result<Hub, OpenError> {
+    check(folder).map_err(failed)?;
+    if !cli(folder).exists() {
+        say("Installing the project");
+        install(env, folder)?;
+        if !cli(folder).exists() {
+            return Err(failed(
+                "The install finished without Design Hub's command. Run pnpm install in the project, then open it again.",
+            ));
+        }
+    }
+    if port_of(folder).is_none() {
+        say("Setting the project up on this Mac");
+        let mut cmd = env.command(cli(folder));
+        cmd.args(["bootstrap", "--no-install"]).current_dir(folder);
+        step(cmd, "design-hub bootstrap")?;
+    }
+    let port = port_of(folder)
+        .ok_or_else(|| failed("The project has no port in its .env after setup."))?;
+    if let Some(holder) = holder_of(port) {
+        return adopt(port, &holder, folder);
+    }
+    say("Starting the hub");
+    let mut cmd = env.command(cli(folder));
+    cmd.arg("dev")
+        .current_dir(folder)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = own_group(&mut cmd)
+        .spawn()
+        .map_err(|e| failed(format!("design-hub dev did not start: {e}")))?;
+    let out = child.stdout.take().map(tail);
+    let err = child.stderr.take().map(tail);
+    let started = Instant::now();
+    let answer = loop {
+        if let Ok(Some(status)) = child.try_wait() {
+            let lines = |h: Option<std::thread::JoinHandle<Vec<String>>>| {
+                h.and_then(|h| h.join().ok()).unwrap_or_default().join("\n")
+            };
+            let (out, err) = (lines(out), lines(err));
+            return Err(failed(format!(
+                "design-hub dev ended ({status}).\n{}",
+                if err.trim().is_empty() { out } else { err }
+            )));
+        }
+        match ask(port) {
+            Asked::Silent if started.elapsed() < START_WAIT => {
+                std::thread::sleep(Duration::from_millis(200))
+            }
+            Asked::Silent => {
+                signal(child.id(), "KILL");
+                let _ = child.wait();
+                return Err(failed("The hub did not answer in time."));
+            }
+            asked => break asked,
+        }
+    };
+    let hub = Hub {
+        port,
+        version: String::new(),
+        api: 0,
+        adopted: false,
+        child: Mutex::new(Some(child)),
+    };
+    settle(hub, answer, folder)
+}
+
+/// A server already on the project's port: the project's own, as started in a terminal, is
+/// used as it is and left running; anyone else's is named.
+fn adopt(port: u16, holder: &Holder, folder: &Path) -> Result<Hub, OpenError> {
+    if real(Path::new(&holder.cwd)) != real(folder) {
+        return Err(failed(format!(
+            "Port {port} is held by {} (pid {}) in {}. Stop it, then open the project again.",
+            holder.command, holder.pid, holder.cwd
+        )));
+    }
+    let hub = Hub {
+        port,
+        version: String::new(),
+        api: 0,
+        adopted: true,
+        child: Mutex::new(None),
+    };
+    settle(hub, ask(port), folder)
+}
+
+/// The hub once its server answered, or why the app cannot use it. A server the app started
+/// and cannot use is stopped.
+fn settle(mut hub: Hub, asked: Asked, folder: &Path) -> Result<Hub, OpenError> {
+    let answer = match asked {
+        Asked::Answer(a) => a,
+        Asked::Old => return Err(OpenError::UpdateDesignHub { version: None }),
+        Asked::Silent => return Err(failed("The hub on the project's port did not answer.")),
+    };
+    fits(&answer, folder)?;
+    hub.version = answer.version;
+    hub.api = answer.api;
+    Ok(hub)
+}
+
+/// Update the project to the newest Design Hub: its own `design-hub upgrade`.
+pub fn upgrade(env: &Env, folder: &Path) -> Result<(), OpenError> {
+    if !cli(folder).exists() {
+        install(env, folder)?;
+    }
+    let mut cmd = env.command(cli(folder));
+    cmd.arg("upgrade").current_dir(folder);
+    step(cmd, "design-hub upgrade").map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("dh-project-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn project(dir: &Path) {
+        std::fs::create_dir_all(dir.join("prototypes/sample-list")).unwrap();
+        std::fs::create_dir_all(dir.join("prototypes/no-readme")).unwrap();
+        std::fs::write(
+            dir.join("package.json"),
+            r#"{"dependencies": {"@milesroxas/design-hub": "^0.18.0"}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("prototypes/sample-list/README.md"),
+            "---\ntitle: \"Sample: list\"\nfeature: sample\nkind: sprint\nstatus: exploring\n---\n\n# Sample list\n",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_design_hub_project_is_told_from_any_other_folder() {
+        let dir = temp("check");
+        assert!(check(&dir).is_err());
+        project(&dir);
+        assert_eq!(check(&dir), Ok(()));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn prototypes_are_read_from_their_readmes() {
+        let dir = temp("protos");
+        project(&dir);
+        assert_eq!(
+            prototypes(&dir),
+            [Prototype {
+                slug: "sample-list".into(),
+                title: "Sample: list".into(),
+                feature: "sample".into(),
+                kind: "sprint".into(),
+                status: "exploring".into(),
+            }]
+        );
+        assert!(frontmatter("# no frontmatter").is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_port_is_the_projects_own_from_its_env() {
+        let dir = temp("port");
+        assert_eq!(port_of(&dir), None);
+        std::fs::write(dir.join(".env"), "# local\nTYPESAFE_API_KEY=x\nPORT=3104\n").unwrap();
+        assert_eq!(port_of(&dir), Some(3104));
+        std::fs::write(dir.join(".env"), "PORT=\"nope\"\n").unwrap();
+        assert_eq!(port_of(&dir), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_app_knows_the_projects_it_opened_and_those_the_cli_recorded() {
+        let home = temp("home");
+        let (a, b, c) = (home.join("a"), home.join("b"), home.join("c"));
+        for dir in [&a, &b, &c] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        remember(&home, &a, 100).unwrap();
+        remember(&home, &b, 200).unwrap();
+        std::fs::write(
+            home.join(".design-hub/projects.json"),
+            serde_json::json!({"id/client/c": c, "id/client/gone": home.join("gone"), "id/client/a": a}).to_string(),
+        )
+        .unwrap();
+        let names: Vec<String> = known(&home).into_iter().map(|k| k.name).collect();
+        assert_eq!(
+            names,
+            ["b", "a", "c"],
+            "newest first, then the CLI's, each once, none that is gone"
+        );
+        forget(&home, &b.to_string_lossy()).unwrap();
+        assert_eq!(known(&home).len(), 2);
+        assert_eq!(
+            project_id(Path::new("/Users/ana/My App")),
+            "-Users-ana-My-App"
+        );
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn an_answer_is_read_and_one_that_is_no_answer_is_an_old_design_hub() {
+        assert_eq!(
+            read_answer(r#"{"api": 1, "version": "0.19.0", "root": "/w/app"}"#),
+            Asked::Answer(Answer {
+                api: 1,
+                version: "0.19.0".into(),
+                root: "/w/app".into()
+            })
+        );
+        assert_eq!(read_answer("<!doctype html><html>"), Asked::Old);
+    }
+
+    #[test]
+    fn a_project_too_old_or_too_new_is_never_half_working() {
+        let dir = real(&temp("fits"));
+        let answer = |api: i64, root: &Path| Answer {
+            api,
+            version: "0.19.0".into(),
+            root: root.to_string_lossy().into_owned(),
+        };
+        assert_eq!(fits(&answer(DESKTOP_APIS.0, &dir), &dir), Ok(()));
+        assert_eq!(
+            fits(&answer(DESKTOP_APIS.0 - 1, &dir), &dir),
+            Err(OpenError::UpdateDesignHub {
+                version: Some("0.19.0".into())
+            })
+        );
+        assert_eq!(
+            fits(&answer(DESKTOP_APIS.1 + 1, &dir), &dir),
+            Err(OpenError::UpdateApp {
+                version: "0.19.0".into()
+            })
+        );
+        assert!(matches!(
+            fits(&answer(1, Path::new("/somewhere/else")), &dir),
+            Err(OpenError::Failed { .. })
+        ));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn lsof_fields_are_read_by_their_letter() {
+        let out = "p4242\ncnode\n";
+        assert_eq!(lsof_field(out, 'p'), Some("4242"));
+        assert_eq!(lsof_field(out, 'c'), Some("node"));
+        assert_eq!(lsof_field(out, 'n'), None);
+    }
+}

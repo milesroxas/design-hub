@@ -1,0 +1,18 @@
+[package]
+name = "design-hub-desktop-core"
+version = "0.1.0"
+edition = "2024"
+description = "Everything the Design Hub desktop app does that needs no window: the agent runner, the chat, checkpoints, the MCP server and the project's dev server."
+license = "MIT"
+publish = false
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+base64 = "0.22"
+getrandom = "0.3"
+tiny_http = "0.12"
+ureq = { version = "3", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"

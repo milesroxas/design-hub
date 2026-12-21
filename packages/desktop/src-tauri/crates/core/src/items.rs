@@ -1,0 +1,147 @@
+//! The chat's item model: a turn holds items, each updated in place while it streams. One
+//! model whatever agent runs the turn, so the window and the chat's file never learn an
+//! agent's own format.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// Where an approval stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Ask {
+    Waiting,
+    Approved,
+    Declined,
+}
+
+/// A tool's answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolResult {
+    pub ok: bool,
+    pub output: String,
+}
+
+/// What an item is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum ItemKind {
+    /// The person's turn: their words, the images they attached (files beside the chat), and
+    /// the model and effort they picked for it.
+    User {
+        text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<String>,
+    },
+    /// A piece of the agent's answer.
+    Text { text: String },
+    /// A piece of the agent's thinking.
+    Thinking { text: String },
+    /// A tool call: its name, one line a person reads, its input (cut), its answer once it
+    /// ran, and the approval it waits on or got.
+    Tool {
+        name: String,
+        summary: String,
+        input: Value,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        result: Option<ToolResult>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ask: Option<Ask>,
+    },
+    /// The turn ended: whether it went well, how long it took and what it cost.
+    Result {
+        ok: bool,
+        duration_ms: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cost_usd_micros: Option<i64>,
+    },
+    /// The person stopped the turn.
+    Stopped,
+    /// The turn could not run, or failed outside the agent.
+    Error { message: String },
+    /// The person reverted the files to before the turn `before`: that turn and every later
+    /// one are gone from the chat. (Not `turn`: an item's own turn has that name.)
+    Reverted { before: i64 },
+}
+
+/// One row of a chat.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Item {
+    pub id: String,
+    /// The turn it belongs to, counted from 1.
+    pub turn: i64,
+    /// When it began, in ms since the epoch.
+    pub at: i64,
+    /// Still being written.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub streaming: bool,
+    /// Happened in Claude Code in a terminal, outside the app.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub local: bool,
+    #[serde(flatten)]
+    pub kind: ItemKind,
+}
+
+/// What a running turn says, a step at a time: the agent's adapter makes these, and the chat
+/// applies them ([`crate::chat::Chat::apply`]).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    /// The agent's session for this chat, to resume next turn.
+    Session(String),
+    /// A new item that streams.
+    Open {
+        id: String,
+        kind: ItemKind,
+    },
+    /// More text for a streaming text or thinking item.
+    Delta {
+        id: String,
+        text: String,
+    },
+    /// An item's whole content: it is made if it is not there, and it no longer streams.
+    Set {
+        id: String,
+        kind: ItemKind,
+    },
+    /// A tool's answer, by the tool's id.
+    Answered {
+        id: String,
+        result: ToolResult,
+    },
+    /// A tool waits on the person, or they answered.
+    Asked {
+        id: String,
+        ask: Ask,
+    },
+    /// The turn ended as the agent says: the session's last line (`leaf`) marks what the app
+    /// holds of it.
+    Result {
+        ok: bool,
+        duration_ms: i64,
+        cost_usd_micros: Option<i64>,
+        leaf: Option<String>,
+    },
+    Stopped,
+    Error(String),
+}
+
+/// What changed in a chat, for the window: a whole item, more text for one, or one that is
+/// gone.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "change", rename_all = "kebab-case")]
+pub enum Change {
+    Item { item: Item },
+    Delta { id: String, text: String },
+    Gone { id: String },
+}
+
+/// Now, in ms since the epoch.
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
