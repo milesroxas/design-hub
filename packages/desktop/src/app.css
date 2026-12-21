@@ -220,13 +220,103 @@ textarea {
   bottom: var(--space-4);
   z-index: var(--z-notice);
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  flex-direction: column;
+  width: min(400px, calc(100vw - 2 * var(--space-4)));
   border-radius: var(--radius-lg);
   background: var(--bg-raised);
   box-shadow: var(--shadow-menu);
   font-size: var(--text-sm);
+  animation: update-in 220ms var(--ease-out);
+}
+
+.update__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+}
+
+.update__row > button {
+  flex: none;
+}
+
+.update__what {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: var(--weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 20px of words to look at, 36px to hit. */
+.update__row .link-button {
+  position: relative;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.update__row .link-button::before {
+  content: "";
+  position: absolute;
+  inset: -8px -6px;
+}
+
+.update__row .link-button:hover,
+.update__row .link-button[aria-expanded="true"] {
+  color: var(--text);
+}
+
+/* The row's buttons sit closer to each other than to the words. */
+.update__row .icon-button {
+  margin-left: calc(-1 * var(--space-1));
+}
+
+/* The notes stay in the page and fold: a grid row from nothing to its own height. */
+.update__fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 200ms var(--ease-out),
+    opacity 200ms var(--ease-out);
+}
+
+.update__fold[data-open] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.update__fold > .update__notes {
+  min-height: 0;
+}
+
+.update__notes {
+  max-height: min(240px, calc(100vh - 120px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--space-4);
+  border-bottom: 1px solid transparent;
+  color: var(--text-2);
+  line-height: 1.5;
+  user-select: text;
+  -webkit-user-select: text;
+  transition:
+    padding 200ms var(--ease-out),
+    border-color 200ms var(--ease-out);
+}
+
+.update__fold[data-open] > .update__notes {
+  padding: var(--space-4) var(--space-4) var(--space-3);
+  border-bottom-color: var(--border);
+}
+
+@keyframes update-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
 }
 
 /* --- The project list --- */

@@ -1,9 +1,9 @@
 // The app's one window: Claude Code's state first, then the projects, then the open project.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { type Claude, call, type Known, type OpenError, type Opened, on, update, words } from './api.ts';
-import { Close } from './icons.tsx';
+import { type Claude, call, type Known, type OpenError, type Opened, on, words } from './api.ts';
 import { Projects } from './Projects.tsx';
+import { Update } from './Update.tsx';
 import { Workspace } from './Workspace.tsx';
 
 type Opening = { folder: string; step: string } | null;
@@ -14,7 +14,6 @@ export function App() {
   const [opening, setOpening] = useState<Opening>(null);
   const [opened, setOpened] = useState<Opened | null>(null);
   const [refused, setRefused] = useState<{ folder: string; why: OpenError } | null>(null);
-  const [newer, setNewer] = useState<{ version: string; restart: () => Promise<void> } | null>(null);
 
   const readClaude = useCallback(() => call('claude_state').then(setClaude), []);
   const readKnown = useCallback(() => call('projects').then(setKnown), []);
@@ -22,7 +21,6 @@ export function App() {
   useEffect(() => {
     readClaude();
     readKnown();
-    update().then(setNewer);
   }, [readClaude, readKnown]);
 
   useEffect(() => on('open://progress', (step) => setOpening((o) => (o ? { ...o, step } : o))), []);
@@ -73,25 +71,8 @@ export function App() {
     readKnown();
   }, [readKnown]);
 
-  const notice = newer && (
-    <div className="update" role="status">
-      <span>Design Hub {newer.version} is installed.</span>
-      <button type="button" className="button button--small" onClick={() => newer.restart()}>
-        Restart to use it
-      </button>
-      <button
-        type="button"
-        className="icon-button"
-        onClick={() => setNewer(null)}
-        aria-label="Later"
-        data-tip="Later"
-        data-tip-side="top"
-        data-tip-align="end"
-      >
-        <Close />
-      </button>
-    </div>
-  );
+  // One notice at the same place in both views, so it keeps its state when a project opens.
+  const notice = <Update />;
 
   if (opened) {
     return (

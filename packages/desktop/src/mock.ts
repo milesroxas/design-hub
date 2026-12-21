@@ -3,7 +3,7 @@
 // (Claude Code signed out), `missing` (not installed), `empty` (no projects), `old` (a project
 // on an older Design Hub), `fresh` (a chat with no rows). A build never carries this file.
 
-import type { Backend, Claude, Item, Opened, Told, View } from './api.ts';
+import type { Backend, Claude, Item, Newer, Opened, Told, View } from './api.ts';
 
 const state = new URLSearchParams(location.search).get('state') ?? '';
 const heard = new Map<string, Set<(said: never) => void>>();
@@ -299,4 +299,15 @@ export const mock: Backend = {
         return null;
     }
   }) as Backend['call'],
+};
+
+/** An update that is ready, for `?update`. */
+export const newer: Newer = {
+  version: '0.2.0',
+  notes: [
+    '- The app now looks for a new version every few hours while it is open, not only when it starts.',
+    '- The update notice has a "What\'s new" list, so you can see what a version brings before you restart.',
+    '- A prototype opens beside the chat with its variants one click away.',
+  ].join('\n'),
+  restart: async () => {},
 };

@@ -42,7 +42,7 @@ function Refused({
     action = { label: 'Update and open', run: () => onUpgrade(folder) };
   } else if (why.why === 'update-app') {
     title = 'Update the app first';
-    body = `${name} is on Design Hub ${why.version}, which is newer than this app knows. The app updates itself when it starts: quit and open it again.`;
+    body = `${name} is on Design Hub ${why.version}, which is newer than this app knows. The app updates itself: quit and open it again.`;
     action = null;
   } else {
     title = `${name} did not open`;

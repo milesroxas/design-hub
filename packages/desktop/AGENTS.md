@@ -8,6 +8,8 @@ The Mac app: a project's hub and a chat with the person's own Claude Code in one
 | `src-tauri/src/`         | The window layer: Tauri commands, events, the open project. `frame.js` runs in the hub's frame. It decides nothing.                                                                                                                                                                                                                                                                                                    |
 | `src-tauri/crates/core/` | Everything that decides something, with no Tauri in it: `agent/` (the Claude Code runner, copied from Surface's `crates/cli/src/connect/` and adapted; the two may drift), `chat.rs` (the room and its file), `checkpoint.rs` (git refs and revert), `mcp.rs` (the `design-hub` MCP server), `project.rs` (install, port, `design-hub dev`, the desktop API number), `keychain.rs`, `env.rs` (the login shell's PATH). |
 | `scripts/release.sh`     | The release build: universal app, DMG, update archive, `latest.json`.                                                                                                                                                                                                                                                                                                                                                  |
+| `scripts/version.mjs`    | The version, which four files carry: prints it, sets it, or prints its `CHANGELOG.md` entry.                                                                                                                                                                                                                                                                                                                           |
+| `CHANGELOG.md`           | One entry per version, in plain words for the people who use the app: the app shows it under "What's new", and the GitHub release says it.                                                                                                                                                                                                                                                                             |
 
 ## Commands
 
@@ -20,9 +22,20 @@ pnpm dev            # the window alone in a browser, on mock.ts (?state=gate|mis
 pnpm check          # tsc, Biome, cargo fmt, clippy
 pnpm test           # node:test for src/, cargo test for the crates
 scripts/release.sh  # the release build; it uploads nothing
+node scripts/version.mjs 0.2.0   # set the version in every file that carries it
 ```
 
 `cargo test -- --ignored` in `src-tauri` runs the tests that start the real `claude`: they need Claude Code signed in, and they spend tokens.
+
+## Releasing
+
+A release is a `desktop-v<version>` tag on main. `.github/workflows/desktop.yml` checks and tests the app on a Mac runner, runs `scripts/release.sh` there (signed, notarized), and publishes one GitHub release: the DMG, the update archive and `latest.json`. Installed apps read `latest.json` when they start, every four hours after, and when their window comes back to the front; they install the update and show a notice with the changelog entry.
+
+1. `node scripts/version.mjs <version>`, and write the version's entry in `CHANGELOG.md`. The build refuses a version without one.
+2. Commit, push to main, then `git tag desktop-v<version> && git push origin desktop-v<version>`.
+3. Watch the `desktop` run. A manual run of the workflow on main is a rehearsal: same build, files kept as artifacts, nothing published.
+
+The signing secrets live in the repo's `release` environment, limited to `main` and `desktop-v*` tags; the workflow's header names each. The updater's private key is also at `~/.tauri/design-hub-desktop.key` on Miles's Mac: an app installs only updates that key signed, so losing both copies ends updates for every installed app. Desktop releases are the only GitHub releases this repo makes, because the app reads `releases/latest`.
 
 ## Rules
 

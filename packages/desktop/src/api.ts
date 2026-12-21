@@ -169,8 +169,17 @@ export const pickFolder = async () => (await backend).pick();
 /** The address the window shows a kept file at (a chat's image). */
 export const fileSrc = (path: string) => (inApp ? convertFileSrc(path) : path);
 
-/** A newer app, if there is one: it is downloaded and installed, and `restart` starts it. */
-export async function update(): Promise<{ version: string; restart: () => Promise<void> } | null> {
+export type Newer = { version: string; notes: string; restart: () => Promise<void> };
+
+/**
+ * A newer app, if there is one: it is downloaded and installed, and `restart` starts it. A dev
+ * run never looks: it has no bundle to replace. In a browser, `?update` shows the mock's.
+ */
+export async function update(): Promise<Newer | null> {
+  if (import.meta.env.DEV) {
+    if (inApp || !new URLSearchParams(location.search).has('update')) return null;
+    return (await import('./mock.ts')).newer;
+  }
   if (!inApp) return null;
   try {
     const { check } = await import('@tauri-apps/plugin-updater');
@@ -179,13 +188,14 @@ export async function update(): Promise<{ version: string; restart: () => Promis
     await found.downloadAndInstall();
     return {
       version: found.version,
+      notes: found.body ?? '',
       restart: async () => {
         const { relaunch } = await import('@tauri-apps/plugin-process');
         await relaunch();
       },
     };
   } catch {
-    // No release to read, or no network: the app runs as it is.
+    // No release to read, or no network: the app runs as it is, and looks again later.
     return null;
   }
 }
