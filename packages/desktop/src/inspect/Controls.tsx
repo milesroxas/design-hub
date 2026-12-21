@@ -350,12 +350,19 @@ function Fold({
 type Props = { slug: string; id: string; page: PageState | undefined; stage: Stage };
 
 export function Controls({ id, page, stage, folds }: Props & { folds: Folds }) {
-  const panels = page?.panels ?? [];
   if (!page) return <p className="rail__empty">The page is loading.</p>;
-  if (panels.length === 0)
+  const { panels } = page;
+  const some = Object.keys(page.dials).length > 0;
+  if (!panels && some)
     return (
       <p className="rail__empty">
-        {Object.keys(page.dials).length > 0
+        This project’s Design Hub is too old to show its controls here. Ask Claude to update it.
+      </p>
+    );
+  if (!panels?.length)
+    return (
+      <p className="rail__empty">
+        {some
           ? 'This project has its own copy of the kit’s dials, too old to show here. The hub’s page still has them.'
           : 'This prototype has no controls. Ask Claude to add one for anything you want to tune.'}
       </p>
@@ -421,7 +428,7 @@ export function MovedDials({ slug, id, page, stage, running }: Props & { running
       {open && (
         <ul className="changes__list" id={listId}>
           {moved.map((one, n) => {
-            const dials = page.panels.find((p) => p.name === one.panel)?.dials ?? [];
+            const dials = page.panels?.find((p) => p.name === one.panel)?.dials ?? [];
             const name = nameOf(dials, one.name) ?? one.name;
             const { from, to } = changeOf(one.initial, one.value);
             return (
