@@ -5,6 +5,8 @@ export type { Row } from '../../design-hub/core/cascade.ts';
 export {
   type Ask,
   type Box,
+  type Dial,
+  type DialPanel,
   type Edit,
   isSealed,
   type Moved,

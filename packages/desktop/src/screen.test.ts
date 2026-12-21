@@ -12,6 +12,7 @@ const state: PageState = {
   variant: 2,
   height: 900,
   dials: { Space: { gap: 4, tone: 'a' } },
+  panels: [],
   moved: [{ panel: 'Space', name: 'gap', value: 4, initial: 2 }],
 };
 

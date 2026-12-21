@@ -6,6 +6,7 @@ import { ClaudeGate } from './ClaudeGate.tsx';
 import { Composer } from './Composer.tsx';
 import { Rows } from './Items.tsx';
 import { Grid, Plus, Terminal } from './icons.tsx';
+import { Tabs } from './Tabs.tsx';
 
 type Props = {
   project: Opened;
@@ -84,29 +85,7 @@ export const Chat = memo(function Chat(props: Props) {
         >
           <Grid />
         </button>
-        <div className="segments" role="tablist" aria-label="Left panel">
-          {TABS.map((one, n) => (
-            <button
-              key={one.id}
-              type="button"
-              role="tab"
-              id={`tab-${one.id}`}
-              aria-selected={tab === one.id}
-              aria-controls={`panel-${one.id}`}
-              tabIndex={tab === one.id ? 0 : -1}
-              className="segments__one"
-              onClick={() => setTab(one.id)}
-              onKeyDown={(event) => {
-                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-                const next = TABS[(n + (event.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length];
-                setTab(next.id);
-                document.getElementById(`tab-${next.id}`)?.focus();
-              }}
-            >
-              {one.label}
-            </button>
-          ))}
-        </div>
+        <Tabs label="Left panel" tabs={TABS} tab={tab} onTab={setTab} />
         <span className="chat__space" />
         <div className="chat__tools" hidden={tab !== 'chat'}>
           <button

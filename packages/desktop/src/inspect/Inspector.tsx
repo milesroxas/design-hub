@@ -1,11 +1,16 @@
-// The right rail: the selected element's values, or the active artboard's, and what changed.
+// The right rail: the selected element's values or the active artboard's in one tab, the
+// prototype's own controls in the other, and what changed.
 
+import { useState } from 'react';
+import { type Board, sizeName } from '../canvas/layout.ts';
 import type { Boards } from '../canvas/useBoards.ts';
 import { Outer } from '../icons.tsx';
 import { lineOf } from '../screen.ts';
+import { Tabs } from '../Tabs.tsx';
 import type { Stage } from '../useStage.ts';
 import { BoardPanel } from './BoardPanel.tsx';
 import { Changes } from './Changes.tsx';
+import { Controls, MovedDials } from './Controls.tsx';
 import { Fields } from './Fields.tsx';
 
 function Element({ stage }: { stage: Stage }) {
@@ -35,57 +40,98 @@ function Element({ stage }: { stage: Stage }) {
   );
 }
 
+/** What the Styles tab is about, and the way out to the element around it. */
+function Head({ stage, title }: { stage: Stage; title: string }) {
+  return (
+    <div className="rail__title">
+      <h2>{title}</h2>
+      {stage.selected.length === 1 && (
+        <button
+          type="button"
+          className="icon-button"
+          onClick={stage.pickParent}
+          aria-label="Select the element around it"
+          data-tip="Select parent (⇧↩)"
+          data-tip-align="end"
+        >
+          <Outer />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Styles({ stage, boards, active }: { stage: Stage; boards: Boards; active: Board | undefined }) {
+  const many = stage.selected.length;
+  if (many === 1)
+    return (
+      <>
+        <Head stage={stage} title={stage.selected[0].picked.label} />
+        <Element stage={stage} />
+      </>
+    );
+  if (many > 1)
+    return (
+      <>
+        <Head stage={stage} title={`${many} elements`} />
+        <p className="rail__empty">Ask Claude to change them together, or select one to set its values.</p>
+      </>
+    );
+  if (active)
+    return (
+      <>
+        <Head stage={stage} title="Artboard" />
+        <BoardPanel board={active} page={stage.pages[active.id]} boards={boards} />
+      </>
+    );
+  return (
+    <p className="rail__empty">
+      Click an element to change its values or ask Claude about it. Shift-click adds another. Click an
+      artboard’s name for its size and variant.
+    </p>
+  );
+}
+
+const TABS = [
+  { id: 'styles', label: 'Styles' },
+  { id: 'controls', label: 'Controls' },
+] as const;
+
 export function Inspector({ stage, boards, running }: { stage: Stage; boards: Boards; running: boolean }) {
   const { canvas } = boards;
+  const [tab, setTab] = useState<(typeof TABS)[number]['id']>('styles');
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
+  const onFold = (key: string) =>
+    setFolded((had) => (had.has(key) ? new Set([...had].filter((k) => k !== key)) : new Set([...had, key])));
   const active = canvas?.boards.find((b) => b.id === canvas.active);
-  const many = stage.selected.length;
+  // Controls need no click first: the first artboard's show until another is active.
+  const on = active ?? canvas?.boards[0];
+  const of = canvas && on && { slug: canvas.slug, id: on.id, page: stage.pages[on.id], stage };
   return (
     <aside className="rail" aria-label="Properties">
       <header className="rail__head" data-tauri-drag-region>
-        <h2>
-          {many === 1
-            ? stage.selected[0].picked.label
-            : many > 1
-              ? `${many} elements`
-              : active
-                ? 'Artboard'
-                : 'Properties'}
-        </h2>
-        {many === 1 && (
-          <button
-            type="button"
-            className="icon-button"
-            onClick={stage.pickParent}
-            aria-label="Select the element around it"
-            data-tip="Select parent (⇧↩)"
-            data-tip-align="end"
-          >
-            <Outer />
-          </button>
-        )}
+        <Tabs label="Properties" tabs={TABS} tab={tab} onTab={setTab} />
       </header>
-      <div className="rail__scroll">
-        {many === 1 ? (
-          <Element stage={stage} />
-        ) : many > 1 ? (
-          <p className="rail__empty">Ask Claude to change them together, or select one to set its values.</p>
-        ) : canvas && active ? (
-          <BoardPanel
-            slug={canvas.slug}
-            board={active}
-            page={stage.pages[active.id]}
-            boards={boards}
-            stage={stage}
-            running={running}
-          />
+      <div className="rail__scroll" role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
+        {tab === 'styles' ? (
+          <Styles stage={stage} boards={boards} active={active} />
+        ) : of ? (
+          <>
+            {canvas.boards.length > 1 && (
+              <p className="rail__on">
+                {[of.page?.variants[on.variant - 1], sizeName(on.width), `${on.width} × ${on.height}`]
+                  .filter(Boolean)
+                  .join(', ')}
+              </p>
+            )}
+            <Controls {...of} folds={{ folded, onFold }} />
+          </>
         ) : (
-          <p className="rail__empty">
-            Click an element to change its values or ask Claude about it. Shift-click adds another. Click an
-            artboard’s name for its size and variant.
-          </p>
+          <p className="rail__empty">Add an artboard to see its controls.</p>
         )}
       </div>
-      <Changes stage={stage} running={running} />
+      {tab === 'controls' && of && <MovedDials {...of} running={running} />}
+      {(tab === 'styles' || stage.drafts.length > 0) && <Changes stage={stage} running={running} />}
     </aside>
   );
 }

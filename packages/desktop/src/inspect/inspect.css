@@ -20,13 +20,28 @@
   border-bottom: 1px solid var(--border);
 }
 
-.rail__head .icon-button {
+.rail__head .segments {
+  flex: 1;
+}
+
+.rail__head .segments__one {
+  flex: 1;
+}
+
+.rail__title {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  padding: var(--space-2) var(--space-4) 0;
+}
+
+.rail__title .icon-button {
   width: var(--control);
   height: var(--control);
   margin-right: calc(var(--space-1) * -1);
 }
 
-.rail__head h2 {
+.rail__title h2 {
   flex: 1;
   overflow: hidden;
   font-size: var(--text-xs);
@@ -95,23 +110,6 @@
 
 .rail .link-button {
   font-size: var(--text-2xs);
-}
-
-.rail__moved {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.rail__moved li {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-2);
-  font-variant-numeric: tabular-nums;
-}
-
-.rail__moved li > :first-child {
-  color: var(--text-3);
 }
 
 /* Two fields to a row, as design apps have them: a small name over what sets it. */
@@ -325,4 +323,194 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);
+}
+
+.changes__list li > p {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Which artboard the controls are of. */
+.rail__on {
+  padding: var(--space-3) var(--space-4) 0;
+  color: var(--text-3);
+}
+
+/* The prototype's own controls. */
+.fold h3,
+.fold h4 {
+  margin: 0;
+  font-size: inherit;
+}
+
+.fold__head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  height: var(--control);
+  margin-left: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
+  text-align: left;
+}
+
+.fold h4 .fold__head {
+  color: var(--text-2);
+  font-weight: var(--weight-medium);
+}
+
+.fold__head svg {
+  width: 12px;
+  height: 12px;
+  color: var(--text-3);
+}
+
+.fold__head[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+
+.fold__rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+}
+
+.fold__rows .fold {
+  padding-left: 10px;
+}
+
+.dial__press {
+  position: relative;
+  display: flex;
+}
+
+.dial__press .button {
+  flex: 1;
+  min-width: 0;
+}
+
+/* A control's hint stands beside the rail, where it covers no control. The rail scrolls, so only
+   a fixed box gets out of it: with no top set, it starts level with the name. */
+[data-hint]::after {
+  content: attr(data-hint);
+  position: fixed;
+  right: calc(241px + var(--space-2));
+  z-index: var(--z-tooltip);
+  width: max-content;
+  max-width: 240px;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--tip-bg);
+  color: var(--tip-text);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-medium);
+  line-height: 16px;
+  text-wrap: pretty;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 100ms var(--ease-out);
+}
+
+[data-hint]:hover::after,
+.dial__press[data-hint]:has(:focus-visible)::after,
+.field__name[data-hint]:has(~ :focus-visible, ~ * :focus-visible)::after {
+  visibility: visible;
+  opacity: 1;
+  transition-delay: 500ms;
+}
+
+/* Moved from what the prototype opens with. */
+.field__name[data-moved]::before {
+  content: '';
+  position: absolute;
+  top: 5px;
+  right: -9px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--text);
+}
+
+.dial__toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--control);
+}
+
+.dial__toggle .field__name {
+  align-self: center;
+}
+
+.dial__slide {
+  display: grid;
+  grid-template-columns: 1fr 52px;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.slider {
+  width: 100%;
+  height: var(--control);
+  margin: 0;
+  appearance: none;
+  background: linear-gradient(var(--text-2), var(--text-2)) left / calc(var(--share) * 100%) 2px no-repeat,
+    linear-gradient(var(--border-strong), var(--border-strong)) center / 100% 2px no-repeat;
+}
+
+.slider::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  appearance: none;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text);
+  box-shadow: 0 0 0 2px var(--bg-side);
+}
+
+.switch {
+  position: relative;
+  flex: none;
+  width: 28px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--text-3);
+  transition: background-color var(--fast) var(--ease-out);
+}
+
+.switch::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--bg);
+  transition: transform var(--fast) var(--ease-out);
+}
+
+.switch[aria-checked='true'] {
+  background: var(--text);
+}
+
+.switch[aria-checked='true']::after {
+  transform: translateX(12px);
 }

@@ -39,14 +39,13 @@ export function useStage(boards: Boards, bridge: Bridge, chat: ChatView) {
   const [pointed, setPointed] = useState<number | null>(null);
   const [typing, setTyping] = useState<string | null>(null);
   const [touched, setTouched] = useState<Record<string, Box[]>>({});
-  const [controls, setControls] = useState<readonly string[]>([]);
   const [keeping, setKeeping] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [ready, setReady] = useState<readonly string[]>([]);
 
   // What the message handler reads: it is one function for the life of the project.
-  const now = useRef({ selected, drafts, controls, running: chat.running, pages });
-  now.current = { selected, drafts, controls, running: chat.running, pages };
+  const now = useRef({ selected, drafts, running: chat.running, pages });
+  now.current = { selected, drafts, running: chat.running, pages };
   /** The element being typed over: the words come back after it may be let go of. */
   const typed = useRef<Selected | null>(null);
   const seek = useRef<Seek | null>(null);
@@ -78,9 +77,9 @@ export function useStage(boards: Boards, bridge: Bridge, chat: ChatView) {
   /** A page (re)loaded: it knows no number it gave out before, and shows its harness again. */
   const restore = useCallback(
     async (id: string) => {
-      const { selected, drafts, controls } = now.current;
+      const { selected, drafts } = now.current;
       if (id === HUB) return;
-      bridge.tell(id, { ask: 'harness', show: controls.includes(id) });
+      bridge.tell(id, { ask: 'harness', show: false });
       const mine = selected.filter((s) => s.board === id);
       const again = new Map<number, Picked | null>();
       for (const { picked } of mine) {
@@ -266,15 +265,6 @@ export function useStage(boards: Boards, bridge: Bridge, chat: ChatView) {
     [attempt, drafts, send, setDrafts],
   );
 
-  const toggleControls = useCallback(
-    (id: string) => {
-      const show = !now.current.controls.includes(id);
-      setControls((had) => (show ? [...had, id] : had.filter((one) => one !== id)));
-      bridge.tell(id, { ask: 'harness', show });
-    },
-    [bridge],
-  );
-
   // Back to selecting: the keys are the window's again, not the page's last used.
   useEffect(() => {
     if (tool === 'select' && document.activeElement instanceof HTMLIFrameElement)
@@ -294,7 +284,6 @@ export function useStage(boards: Boards, bridge: Bridge, chat: ChatView) {
     /** The selected element whose chip the person points at. */
     pointed: pointed === null ? null : (selected[pointed] ?? null),
     setPointed,
-    controls,
     keeping,
     failed,
     onTell,
@@ -317,7 +306,23 @@ export function useStage(boards: Boards, bridge: Bridge, chat: ChatView) {
     }, [setDrafts]),
     keep,
     ask: useCallback((text: string) => attempt(() => send(text)), [attempt, send]),
-    toggleControls,
+    setDial: useCallback(
+      (id: string, panel: string, path: string, value: unknown) => {
+        bridge.tell(id, { ask: 'dial', panel, path, value });
+        // At once: a slider under the pointer does not wait for the page to say it back.
+        setPages((had) => {
+          const page = had[id];
+          if (!page) return had;
+          const dials = { ...page.dials, [panel]: { ...page.dials[panel], [path]: value } };
+          return { ...had, [id]: { ...page, dials } };
+        });
+      },
+      [bridge],
+    ),
+    pressDial: useCallback(
+      (id: string, panel: string, path: string) => bridge.tell(id, { ask: 'press', panel, path }),
+      [bridge],
+    ),
     resetDials: useCallback((id: string) => bridge.tell(id, { ask: 'reset-dials' }), [bridge]),
     /** Bring the element a source line wrote into view, now or once its page has loaded. */
     seek: useCallback(

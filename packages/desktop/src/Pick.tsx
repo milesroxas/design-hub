@@ -24,6 +24,8 @@ type Props = {
   icon?: ReactNode;
   /** The size of the properties' controls, with each option on one line. */
   compact?: boolean;
+  /** The id of what explains it. */
+  describedBy?: string;
   onPick: (value: string) => void;
 };
 
@@ -53,7 +55,7 @@ function placeFor(button: DOMRect, options: number, row: number): CSSProperties 
   };
 }
 
-export function Pick({ label, options, value, disabled, icon, compact, onPick }: Props) {
+export function Pick({ label, options, value, disabled, icon, compact, describedBy, onPick }: Props) {
   const [open, setOpen] = useState(false);
   const [place, setPlace] = useState<CSSProperties>({});
   const [at, setAt] = useState(0);
@@ -137,6 +139,7 @@ export function Pick({ label, options, value, disabled, icon, compact, onPick }:
         {...(icon && !open ? { 'data-tip': label, 'data-tip-align': 'end' } : {})}
         role="combobox"
         aria-label={label}
+        aria-describedby={describedBy}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
