@@ -118,3 +118,28 @@ export function exportUrl(origin: string, slug: string, opts: { dials?: string; 
   if (opts.theme) params.set('theme', opts.theme);
   return `${origin}/${slug}/?${params}`;
 }
+
+/**
+ * The page `design-hub screenshot` opens: a prototype's own address, marked so
+ * the page settles for a picture (shell/desktop/shot.ts). `path` is what
+ * follows /<slug>/, and can lead nowhere else.
+ */
+export function shotUrl(
+  origin: string,
+  slug: string,
+  opts: { path?: string; variant?: number; theme?: string; dials?: string },
+): string {
+  const url = new URL(`${origin}/${slug}/`);
+  const [before, hash] = (opts.path ?? '').split(/#(.*)/s);
+  const [sub, query] = before.split(/\?(.*)/s);
+  const inside = new URL(sub.replace(/^\/+/, ''), url);
+  // A path that climbs out of the prototype opens the prototype.
+  if (inside.href.startsWith(url.href)) url.pathname = inside.pathname;
+  url.search = query ?? '';
+  url.hash = hash ?? '';
+  if (opts.variant) url.searchParams.set('v', String(opts.variant));
+  if (opts.theme) url.searchParams.set('theme', opts.theme);
+  if (opts.dials) url.searchParams.set('dials', opts.dials);
+  url.searchParams.set('shot', '1');
+  return url.href;
+}

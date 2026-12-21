@@ -6,42 +6,10 @@
 import { restoreDials, snapshotDials } from '@kit/dials';
 import { restoreKeptState, snapshotKeptState } from '@kit/kept-state';
 import { type Anchor, isSitePath, LIMITS } from '../../core/review/model';
+import { selectorFor } from './selector';
 
 const RESTORE_KEY = 'hub-review-restore';
 const RESTORE_WAIT_MS = 3000;
-// React's useId values (:r1:, «r1») change between renders of different trees; never anchor on them.
-const STABLE_ID = /^[A-Za-z][\w-]*$/;
-
-/** The hub's own parts and the popups they portal to <body>: never what a comment is about. */
-export const isHarness = (el: Element | null) =>
-  !!el?.closest('[data-harness], .dialkit-root, .proto-picker, [data-lapse-panel], .rv-menu');
-
-/** The element's own id when it is stable and unique on the page, so a path can stop there. */
-function stableId(node: Element): string | null {
-  if (!node.id || !STABLE_ID.test(node.id)) return null;
-  const id = `#${CSS.escape(node.id)}`;
-  return document.querySelectorAll(id).length === 1 ? id : null;
-}
-
-/** tag, or tag:nth-of-type(n) when siblings share the tag. */
-function step(node: Element): string {
-  const same = node.parentElement
-    ? [...node.parentElement.children].filter((c) => c.localName === node.localName)
-    : [];
-  return same.length > 1 ? `${node.localName}:nth-of-type(${same.indexOf(node) + 1})` : node.localName;
-}
-
-function selectorFor(el: Element): string | null {
-  if (isHarness(el) || el === document.body || el === document.documentElement) return null;
-  const steps: string[] = [];
-  for (let node: Element | null = el; node && node !== document.body; node = node.parentElement) {
-    const id = stableId(node);
-    if (id) return [id, ...steps].join(' > ');
-    steps.unshift(step(node));
-  }
-  return `body > ${steps.join(' > ')}`;
-}
-
 /** An element's label or words, spaces collapsed: what a reader would name it by. */
 export function wordsOf(el: Element): string {
   // biome-ignore lint/performance/useDomNodeTextContent: innerText keeps the spaces between a row's parts; textContent runs them together

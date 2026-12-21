@@ -256,6 +256,10 @@ test('everything built from a prototype is under _p/<slug>/, and found there', (
   for (const slug of SLUGS) assert.deepEqual(holding(sentinel('README', slug)), [`_p/${slug}/entry.js`]);
 });
 
+test('a build has no source stamp and nothing of the desktop app: both are dev only', () => {
+  for (const mark of ['data-dh-src', '/_dh/', 'tauri://']) assert.deepEqual(holding(mark), [], mark);
+});
+
 test('every file an entry preloads is its own or shared, and exists', () => {
   for (const slug of ALL) {
     const list = preloads(slug);

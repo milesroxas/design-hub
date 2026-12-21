@@ -46,6 +46,7 @@ pnpm new <slug> --track brand --feature <feature>   # brand collateral: a Board 
 pnpm rename <slug> --title "New title"   # a prototype's title; its folder and address stay
 pnpm guide <feature>                      # the feature's walkthrough, docs/sprints/<feature>/guide.md
 pnpm export <slug>                        # brand artboards to exports/<slug>/: PNG for posts, PDF for slides and print (miles-brand)
+pnpm screenshot <slug> --variant 2 --width 390   # a picture of a prototype to .design-hub/shots/<slug>.png, to look at your own work
 pnpm check                                # TypeScript and Biome; must pass before you report done
 pnpm fix                                  # Biome format and safe fixes
 pnpm project link --studio <s> --client <c> --project <p>   # put the project in a client of a studio, once; --client internal for the studio's own work (miles-deploy)

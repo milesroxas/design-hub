@@ -4,8 +4,9 @@
 // gets an outline on the element under it; a keyboard comments on the focused
 // element with Enter.
 import { useEffect, useRef } from 'react';
-import { isHarness, wordsOf } from './anchor';
+import { wordsOf } from './anchor';
 import { nearest } from './place';
+import { isHarness } from './selector';
 import type { Draft } from './view';
 
 /** How close, in px, a click must land to a pin's edge to open it rather than start a new comment. */

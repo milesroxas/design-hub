@@ -22,6 +22,7 @@ import * as preflight from './preflight.ts';
 import * as project from './project.ts';
 import * as releaseCheck from './release-check.ts';
 import * as rename from './rename.ts';
+import * as screenshot from './screenshot.ts';
 import * as share from './share.ts';
 import * as signin from './signin.ts';
 import * as skillHint from './skill-hint.ts';
@@ -65,6 +66,7 @@ export const COMMANDS: CommandSpec[] = [
   visualMatch.spec,
   elyx.spec,
   exportCmd.spec,
+  screenshot.spec,
   skills.spec,
   tracks.spec,
   upgrade.spec,

@@ -48,6 +48,7 @@ export const SCRIPTS: Record<string, string> = {
   build: 'design-hub build',
   preview: 'design-hub preview',
   export: 'design-hub export',
+  screenshot: 'design-hub screenshot',
   bootstrap: 'design-hub bootstrap',
   new: 'design-hub new',
   rename: 'design-hub rename',

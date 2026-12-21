@@ -123,6 +123,65 @@ test('the dev server answers the desktop app its API number, version and folder'
   assert.equal(answer.root, root);
 });
 
+test('a page in dev has the stamp and the bridge, and an edit needs the token of the app', async () => {
+  assert.ok(server, 'the dev server from the test above');
+  const { EDIT_PATH, SHEET_PATH, STAMP } = await import('../core/desktop.ts');
+  const base = `http://localhost:${server.config.server.port}`;
+  const read = async (path: string) => (await fetch(base + path)).text();
+  const dir = join(root, 'prototypes', 'gamma-proto');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'README.md'), readFileSync(join(root, 'prototypes', 'alpha-proto', 'README.md')));
+  writeFileSync(join(dir, 'a.css'), '.a { gap: 1px; }\n');
+  writeFileSync(
+    join(dir, 'index.tsx'),
+    'export default function P() {\n  return <p className="a">x</p>;\n}\n',
+  );
+  assert.match(
+    await read(`/@fs${join(dir, 'index.tsx')}`),
+    new RegExp(`"${STAMP}": "prototypes/gamma-proto/index.tsx:2:10"`),
+  );
+  assert.match(
+    await (await fetch(`${base}/`, { headers: { accept: 'text/html' } })).text(),
+    /src="\/desktop\/main\.ts"/,
+  );
+  const sheet = JSON.parse(await read(`${SHEET_PATH}?file=${encodeURIComponent(join(dir, 'a.css'))}`));
+  assert.deepEqual(sheet.rules[0].decls, [{ prop: 'gap', value: '1px', important: false }]);
+
+  const home = process.env.HOME;
+  process.env.HOME = join(root, 'home');
+  mkdirSync(join(root, 'home', '.design-hub', 'desktop'), { recursive: true });
+  writeFileSync(join(root, 'home', '.design-hub', 'desktop', 'edit-token'), 'secret\n');
+  const edit = {
+    kind: 'css',
+    file: 'prototypes/gamma-proto/a.css',
+    line: 1,
+    column: 1,
+    selector: '.a',
+    prop: 'gap',
+    from: '1px',
+    to: '2px',
+  };
+  const post = (token: string, edits: unknown, headers: Record<string, string> = {}) =>
+    fetch(base + EDIT_PATH, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, ...headers },
+      body: JSON.stringify({ edits }),
+    });
+  try {
+    assert.equal((await fetch(base + EDIT_PATH)).status, 405);
+    assert.equal((await post('wrong', [edit])).status, 401);
+    assert.equal((await post('secret', [edit], { origin: base })).status, 401);
+    assert.equal((await post('secret', [])).status, 400);
+    assert.equal((await post('secret', [{ ...edit, from: '9px' }])).status, 409);
+    assert.equal(readFileSync(join(dir, 'a.css'), 'utf8'), '.a { gap: 1px; }\n');
+    const done = await post('secret', [edit]);
+    assert.deepEqual(await done.json(), { ok: true, files: ['prototypes/gamma-proto/a.css'] });
+    assert.equal(readFileSync(join(dir, 'a.css'), 'utf8'), '.a { gap: 2px; }\n');
+  } finally {
+    process.env.HOME = home;
+  }
+});
+
 test('in dev a prototype importing Sass is refused, naming the file and saying to use plain CSS', async () => {
   assert.ok(server, 'the dev server from the test above');
   const dir = join(root, 'prototypes', 'beta-proto');

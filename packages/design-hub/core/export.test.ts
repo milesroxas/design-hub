@@ -9,6 +9,7 @@ import {
   pdfFiles,
   plan,
   readDevtools,
+  shotUrl,
 } from './export.ts';
 import { fitZoom, pageSize, sizeLabel, zoomFor } from './formats.ts';
 
@@ -124,4 +125,17 @@ test('DevTools messages are replies, page exceptions, or ignored', () => {
     text: 'An exception',
   });
   assert.deepEqual(readDevtools('{"method":"Page.loadEventFired"}'), { kind: 'other' });
+});
+
+test('a screenshot opens the prototype and nowhere else, whatever the path says', () => {
+  const at = (opts: Parameters<typeof shotUrl>[2]) => shotUrl('http://localhost:3100', 'one', opts);
+  assert.equal(at({}), 'http://localhost:3100/one/?shot=1');
+  assert.equal(
+    at({ path: '?v=1&q=a?b#/items/4', variant: 2, theme: 'dark' }),
+    'http://localhost:3100/one/?v=2&q=a%3Fb&theme=dark&shot=1#/items/4',
+  );
+  assert.equal(at({ path: '/sub/page/' }), 'http://localhost:3100/one/sub/page/?shot=1');
+  for (const path of ['../two/', '//evil.example/', 'https://evil.example/', '/../../two'])
+    assert.ok(at({ path }).startsWith('http://localhost:3100/one/'), path);
+  assert.equal(new URL(at({ dials: '{"A":{"b":1}}' })).searchParams.get('dials'), '{"A":{"b":1}}');
 });

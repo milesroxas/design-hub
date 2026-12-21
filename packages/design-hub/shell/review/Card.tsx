@@ -3,8 +3,8 @@
 // follows the page as it scrolls.
 import { Button } from '@kit/ui';
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { isHarness } from './anchor';
 import { besideButton, besidePoint, besideTrigger, type Placement } from './place';
+import { isHarness } from './selector';
 import { useKeyboardInset, useNarrow, useRevealPin, useSheetDrag } from './sheet';
 
 const toStyle = (p: Placement): CSSProperties => ({ left: p.left, top: p.top, transformOrigin: p.origin });
