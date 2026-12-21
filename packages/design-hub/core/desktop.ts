@@ -144,8 +144,8 @@ export type PageState = {
   /** The whole page's height, whatever the frame shows of it. */
   height: number;
   dials: Record<string, Record<string, unknown>>;
-  /** What sets each of them. Empty for a project whose own kit/dials cannot say. */
-  panels: DialPanel[];
+  /** What sets each of them. Empty for a project whose own kit/dials cannot say; 0.19.0 does not send it. */
+  panels?: DialPanel[];
   moved: Moved[];
 };
 
