@@ -10,17 +10,17 @@ type Then = { state: string; unkept: boolean };
 export type Picture = Then &
   (
     | { is: 'coming' }
-    /** `page` is the height of a page too tall for the picture. */
+    /** The sizes are the page's own. `page` is the height of a page too tall for the picture. */
     | { is: 'here'; src: string; width: number; height: number; page: number | null }
     | { is: 'failed'; why: string }
   );
 
 async function drawn() {
-  const { png, page } = await call('page_picture');
+  const { png, scale, page } = await call('page_picture', { density: devicePixelRatio });
   const image = new Image();
   image.src = `data:image/png;base64,${png}`;
   await image.decode();
-  return { src: image.src, width: image.naturalWidth, height: image.naturalHeight, page };
+  return { src: image.src, width: image.naturalWidth / scale, height: image.naturalHeight / scale, page };
 }
 
 /**

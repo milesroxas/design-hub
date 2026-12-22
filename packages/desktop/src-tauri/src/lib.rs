@@ -322,15 +322,16 @@ fn set_screen(desk: State<'_, Desk>, screen: Value) -> Result<(), String> {
 }
 
 /// The whole page of the artboard the person works on: the picture Claude's `screenshot` tool
-/// takes of it with `full`.
+/// takes of it with `full`, as dense as the screen the window is on.
 #[tauri::command(async)]
-fn page_picture(desk: State<'_, Desk>) -> Result<PagePicture, String> {
-    let window = desk.of(|o| o.window.clone())?;
-    let shot = shot_of(
+fn page_picture(desk: State<'_, Desk>, density: f64) -> Result<PagePicture, String> {
+    let (window, version) = desk.of(|o| (o.window.clone(), o.hub.version.clone()))?;
+    let mut shot = shot_of(
         &json!({"full": true}),
         &window.canvas(),
         &window.prototypes(),
     )?;
+    shot.scale = project::scale_for(density, &version);
     project::page_picture(window.shoot(&shot))
 }
 

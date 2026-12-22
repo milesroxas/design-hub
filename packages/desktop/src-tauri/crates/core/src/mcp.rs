@@ -193,6 +193,7 @@ pub fn shot_of(args: &Value, canvas: &Value, prototypes: &[String]) -> Result<Sh
         width: side("width", 1280),
         height: side("height", 800),
         full: args["full"] == true,
+        scale: 1,
         dials: board["moved"].clone(),
         prototype: slug,
     })

@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -29,6 +29,8 @@ pub const IMAGES_MOST: usize = 8;
 pub const IMAGE_BYTES_MOST: usize = 8 * 1024 * 1024;
 /// How often a running turn's chat is written while it changes.
 const SAVE_EVERY: Duration = Duration::from_secs(1);
+/// How long a picture stays with the app once no chat shows it, counted from when it was made.
+const PICTURE_KEPT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 /// What the next turn is told after a revert that could not rewind the agent's memory.
 const REVERT_NOTE: &str = "(The person reverted the project's files to before an earlier turn of this chat. What is on disk now is the truth: read a file again before you rely on what you remember of it.)";
 
@@ -511,6 +513,24 @@ pub fn keep_picture(
     })
 }
 
+/// Delete the pictures in `dir` that `chat` no longer shows, once they are `PICTURE_KEPT` old:
+/// a revert and a new chat leave theirs behind. A file the chat names anywhere stays.
+fn sweep(dir: &Path, chat: &Chat, now: SystemTime) {
+    let (Ok(files), Ok(shown)) = (std::fs::read_dir(dir), serde_json::to_string(chat)) else {
+        return;
+    };
+    for file in files.filter_map(Result::ok) {
+        let old = file.metadata().is_ok_and(|m| {
+            m.is_file()
+                && m.modified()
+                    .is_ok_and(|at| now.duration_since(at).is_ok_and(|age| age >= PICTURE_KEPT))
+        });
+        if old && !shown.contains(&*file.file_name().to_string_lossy()) {
+            let _ = std::fs::remove_file(file.path());
+        }
+    }
+}
+
 /// The file a name from the agent's answer stands for: one that is in `dir` itself.
 fn placed(dir: &Path, name: &str) -> Option<PathBuf> {
     let plain = Path::new(name).file_name().is_some_and(|f| f == name);
@@ -552,8 +572,12 @@ impl Room {
         let file = chat_file(&env.home, folder);
         let chat = std::fs::read_to_string(&file)
             .ok()
-            .and_then(|t| Chat::read(&t))
-            .unwrap_or_default();
+            .and_then(|t| Chat::read(&t));
+        // A chat that could not be read still has its pictures: they stay.
+        if let Some(chat) = &chat {
+            sweep(&chat_images(&file), chat, SystemTime::now());
+        }
+        let chat = chat.unwrap_or_default();
         Arc::new(Room {
             folder: folder.to_path_buf(),
             env,
@@ -617,6 +641,10 @@ impl Room {
 
     fn images_dir(&self) -> PathBuf {
         chat_images(&self.file)
+    }
+
+    fn sweep(&self) {
+        sweep(&self.images_dir(), &self.chat(), SystemTime::now());
     }
 
     /// An event with its picture as a file the window can show, or with none.
@@ -898,6 +926,7 @@ impl Room {
         repo.forget_from(&chat_id, turn);
         self.chat().rewind(turn);
         self.save();
+        self.sweep();
         self.tell_view();
         Ok(changed)
     }
@@ -930,6 +959,7 @@ impl Room {
         }
         *self.chat() = Chat::default();
         self.save();
+        self.sweep();
         self.tell_view();
         Ok(())
     }
@@ -1442,6 +1472,7 @@ mod tests {
             width: 1089,
             height: 700,
             full: true,
+            scale: 1,
             dials: serde_json::Value::Null,
             named: Some("Cards".into()),
         };
@@ -1495,6 +1526,56 @@ mod tests {
         // The person deleted it: the step says so.
         std::fs::remove_file(file).unwrap();
         assert!(room.file("t1", 0).unwrap_err().contains("no longer"));
+        let _ = std::fs::remove_dir_all(folder.parent().unwrap());
+    }
+
+    #[test]
+    fn a_picture_goes_a_month_after_it_was_made_unless_the_chat_shows_it() {
+        let (room, folder, _told) = room("sweep", "read said; echo 'result leaf'");
+        let image = Image {
+            media_type: "image/png".into(),
+            data: base64::engine::general_purpose::STANDARD.encode(b"png"),
+        };
+        room.send("look", &[image], None, None, Selection::default())
+            .unwrap();
+        wait(&room);
+        let dir = room.images_dir();
+        let shown = match &room.chat().items[0].kind {
+            ItemKind::User { images, .. } => PathBuf::from(&images[0]),
+            other => panic!("{other:?}"),
+        };
+        let aged = |file: &Path, age: Duration| {
+            let file = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(file)
+                .unwrap();
+            file.set_modified(SystemTime::now() - age).unwrap();
+        };
+        let (left, young) = (dir.join("left.png"), dir.join("young.png"));
+        aged(&shown, PICTURE_KEPT * 2);
+        aged(&left, PICTURE_KEPT);
+        aged(&young, PICTURE_KEPT / 2);
+        let there = || [&shown, &left, &young].map(|f| f.exists());
+        let open = || {
+            let tell: Tell = Arc::new(|_| {});
+            Room::open(room.env.clone(), &folder, None, tell)
+        };
+
+        // A chat the app cannot read may still show them all.
+        let text = std::fs::read(&room.file).unwrap();
+        std::fs::write(&room.file, "{ half").unwrap();
+        open();
+        assert_eq!(there(), [true, true, true]);
+        std::fs::write(&room.file, text).unwrap();
+        open();
+        assert_eq!(there(), [true, false, true]);
+        // A revert leaves the turn's image behind, and so does a new chat.
+        room.revert(1).unwrap();
+        assert_eq!(there(), [false, false, true]);
+        aged(&young, PICTURE_KEPT);
+        room.clear().unwrap();
+        assert_eq!(there(), [false, false, false]);
         let _ = std::fs::remove_dir_all(folder.parent().unwrap());
     }
 

@@ -405,6 +405,7 @@ fn a_change_kept_by_hand_lands_in_source_and_reverts() {
         width: 390,
         height: 844,
         full: false,
+        scale: 1,
         dials: Value::Null,
         named: None,
     };

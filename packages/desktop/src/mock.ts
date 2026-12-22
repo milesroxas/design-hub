@@ -210,8 +210,8 @@ function drawn(width: number, height: number): string {
 }
 
 /** A page of the laptop's width and many windows tall. */
-function picture() {
-  return { png: drawn(1280, 5213).split(',')[1], page: null };
+function picture(scale = 1) {
+  return { png: drawn(1280 * scale, 5213 * scale).split(',')[1], scale, page: null };
 }
 
 async function reply(turn: number, asked: string) {
@@ -339,7 +339,7 @@ export const mock: Backend = {
       case 'page_picture':
         await wait(1200);
         if (state === 'unseen') throw 'The prototype never finished loading.';
-        return picture();
+        return picture(Number(args?.density) > 1 ? 2 : 1);
       case 'open_file':
         if (state === 'lost') throw 'That file is no longer on this Mac. Ask Claude for it again.';
         throw args?.reveal
