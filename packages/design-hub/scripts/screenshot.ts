@@ -12,6 +12,9 @@ import { PROTOTYPES, ROOT, STATE_DIR } from '../server/paths.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
 import { checkDials, evaluate, inBrowser, picture, runningHub, waitReady } from './lib/page.ts';
 
+/** Past this, the tallest picture has more pixels a side than Chrome draws (16384). */
+const DENSEST = 2;
+
 export const spec = {
   name: 'screenshot',
   summary: 'Write a picture of a prototype to a PNG, at one size, variant and dial state.',
@@ -29,6 +32,11 @@ export const spec = {
       type: 'boolean',
       description: `The whole page, not the window alone, as it is once scrolled through and back at its top. Up to ${TALLEST_SHOT}px.`,
     },
+    scale: {
+      type: 'number',
+      default: 1,
+      description: `Pixel density, 1 to ${DENSEST}: 1 for one PNG pixel to each px, ${DENSEST} for a picture that is sharp on a Retina screen.`,
+    },
     theme: { type: 'string', choices: ['light', 'dark'], description: 'The theme. Default: light.' },
     dials: {
       type: 'string',
@@ -40,7 +48,7 @@ export const spec = {
     },
   },
   output:
-    '{ ok, file, width, height, page?, errors? }: page is the full height of a page too tall for the picture, errors what it threw while it loaded.',
+    '{ ok, file, width, height, scale, page?, errors? }: width and height are in px, and the PNG has scale times as many pixels a side; page is the full height of a page too tall for the picture, errors what it threw while it loaded.',
 } as const satisfies CommandSpec;
 
 type Flags = Args<typeof spec>['flags'];
@@ -49,6 +57,7 @@ function check(slug: string, flags: Flags): void {
   if (!existsSync(join(PROTOTYPES, slug, 'index.tsx'))) throw new CliError(`No prototype called ${slug}.`);
   for (const side of ['width', 'height'] as const)
     if (!(flags[side] >= 200 && flags[side] <= 4000)) throw new CliError(`--${side} takes 200 to 4000.`);
+  if (!(flags.scale >= 1 && flags.scale <= DENSEST)) throw new CliError(`--scale takes 1 to ${DENSEST}.`);
   if (flags.variant !== undefined && !(Number.isInteger(flags.variant) && flags.variant > 0))
     throw new CliError('--variant is a whole number from 1.');
   checkDials(flags.dials);
@@ -56,7 +65,7 @@ function check(slug: string, flags: Flags): void {
 
 export async function main({ positionals: [slug], flags }: Args<typeof spec>) {
   check(slug, flags);
-  const { width, height } = flags;
+  const { width, height, scale } = flags;
   const file = resolve(ROOT, flags.out ?? join(STATE_DIR, 'shots', `${slug}.png`));
   return inBrowser(
     () => runningHub(DESKTOP_API),
@@ -64,7 +73,7 @@ export async function main({ positionals: [slug], flags }: Args<typeof spec>) {
       await browser.send('Emulation.setDeviceMetricsOverride', {
         width,
         height,
-        deviceScaleFactor: 1,
+        deviceScaleFactor: scale,
         mobile: false,
       });
       await browser.send('Page.navigate', { url: shotUrl(origin, slug, flags) });
@@ -88,6 +97,7 @@ export async function main({ positionals: [slug], flags }: Args<typeof spec>) {
         file: inside.startsWith('..') ? file : inside,
         width,
         height: tall,
+        scale,
         ...(page > tall ? { page } : {}),
         ...(errors.length > 0 ? { errors } : {}),
       };

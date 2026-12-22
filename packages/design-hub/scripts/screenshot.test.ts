@@ -64,6 +64,18 @@ test('a page too tall for a full picture is cut, and its height said', chrome, a
   assert.equal(png.height, 8000);
 });
 
+test('a denser picture is the same page with more pixels, up to the tallest one', chrome, async () => {
+  const { said, png } = await shot({ 'pixel.png': PIXEL, 'index.tsx': TALL }, [
+    '--full',
+    '--width=390',
+    '--height=844',
+    '--scale=2',
+  ]);
+  assert.deepEqual([said.width, said.height, said.scale], [390, 8000, 2]);
+  assert.ok((said.page as number) > 20_000, String(said.page));
+  assert.deepEqual([png.width, png.height], [780, 16_000]);
+});
+
 const LANDING = `import { useEffect, useRef, useState } from 'react';
 import './landing.css';
 
