@@ -688,7 +688,7 @@ dependencies = [
 
 [[package]]
 name = "design-hub-desktop"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "design-hub-desktop-core",
  "serde",
@@ -703,7 +703,7 @@ dependencies = [
 
 [[package]]
 name = "design-hub-desktop-core"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",
