@@ -1,10 +1,12 @@
 // A stand-in for the app's Rust side, for looking at the window in a browser on the dev
 // server (`pnpm dev`, then http://localhost:3099). `?state=` picks what it shows: `gate`
 // (Claude Code signed out), `missing` (not installed), `empty` (no projects), `old` (a project
-// on an older Design Hub), `fresh` (a chat with no rows),
-// `stopped` (its dev server ended), `unseen` (no picture of a whole page can be taken). A build never carries this file.
+// on an older Design Hub), `fresh` (a chat with no rows), `stopped` (its dev server ended),
+// `unseen` (no picture of a whole page can be taken), `lost` (a picture Claude took was
+// deleted), `long` (one of a page too tall for it). A message with "screenshot" in it is
+// answered with one. A build never carries this file.
 
-import type { Backend, Claude, Item, Newer, Opened, Told, View } from './api.ts';
+import type { Backend, Claude, Item, Newer, Opened, Shown, Told, View } from './api.ts';
 
 const state = new URLSearchParams(location.search).get('state') ?? '';
 // With `stopped`, the dev server is gone until it is started again.
@@ -17,6 +19,19 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 const css =
   '.card {\n  display: grid;\n  gap: var(--space-3);\n  padding: var(--space-4);\n  border-radius: var(--radius-lg);\n}';
+
+/** The picture on a card: a page in bands, or a file that is gone with `lost`. */
+function shown(): Shown {
+  return {
+    file: state === 'lost' ? '/gone.png' : `data:image/png;base64,${picture().png}`,
+    title: state === 'long' ? 'Checkout with a long name that runs out of room' : 'Sample list',
+    variant: state === 'long' ? 'Cards in two columns' : 'Cards',
+    width: 1280,
+    height: 5213,
+    full: true,
+    ...(state === 'long' ? { page: 24_310 } : {}),
+  };
+}
 
 const items: Item[] = [
   {
@@ -67,6 +82,16 @@ const items: Item[] = [
     summary: 'Ran pnpm check',
     input: { command: 'pnpm check' },
     result: { ok: false, output: 'Card.css:9 Unknown token --text-size-sm' },
+  },
+  {
+    id: 'k5',
+    turn: 1,
+    at: 7,
+    kind: 'tool',
+    name: 'mcp__design-hub__screenshot',
+    summary: 'Took a picture of the prototype',
+    input: { full: true },
+    result: { ok: true, output: '', picture: shown() },
   },
   {
     id: 'a2',
@@ -151,8 +176,27 @@ function picture() {
   return { png: page.toDataURL('image/png').split(',')[1], page: null };
 }
 
-async function reply(turn: number) {
+async function reply(turn: number, asked: string) {
   const id = `m${turn}`;
+  if (/screenshot/i.test(asked)) {
+    const step: Item = {
+      id: `p${turn}`,
+      turn,
+      at: Date.now(),
+      kind: 'tool',
+      name: 'mcp__design-hub__screenshot',
+      summary: 'Took a picture of the prototype',
+      input: { full: true },
+    };
+    const said = (item: Item) => {
+      view = { ...view, items: [...view.items.filter((i) => i.id !== item.id), item] };
+      show();
+    };
+    said(step);
+    await wait(1800);
+    if (!view.running) return;
+    said({ ...step, result: { ok: true, output: '', picture: shown() } });
+  }
   tell({
     told: 'changes',
     changes: [
@@ -258,6 +302,11 @@ export const mock: Backend = {
         await wait(1200);
         if (state === 'unseen') throw 'The prototype never finished loading.';
         return picture();
+      case 'open_picture':
+        if (state === 'lost') throw 'That picture is no longer on this Mac. Ask Claude for it again.';
+        throw args?.reveal
+          ? 'In the app, this shows the picture in the Finder.'
+          : 'In the app, this opens the picture.';
       case 'canvas_read':
         return canvas;
       case 'canvas_write':
@@ -302,7 +351,7 @@ export const mock: Backend = {
           checkpoints: [...view.checkpoints, turn],
         };
         show();
-        reply(turn);
+        reply(turn, String(args?.text ?? ''));
         return null;
       }
       case 'chat_stop':

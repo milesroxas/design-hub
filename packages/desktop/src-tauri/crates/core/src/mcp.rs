@@ -17,7 +17,8 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::agent::rules::MCP_NAME;
-use crate::project::Shot;
+use crate::items::Picture;
+use crate::project::{Shot, Taken};
 
 /// The MCP protocol versions this server speaks, newest first.
 const PROTOCOLS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -40,8 +41,11 @@ pub trait Screen: Send + Sync {
     fn canvas(&self) -> Value;
     /// The elements the person selected, each whole.
     fn selection(&self) -> Value;
-    /// A picture of a prototype: a PNG, and what taking it said.
-    fn shoot(&self, shot: &Shot) -> Result<(Vec<u8>, String), String>;
+    /// A picture of a prototype.
+    fn shoot(&self, shot: &Shot) -> Result<Taken, String>;
+    /// Keep a picture with the chat, for the person to open. None when it could not be kept:
+    /// the agent still has it.
+    fn keep(&self, shot: &Shot, taken: &Taken) -> Option<Picture>;
     /// The project's prototypes, by slug.
     fn prototypes(&self) -> Vec<String>;
     /// Show `focus`. The words answer the agent.
@@ -68,7 +72,7 @@ fn tools() -> Value {
         },
         {
             "name": "screenshot",
-            "description": "A picture of a prototype as a person sees it, to check your own work. With no arguments, the artboard the person works on, at its size, variant and dial values. Name a prototype, a variant or a size to see another.",
+            "description": "A picture of a prototype as a person sees it, to check your own work or because they ask for one. The person gets it as a card in the chat that opens the full picture, so use this tool and not the project's `screenshot` command when they ask. With no arguments, the artboard the person works on, at its size, variant and dial values. Name a prototype, a variant or a size to see another.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -172,8 +176,19 @@ pub fn shot_of(args: &Value, canvas: &Value, prototypes: &[String]) -> Result<Sh
         .as_str()
         .and_then(|a| a.strip_prefix(&format!("/{slug}/")))
         .unwrap_or("");
+    let variant = variant.or(board["variant"].as_i64());
+    let named = variant.map(|v| {
+        let name = usize::try_from(v - 1)
+            .ok()
+            .and_then(|n| board["variants"][n].as_str());
+        match name.filter(|n| !n.is_empty()) {
+            Some(name) => name.to_string(),
+            None => format!("Variant {v}"),
+        }
+    });
     Ok(Shot {
-        variant: variant.or(board["variant"].as_i64()),
+        variant,
+        named,
         path: path.to_string(),
         width: side("width", 1280),
         height: side("height", 800),
@@ -213,17 +228,39 @@ fn call(params: &Value, screen: &dyn Screen) -> Result<Value, (i64, String)> {
         }
         Some("screenshot") => Ok(
             match shot_of(args, &screen.canvas(), &screen.prototypes())
-                .and_then(|shot| screen.shoot(&shot))
+                .and_then(|shot| Ok((screen.shoot(&shot)?, shot)))
             {
-                Ok((png, said)) => json!({"content": [
-                    {"type": "image", "mimeType": "image/png", "data": base64::engine::general_purpose::STANDARD.encode(png)},
-                    {"type": "text", "text": said},
-                ], "isError": false}),
+                Ok((taken, shot)) => pictured(&taken, screen.keep(&shot, &taken)),
                 Err(why) => text_result(why, true),
             },
         ),
         other => Err((-32602, format!("Unknown tool: {}", other.unwrap_or("")))),
     }
+}
+
+/// What the agent is told of a picture the person has: it has no path to give them.
+const SHOWN: &str = "The person sees this picture in the chat as a card, and a click opens it. Do not give them a file path to it.";
+
+/// A `screenshot` call's answer: the picture, what taking it said, and the card the chat shows
+/// for it (`picture`, which [`picture_in`] reads back).
+fn pictured(taken: &Taken, kept: Option<Picture>) -> Value {
+    let mut said = taken.said.clone();
+    if let (Some(said), Some(kept)) = (said.as_object_mut(), kept) {
+        said.insert("picture".into(), json!(kept));
+        said.insert("shown".into(), SHOWN.into());
+    }
+    json!({"content": [
+        {"type": "image", "mimeType": "image/png", "data": base64::engine::general_purpose::STANDARD.encode(&taken.png)},
+        {"type": "text", "text": serde_json::to_string_pretty(&said).unwrap_or_default()},
+    ], "isError": false})
+}
+
+/// The picture a `screenshot` answer carries, from its content as the agent repeats it.
+pub fn picture_in(content: &Value) -> Option<Picture> {
+    content.as_array()?.iter().find_map(|block| {
+        let mut said: Value = serde_json::from_str(block["text"].as_str()?).ok()?;
+        serde_json::from_value(said["picture"].take()).ok()
+    })
 }
 
 /// One JSON-RPC message answered: none for a notification.
@@ -386,11 +423,23 @@ mod tests {
         fn selection(&self) -> Value {
             json!([])
         }
-        fn shoot(&self, shot: &Shot) -> Result<(Vec<u8>, String), String> {
-            Ok((
-                b"png".to_vec(),
-                format!("{} at {}", shot.prototype, shot.width),
-            ))
+        fn shoot(&self, shot: &Shot) -> Result<Taken, String> {
+            Ok(Taken {
+                png: b"png".to_vec(),
+                said: json!({"ok": true, "width": shot.width, "height": shot.height}),
+            })
+        }
+        fn keep(&self, shot: &Shot, taken: &Taken) -> Option<Picture> {
+            // Only one of the two prototypes' pictures can be kept.
+            (shot.prototype == "sample-page").then(|| Picture {
+                file: "sample-page.png".into(),
+                title: "Sample page".into(),
+                variant: shot.named.clone(),
+                width: shot.width,
+                height: taken.said["height"].as_i64().unwrap_or_default(),
+                full: shot.full,
+                page: None,
+            })
         }
         fn prototypes(&self) -> Vec<String> {
             vec!["sample-list".into(), "sample-page".into()]
@@ -516,11 +565,12 @@ mod tests {
         let protos = vec!["sample-list".to_string(), "sample-page".to_string()];
         let canvas = json!({"artboards": [
             {"prototype": "sample-list", "variant": 1, "address": "/sample-list/?v=1", "viewport": {"width": 1280, "height": 800}},
-            {"prototype": "sample-list", "variant": 2, "address": "/sample-list/?v=2#/a", "viewport": {"width": 390, "height": 844}, "active": true, "moved": {"Space": {"gap": 4}}},
+            {"prototype": "sample-list", "variant": 2, "address": "/sample-list/?v=2#/a", "viewport": {"width": 390, "height": 844}, "active": true, "variants": ["Rows", "Cards"], "moved": {"Space": {"gap": 4}}},
         ]});
         let here = shot_of(&json!({}), &canvas, &protos).unwrap();
         assert_eq!((here.variant, here.width, here.height), (Some(2), 390, 844));
         assert_eq!(here.path, "?v=2#/a");
+        assert_eq!(here.named.as_deref(), Some("Cards"));
         assert_eq!(here.dials, json!({"Space": {"gap": 4}}));
         let first = shot_of(&json!({"variant": 1, "width": 700}), &canvas, &protos).unwrap();
         assert_eq!(
@@ -528,6 +578,7 @@ mod tests {
             (Some(1), 700, 800)
         );
         assert_eq!(first.dials, Value::Null);
+        assert_eq!(first.named.as_deref(), Some("Variant 1"));
         // One that is on no artboard still has its picture.
         let other = shot_of(
             &json!({"prototype": "sample-page", "full": true}),
@@ -557,7 +608,18 @@ mod tests {
         );
         assert_eq!(shot["content"][0]["type"], "image");
         assert_eq!(shot["content"][0]["data"], "cG5n");
-        assert_eq!(shot["content"][1]["text"], "sample-page at 390");
+        // What the agent repeats of it is the card the chat shows, and names no folder.
+        let card = picture_in(&shot["content"]).unwrap();
+        assert_eq!((card.file.as_str(), card.width), ("sample-page.png", 390));
+        let text = shot["content"][1]["text"].as_str().unwrap();
+        assert!(text.contains(SHOWN), "{text}");
+        // One that could not be kept is still a picture to the agent, and claims no card.
+        let loose = ask("screenshot", json!({"prototype": "sample-list"}));
+        assert_eq!(loose["content"][0]["type"], "image");
+        assert_eq!(picture_in(&loose["content"]), None);
+        let text = loose["content"][1]["text"].as_str().unwrap();
+        assert!(!text.contains(SHOWN), "{text}");
+        assert_eq!(picture_in(&json!("no blocks")), None);
         let none = ask("selection", json!({}));
         assert_eq!(none["content"][0]["text"], "Nothing is selected.");
     }

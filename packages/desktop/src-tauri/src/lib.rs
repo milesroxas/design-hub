@@ -5,12 +5,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use design_hub_desktop_core::agent::claude::{self, ClaudeState, Offers};
-use design_hub_desktop_core::chat::{Image, Room, Selection, Tell, Told, View};
+use design_hub_desktop_core::chat::{self, Image, Room, Selection, Tell, Told, View};
 use design_hub_desktop_core::env::Env;
-use design_hub_desktop_core::items::now_ms;
+use design_hub_desktop_core::items::{Picture, now_ms};
 use design_hub_desktop_core::keychain;
 use design_hub_desktop_core::mcp::{Focus, Screen, Server, shot_of};
-use design_hub_desktop_core::project::{self, Hub, Known, OpenError, PagePicture, Prototype, Shot};
+use design_hub_desktop_core::project::{
+    self, Hub, Known, OpenError, PagePicture, Prototype, Shot, Taken,
+};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
@@ -49,8 +51,16 @@ impl Screen for Window {
         self.screen()["selection"].clone()
     }
 
-    fn shoot(&self, shot: &Shot) -> Result<(Vec<u8>, String), String> {
+    fn shoot(&self, shot: &Shot) -> Result<Taken, String> {
         project::screenshot(&self.env, &self.folder, shot)
+    }
+
+    fn keep(&self, shot: &Shot, taken: &Taken) -> Option<Picture> {
+        let title = project::prototypes(&self.folder)
+            .into_iter()
+            .find(|p| p.slug == shot.prototype)
+            .map_or_else(|| shot.prototype.clone(), |p| p.title);
+        chat::keep_picture(&self.env.home, &self.folder, &title, shot, taken).ok()
     }
 
     fn prototypes(&self) -> Vec<String> {
@@ -324,6 +334,18 @@ fn page_picture(desk: State<'_, Desk>) -> Result<PagePicture, String> {
     project::page_picture(window.shoot(&shot))
 }
 
+/// Open a picture Claude took in the Mac's own app for pictures, or show it in the Finder. The
+/// window names the step that took it, never a file.
+#[tauri::command(async)]
+fn open_picture(desk: State<'_, Desk>, id: String, reveal: bool) -> Result<(), String> {
+    let file = desk.room()?.picture(&id)?;
+    match reveal {
+        true => tauri_plugin_opener::reveal_item_in_dir(file),
+        false => tauri_plugin_opener::open_path(file, None::<&str>),
+    }
+    .map_err(|e| format!("The picture did not open: {e}"))
+}
+
 /// The project's canvas as the person left it.
 #[tauri::command]
 fn canvas_read(desk: State<'_, Desk>) -> Result<Value, String> {
@@ -463,6 +485,7 @@ pub fn run() {
             prototypes,
             set_screen,
             page_picture,
+            open_picture,
             canvas_read,
             canvas_write,
             keep_edits,

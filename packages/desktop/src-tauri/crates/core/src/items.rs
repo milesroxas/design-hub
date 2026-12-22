@@ -14,11 +14,33 @@ pub enum Ask {
     Declined,
 }
 
-/// A tool's answer.
+/// A picture the agent took of a prototype, which the chat shows as a card.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Picture {
+    /// The PNG: its name in the chat's own folder as the agent's answer carries it, its whole
+    /// path once the chat holds it.
+    pub file: String,
+    /// The prototype's title.
+    pub title: String,
+    /// The variant's name, when the prototype has more than one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variant: Option<String>,
+    pub width: i64,
+    pub height: i64,
+    /// The whole page, not one window of it.
+    pub full: bool,
+    /// The height of a page too tall for the picture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<i64>,
+}
+
+/// A tool's answer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolResult {
     pub ok: bool,
     pub output: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<Box<Picture>>,
 }
 
 /// What an item is.

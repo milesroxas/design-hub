@@ -5,8 +5,15 @@ import { call, fileSrc, type Item, type View } from './api.ts';
 import { diffOf, type FileDiff, tally } from './diff.ts';
 import { Alert, Chevron, Undo } from './icons.tsx';
 import { render } from './markdown.ts';
+import { PictureCard } from './PictureCard.tsx';
 
 type Tool = Extract<Item, { kind: 'tool' }>;
+
+/** The app's own tool, whose picture is a card (`SCREENSHOT` in `agent/rules.rs`). */
+const SCREENSHOT = 'mcp__design-hub__screenshot';
+/** Whether a step is a picture that is here, or on its way. */
+const pictured = (item: Tool, cut: boolean) =>
+  item.name === SCREENSHOT && (item.result ? Boolean(item.result.picture) : !item.ask && !cut);
 
 /** A link in an answer opens in a window of its own, never in the app's. */
 const openLink = (event: MouseEvent) => {
@@ -219,6 +226,7 @@ const Row = memo(function Row({
   cut,
   onAnswer,
   onRevert,
+  onOpen,
 }: {
   item: Item;
   canRevert: boolean;
@@ -226,6 +234,7 @@ const Row = memo(function Row({
   cut: boolean;
   onAnswer: (id: string, allow: boolean) => void;
   onRevert: (turn: number) => void;
+  onOpen: (id: string, reveal: boolean) => void;
 }) {
   switch (item.kind) {
     case 'user':
@@ -245,7 +254,11 @@ const Row = memo(function Row({
         </details>
       );
     case 'tool':
-      return <ToolRow item={item} cut={cut} onAnswer={onAnswer} />;
+      return pictured(item, cut) ? (
+        <PictureCard shown={item.result?.picture} onOpen={(reveal) => onOpen(item.id, reveal)} />
+      ) : (
+        <ToolRow item={item} cut={cut} onAnswer={onAnswer} />
+      );
     case 'result':
       return (
         <p className={item.ok ? 'note' : 'note note--failed'}>
@@ -274,12 +287,15 @@ export function Rows({
   showCost,
   onAnswer,
   onRevert,
+  onOpen,
 }: {
   view: View;
   /** A turn's cost is shown to a person who pays by use; on a plan it is not their bill. */
   showCost: boolean;
   onAnswer: (id: string, allow: boolean) => void;
   onRevert: (turn: number) => void;
+  /** Open the picture a step took, or show it in the Finder. */
+  onOpen: (id: string, reveal: boolean) => void;
 }) {
   const last = view.items.at(-1);
   // The turn is running and nothing streams: Claude is working on its next step.
@@ -303,6 +319,7 @@ export function Rows({
           }
           onAnswer={onAnswer}
           onRevert={onRevert}
+          onOpen={onOpen}
         />
       ))}
       {waiting && (

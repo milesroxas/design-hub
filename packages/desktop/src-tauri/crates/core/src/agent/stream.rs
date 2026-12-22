@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use super::rules::MCP_NAME;
 use crate::items::{Ask, Event, ItemKind, ToolResult};
+use crate::mcp::picture_in;
 
 /// The most of an assistant's text kept in one item.
 pub const TEXT_MOST: usize = 64 * 1024;
@@ -457,6 +458,7 @@ fn tool_results(content: &Value) -> Vec<Event> {
             result: ToolResult {
                 ok: !b["is_error"].as_bool().unwrap_or(false),
                 output: cut(&result_text(&b["content"]), TOOL_MOST),
+                picture: picture_in(&b["content"]).map(Box::new),
             },
         })
         .collect()

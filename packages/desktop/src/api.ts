@@ -9,6 +9,19 @@ import type { Edit } from './contract.ts';
 
 export type Ask = 'waiting' | 'approved' | 'declined';
 
+/** A picture Claude took of a prototype, kept with the chat. */
+export type Shown = {
+  file: string;
+  title: string;
+  variant?: string;
+  width: number;
+  height: number;
+  /** The whole page, not one window of it. */
+  full: boolean;
+  /** The height of a page too tall for the picture. */
+  page?: number;
+};
+
 export type ItemKind =
   | { kind: 'user'; text: string; images?: string[]; model?: string; effort?: string; selected?: string[] }
   /** What the person changed by hand and kept: a line for each change, and the files. */
@@ -20,7 +33,7 @@ export type ItemKind =
       name: string;
       summary: string;
       input: unknown;
-      result?: { ok: boolean; output: string };
+      result?: { ok: boolean; output: string; picture?: Shown };
       ask?: Ask;
     }
   | { kind: 'result'; ok: boolean; duration_ms: number; cost_usd_micros?: number }
@@ -107,6 +120,8 @@ type Commands = {
   set_screen: { args: { screen: unknown }; answer: null };
   /** The active artboard's whole page: a PNG in base64, and the height of a page too tall for it. */
   page_picture: { args: undefined; answer: { png: string; page: number | null } };
+  /** Open the picture a step took in the Mac's own app for pictures, or show it in the Finder. */
+  open_picture: { args: { id: string; reveal: boolean }; answer: null };
   canvas_read: { args: undefined; answer: unknown };
   canvas_write: { args: { folder: string; canvas: Kept }; answer: null };
   keep_edits: { args: { edits: Edit[]; said: string[] }; answer: null };

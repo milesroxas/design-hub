@@ -402,6 +402,8 @@ pub struct Shot {
     pub height: i64,
     pub full: bool,
     pub dials: Value,
+    /// The variant as the person knows it: `Cards`.
+    pub named: Option<String>,
 }
 
 /// The arguments of `design-hub screenshot` for a picture written to `out`.
@@ -428,8 +430,26 @@ fn shot_args(shot: &Shot, out: &Path) -> Vec<String> {
     args
 }
 
-/// Take the picture with the project's own command: the PNG's bytes, and what the command said.
-pub fn screenshot(env: &Env, folder: &Path, shot: &Shot) -> Result<(Vec<u8>, String), String> {
+/// A picture that was taken: the PNG's bytes, and what the command said of it. The file the
+/// command wrote is gone by then, so its path is not in `said`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Taken {
+    pub png: Vec<u8>,
+    pub said: Value,
+}
+
+impl Taken {
+    fn of(png: Vec<u8>, words: &str) -> Taken {
+        let mut said = printed(words);
+        if let Some(said) = said.as_object_mut() {
+            said.remove("file");
+        }
+        Taken { png, said }
+    }
+}
+
+/// Take the picture with the project's own command.
+pub fn screenshot(env: &Env, folder: &Path, shot: &Shot) -> Result<Taken, String> {
     let name = format!("design-hub-shot-{}.png", &crate::mcp::new_token()[..12]);
     let out = std::env::temp_dir().join(name);
     let mut cmd = env.command(cli(folder));
@@ -440,7 +460,7 @@ pub fn screenshot(env: &Env, folder: &Path, shot: &Shot) -> Result<(Vec<u8>, Str
     })?;
     let bytes = std::fs::read(&out).map_err(|e| format!("The picture was not written: {e}"));
     let _ = std::fs::remove_file(&out);
-    Ok((bytes?, said))
+    Ok(Taken::of(bytes?, &said))
 }
 
 /// A whole page as the window shows it: the PNG in base64, and the height of a page too tall
@@ -460,12 +480,12 @@ fn printed(text: &str) -> Value {
 
 /// What `screenshot` answered, for a person: a refusal in the command's own words, without
 /// the JSON around them.
-pub fn page_picture(taken: Result<(Vec<u8>, String), String>) -> Result<PagePicture, String> {
+pub fn page_picture(taken: Result<Taken, String>) -> Result<PagePicture, String> {
     use base64::Engine;
     match taken {
-        Ok((png, said)) => Ok(PagePicture {
-            png: base64::engine::general_purpose::STANDARD.encode(png),
-            page: printed(&said)["page"].as_i64(),
+        Ok(taken) => Ok(PagePicture {
+            png: base64::engine::general_purpose::STANDARD.encode(taken.png),
+            page: taken.said["page"].as_i64(),
         }),
         Err(why) => {
             let said = printed(&why);
@@ -773,6 +793,7 @@ mod tests {
             height: 844,
             full: false,
             dials: Value::Null,
+            named: None,
         };
         let out = Path::new("/tmp/a.png");
         assert_eq!(
@@ -805,7 +826,10 @@ mod tests {
 
     #[test]
     fn a_whole_page_says_its_height_when_cut_and_a_refusal_in_words() {
-        let page = |said: &str| page_picture(Ok((vec![1, 2, 3], said.into()))).unwrap();
+        let page = |said: &str| page_picture(Ok(Taken::of(vec![1, 2, 3], said))).unwrap();
+        // The command's file is gone once it is read: no one is told where it was.
+        let taken = Taken::of(vec![], r#"{"ok":true,"file":"/tmp/a.png","width":390}"#);
+        assert_eq!(taken.said, serde_json::json!({"ok": true, "width": 390}));
         assert_eq!(page("{\n\"ok\": true,\n\"page\": 8246\n}").page, Some(8246));
         assert_eq!(page("{\"ok\": true}").page, None);
         assert_eq!(page("{}").png, "AQID");

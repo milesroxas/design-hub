@@ -14,13 +14,14 @@ use std::time::{Duration, Instant};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 
+use crate::agent::rules::SCREENSHOT;
 use crate::agent::session;
 use crate::agent::stream::{TEXT_MOST, cut, summary};
 use crate::agent::turn::{self, Agent, ClaudeCode, Control, Order, Say};
 use crate::checkpoint::Repo;
 use crate::env::Env;
-use crate::items::{Ask, Change, Event, Item, ItemKind, now_ms};
-use crate::project::{project_id, state_dir};
+use crate::items::{Ask, Change, Event, Item, ItemKind, Picture, now_ms};
+use crate::project::{Shot, Taken, project_id, state_dir};
 
 /// The most images one turn carries, and the most bytes of one.
 pub const IMAGES_MOST: usize = 8;
@@ -197,11 +198,16 @@ impl Chat {
                 item.kind = merged(&item.kind, kind);
                 vec![Change::Item { item: item.clone() }]
             }
-            Event::Answered { id, result } => {
+            Event::Answered { id, mut result } => {
                 let Some(item) = self.find(&id) else {
                     return vec![];
                 };
-                if let ItemKind::Tool { result: r, .. } = &mut item.kind {
+                if let ItemKind::Tool {
+                    name, result: r, ..
+                } = &mut item.kind
+                {
+                    // Only the app's own tool takes a picture: another's answer can say it did.
+                    result.picture = result.picture.filter(|_| name == SCREENSHOT);
                     *r = Some(result);
                 }
                 vec![Change::Item { item: item.clone() }]
@@ -446,6 +452,49 @@ pub fn chat_file(home: &Path, folder: &Path) -> PathBuf {
         .join(format!("{}.json", project_id(folder)))
 }
 
+/// The folder beside a chat's file that keeps its images and pictures.
+fn chat_images(file: &Path) -> PathBuf {
+    file.with_extension("")
+}
+
+/// Keep a picture the agent took beside the project's chat, under a name that says what it is
+/// of. `title` is the prototype's.
+pub fn keep_picture(
+    home: &Path,
+    folder: &Path,
+    title: &str,
+    shot: &Shot,
+    taken: &Taken,
+) -> std::io::Result<Picture> {
+    let dir = chat_images(&chat_file(home, folder));
+    std::fs::create_dir_all(&dir)?;
+    let height = taken.said["height"].as_i64().unwrap_or(shot.height);
+    let variant = shot.variant.map(|v| format!("-v{v}")).unwrap_or_default();
+    let file = format!(
+        "{}{variant}-{}x{height}-{}.png",
+        shot.prototype,
+        shot.width,
+        now_ms()
+    );
+    std::fs::write(dir.join(&file), &taken.png)?;
+    Ok(Picture {
+        file,
+        title: title.to_string(),
+        variant: shot.named.clone(),
+        width: shot.width,
+        height,
+        full: shot.full,
+        page: taken.said["page"].as_i64(),
+    })
+}
+
+/// The file a name from the agent's answer stands for: one that is in `dir` itself.
+fn placed(dir: &Path, name: &str) -> Option<PathBuf> {
+    let plain = Path::new(name).file_name().is_some_and(|f| f == name);
+    let file = dir.join(name);
+    (plain && file.is_file()).then_some(file)
+}
+
 fn extension(media_type: &str) -> Option<&'static str> {
     match media_type {
         "image/png" => Some("png"),
@@ -543,9 +592,33 @@ impl Room {
         self.folder.to_string_lossy().into_owned()
     }
 
-    /// The folder beside the chat's file that keeps its images.
     fn images_dir(&self) -> PathBuf {
-        self.file.with_extension("")
+        chat_images(&self.file)
+    }
+
+    /// An event with its picture as a file the window can show, or with none.
+    fn with_picture(&self, mut event: Event) -> Event {
+        if let Event::Answered { result, .. } = &mut event {
+            result.picture = result.picture.take().and_then(|p| {
+                let file = placed(&self.images_dir(), &p.file)?;
+                Some(Box::new(Picture {
+                    file: file.to_string_lossy().into_owned(),
+                    ..*p
+                }))
+            });
+        }
+        event
+    }
+
+    /// The file of the picture the step `id` took, for the person to open.
+    pub fn picture(&self, id: &str) -> Result<PathBuf, String> {
+        let file = self.chat().find(id).and_then(|i| match &i.kind {
+            ItemKind::Tool { result, .. } => Some(result.as_ref()?.picture.as_ref()?.file.clone()),
+            _ => None,
+        });
+        file.map(PathBuf::from)
+            .filter(|f| f.is_file())
+            .ok_or_else(|| "That picture is no longer on this Mac. Ask Claude for it again.".into())
     }
 
     /// Keep a turn's images beside the chat: the files' paths, for the chat to show.
@@ -691,6 +764,7 @@ impl Room {
         let saved = Mutex::new(Instant::now());
         let say: Say = Box::new(move |event| {
             let streamed = matches!(event, Event::Delta { .. });
+            let event = room.with_picture(event);
             let changes = room.chat().apply(turn, event, &cwd, false);
             if changes.is_empty() {
                 return;
@@ -973,6 +1047,7 @@ mod tests {
                 result: ToolResult {
                     ok: true,
                     output: "ok".into(),
+                    picture: None,
                 },
             },
             "/w",
@@ -1306,6 +1381,72 @@ mod tests {
         assert_eq!(css(), "one\n");
         assert_eq!(room.chat().resume_at.as_deref(), Some("leaf-1"));
         assert_eq!(begin("after"), "after");
+        let _ = std::fs::remove_dir_all(folder.parent().unwrap());
+    }
+
+    #[test]
+    fn a_picture_claude_took_is_kept_with_the_chat_and_opens_by_its_step() {
+        let (room, folder, _told) = room("picture", "true");
+        let shot = Shot {
+            prototype: "sample-list".into(),
+            variant: Some(2),
+            path: String::new(),
+            width: 1089,
+            height: 700,
+            full: true,
+            dials: serde_json::Value::Null,
+            named: Some("Cards".into()),
+        };
+        let taken = Taken {
+            png: b"png".to_vec(),
+            said: serde_json::json!({"ok": true, "width": 1089, "height": 5307}),
+        };
+        let kept = keep_picture(&room.env.home, &folder, "Sample list", &shot, &taken).unwrap();
+        assert!(
+            kept.file.starts_with("sample-list-v2-1089x5307-"),
+            "{}",
+            kept.file
+        );
+        let step = |id: &str, name: &str, file: &str| {
+            let tool = Event::Set {
+                id: id.into(),
+                kind: ItemKind::Tool {
+                    name: name.into(),
+                    summary: String::new(),
+                    input: serde_json::Value::Null,
+                    result: None,
+                    ask: None,
+                },
+            };
+            let answered = Event::Answered {
+                id: id.into(),
+                result: ToolResult {
+                    ok: true,
+                    picture: Some(Box::new(Picture {
+                        file: file.into(),
+                        ..kept.clone()
+                    })),
+                    ..ToolResult::default()
+                },
+            };
+            for event in [tool, answered] {
+                let event = room.with_picture(event);
+                room.chat().apply(1, event, "/w", false);
+            }
+            room.picture(id)
+        };
+        let file = step("t1", SCREENSHOT, &kept.file).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"png");
+        // A name that is not a file of this chat opens nothing, and neither does another tool's.
+        std::fs::write(room.file.parent().unwrap().join("other.png"), "x").unwrap();
+        for name in ["../other.png", "/etc/hosts", "gone.png", "", ".."] {
+            assert!(step("t2", SCREENSHOT, name).is_err(), "{name}");
+        }
+        assert!(step("t3", "Bash", &kept.file).is_err());
+        assert!(room.picture("nothing").is_err());
+        // The person deleted it: the step says so.
+        std::fs::remove_file(file).unwrap();
+        assert!(room.picture("t1").unwrap_err().contains("no longer"));
         let _ = std::fs::remove_dir_all(folder.parent().unwrap());
     }
 

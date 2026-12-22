@@ -8,6 +8,8 @@
 
 /// The name the app's MCP server has in a turn: its tools are `mcp__design-hub__<tool>`.
 pub const MCP_NAME: &str = "design-hub";
+/// The tool whose answer the chat shows as a picture.
+pub const SCREENSHOT: &str = "mcp__design-hub__screenshot";
 
 /// The tools Claude Code may use without asking: everything in the folder but the steps in
 /// [`ASKED`].
@@ -156,5 +158,6 @@ mod tests {
             assert!(inner.is_some_and(|r| !r.is_empty()), "{rule}");
         }
         assert!(ALLOWED.contains(&format!("mcp__{MCP_NAME}__*").as_str()));
+        assert_eq!(SCREENSHOT, format!("mcp__{MCP_NAME}__screenshot"));
     }
 }

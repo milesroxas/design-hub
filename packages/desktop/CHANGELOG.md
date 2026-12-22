@@ -4,6 +4,11 @@ One entry per version, newest first, in plain words for the people who use the a
 is what the app shows under "What's new" when an update is ready, and what the release on
 GitHub says. A release without an entry does not build.
 
+## 0.1.3
+
+- A picture Claude takes of a prototype now shows in the chat as a card. Click it to open the picture, or show it in the Finder.
+- Show whole page opens a picture of the page you can scroll, so an opening as tall as the window keeps its real height.
+
 ## 0.1.2
 
 - This version opens projects on Design Hub 0.19, which the version before it refuses. A project on an older Design Hub has to update first.

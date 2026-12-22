@@ -59,6 +59,8 @@
   --text-disabled: oklch(0.66 0 0);
   --border: oklch(0 0 0 / 0.1);
   --border-strong: oklch(0 0 0 / 0.18);
+  /* Over a picture, so it lets the picture through in both themes. */
+  --image-edge: oklch(0 0 0 / 0.1);
   --solid: oklch(0.205 0 0);
   --solid-hover: oklch(0.32 0 0);
   --on-solid: oklch(1 0 0);
@@ -101,6 +103,7 @@
     --text-disabled: oklch(0.48 0 0);
     --border: oklch(0.29 0 0);
     --border-strong: oklch(0.38 0 0);
+    --image-edge: oklch(1 0 0 / 0.1);
     --solid: oklch(0.95 0 0);
     --solid-hover: oklch(0.85 0 0);
     --on-solid: oklch(0.17 0 0);

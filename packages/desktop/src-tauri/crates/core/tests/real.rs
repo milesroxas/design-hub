@@ -4,19 +4,19 @@
 //! `cargo test -p design-hub-desktop-core --test real -- --ignored --nocapture`. It spends a
 //! little of the person's plan (Haiku).
 //!
-//! And a change kept by hand, on a real project's dev server: name a throwaway project (`pnpm
+//! And a picture and a change kept by hand, on a real project's dev server: name a throwaway project (`pnpm
 //! template`) in `DESIGN_HUB_PROJECT`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use design_hub_desktop_core::chat::{Room, Tell, Told};
+use design_hub_desktop_core::chat::{Room, Tell, Told, keep_picture};
 use design_hub_desktop_core::env::Env;
-use design_hub_desktop_core::items::{Ask, ItemKind};
+use design_hub_desktop_core::items::{Ask, ItemKind, Picture};
 use design_hub_desktop_core::mcp::{Focus, Screen, Server};
-use design_hub_desktop_core::project::{self, Shot};
+use design_hub_desktop_core::project::{self, Shot, Taken};
 use serde_json::{Value, json};
 
 #[derive(Default)]
@@ -28,8 +28,11 @@ impl Screen for Fake {
     fn selection(&self) -> serde_json::Value {
         serde_json::json!([])
     }
-    fn shoot(&self, _: &Shot) -> Result<(Vec<u8>, String), String> {
+    fn shoot(&self, _: &Shot) -> Result<Taken, String> {
         Err("No picture here.".into())
+    }
+    fn keep(&self, _: &Shot, _: &Taken) -> Option<Picture> {
+        None
     }
     fn canvas(&self) -> Value {
         json!({"artboards": [{"prototype": "tangerine-list", "variant": 2, "viewport": {"width": 390, "height": 844}}]})
@@ -209,14 +212,92 @@ fn a_real_turn_reads_the_canvas_asks_before_a_push_and_resumes() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// The window with a real project's sample list in it.
+struct Shown {
+    env: Env,
+    home: PathBuf,
+    folder: PathBuf,
+}
+
+impl Screen for Shown {
+    fn selection(&self) -> Value {
+        json!([])
+    }
+    fn shoot(&self, shot: &Shot) -> Result<Taken, String> {
+        project::screenshot(&self.env, &self.folder, shot)
+    }
+    fn keep(&self, shot: &Shot, taken: &Taken) -> Option<Picture> {
+        keep_picture(&self.home, &self.folder, "Sample list", shot, taken).ok()
+    }
+    fn canvas(&self) -> Value {
+        json!({"artboards": [{"prototype": "sample-list", "active": true, "viewport": {"width": 390, "height": 844}}]})
+    }
+    fn prototypes(&self) -> Vec<String> {
+        vec!["sample-list".into()]
+    }
+    fn show(&self, focus: Focus) -> Result<String, String> {
+        Ok(focus.path)
+    }
+}
+
+/// The project a test runs on, with its dev server.
+fn real_project(env: &Env) -> (PathBuf, project::Hub) {
+    let Some(folder) = std::env::var_os("DESIGN_HUB_PROJECT").map(PathBuf::from) else {
+        panic!("name a throwaway project in DESIGN_HUB_PROJECT");
+    };
+    let hub = project::open(env, &folder, &|step| eprintln!("{step}")).unwrap();
+    (folder, hub)
+}
+
+#[test]
+#[ignore = "runs this computer's claude on a real project"]
+fn a_real_picture_is_a_card_and_the_answer_names_no_path() {
+    let env = Env::read();
+    let (folder, hub) = real_project(&env);
+    // The chat's file goes in a home of its own.
+    let home = std::env::temp_dir().join(format!("dh-shot-{}", std::process::id()));
+    let mut own = env.clone();
+    own.home = home.clone();
+    let server = Server::start(Arc::new(Shown {
+        env,
+        home: home.clone(),
+        folder: folder.clone(),
+    }))
+    .unwrap();
+    let config = server.write_config(&home, "mcp.json").unwrap();
+    let room = Room::open(own, &folder, Some(config), Arc::new(|_| {}));
+    let ask = "Take a full page screenshot of this prototype for me.";
+    let haiku = Some("haiku".to_string());
+    room.send(ask, &[], haiku, None, Default::default())
+        .unwrap();
+    wait(&room, Some(false));
+    hub.stop();
+    let items = room.view().items;
+    let id = items
+        .iter()
+        .find_map(|i| match &i.kind {
+            ItemKind::Tool {
+                result: Some(r), ..
+            } => r.picture.as_ref().map(|_| i.id.clone()),
+            _ => None,
+        })
+        .expect("a step holds the picture");
+    let png = std::fs::read(room.picture(&id).unwrap()).unwrap();
+    assert!(png.starts_with(b"\x89PNG"));
+    for item in &items {
+        if let ItemKind::Text { text } = &item.kind {
+            eprintln!("{text}");
+            assert!(!text.contains(".png") && !text.contains("/var/"), "{text}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(home);
+}
+
 #[test]
 #[ignore = "starts a real project's dev server"]
 fn a_change_kept_by_hand_lands_in_source_and_reverts() {
-    let Some(folder) = std::env::var_os("DESIGN_HUB_PROJECT").map(std::path::PathBuf::from) else {
-        panic!("name a throwaway project in DESIGN_HUB_PROJECT");
-    };
     let env = Env::read();
-    let hub = project::open(&env, &folder, &|step| eprintln!("{step}")).unwrap();
+    let (folder, hub) = real_project(&env);
     // The chat's file goes in a home of its own.
     let home = std::env::temp_dir().join(format!("dh-hand-{}", std::process::id()));
     let mut own = env.clone();
@@ -273,9 +354,10 @@ fn a_change_kept_by_hand_lands_in_source_and_reverts() {
         height: 844,
         full: false,
         dials: Value::Null,
+        named: None,
     };
-    let (png, said) = project::screenshot(&env, &folder, &shot).unwrap();
-    assert!(png.starts_with(b"\x89PNG"), "{said}");
+    let taken = project::screenshot(&env, &folder, &shot).unwrap();
+    assert!(taken.png.starts_with(b"\x89PNG"), "{}", taken.said);
 
     let turn = room.view().items.last().unwrap().turn;
     room.revert(turn).unwrap();

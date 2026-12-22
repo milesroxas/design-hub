@@ -150,6 +150,7 @@ export const Chat = memo(function Chat(props: Props) {
               )}
               onAnswer={(id, allow) => run(() => call('chat_answer', { id, allow }))}
               onRevert={(turn) => run(() => call('chat_revert', { turn }))}
+              onOpen={(id, reveal) => run(() => call('open_picture', { id, reveal }))}
             />
           )}
         </div>
