@@ -15,7 +15,7 @@ A piece of collateral here is a template, not a picture: one component that hold
 
 ## Drawing
 
-- **Real pixels.** An artboard is its format's size (`post-square` is 1080 × 1080, `slide` 1920 × 1080, `a4` 794 × 1123). Write type, spacing and radii at that size: a feed headline is 64 to 104px, never the 32px a web page would use. The Board scales the view; the values never change. Why: export writes the values in the code, so a value tuned on a scaled preview ships at the wrong size.
+- **Real pixels.** An artboard is its format's size (`post-square` is 1080 × 1080, `slide` 1920 × 1080, `a4` 794 × 1123). Write type, spacing and radii at that size: a feed headline is 64 to 104px, never the 32px a web page would use. The Board scales the view; the values never change. Never size a part in `vh` or `vw`: they follow the window, not the artboard, so the part exports at another size than it shows; use px or `%`. Why: export writes the values in the code, so a value tuned on a scaled preview ships at the wrong size.
 - **Position inside the frame.** The artboard is `position: relative` with fixed size: lay out with an absolutely filled root (`position: absolute; inset: 0`) and flex or grid inside it. Nothing scrolls, nothing depends on the viewport.
 - **Tokens only.** Colours, fonts and radii come from `kit/tokens.css`; a new brand colour is a token first, then used. The logo is `<Icon name={BRAND.glyph}>` or the file DESIGN.md names, never redrawn.
 - **Safe areas.** A story keeps type, buttons and the logo out of its top and bottom 250px; the Board shades them (Controls → Board → Guides). Other formats keep a margin of at least 64px at 1080 wide.

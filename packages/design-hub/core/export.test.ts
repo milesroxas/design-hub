@@ -134,6 +134,7 @@ test('a screenshot opens the prototype and nowhere else, whatever the path says'
     at({ path: '?v=1&q=a?b#/items/4', variant: 2, theme: 'dark' }),
     'http://localhost:3100/one/?v=2&q=a%3Fb&theme=dark&shot=1#/items/4',
   );
+  assert.equal(at({ full: true }), 'http://localhost:3100/one/?shot=full');
   assert.equal(at({ path: '/sub/page/' }), 'http://localhost:3100/one/sub/page/?shot=1');
   for (const path of ['../two/', '//evil.example/', 'https://evil.example/', '/../../two'])
     assert.ok(at({ path }).startsWith('http://localhost:3100/one/'), path);

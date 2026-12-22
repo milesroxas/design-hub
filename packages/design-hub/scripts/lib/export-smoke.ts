@@ -29,6 +29,11 @@ export type Smoke = { ran: true; files: string[]; root: string } | { ran: false;
 
 export const SLUG = 'smoke-post';
 const TIMEOUT_MS = 180_000;
+/** One pixel, for an image a prototype loads. */
+export const PIXEL = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
 
 /** The browser export would use, or null. */

@@ -7,13 +7,10 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { DESKTOP_API } from '../core/desktop.ts';
-import { shotUrl } from '../core/export.ts';
+import { shotUrl, TALLEST_SHOT } from '../core/export.ts';
 import { PROTOTYPES, ROOT, STATE_DIR } from '../server/paths.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
-import { checkDials, evaluate, inBrowser, runningHub, waitReady } from './lib/page.ts';
-
-/** The tallest a full-page picture goes: past this an agent cannot read it. */
-const TALLEST = 8000;
+import { checkDials, evaluate, inBrowser, picture, runningHub, waitReady } from './lib/page.ts';
 
 export const spec = {
   name: 'screenshot',
@@ -28,7 +25,10 @@ export const spec = {
     },
     width: { type: 'number', default: 1280, description: "The window's width in px, 200 to 4000." },
     height: { type: 'number', default: 800, description: "The window's height in px, 200 to 4000." },
-    full: { type: 'boolean', description: `The whole page, not the window alone, up to ${TALLEST}px.` },
+    full: {
+      type: 'boolean',
+      description: `The whole page, not the window alone, as it is once scrolled through and back at its top. Up to ${TALLEST_SHOT}px.`,
+    },
     theme: { type: 'string', choices: ['light', 'dark'], description: 'The theme. Default: light.' },
     dials: {
       type: 'string',
@@ -39,7 +39,8 @@ export const spec = {
       description: 'The file to write. Default: .design-hub/shots/<prototype>.png, which git ignores.',
     },
   },
-  output: '{ ok, file, width, height, errors? }: errors are what the page threw while it loaded.',
+  output:
+    '{ ok, file, width, height, page?, errors? }: page is the full height of a page too tall for the picture, errors what it threw while it loaded.',
 } as const satisfies CommandSpec;
 
 type Flags = Args<typeof spec>['flags'];
@@ -60,35 +61,34 @@ export async function main({ positionals: [slug], flags }: Args<typeof spec>) {
   return inBrowser(
     () => runningHub(DESKTOP_API),
     async (browser, origin) => {
-      const size = (tall: number) =>
-        browser.send('Emulation.setDeviceMetricsOverride', {
-          width,
-          height: tall,
-          deviceScaleFactor: 1,
-          mobile: false,
-        });
-      await size(height);
+      await browser.send('Emulation.setDeviceMetricsOverride', {
+        width,
+        height,
+        deviceScaleFactor: 1,
+        mobile: false,
+      });
       await browser.send('Page.navigate', { url: shotUrl(origin, slug, flags) });
       await waitReady(
         browser,
         'shotReady',
         'Open the prototype in the browser and fix what its console says.',
       );
-      const page = await evaluate<number>(browser, 'document.scrollingElement.scrollHeight');
-      const tall = flags.full ? Math.min(Math.max(page, height), TALLEST) : height;
-      if (tall !== height) {
-        await size(tall);
-        await evaluate(browser, 'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
-      }
-      const { data } = await browser.send<{ data: string }>('Page.captureScreenshot', { format: 'png' });
+      // The window keeps its size: made as tall as the page, it would stretch
+      // every part that is as tall as the window. A page is never shorter than it.
+      const page = flags.full
+        ? await evaluate<number>(browser, 'document.scrollingElement.scrollHeight')
+        : height;
+      const tall = Math.min(page, TALLEST_SHOT);
+      const png = await picture(browser, tall > height ? { x: 0, y: 0, width, height: tall } : undefined);
       mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, Buffer.from(data, 'base64'));
+      writeFileSync(file, png);
       const errors = browser.errors.slice(0, 5);
       const inside = relative(ROOT, file);
       return {
         file: inside.startsWith('..') ? file : inside,
         width,
         height: tall,
+        ...(page > tall ? { page } : {}),
         ...(errors.length > 0 ? { errors } : {}),
       };
     },

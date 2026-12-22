@@ -12,7 +12,7 @@ import { type As, type Board, exportUrl, fileNames, pdfFiles, plan } from '../co
 import { PROTOTYPES, ROOT } from '../server/paths.ts';
 import type { Browser } from './lib/cdp.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
-import { checkDials, evaluate, inBrowser, startHub, waitReady } from './lib/page.ts';
+import { checkDials, evaluate, hold, inBrowser, picture, startHub, waitReady } from './lib/page.ts';
 
 export const spec = {
   name: 'export',
@@ -62,13 +62,8 @@ async function writePngs(browser: Browser, slug: string, boards: Board[], dir: s
   const names = fileNames(slug, boards, 'png');
   const files: string[] = [];
   for (const [i, b] of boards.entries()) {
-    const { data } = await browser.send<{ data: string }>('Page.captureScreenshot', {
-      format: 'png',
-      clip: { x: b.x, y: b.y, width: b.width, height: b.height, scale: 1 },
-      captureBeyondViewport: true,
-    });
     const file = join(dir, names[i]);
-    writeFileSync(file, Buffer.from(data, 'base64'));
+    writeFileSync(file, await picture(browser, b));
     files.push(file);
   }
   return files;
@@ -77,6 +72,8 @@ async function writePngs(browser: Browser, slug: string, boards: Board[], dir: s
 /** One PDF per format: every other artboard is hidden while that format prints. */
 async function writePdfs(browser: Browser, slug: string, boards: Board[], dir: string) {
   // Print lays out at each page's own size; the screenshot viewport would shrink it.
+  // Without it the window is Chrome's own small one, which the page must not answer.
+  await hold(browser);
   await browser.send('Emulation.clearDeviceMetricsOverride');
   const files: string[] = [];
   for (const { format, file } of pdfFiles(slug, boards)) {

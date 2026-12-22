@@ -119,15 +119,18 @@ export function exportUrl(origin: string, slug: string, opts: { dials?: string; 
   return `${origin}/${slug}/?${params}`;
 }
 
+/** The tallest a full-page picture goes, in px: past this an agent cannot read it. */
+export const TALLEST_SHOT = 8000;
+
 /**
  * The page `design-hub screenshot` opens: a prototype's own address, marked so
- * the page settles for a picture (shell/desktop/shot.ts). `path` is what
- * follows /<slug>/, and can lead nowhere else.
+ * the page settles for a picture (shell/desktop/shot.ts), of its window or of
+ * the full page. `path` is what follows /<slug>/, and can lead nowhere else.
  */
 export function shotUrl(
   origin: string,
   slug: string,
-  opts: { path?: string; variant?: number; theme?: string; dials?: string },
+  opts: { path?: string; variant?: number; theme?: string; dials?: string; full?: boolean },
 ): string {
   const url = new URL(`${origin}/${slug}/`);
   const [before, hash] = (opts.path ?? '').split(/#(.*)/s);
@@ -140,6 +143,6 @@ export function shotUrl(
   if (opts.variant) url.searchParams.set('v', String(opts.variant));
   if (opts.theme) url.searchParams.set('theme', opts.theme);
   if (opts.dials) url.searchParams.set('dials', opts.dials);
-  url.searchParams.set('shot', '1');
+  url.searchParams.set('shot', opts.full ? 'full' : '1');
   return url.href;
 }

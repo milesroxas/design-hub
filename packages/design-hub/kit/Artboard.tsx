@@ -10,6 +10,7 @@ import {
 import { FORMATS, type Format, type FormatName, sizeLabel, zoomFor } from '../core/formats.ts';
 import { client, restoreDials, useDials } from './dials';
 import { pinAppearance, urlAppearance } from './prefs';
+import { drawImages, frames } from './settle';
 import { ViewScope } from './ViewTools';
 import './artboard.css';
 
@@ -23,18 +24,15 @@ type View = { zoom: string; guides: boolean; room: { width: number; height: numb
 const BoardView = createContext<View>({ zoom: '100%', guides: false, room: { width: 1e5, height: 1e5 } });
 
 const ZOOMS = ['fit', '25%', '50%', '100%'];
-const frames = (n: number) =>
-  new Promise<void>((resolve) => {
-    const step = (left: number) => (left ? requestAnimationFrame(() => step(left - 1)) : resolve());
-    step(n);
-  });
 
 /** Applies the export's dial state, waits for fonts and images, then tells the exporter the page is ready. */
 async function settleForExport() {
   const dials = params.get('dials');
   if (dials) restoreDials(JSON.parse(dials));
+  // The state the dials ask for is drawn first: it may bring images and fonts of its own.
+  await frames(2);
   await document.fonts.ready;
-  await Promise.all([...document.images].map((img) => img.decode().catch(() => undefined)));
+  await drawImages();
   await frames(2);
   document.documentElement.dataset.exportReady = '1';
 }

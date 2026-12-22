@@ -109,6 +109,11 @@ export async function launch(chrome: string): Promise<Browser> {
     if (msg.error) waiting?.reject(new CliError(`Chrome refused: ${msg.error}`));
     else waiting?.resolve(msg.result);
   };
+  // Chrome gone mid-command would leave the command waiting for ever.
+  ws.onclose = () => {
+    for (const { reject } of pending.values()) reject(new CliError('Chrome closed before it answered.'));
+    pending.clear();
+  };
   const raw = <T>(method: string, params: Record<string, unknown> = {}, session?: string) =>
     new Promise<T>((resolve, reject) => {
       const id = ++next;

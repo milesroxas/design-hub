@@ -82,6 +82,40 @@ export async function waitReady(browser: Browser, name: string, fix: string): Pr
   throw new CliError('The prototype never finished loading.', { errors: browser.errors.slice(0, 5), fix });
 }
 
+/** How fast motion runs on a held page: whatever starts then ends in the same frame. */
+const AT_ONCE = 1000;
+
+/**
+ * Keeps a page that is ready as it is, for good: it no longer answers a window
+ * that changes size under it, as Chrome's does for a picture past the window
+ * and for print. Its scripts would swap in another size's layout, and an
+ * entrance would start again. So they stop, and motion that starts ends at once.
+ */
+export async function hold(browser: Browser): Promise<void> {
+  await browser.send('Emulation.setScriptExecutionDisabled', { value: true });
+  await browser.send('Animation.setPlaybackRate', { playbackRate: AT_ONCE });
+}
+
+/**
+ * The page as a PNG: its window, or `area` of it in the page's own pixels,
+ * which may reach past the window and leaves the window its size. An area holds
+ * the page first: Chrome lays it out in a 1px window and back to draw it.
+ */
+export async function picture(
+  browser: Browser,
+  area?: { x: number; y: number; width: number; height: number },
+): Promise<Buffer> {
+  if (area) await hold(browser);
+  const { data } = await browser.send<{ data: string }>('Page.captureScreenshot', {
+    format: 'png',
+    ...(area && {
+      clip: { x: area.x, y: area.y, width: area.width, height: area.height, scale: 1 },
+      captureBeyondViewport: true,
+    }),
+  });
+  return Buffer.from(data, 'base64');
+}
+
 /** Runs `work` in a fresh browser on a hub, and closes both whatever happens. */
 export async function inBrowser<T>(
   open: () => Promise<Hub>,
