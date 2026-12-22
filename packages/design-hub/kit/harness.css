@@ -2,6 +2,17 @@
    is fixed; only its face is the hub's Geist (_shell/system.css). Never
    restyle it otherwise. */
 
+.proto-picker, .proto-pill {
+  border-radius: 999px;
+  background: oklch(0.145 0 0 / 0.82);
+  -webkit-backdrop-filter: blur(12px) saturate(1.4);
+  backdrop-filter: blur(12px) saturate(1.4);
+  box-shadow:
+    0 0 0 1px oklch(1 0 0 / 0.08) inset,
+    0 8px 24px oklch(0 0 0 / 0.24),
+    0 2px 6px oklch(0 0 0 / 0.12);
+}
+
 .proto-picker {
   position: fixed;
   bottom: 24px;
@@ -12,14 +23,6 @@
   align-items: center;
   gap: 2px;
   padding: 4px;
-  border-radius: 999px;
-  background: oklch(0.145 0 0 / 0.82);
-  -webkit-backdrop-filter: blur(12px) saturate(1.4);
-  backdrop-filter: blur(12px) saturate(1.4);
-  box-shadow:
-    0 0 0 1px oklch(1 0 0 / 0.08) inset,
-    0 8px 24px oklch(0 0 0 / 0.24),
-    0 2px 6px oklch(0 0 0 / 0.12);
   font-family: var(--sys-font);
   font-size: 13px;
   line-height: 1;
@@ -63,8 +66,8 @@
   transition: color 150ms ease-out;
 }
 
-.proto-picker-item:hover {
-  color: oklch(1 0 0 / 0.85);
+@media (hover: hover) and (pointer: fine) {
+  .proto-picker-item:hover { color: oklch(1 0 0 / 0.85); }
 }
 
 .proto-picker-item:active {
@@ -131,3 +134,128 @@
   -webkit-font-smoothing: antialiased;
 }
 .proto-picker-note[data-position="top"] { bottom: auto; top: 72px; }
+
+/* Comment mode's bar rests at the same place: the row steps up over it. */
+:root:has(.rv-bar) .proto-picker:not([data-position="top"]) { bottom: 72px; }
+:root:has(.rv-bar) .proto-picker-note:not([data-position="top"]) { bottom: 120px; }
+
+/* One line, clear of the Comments button in either corner; more than fits scrolls. */
+.proto-picker { width: max-content; max-width: calc(100vw - 144px); overflow-x: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.proto-picker > * { flex: none; white-space: nowrap; }
+
+/* A tablet: the same row at a finger's size. */
+@media (pointer: coarse) {
+  .proto-picker { touch-action: pan-x; }
+  .proto-picker-item { height: 44px; padding: 0 16px; font-size: 15px; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  .proto-picker-highlight { height: 44px; }
+  .proto-picker-note[data-position="top"] { top: 88px; }
+  .proto-picker-note:not([data-position="top"]) { bottom: 88px; }
+  :root:has(.rv-bar) .proto-picker-note:not([data-position="top"]) { bottom: 136px; }
+}
+
+/* The picker on a phone (kit/PickerPhone.tsx): one pill between the bottom
+   corners, where the Comments button rests, and a sheet of every variant.
+   The line is PHONE in that file. */
+.proto-pill { display: none; }
+@media (max-width: 560px), (pointer: coarse) and (max-height: 500px) {
+  .proto-picker, .proto-picker-note { display: none; }
+  .proto-pill {
+    position: fixed;
+    /* Under the Comments button's layer, so a comment's sheet covers it. */
+    z-index: 2147483590;
+    inset-inline: 0;
+    display: flex;
+    width: fit-content;
+    max-width: calc(100vw - 128px);
+    margin-inline: auto;
+    touch-action: none;
+    transition: translate 380ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .proto-pill[data-edge="bottom"] { bottom: max(14px, env(safe-area-inset-bottom, 0px)); }
+  .proto-pill[data-edge="top"] { top: max(14px, env(safe-area-inset-top, 0px)); }
+  .proto-pill[data-dragging] { transition: none; }
+}
+/* Commenting has the screen: its bar docks to the bottom edge and steps through threads on any variant. */
+:root:has(.rv-bar, .rv-card) .proto-pill { display: none; }
+
+.proto-pill, .proto-sheet {
+  color: oklch(1 0 0);
+  font: 500 15px/20px var(--sys-font);
+  letter-spacing: 0;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+:is(.proto-pill, .proto-sheet) button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: background-color 120ms ease-out;
+}
+.proto-sheet button { touch-action: manipulation; }
+:is(.proto-pill, .proto-sheet) button:active { background: oklch(1 0 0 / 0.12); }
+:is(.proto-pill, .proto-sheet) button:focus-visible { outline: 2px solid oklch(1 0 0 / 0.5); outline-offset: -2px; box-shadow: none; }
+.proto-pill > button { flex: none; }
+.proto-pill > .proto-pill-name { flex: 0 1 auto; min-width: 0; gap: 8px; padding: 0 4px; }
+.proto-pill > .proto-pill-name:only-child { padding: 0 16px; }
+.proto-pill-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proto-pill-count { flex: none; color: oklch(1 0 0 / 0.6); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+/* The dialog is the whole screen, so a tap beside the panel closes it and a drag there never scrolls the page. */
+.proto-sheet {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: transparent;
+  touch-action: none;
+}
+.proto-sheet[open] { display: flex; align-items: flex-end; justify-content: center; }
+.proto-sheet::backdrop { background: oklch(0 0 0 / 0.4); }
+.proto-sheet-panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 560px;
+  max-height: min(75dvh, 100dvh - 48px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  border-radius: 16px 16px 0 0;
+  background: oklch(0.205 0 0);
+  box-shadow: 0 0 0 1px oklch(1 0 0 / 0.08);
+  transition: translate 320ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+.proto-sheet-panel:focus { outline: none; box-shadow: 0 0 0 1px oklch(1 0 0 / 0.08); }
+.proto-sheet-panel[data-dragging] { transition: none; }
+@starting-style { .proto-sheet[open] > .proto-sheet-panel { translate: 0 100%; } }
+.proto-sheet-head { position: relative; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 8px 4px 20px; touch-action: none; }
+.proto-sheet-head::before { content: ''; position: absolute; top: 6px; left: calc(50% - 18px); width: 36px; height: 4px; border-radius: 999px; background: oklch(1 0 0 / 0.25); }
+.proto-sheet-head h2 { margin: 0; color: oklch(1 0 0 / 0.6); font: inherit; letter-spacing: 0; }
+.proto-sheet .proto-sheet-done { flex: none; padding: 0 12px; }
+.proto-sheet-list { flex: 0 1 auto; min-height: 0; margin: 0; padding: 0 8px 8px; list-style: none; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+.proto-sheet .proto-sheet-row { justify-content: flex-start; gap: 8px; width: 100%; height: auto; min-height: 48px; padding: 8px 12px; border-radius: 10px; font-size: 16px; line-height: 22px; text-align: left; }
+.proto-sheet-row > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.proto-sheet-row[aria-current="true"] { background: oklch(1 0 0 / 0.08); }
+.proto-sheet-tag { flex: none; color: oklch(0.78 0.15 150); font-size: 13px; }
+.proto-sheet-foot { flex: none; display: flex; gap: 8px; padding: 8px 16px 16px; border-top: 1px solid oklch(1 0 0 / 0.08); }
+.proto-sheet .proto-sheet-foot button { flex: 1; background: oklch(1 0 0 / 0.08); }
+.proto-sheet .proto-sheet-foot button:active { background: oklch(1 0 0 / 0.16); }
+
+:root[data-motion="reduce"] :is(.proto-pill, .proto-sheet-panel) { transition: none; }
+@media (prefers-reduced-motion: reduce) { .proto-pill, .proto-sheet-panel { transition: none; } }

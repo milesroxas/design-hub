@@ -2,6 +2,7 @@ import { type ComponentType, useCallback, useEffect, useLayoutEffect, useRef, us
 import { createPortal } from 'react-dom';
 import { clientVariants } from '../core/controls.ts';
 import { markControl, useControls } from './audience';
+import { PickerPhone, usePickerPhone } from './PickerPhone';
 import './harness.css';
 
 type Props = {
@@ -238,19 +239,24 @@ export function Variants({ options, replay = true, onReplay, position = 'bottom'
   const index = shown.indexOf(name);
   const again = useCallback(() => (onReplay ? onReplay() : setTake((t) => t + 1)), [onReplay]);
   usePickerKeys(shown, index, select, again);
+  const phone = usePickerPhone();
 
   const Current = options[name];
+  const props = {
+    shown,
+    theirs: onChoose ? theirs : [],
+    position,
+    choosing,
+    onPick: choosing ? mark : select,
+    onReplay: replay ? again : undefined,
+    onChoose,
+  };
+  // On a phone the row stays in the page, hidden (harness.css): the desktop app reads the variants off it.
   const bar = (
-    <Picker
-      shown={shown}
-      active={choosing ? -1 : index}
-      theirs={onChoose ? theirs : []}
-      position={position}
-      choosing={choosing}
-      onPick={choosing ? mark : select}
-      onReplay={replay ? again : undefined}
-      onChoose={onChoose}
-    />
+    <>
+      <Picker {...props} active={choosing ? -1 : index} />
+      {phone ? <PickerPhone {...props} index={index} /> : null}
+    </>
   );
 
   return (
