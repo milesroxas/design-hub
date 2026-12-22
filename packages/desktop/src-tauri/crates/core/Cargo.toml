@@ -1,6 +1,6 @@
 [package]
 name = "design-hub-desktop-core"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2024"
 description = "Everything the Design Hub desktop app does that needs no window: the agent runner, the chat, checkpoints, the MCP server and the project's dev server."
 license = "MIT"
