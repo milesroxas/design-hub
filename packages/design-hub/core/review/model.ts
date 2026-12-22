@@ -374,8 +374,16 @@ export function macNameOf(input: unknown): string | null {
  * good for HANDOFF_SECONDS. `project` is a project of the client with a
  * build when it was made, or null for the client's hub; `prototype`, one
  * prototype's slug in that project to open on, absent for the project's home.
+ * `path`: the page of the client's host to open instead, when the person
+ * came from that page's sign-in; the gate checks it is a path on the host.
  */
-export type Handoff = { person: string; project: string | null; prototype?: string; expiresAt: string };
+export type Handoff = {
+  person: string;
+  project: string | null;
+  prototype?: string;
+  path?: string;
+  expiresAt: string;
+};
 
 /** A comment's author as it was when they wrote it, so a revoked person's comments still read. */
 export type Author = Pick<Person, 'id' | 'name' | 'team'>;

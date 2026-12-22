@@ -252,7 +252,11 @@ onAcme('an anonymous page gets the sign-in page, and anything else a plain 401',
   assert.match(signedOut.headers.get('cache-control') ?? '', /no-store/);
   const csp = signedOut.headers.get('content-security-policy') ?? '';
   assert.match(csp, /script-src 'none'/);
-  assert.equal(signedOut.headers.get('set-cookie'), null);
+  // No session, only the page asked for, for a one-time link to go on to.
+  assert.equal(
+    signedOut.headers.get('set-cookie'),
+    '__Host-hub_next=%2Frebrand%2Fopen-plan%2F; Path=/; Max-Age=3600; HttpOnly; Secure; SameSite=Lax',
+  );
   const html = await signedOut.clone().text();
   // The policy's hash is the hash of the page's one style block, so the page renders and nothing else would.
   const style = html.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '';
@@ -1132,6 +1136,8 @@ test('studio: the files function alone refuses what the gate refuses, the same w
   ];
   for (const [host, path, headers] of cases) {
     const gated = await site.through(at(host, path, headers));
+    // The sign-in page's kept path is the gate's to set: the function never meets a person's own address.
+    if (gated.headers.get('set-cookie')?.startsWith('__Host-hub_next=')) gated.headers.delete('set-cookie');
     assert.ok(gated.status >= 400, `${host}${path}`);
     await sameAnswer(await site.fn.fetch(direct(host, path, headers)), gated, `${host}${path}`);
   }
@@ -2374,11 +2380,98 @@ onMail(
 );
 
 test('a client’s sign-in page links the studio’s people to the studio’s own host; the studio’s own page does not', async () => {
-  const LINK = /Work at the studio\? <a href="https:\/\/([^"/]+)\/">Sign in here<\/a>\./;
+  const LINK = /Work at the studio\? <a href="https:\/\/([^"/]+)\/open\?[^"]*">Sign in here<\/a>\./;
   const { site } = await studioHostSite({ mailer: fakeMailer() });
   const client = await (await site.gate(pageAt(ACME, '/'))).text();
   assert.equal(client.match(LINK)?.[1], STUDIO);
   assert.doesNotMatch(await (await site.gate(pageAt(STUDIO, '/'))).text(), /Work at the studio/);
+});
+
+/** The studio link on a client host's sign-in page, as a browser follows it. */
+const studioLinkOn = (html: string) => {
+  const href = html.match(/Work at the studio\? <a href="([^"]+)"/)?.[1].replaceAll('&amp;', '&');
+  assert.ok(href, 'the studio link');
+  return new URL(href);
+};
+
+test('a Studio person who opens a prototype signed out lands on it, signed in on the studio’s host already or not', async () => {
+  const studioMailer = fakeMailer();
+  const { site, ed, cookie } = await studioHostSite({ mailer: studioMailer });
+  await review().setEmail('studio', root, ed.id, 'ed@studio.example');
+  const PAGE = '/rebrand/secret-plan/?v=2&a=b';
+  const link = studioLinkOn(await (await site.gate(pageAt(ACME, PAGE))).text());
+  assert.equal(link.host, STUDIO);
+  const landsOn = async (r: Response, path: string) => {
+    const claimed = await site.gate(claimAt(ACME, handoffTo(r, ACME)));
+    assert.equal(claimed.status, 303);
+    assert.equal(claimed.headers.get('location'), path);
+    assert.ok((await site.through(pageAt(ACME, path, { cookie: cookieOf(claimed) }))).ok);
+  };
+  // Signed in there: one press. The screen after `#` comes too, as the page's script adds it.
+  await landsOn(await site.gate(pageAt(STUDIO, link.pathname + link.search, { cookie })), PAGE);
+  const screen = new URL(link);
+  screen.searchParams.set('to', `${PAGE}#/step/2`);
+  await landsOn(
+    await site.gate(pageAt(STUDIO, screen.pathname + screen.search, { cookie })),
+    `${PAGE}#/step/2`,
+  );
+  // Signed out there too: a code on the studio's host goes on to the same page.
+  const asked = await site.gate(pageAt(STUDIO, link.pathname + link.search));
+  assert.equal(asked.status, 401);
+  const next = (await asked.text()).match(/name="next" value="([^"]*)"/)?.[1].replaceAll('&amp;', '&') ?? '';
+  await site.gate(submit('/_gate/code', { email: 'ed@studio.example', next }, {}, STUDIO));
+  await afterResponses();
+  const code = codeIn(studioMailer.sent.at(-1));
+  const used = await site.gate(
+    submit('/_gate/code/use', { email: 'ed@studio.example', code, next }, {}, STUDIO),
+  );
+  const onward = used.headers.get('location') ?? '';
+  await landsOn(await site.gate(pageAt(STUDIO, onward, { cookie: cookieOf(used) })), PAGE);
+});
+
+test('/open goes to a client’s stored host and a path on it only, for a Studio person the store still knows', async () => {
+  const { site, ed, cookie } = await studioHostSite();
+  const open = (q: Record<string, string>, headers: Record<string, string> = { cookie }) =>
+    site.gate(pageAt(STUDIO, `/open?${new URLSearchParams(q)}`, headers));
+  for (const host of ['evil.test', NOWHERE, STUDIO, '', `${ACME}/x`, `${ACME}@evil.test`])
+    assert.equal((await open({ at: host, to: '/rebrand/' })).status, 404, host);
+  for (const to of [
+    'https://evil.test/',
+    '//evil.test',
+    '/\\evil.test',
+    '/.//evil.test',
+    '/_gate/code',
+    '',
+    'x',
+  ]) {
+    const claimed = await site.gate(claimAt(ACME, handoffTo(await open({ at: ACME, to }), ACME)));
+    assert.equal(claimed.headers.get('location'), '/', to);
+  }
+  const post = new Request(`https://${STUDIO}/open?at=${ACME}&to=/`, { method: 'POST', headers: { cookie } });
+  assert.equal((await site.gate(post)).status, 405);
+  assert.equal((await site.gate(pageAt(ACME, `/open?at=${ACME}&to=/`))).status, 401);
+  assert.equal((await open({ at: ACME, to: '/' }, {})).status, 401);
+  await review().revoke({ client: 'acme' }, root, ed.id);
+  assert.equal((await open({ at: ACME, to: '/' })).status, 401);
+});
+
+onAcme('a one-time link goes on to the page this browser was asked to sign in for, once', async () => {
+  const kept = cookieOf(await proxy(page('/rebrand/open-plan/?v=2')));
+  assert.match(kept, /^__Host-hub_next=/);
+  const use = async (cookie: string) => {
+    const { token } = await review().addPerson(S, root, { name: 'Rae', team: 'Acme' });
+    return proxy(form(`/invite/${token}`, { cookie, 'sec-fetch-site': 'same-origin' }));
+  };
+  const used = await use(kept);
+  assert.equal(used.status, 303);
+  assert.equal(used.headers.get('location'), '/rebrand/open-plan/?v=2');
+  assert.match(used.headers.get('set-cookie') ?? '', /__Host-hub_next=; Path=\/; Max-Age=0/);
+  // No page kept, or one that is no path here: the hub, as before.
+  for (const cookie of ['', '//evil.test', '%E0%A4%A', '/_gate/code'])
+    assert.equal((await use(`__Host-hub_next=${cookie}`)).headers.get('location'), '/', cookie);
+  // The hub's own page, a file and a fetch keep nothing.
+  for (const r of [page('/'), bare('/rebrand/open-plan/', ''), form('/rebrand/open-plan/')])
+    assert.equal((await proxy(r)).headers.get('set-cookie'), null);
 });
 
 test('studio host: a Studio address gets its code there, a Client address gets no mail and no session', async () => {
@@ -2788,8 +2881,12 @@ test('the dev preview renders each email page and state with the same policy', a
   for (const [name, shown] of pages) {
     const preview = await gatePreview(name);
     assert.match(preview.html, shown, name);
-    assert.match(preview.csp, /script-src 'none'/, name);
-    assert.doesNotMatch(preview.html, /<script|autofocus/, name);
+    // The sign-in page alone runs a script, the one its policy names by hash: it keeps what follows `#`.
+    const script = preview.html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+    assert.equal(script !== undefined, name === 'email', name);
+    const allowed = script ? `'sha256-${createHash('sha256').update(script).digest('base64')}'` : "'none'";
+    assert.ok(preview.csp.includes(`script-src ${allowed};`), name);
+    assert.doesNotMatch(preview.html, /autofocus/, name);
   }
 });
 

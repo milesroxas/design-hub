@@ -1029,6 +1029,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       person: h.person,
       project,
       ...(h.prototype === undefined ? {} : { prototype: h.prototype }),
+      ...(typeof h.path === 'string' ? { path: h.path } : {}),
       expiresAt: h.expiresAt,
     };
   }
@@ -1276,12 +1277,13 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
      * it does not have or has not built, and a host that is no host name are
      * all not found. `prototype`, a slug in that project, opens on that
      * prototype instead of the project's home; the gate still decides on the
-     * client's host whether it is there. The store keeps the token as its
+     * client's host whether it is there. `path`, a page of the client's host
+     * the gate has checked, opens that page. The store keeps the token as its
      * hash. Studio only.
      */
     async startHandoff(
       actor: Person | null,
-      input: { client: unknown; project: unknown; prototype?: unknown },
+      input: { client: unknown; project: unknown; prototype?: unknown; path?: string },
     ): Promise<{ host: string; token: string }> {
       allowStudio(actor);
       const c = await openable(input.client);
@@ -1303,6 +1305,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
         person: actor.id,
         project: project as string | null,
         ...(prototype === null ? {} : { prototype: prototype as string }),
+        path: input.path,
         expiresAt: new Date(deps.now().getTime() + HANDOFF_SECONDS * 1000).toISOString(),
       };
       await kv.hset(key, await linkKey(token), JSON.stringify(handoff));
@@ -1321,7 +1324,12 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     async claimHandoff(
       scope: Scope,
       token: string,
-    ): Promise<{ person: Person; project: string | null; prototype: string | null } | null> {
+    ): Promise<{
+      person: Person;
+      project: string | null;
+      prototype: string | null;
+      path: string | null;
+    } | null> {
       if (!isStudioClient(scope.client) || typeof token !== 'string' || !LINK_TOKEN.test(token)) return null;
       const key = keyOf({ client: scope.client }, 'handoffs');
       const hash = await linkKey(token);
@@ -1329,6 +1337,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       if (!handoff) return null;
       const { project } = handoff;
       const prototype = handoff.prototype ?? null;
+      const path = handoff.path ?? null;
       const c = await clientAt(scope.client);
       if (!c || c.archivedAt !== null || !isAdded(c)) return null;
       const p = await personAt('studio', handoff.person);
@@ -1336,7 +1345,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       if ((await kv.hdel(key, hash)) !== 1) return null;
       // A revoke or sign out everywhere can land between the check and the claim: read again.
       const after = await personAt('studio', p.id);
-      return active(after) && after.epoch === p.epoch ? { person: after, project, prototype } : null;
+      return active(after) && after.epoch === p.epoch ? { person: after, project, prototype, path } : null;
     },
 
     /** One project of the scope's client, asked with no actor: null when the client has none by that name. */

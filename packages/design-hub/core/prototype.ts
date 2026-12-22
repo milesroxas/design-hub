@@ -266,6 +266,7 @@ export const STUDIO_PAGE = '/studio.html';
  * - `mac`: `/api/mac`, the Mac door (M15), which checks a Mac's token itself
  *   and so passes the gate with no session.
  * - `connect`: `/connect`, where a signed-in Studio person allows a Mac (M3).
+ * - `open`: `/open?at=<host>&to=<path>`, a page of a client's host, opened signed in.
  */
 export type StudioWhere =
   | { kind: 'none' }
@@ -278,11 +279,20 @@ export type StudioWhere =
   | { kind: 'code'; step: CodeStep }
   | { kind: 'proof'; ask: string }
   | { kind: 'mac' }
-  | { kind: 'connect' };
+  | { kind: 'connect' }
+  | { kind: 'open' };
 
 /** The studio's own host's page that allows a Mac, and the Mac door. */
 export const CONNECT_PATH = '/connect';
 const MAC_DOOR = '/api/mac';
+
+/**
+ * Where a client host's sign-in page sends the studio's own people: they
+ * sign in on the studio's host if they must, then go back to the page they
+ * asked for (`to`) on the client's host (`at`), signed in there.
+ */
+const OPEN_PATH = '/open';
+export const openPath = (at: string, to: string) => `${OPEN_PATH}?${new URLSearchParams({ at, to })}`;
 
 /** The one place a request's path on the studio's own host is read. It fails closed, as routeOf does. */
 export function studioRouteOf(pathname: string): StudioWhere {
@@ -293,6 +303,7 @@ export function studioRouteOf(pathname: string): StudioWhere {
   if (pathname === '/api/review') return { kind: 'api' };
   if (pathname === MAC_DOOR) return { kind: 'mac' };
   if (pathname === CONNECT_PATH) return { kind: 'connect' };
+  if (pathname === OPEN_PATH) return { kind: 'open' };
   if (pathname === HANDOFF_START) return { kind: 'handoff' };
   const step = codeStep(pathname);
   if (step) return { kind: 'code', step };

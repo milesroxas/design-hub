@@ -239,6 +239,7 @@ test('on the studio’s own host only its hub, its bundle, its API, a link, the 
     [`/_gate/proof/${token}`, 'proof'],
     ['/_gate/code', 'code'],
     ['/_gate/code/use', 'code'],
+    ['/open', 'open'],
   ];
   for (const [path, kind] of cases) assert.equal(studioRouteOf(path).kind, kind, path);
   assert.deepEqual(studioRouteOf('/_gate/code/use'), { kind: 'code', step: 'use' });

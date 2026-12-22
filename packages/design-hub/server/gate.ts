@@ -34,6 +34,11 @@
 // right code signs the same browser in again (the service's claim), and
 // every sign-in POST and link view counts against a cap per network address,
 // when the host's adapter gives one.
+//
+// Whichever way a person signs in, they land on the page they asked for: the
+// code form carries it (`next`), a one-time link finds it in a cookie the
+// sign-in page set (NEXT_COOKIE), and the studio's people, sent to the
+// studio's own host, come back to it through a handoff (openPage).
 import { base64, base64url, sha256 } from '../core/bytes.ts';
 import { escapeHtml } from '../core/html.ts';
 import {
@@ -45,6 +50,7 @@ import {
   hostName,
   isFingerprinted,
   isPrototypeSlug,
+  openPath,
   PROOF_PATH,
   type Route,
   routeOf,
@@ -182,8 +188,8 @@ type GatePage =
 /**
  * Whose pages these are: the site's name, in the tab, and the studio's
  * mailer when it has one, whose name is the studio's own (the name in
- * MAIL_FROM). A Ctx is one. `studio`: on a client's host, the studio's own
- * host, for the sign-in page to link its people to.
+ * MAIL_FROM). A Ctx is one. `studio`: on a client's host, where on the
+ * studio's own host the sign-in page sends its people.
  */
 type Face = {
   siteName: string;
@@ -217,10 +223,10 @@ function masthead(face: Face): string {
 /**
  * A page's words, already HTML: the title, the line under it, a quieter
  * second line, the form or button, and one line of help. `script`: the one
- * script a page may run (SCRIPT, the connect page's), which only its hash in
- * that page's policy lets run.
+ * script a page may run (one of SCRIPTS), which only its hash in that page's
+ * policy lets run.
  */
-type Parts = { title: string; lead: string; note?: string; body?: string; help?: string; script?: boolean };
+type Parts = { title: string; lead: string; note?: string; body?: string; help?: string; script?: string };
 
 const line = (name: string, html?: string) => (html ? `<p class="${name}">${html}</p>\n` : '');
 
@@ -243,7 +249,7 @@ function shell(face: Face, page: GatePage, { title, lead, note, body, help, scri
 <p class="brand">${masthead(face)}</p>
 <h1>${title}</h1>
 ${line('lead', lead)}${line('note', note)}${body ? `${body}\n` : ''}${line('help', help)}</main>
-${script ? `<script>${SCRIPT}</script>\n` : ''}</body>
+${script ? `<script>${script}</script>\n` : ''}</body>
 </html>
 `;
 }
@@ -261,7 +267,15 @@ const emailForm = (next: string) => `<form method="post" action="${CODE_ASK}">${
 
 /** On a client's host, the way to the studio's own sign-in page. Everyone sees it, so it tells nobody who has access (E7). */
 const studioWay = ({ studio }: Face) =>
-  studio ? `<br>Work at the studio? <a href="https://${escapeHtml(studio)}/">Sign in here</a>.` : '';
+  studio ? `<br>Work at the studio? <a href="${escapeHtml(studio)}">Sign in here</a>.` : '';
+
+/**
+ * The sign-in page's one script: a server never sees what follows `#` in an
+ * address, where a prototype keeps its screen, so this adds it to where the
+ * form and the studio link go on to. Set, never appended twice, so Back is
+ * safe. Without it sign-in works and opens the prototype's first screen.
+ */
+const HASH_SCRIPT = `if(location.hash.length>1){const w=p=>p.split('#')[0]+location.hash,n=document.querySelector('input[name=next]'),a=document.querySelector('.help a');if(n)n.value=w(n.value);if(a){const u=new URL(a.href);u.searchParams.set('to',w(u.searchParams.get('to')||'/'));a.href=u.href}}`;
 
 /** The sign-in page; `next` (a path on this host) makes it the email form, given only when the studio has a mailer. */
 const signInPage = (face: Face, next: string | null = null) =>
@@ -274,12 +288,14 @@ const signInPage = (face: Face, next: string | null = null) =>
           lead: 'Open the link the studio sent you.',
           note: 'Each link works once, on one device.',
           help: `Need a new link? Ask the studio.${studioWay(face)}`,
+          script: face.studio ? HASH_SCRIPT : undefined,
         }
       : {
           title: 'Sign in',
           lead: 'Get a sign-in code by email.',
           body: emailForm(next),
           help: `Have a link from the studio? Open it instead.${studioWay(face)}`,
+          script: HASH_SCRIPT,
         },
   );
 
@@ -369,7 +385,7 @@ const stoppedPage = (face: Face, why: string) =>
  * Allow) shows Allow again instead of sending forever. The form posts
  * without it too.
  */
-const SCRIPT = `for(const f of document.querySelectorAll('form[data-once]')){const b=f.querySelector('button'),t=b.textContent;f.addEventListener('submit',e=>{if(b.getAttribute('aria-busy')){e.preventDefault();return}b.setAttribute('aria-busy','true');b.textContent='Allowing…'});addEventListener('pageshow',e=>{if(e.persisted){b.removeAttribute('aria-busy');b.textContent=t}})}`;
+const CONNECT_SCRIPT = `for(const f of document.querySelectorAll('form[data-once]')){const b=f.querySelector('button'),t=b.textContent;f.addEventListener('submit',e=>{if(b.getAttribute('aria-busy')){e.preventDefault();return}b.setAttribute('aria-busy','true');b.textContent='Allowing…'});addEventListener('pageshow',e=>{if(e.persisted){b.removeAttribute('aria-busy');b.textContent=t}})}`;
 
 /** What the connect page shows: the code to check, the name the Mac gave, and who it will work as. */
 type Asked = { code: string; mac: string; as: string };
@@ -390,7 +406,7 @@ const connectPage = (face: Face, { code, mac, as }: Asked, busy = false) =>
 <dl class="facts"><dt>Mac</dt><dd>${escapeHtml(mac)}</dd><dt>Works as</dt><dd>${escapeHtml(as)}</dd></dl>
 <form method="post" action="${CONNECT_PATH}" data-once>${hidden({ code })}<button class="go" type="submit"${busy ? ' aria-busy="true">Allowing…' : '>Allow'}</button></form>`,
     help: 'A different code? Close this page.',
-    script: true,
+    script: CONNECT_SCRIPT,
   });
 
 const connectedPage = (face: Face, as: string) =>
@@ -431,7 +447,7 @@ const sampleCode = (face: Face, problem: CodeProblem, email = SAMPLE.email) =>
 const PREVIEWS: Record<string, (face: Face) => string> = {
   'sign-in': (face) => signInPage(face),
   email: (face) => signInPage(face, '/'),
-  'email-client': (face) => signInPage({ ...face, studio: 'studio.acme.example' }, '/'),
+  'email-client': (face) => signInPage({ ...face, studio: 'https://studio.acme.example/' }, '/'),
   // As with email on, the link's page says how to sign in next time; link-no-email
   // is someone with no address.
   link: (face) =>
@@ -480,15 +496,19 @@ export async function gatePreview(
   // hasOwn, so ?page=__proto__ or toString never reaches Object.prototype.
   const name = page !== null && Object.hasOwn(PREVIEWS, page) ? page : 'sign-in';
   const html = PREVIEWS[name]({ siteName });
-  return { html, csp: await csp(html.includes('<script>')) };
+  return { html, csp: await csp(scriptIn(html)) };
 }
 
-const policies = new Map<boolean, Promise<string>>();
-/** The gate pages' policy: no script, or with `script`, only SCRIPT by its hash. */
-function csp(script = false): Promise<string> {
+const SCRIPTS = [CONNECT_SCRIPT, HASH_SCRIPT];
+/** The script a gate page holds, or null; any text a person typed is escaped, so it is never one. */
+const scriptIn = (html: string) => SCRIPTS.find((s) => html.includes(`<script>${s}</script>`)) ?? null;
+
+const policies = new Map<string | null, Promise<string>>();
+/** The gate pages' policy: no script, or only `script`, by its hash. */
+function csp(script: string | null): Promise<string> {
   let policy = policies.get(script);
   if (!policy) {
-    policy = Promise.all([sha256(CSS), script ? sha256(SCRIPT) : null]).then(
+    policy = Promise.all([sha256(CSS), script ? sha256(script) : null]).then(
       ([css, js]) =>
         `default-src 'none'; style-src 'sha256-${base64(css)}'; script-src ${js ? `'sha256-${base64(js)}'` : "'none'"}; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
     );
@@ -546,7 +566,7 @@ export const plain = (request: Request, status: number, text: string, extra: Ext
 async function page(request: Request, status: number, html: string, text: string, extra: Extra = {}) {
   if (!wantsHtml(request)) return plain(request, status, text, extra);
   const headers = gateHeaders('text/html; charset=utf-8', extra);
-  headers.set('content-security-policy', await csp(html.includes('<script>')));
+  headers.set('content-security-policy', await csp(scriptIn(html)));
   return new Response(request.method === 'HEAD' ? null : html, { status, headers });
 }
 
@@ -568,7 +588,7 @@ export type Ctx = {
   siteName: string;
   /** The studio's name and logo, for every page's masthead; none while the store has not answered. */
   brand?: Brand | null;
-  /** On a client's host, the studio's own host; none before it has one, or while the store has not answered. */
+  /** On a client's host, the studio's own address for this page (openPath); none before it has one, or while the store has not answered. */
   studio?: string | null;
   request: Request;
   at: Date;
@@ -577,10 +597,13 @@ export type Ctx = {
 };
 
 /** The page a person who is signed out sees: with a mailer, the email form, sending them back to `request`'s path. */
-const signInFor = (ctx: Ctx) => {
-  const url = new URL(ctx.request.url);
-  return signInPage(ctx, ctx.mailer ? safeNext(`${url.pathname}${url.search}`) : null);
-};
+const signInFor = (ctx: Ctx) => signInPage(ctx, ctx.mailer ? askedPath(ctx.request) : null);
+
+/** The page a request asked for, as somewhere a sign-in can go on to. */
+function askedPath(request: Request): string {
+  const url = new URL(request.url);
+  return safeNext(`${url.pathname}${url.search}`);
+}
 
 /**
  * A page holding a form that POSTs here sends a same-origin referrer, as the
@@ -597,7 +620,8 @@ const signInExtra = (ctx: Ctx) => (ctx.mailer ? FORM_PAGE : {});
  * a backslash or a tab that a URL parser would turn into another host is `/`.
  * The gate's own routes (`/_gate/…`) are `/` too: they answer a POST, so a
  * sign-in sent back to one with a GET (Open pressed with the session ended)
- * would meet "Method not allowed".
+ * would meet "Method not allowed". So are the functions (`/api/…`), which
+ * answer no page.
  */
 function safeNext(value: string | null): string {
   if (!value || value.length > 2048 || !value.startsWith('/')) return '/';
@@ -605,8 +629,8 @@ function safeNext(value: string | null): string {
     const url = new URL(value, 'https://next.invalid');
     // A path the parser left starting `//` (`/.//host`, `/..//host`, `/./\\host`) is another host to a browser.
     if (url.origin !== 'https://next.invalid' || /^[/\\]{2}/.test(url.pathname)) return '/';
-    if (url.pathname === '/_gate' || url.pathname.startsWith('/_gate/')) return '/';
-    return `${url.pathname}${url.search}`;
+    if (/^\/(_gate|api)(\/|$)/.test(url.pathname)) return '/';
+    return `${url.pathname}${url.search}${url.hash}`;
   } catch {
     return '/';
   }
@@ -649,15 +673,44 @@ function connectKept(request: Request): string | undefined {
     : `${CONNECT_COOKIE}=${code}; Path=/; Max-Age=${MAC.minutes * 60}; HttpOnly; Secure; SameSite=Strict`;
 }
 
+// A one-time link is opened from a mail or a chat, so it cannot say which
+// page the person was after. The sign-in page they met there keeps it here
+// for an hour, and the link goes on to it. It is only ever a path on this
+// host (safeNext, on writing and on reading). /connect is never kept: its
+// code has a cookie of its own, with stricter rules.
+const NEXT_COOKIE = '__Host-hub_next';
+const NEXT_SECONDS = 60 * 60;
+const MAX_NEXT_COOKIE = 3000;
+
+/** The cookie that keeps the page a signed-out person asked for; none for the hub's own, or for anything but a page. */
+function nextKept(request: Request): string | undefined {
+  if (request.method !== 'GET' || !wantsHtml(request)) return undefined;
+  const next = askedPath(request);
+  const value = encodeURIComponent(next);
+  if (next === '/' || new URL(request.url).pathname === CONNECT_PATH || value.length > MAX_NEXT_COOKIE)
+    return undefined;
+  return `${NEXT_COOKIE}=${value}; Path=/; Max-Age=${NEXT_SECONDS}; HttpOnly; Secure; SameSite=Lax`;
+}
+
+/** The page kept for this browser, or `/`. */
+function keptNext(request: Request): string {
+  try {
+    return safeNext(decodeURIComponent(readCookie(request, NEXT_COOKIE) ?? ''));
+  } catch {
+    return '/';
+  }
+}
+
 /**
  * A sign-in that holds: on to `next`, or, on the studio's own host with a
  * kept code, back to /connect for it, the kept code cleared.
  */
 function signedInOnward(ctx: Ctx, at: HostScope, cookie: string, next: string): Response {
   const kept = at === STUDIO_SITE ? macCodeOf(readCookie(ctx.request, CONNECT_COOKIE)) : null;
+  const cookies = [cookie, readCookie(ctx.request, NEXT_COOKIE) ? clearedCookie(NEXT_COOKIE) : undefined];
   return kept === null
-    ? signedIn(cookie, next)
-    : signedIn([cookie, clearedCookie(CONNECT_COOKIE)], `${CONNECT_PATH}?code=${kept}`);
+    ? signedIn(cookies, next)
+    : signedIn([...cookies, clearedCookie(CONNECT_COOKIE)], `${CONNECT_PATH}?code=${kept}`);
 }
 
 /**
@@ -736,7 +789,7 @@ async function signInWithLink(
   const person = await ask(() => review.useLink(at, token, browserOf(request)));
   if (person === undefined) return storeDown(request);
   if (!person) return noLink(ctx, at);
-  return signedInOnward(ctx, at, await sessionFor(gate, person, ctx.at), '/');
+  return signedInOnward(ctx, at, await sessionFor(gate, person, ctx.at), keptNext(request));
 }
 
 /** A one-time link where `at` reaches: shown on a read, used on a same-origin POST. */
@@ -856,7 +909,7 @@ async function code(
  */
 function signedOut(ctx: Ctx, staleCookie: boolean, kept?: string): Promise<Response> | Response {
   const { request } = ctx;
-  const extra = { cookie: [staleCookie ? clearedCookie(PERSON_COOKIE) : undefined, kept] };
+  const extra = { cookie: [staleCookie ? clearedCookie(PERSON_COOKIE) : undefined, kept, nextKept(request)] };
   if (!isRead(request)) return plain(request, 401, SIGNED_OUT, extra);
   return page(request, 401, signInFor(ctx), SIGNED_OUT, { ...extra, ...signInExtra(ctx) });
 }
@@ -1072,7 +1125,7 @@ async function proven({ review, place, route }: Found, request: Request, pathnam
  * when it was made for this host's client and is not past its minute, and
  * the gate sets this host's own cookie for the Studio person it names. It
  * goes on to the client's hub, or to the project (or prototype) the handoff named, a path
- * built here from the stored slug, never from the request. Anything else is
+ * built here from the stored slug, or to the page stored with it (openPage), never to one from the request. Anything else is
  * a used link's answer; nothing is used up by a HEAD or a POST.
  */
 async function openHandoff(ctx: Ctx, { review, place }: Found, token: string): Promise<Response> {
@@ -1081,11 +1134,8 @@ async function openHandoff(ctx: Ctx, { review, place }: Found, token: string): P
   const claimed = await ask(() => review.claimHandoff(place.scope, token));
   if (claimed === undefined) return storeDown(request);
   if (!claimed) return page(request, 404, usedPage(ctx), USED);
-  const to = claimed.project
-    ? claimed.prototype
-      ? `/${claimed.project}/${claimed.prototype}/`
-      : `/${claimed.project}/`
-    : '/';
+  const named = [claimed.project, claimed.prototype].filter((slug) => slug !== null);
+  const to = claimed.path === null ? `/${named.map((slug) => `${slug}/`).join('')}` : safeNext(claimed.path);
   return signedIn(await sessionFor(place.gate, claimed.person, ctx.at), to);
 }
 
@@ -1130,12 +1180,39 @@ async function startHandoff(ctx: Ctx, review: Review, { claim }: Session): Promi
   if (request.method !== 'POST') return plain(request, 405, 'Method not allowed', { allow: 'POST' });
   if (!sameOrigin(request)) return plain(request, 403, 'Forbidden');
   const asked = await handoffAsked(request);
-  if (!asked) return stopped(ctx, 400, PICK_A_CLIENT);
+  return asked ? handOff(ctx, review, claim, asked) : stopped(ctx, 400, PICK_A_CLIENT);
+}
+
+/**
+ * /open on the studio's own host: a Studio person who met the sign-in
+ * page on a client's host goes back to the page they asked for, signed in.
+ * `at` is looked up, so the redirect is a client's stored host, and `to` is
+ * a path on it (safeNext). It is a GET, as a link and a sign-in arrive by
+ * one: all it can do is open a client's page as the person already signed in.
+ */
+async function openPage(ctx: Ctx, review: Review, { claim }: Session): Promise<Response> {
+  const { request } = ctx;
+  if (request.method !== 'GET') return plain(request, 405, 'Method not allowed', { allow: 'GET' });
+  const query = new URL(request.url).searchParams;
+  const site = await ask(() => review.siteOfHost(query.get('at') ?? ''));
+  if (site === undefined) return stopped(ctx, 503, STORE_DOWN, { retryAfter: 30 });
+  if (site === null || site === STUDIO_SITE) return stopped(ctx, 404, NOT_OPENED);
+  return handOff(ctx, review, claim, { client: site.slug, project: null, path: safeNext(query.get('to')) });
+}
+
+/** The handoff itself, for the person the store says the session still is: a 303 to the client's host to claim it. */
+async function handOff(
+  ctx: Ctx,
+  review: Review,
+  claim: SessionClaim,
+  asked: Parameters<Review['startHandoff']>[1],
+): Promise<Response> {
+  const { request } = ctx;
   const person = await ask(() => review.sessionPerson(STUDIO_SITE, claim.id, claim.epoch));
   if (person === undefined) return stopped(ctx, 503, STORE_DOWN, { retryAfter: 30 });
   if (!person)
     return page(request, 401, signInFor(ctx), SIGNED_OUT, {
-      cookie: clearedCookie(PERSON_COOKIE),
+      cookie: [clearedCookie(PERSON_COOKIE), nextKept(request)],
       ...signInExtra(ctx),
     });
   let made: { host: string; token: string };
@@ -1234,7 +1311,7 @@ const macDoor = (request: Request): Decision =>
  * is answered before any session, and so is a POST to `/api/mac`, the Mac
  * door, which checks a Mac's token itself. Signed in, `/` is the studio hub and `/api/review` its data (the
  * review function checks the session again), a POST to /_gate/handoff
- * opens a client, and /connect lets a Mac in. Everything else is the plain 404, every path a client's
+ * opens a client, /open a page of one, and /connect lets a Mac in. Everything else is the plain 404, every path a client's
  * host answers included.
  */
 async function studioHost(ctx: Ctx, { review, keys }: Looked, url: URL): Promise<Decision> {
@@ -1252,6 +1329,7 @@ async function studioHost(ctx: Ctx, { review, keys }: Looked, url: URL): Promise
   if ('refused' in held) return refuseOnStudioHost(ctx, held, where.kind === 'connect');
   if (where.kind === 'handoff') return startHandoff(ctx, review, held);
   if (where.kind === 'connect') return connect(ctx, review, held);
+  if (where.kind === 'open') return openPage(ctx, review, held);
   const headers = passHeaders(held.current ? await sessionFor(gate, held.current, ctx.at) : undefined);
   return where.kind === 'page'
     ? { pass: 'rewrite', to: new URL(STUDIO_PAGE, url), headers }
@@ -1316,6 +1394,10 @@ function studioCache(now: () => Date) {
   };
 }
 
+/** Where the studio's own people sign in for a page of a client's host, and come back to it (openPage); null before the studio has a host. */
+const studioOpen = (host: string | null, request: Request) =>
+  host && `https://${host}${openPath(hostName(hostOf(request)), askedPath(request))}`;
+
 /** A 303 to the host's hub, for a page that is not there (lost). */
 function toHub(): Response {
   const headers = gateHeaders('text/plain; charset=utf-8', {});
@@ -1338,7 +1420,7 @@ export function createGate(options: ProxyOptions = {}) {
     const studio = await studios(looked.review);
     ctx.brand = studio.brand;
     if (looked.site === STUDIO_SITE) return studioHost(ctx, looked, url);
-    ctx.studio = studio.host;
+    ctx.studio = studioOpen(studio.host, request);
     const found = placeOf(looked, looked.site, request, url.pathname);
     const proof = await proven(found, request, url.pathname);
     if (proof) return proof;
