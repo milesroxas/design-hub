@@ -28,7 +28,7 @@ export const spec = {
       choices: ['auto', 'png', 'pdf'],
       default: 'auto',
       description:
-        "auto: each artboard's format decides. png: every artboard a PNG. pdf: every artboard into one PDF.",
+        "auto: each artboard's format decides. png: every artboard a PNG. pdf: every artboard as PDF, one file per format.",
     },
     scale: {
       type: 'number',
