@@ -4,6 +4,15 @@ One entry per version, newest first, in plain words for the people who use the a
 is what the app shows under "What's new" when an update is ready, and what the release on
 GitHub says. A release without an entry does not build.
 
+## 0.1.2
+
+- This version opens projects on Design Hub 0.19, which the version before it refuses. A project on an older Design Hub has to update first.
+- Canvas: a prototype's sizes and variants side by side, to pan and zoom.
+- Click anything on an artboard to select it, then ask Claude to change just that. Double-click words to type over them.
+- Styles: set an element's size, color, spacing and type by hand. Nothing is saved until you press Keep, and Revert puts it back.
+- Controls: a prototype's own controls now sit beside Styles, so they no longer cover the page.
+- When a project's hub stops, the app says so and can start it again.
+
 ## 0.1.1
 
 - The app now looks for a new version every few hours while it is open, not only when it starts.
