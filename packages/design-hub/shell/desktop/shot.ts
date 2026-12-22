@@ -21,6 +21,20 @@ const isStill = () =>
       (a) => a.playState !== 'running' || a.effect?.getComputedTiming().endTime === Number.POSITIVE_INFINITY,
     );
 
+/**
+ * Every image, drawn. One that loads only when scrolled to is asked for now:
+ * the browser would never start it, and a full-page picture shows it. One that
+ * never arrives is left out when the time is up.
+ */
+async function drawImages(): Promise<void> {
+  const images = [...document.images];
+  for (const img of images) img.loading = 'eager';
+  await Promise.race([
+    Promise.all(images.map((img) => img.decode().catch(() => undefined))),
+    new Promise((resolve) => setTimeout(resolve, WAIT_MS)),
+  ]);
+}
+
 export async function settleForShot(): Promise<void> {
   showHarness(false);
   const wanted = new URLSearchParams(location.search).get('dials');
@@ -33,7 +47,7 @@ export async function settleForShot(): Promise<void> {
     }, WAIT_MS);
   }
   await document.fonts.ready;
-  await Promise.all([...document.images].map((img) => img.decode().catch(() => undefined)));
+  await drawImages();
   await frame();
   await until(isStill, STILL_MS);
   await frame();

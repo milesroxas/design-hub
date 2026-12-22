@@ -6,6 +6,7 @@
 // with no one watching, so a break in it shows only when someone runs it.
 // `scripts/export.test.ts` runs this when Chrome is found and skips with the
 // reason when it is not; `release-check` runs it and fails without Chrome.
+// `scripts/screenshot.test.ts` takes its picture in the same project.
 import { execFile } from 'node:child_process';
 import {
   cpSync,
@@ -26,7 +27,7 @@ import { TEMPLATES } from '../../server/paths.ts';
 /** `root` is the throwaway project, removed before this returns. */
 export type Smoke = { ran: true; files: string[]; root: string } | { ran: false; reason: string };
 
-const SLUG = 'smoke-post';
+export const SLUG = 'smoke-post';
 const TIMEOUT_MS = 180_000;
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
 
@@ -35,7 +36,7 @@ export const findChrome = () =>
   chromeCandidates(process.platform, process.env).find((p) => existsSync(p)) ?? null;
 
 /** A project with one brand prototype from the package's template, and the kit file the hub imports. */
-function project(): string {
+export function project(): string {
   // Real, as the CLI reads $DESIGN_HUB_ROOT, so the files it names are relative to this folder.
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'hub-export-')));
   mkdirSync(join(root, 'kit'), { recursive: true });
@@ -58,11 +59,12 @@ function project(): string {
   return root;
 }
 
-const run = (cli: string, root: string) =>
+/** `cli` run in the project, as a person in that folder runs it. */
+export const run = (cli: string, root: string, args: string[]) =>
   new Promise<{ code: number; stdout: string; stderr: string }>((done) => {
     execFile(
       process.execPath,
-      [cli, 'export', SLUG, '--out', join(root, 'exports')],
+      [cli, ...args],
       { cwd: root, env: { ...process.env, DESIGN_HUB_ROOT: root }, timeout: TIMEOUT_MS, encoding: 'utf8' },
       (error, stdout, stderr) =>
         done({ code: error ? Number((error as { code?: unknown }).code ?? 1) || 1 : 0, stdout, stderr }),
@@ -80,7 +82,7 @@ export async function exportSmoke(cli: string): Promise<Smoke> {
     return { ran: false, reason: 'No Chrome, Chromium or Edge found; set CHROME_PATH to one.' };
   const root = project();
   try {
-    const { code, stdout, stderr } = await run(cli, root);
+    const { code, stdout, stderr } = await run(cli, root, ['export', SLUG, '--out', join(root, 'exports')]);
     let out: { ok?: boolean; files?: string[] } = {};
     try {
       out = JSON.parse(stdout);
