@@ -879,7 +879,12 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         assert!(lives(port));
         drop(listener);
-        assert!(!lives(port));
+        // A child another test starts at this moment holds a copy of the socket until it execs.
+        let gone = (0..100).any(|_| {
+            std::thread::sleep(Duration::from_millis(20));
+            !lives(port)
+        });
+        assert!(gone);
     }
 
     #[test]
