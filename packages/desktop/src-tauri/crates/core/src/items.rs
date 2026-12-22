@@ -99,7 +99,7 @@ pub enum ItemKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ask: Option<Ask>,
     },
-    /// The files one of the turn's commands wrote.
+    /// The files the turn's commands wrote.
     Files { files: Vec<MadeFile> },
     /// The turn ended: whether it went well, how long it took and what it cost.
     Result {
@@ -161,7 +161,7 @@ pub enum Event {
         id: String,
         result: ToolResult,
     },
-    /// A command of the turn wrote these files.
+    /// The turn's commands wrote these files.
     Made(Vec<MadeFile>),
     /// A tool waits on the person, or they answered.
     Asked {

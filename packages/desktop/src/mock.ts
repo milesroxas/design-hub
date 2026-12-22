@@ -33,10 +33,10 @@ function shown(): Shown {
   };
 }
 
-/** What an export wrote: two files, or with `many` a set of posts, a folder for each. */
+/** What an export wrote: three files, or with `many` a set of posts, a folder for each. */
 function made(): MadeFile[] {
   const dir = '/p/exports/sample-social';
-  const post = { face: `data:image/png;base64,${picture().png}`, width: 1080, height: 1350 };
+  const post = { face: drawn(1080, 1350), width: 1080, height: 1350 };
   if (state === 'many') {
     const name = 'sample-social-portrait.png';
     return Array.from({ length: 8 }, (_, n) => ({ ...post, file: `${dir}/post-${n + 1}/${name}`, name }));
@@ -44,6 +44,13 @@ function made(): MadeFile[] {
   const name = 'sample-social-autumn-campaign-launch.png';
   return [
     { ...post, file: `${dir}/${name}`, name },
+    {
+      file: `${dir}/sample-social-story.png`,
+      name: 'sample-social-story.png',
+      face: drawn(1080, 1920),
+      width: 1080,
+      height: 1920,
+    },
     { file: `${dir}/sample-social.pdf`, name: 'sample-social.pdf', pages: 12 },
   ];
 }
@@ -109,13 +116,6 @@ const items: Item[] = [
     result: { ok: true, output: '', picture: shown() },
   },
   {
-    id: 'a2',
-    turn: 1,
-    at: 7,
-    kind: 'text',
-    text: 'Done. Two changes in `Card.css`:\n\n- Padding is `var(--space-3)`, down from `--space-4`.\n- The title uses `--text-sm`.\n\nThe check failed once on a token name I mistyped; it passes now. See the [token list](https://example.com/tokens).',
-  },
-  {
     id: 'k6',
     turn: 1,
     at: 8,
@@ -124,6 +124,13 @@ const items: Item[] = [
     summary: 'Ran pnpm export sample-social',
     input: { command: 'pnpm export sample-social' },
     result: { ok: true, output: '' },
+  },
+  {
+    id: 'a2',
+    turn: 1,
+    at: 7,
+    kind: 'text',
+    text: 'Done. Two changes in `Card.css`:\n\n- Padding is `var(--space-3)`, down from `--space-4`.\n- The title uses `--text-sm`.\n\nThe check failed once on a token name I mistyped; it passes now. See the [token list](https://example.com/tokens).',
   },
   { id: 'f1', turn: 1, at: 8, kind: 'files', files: made() },
   { id: 'r1', turn: 1, at: 8, kind: 'result', ok: true, duration_ms: 42_000, cost_usd_micros: 61_000 },
@@ -186,20 +193,25 @@ const project: Opened = {
   chat: view,
 };
 
-/** A page of the laptop's width and many windows tall, in bands. */
-function picture() {
+/** A picture of this size, in bands. */
+function drawn(width: number, height: number): string {
   const page = document.createElement('canvas');
-  page.width = 1280;
-  page.height = 5213;
+  page.width = width;
+  page.height = height;
   const draw = page.getContext('2d');
-  for (let y = 0; draw && y < page.height; y += 800) {
+  for (let y = 0; draw && y < height; y += 800) {
     draw.fillStyle = `hsl(${(y / 800) * 40} 30% 80%)`;
-    draw.fillRect(0, y, page.width, 800);
+    draw.fillRect(0, y, width, 800);
     draw.fillStyle = '#222';
     draw.font = '48px sans-serif';
     draw.fillText(`Window ${y / 800 + 1}`, 64, y + 120);
   }
-  return { png: page.toDataURL('image/png').split(',')[1], page: null };
+  return page.toDataURL('image/png');
+}
+
+/** A page of the laptop's width and many windows tall. */
+function picture() {
+  return { png: drawn(1280, 5213).split(',')[1], page: null };
 }
 
 async function reply(turn: number, asked: string) {

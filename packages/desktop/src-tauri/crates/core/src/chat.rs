@@ -791,24 +791,20 @@ impl Room {
         let list = Mutex::new(order.made.clone().map(List::new));
         let say: Say = Box::new(move |event| {
             let streamed = matches!(event, Event::Delta { .. });
-            // A command may have written files: after its step, or by the turn's end for one no
-            // step answers for.
-            let ends = matches!(
-                event,
-                Event::Result { .. } | Event::Stopped | Event::Error(_)
-            );
-            let files = match ends || matches!(event, Event::Answered { .. }) {
-                true => list
+            // What the turn's commands wrote comes once, under the agent's last words: its steps
+            // run at the same time, so a place among them would say nothing.
+            let files = match event {
+                Event::Result { .. } | Event::Stopped | Event::Error(_) => list
                     .lock()
                     .unwrap_or_else(|p| p.into_inner())
                     .as_mut()
                     .map(|l| l.more(&room.images_dir()))
                     .unwrap_or_default(),
-                false => vec![],
+                _ => vec![],
             };
             let mut events = vec![room.with_picture(event)];
             if !files.is_empty() {
-                events.insert(usize::from(!ends), Event::Made(files));
+                events.insert(0, Event::Made(files));
             }
             let changes: Vec<Change> = events
                 .into_iter()
@@ -1503,24 +1499,23 @@ mod tests {
     }
 
     #[test]
-    fn a_file_a_command_wrote_is_a_row_before_the_turn_ends_and_opens_by_it() {
-        let script = "read said; touch deck.pdf; echo \"{\\\"file\\\":\\\"$PWD/deck.pdf\\\",\\\"pages\\\":2}\" >> \"$DESIGN_HUB_MADE\"; echo 'result leaf-1'";
+    fn a_file_a_command_wrote_is_a_row_under_the_last_words_and_opens_by_it() {
+        let script = "read said; touch deck.pdf; echo \"{\\\"file\\\":\\\"$PWD/deck.pdf\\\",\\\"pages\\\":2}\" >> \"$DESIGN_HUB_MADE\"; echo \"$$\"; echo 'result leaf-1'";
         let (room, folder, _told) = room("made", script);
         for turn in 1..=2 {
             room.send("export it", &[], None, None, Selection::default())
                 .unwrap();
             wait(&room);
-            assert_eq!(
-                kinds(&room.chat())[3 * (turn - 1)..],
-                ["user", "files:deck.pdf", "result:true"],
-                "each turn shows its own"
-            );
+            let rows = kinds(&room.chat()).split_off(4 * (turn - 1));
+            assert!(rows[1].starts_with("text"), "{rows:?}");
+            assert_eq!(rows[0], "user");
+            assert_eq!(rows[2..], ["files:deck.pdf", "result:true"], "its own");
         }
-        let id = room.chat().items[1].id.clone();
+        let id = room.chat().items[2].id.clone();
         assert!(room.file(&id, 0).unwrap().ends_with("project/deck.pdf"));
         assert!(room.file(&id, 1).is_err());
         // The second turn wrote it again: both cards show the file as it is now.
-        let cards: Vec<ItemKind> = [1, 4].map(|n| room.chat().items[n].kind.clone()).into();
+        let cards: Vec<ItemKind> = [2, 6].map(|n| room.chat().items[n].kind.clone()).into();
         assert_eq!(cards[0], cards[1]);
         std::fs::remove_file(folder.join("deck.pdf")).unwrap();
         // A link in its place opens nothing of another kind.

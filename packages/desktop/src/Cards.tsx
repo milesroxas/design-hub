@@ -134,8 +134,8 @@ function FileCard({ file, onOpen }: { file: MadeFile; onOpen: (reveal: boolean) 
   );
 }
 
-/** How many cards of one export show before the person asks for the rest. */
-const FIRST = 4;
+/** How many cards of a turn show before the person asks for the rest: a post in three formats, as PNG and PDF. */
+const FIRST = 6;
 
 export function FileCards({
   files,

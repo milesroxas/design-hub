@@ -326,6 +326,16 @@ fn a_real_export_is_cards_and_the_answer_names_no_path() {
         }
     }
     kinds.dedup();
+    let items = room.view().items;
+    let rows = items.len();
+    assert!(
+        matches!(items[rows - 2].kind, ItemKind::Files { .. }),
+        "one group, last"
+    );
+    assert!(
+        matches!(items[rows - 3].kind, ItemKind::Text { .. }),
+        "under the answer"
+    );
     assert_eq!(
         kinds,
         ["png", "pdf"],
