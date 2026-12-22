@@ -4,6 +4,10 @@ One entry per version, newest first, in plain words for the people who use the a
 is what the app shows under "What's new" when an update is ready, and what the release on
 GitHub says. A release without an entry does not build.
 
+## 0.1.5
+
+- The files Claude exports now show together under its answer, and each small picture shows the whole post.
+
 ## 0.1.4
 
 - The PNGs and PDFs Claude exports now show in the chat as cards. Click one to open the file, or show it in the Finder. Your project needs Design Hub 0.19.4, which it gets by itself.

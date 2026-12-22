@@ -1,6 +1,6 @@
 {
   "name": "design-hub-desktop",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "description": "The Design Hub Mac app: a project's hub and a chat with the person's own Claude Code in one window. Not published to npm; it ships as a DMG.",
   "license": "MIT",
