@@ -563,18 +563,31 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
 
   /**
    * Who an address signs in where `at` is: on a client's host, that client's
-   * people only; on the studio's own host, the studio's own, and on the
-   * internal space's too, which has no people but the studio's (internal.md).
-   * A Studio address on a client's host is nobody (E4), and so is another
-   * client's address. Null too for someone who may not sign in, or whose
-   * profile has moved on.
+   * people first, then the studio's own, who reach every client; on the
+   * studio's own host and the internal space's, the studio's own only. An
+   * address both hold on a client's host is the client's person there.
+   * Another client's address is nobody. Null too for someone who may not
+   * sign in, or whose profile has moved on.
    */
   async function emailPerson(at: HostScope, address: string): Promise<Person | null> {
-    const studioHome = at === STUDIO_SITE || at.client === INTERNAL_SPACE;
-    const home: Home = studioHome ? 'studio' : { client: at.client };
-    const id = await kv.hget(keyOf(home, 'emails'), address);
-    const p = id === null ? null : await personAt(home, id);
-    return active(p) && p.email === address && reaches(p, at) ? p : null;
+    const studioOnly = at === STUDIO_SITE || at.client === INTERNAL_SPACE;
+    const homes: Home[] = studioOnly ? ['studio'] : [{ client: at.client }, 'studio'];
+    for (const home of homes) {
+      const id = await kv.hget(keyOf(home, 'emails'), address);
+      const p = id === null ? null : await personAt(home, id);
+      if (active(p) && p.email === address && reaches(p, at)) return p;
+    }
+    return null;
+  }
+
+  /** The studio's own host, or null before it has one. */
+  async function ownHost(): Promise<string | null> {
+    const hosts = await kv.hgetall(keyOf('studio', 'hosts'));
+    return (
+      Object.keys(hosts)
+        .filter((h) => hosts[h] === STUDIO_SITE)
+        .sort()[0] ?? null
+    );
   }
 
   /** The key codes are stored under; a service given none cannot make or check one. */
@@ -1219,13 +1232,11 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
      */
     async studioHost(actor: Person | null): Promise<string | null> {
       allowStudio(actor);
-      const hosts = await kv.hgetall(keyOf('studio', 'hosts'));
-      return (
-        Object.keys(hosts)
-          .filter((h) => hosts[h] === STUDIO_SITE)
-          .sort()[0] ?? null
-      );
+      return ownHost();
     },
+
+    /** The studio's own host for the gate, with no actor: a client's sign-in page links the studio's people to it. */
+    signInHost: (): Promise<string | null> => ownHost(),
 
     /**
      * Every client record the studio has, by name, each with all its

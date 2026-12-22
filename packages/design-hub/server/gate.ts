@@ -149,6 +149,8 @@ input[inputmode=numeric]{font-variant-numeric:tabular-nums}
 .go:active{transform:scale(.97)}
 .alt{width:auto;margin-top:4px;background:transparent;color:var(--ink);box-shadow:none;text-align:left}
 .help{margin-top:32px;color:var(--ink-3)}
+.help a{color:var(--ink);text-underline-offset:3px;border-radius:2px}
+.help a:focus-visible{outline:2px solid transparent;box-shadow:var(--ring)}
 .code{margin-top:8px;font-size:28px;line-height:1.15;font-weight:600;letter-spacing:.08em;font-variant-numeric:tabular-nums}
 .tile{margin-top:24px;padding:20px 16px;border:1px solid var(--line);border-radius:6px;background:var(--surface);font-size:32px;text-align:center;overflow-wrap:anywhere}
 .facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 16px;margin:20px 0 0}
@@ -161,7 +163,7 @@ input[inputmode=numeric]{font-variant-numeric:tabular-nums}
 @media(prefers-contrast:more){input:focus-visible{box-shadow:var(--ring)}}
 @media(max-width:400px){.brand{margin-bottom:32px}}
 @media(prefers-reduced-motion:reduce){.gate{transition:opacity 240ms var(--ease-out)}@starting-style{.gate{transform:none}}.go:active{transform:none}}
-@media(forced-colors:active){input:focus-visible{outline-color:Highlight}}
+@media(forced-colors:active){input:focus-visible,.help a:focus-visible{outline-color:Highlight}}
 `;
 
 /** Which gate page this is, on its main element, so `design-hub share` can tell the sign-in page from anything else. */
@@ -180,9 +182,15 @@ type GatePage =
 /**
  * Whose pages these are: the site's name, in the tab, and the studio's
  * mailer when it has one, whose name is the studio's own (the name in
- * MAIL_FROM). A Ctx is one.
+ * MAIL_FROM). A Ctx is one. `studio`: on a client's host, the studio's own
+ * host, for the sign-in page to link its people to.
  */
-type Face = { siteName: string; mailer?: Pick<Mailer, 'name'> | null; brand?: Brand | null };
+type Face = {
+  siteName: string;
+  mailer?: Pick<Mailer, 'name'> | null;
+  brand?: Brand | null;
+  studio?: string | null;
+};
 
 /**
  * The line over every title: the studio's name as its owner set it (its
@@ -251,6 +259,10 @@ const emailForm = (next: string) => `<form method="post" action="${CODE_ASK}">${
 <input id="email" name="email" type="email" autocomplete="email" spellcheck="false" maxlength="254" required></div>
 <button class="go" type="submit">Send code</button></form>`;
 
+/** On a client's host, the way to the studio's own sign-in page. Everyone sees it, so it tells nobody who has access (E7). */
+const studioWay = ({ studio }: Face) =>
+  studio ? `<br>Work at the studio? <a href="https://${escapeHtml(studio)}/">Sign in here</a>.` : '';
+
 /** The sign-in page; `next` (a path on this host) makes it the email form, given only when the studio has a mailer. */
 const signInPage = (face: Face, next: string | null = null) =>
   shell(
@@ -261,13 +273,13 @@ const signInPage = (face: Face, next: string | null = null) =>
           title: 'Sign in',
           lead: 'Open the link the studio sent you.',
           note: 'Each link works once, on one device.',
-          help: 'Need a new link? Ask the studio.',
+          help: `Need a new link? Ask the studio.${studioWay(face)}`,
         }
       : {
           title: 'Sign in',
           lead: 'Get a sign-in code by email.',
           body: emailForm(next),
-          help: 'Have a link from the studio? Open it instead.',
+          help: `Have a link from the studio? Open it instead.${studioWay(face)}`,
         },
   );
 
@@ -317,7 +329,7 @@ const slowPage = (face: Face) =>
 
 // A GET shows who the link is for and a POST signs them in, so a mail
 // scanner that opens every link never uses it up. `byEmail`: their address
-// gets a code on this host (E4, E5), so "next time" is true for them.
+// gets a code on this host (they have one), so "next time" is true for them.
 const linkPage = (face: Face, person: Pick<Person, 'name' | 'kind' | 'team'>, byEmail: boolean) =>
   shell(face, 'link', {
     title: escapeHtml(inviteHeadline(person)),
@@ -419,8 +431,9 @@ const sampleCode = (face: Face, problem: CodeProblem, email = SAMPLE.email) =>
 const PREVIEWS: Record<string, (face: Face) => string> = {
   'sign-in': (face) => signInPage(face),
   email: (face) => signInPage(face, '/'),
+  'email-client': (face) => signInPage({ ...face, studio: 'studio.acme.example' }, '/'),
   // As with email on, the link's page says how to sign in next time; link-no-email
-  // is someone whose address gets no code there (none, or Studio on a client's host).
+  // is someone with no address.
   link: (face) =>
     linkPage(
       { ...face, mailer: { name: face.siteName } },
@@ -457,7 +470,7 @@ const PREVIEWS: Record<string, (face: Face) => string> = {
 };
 
 // `design-hub dev` has no gate; the Vite plugin serves this at /_gate/ so the pages can be reviewed:
-// ?page=link, link-no-email, link-studio, used, stopped, email (sign-in with the email form), code, code-wrong, code-expired,
+// ?page=link, link-no-email, link-studio, used, stopped, email (sign-in with the email form), email-client (the same on a client's host), code, code-wrong, code-expired,
 // code-tries, code-long (a long address), slow (the cap's 429), and the connect page's states: connect,
 // connect-sending, connect-long (a long Mac name and person), connected, connect-gone and connect-refused.
 export async function gatePreview(
@@ -555,6 +568,8 @@ export type Ctx = {
   siteName: string;
   /** The studio's name and logo, for every page's masthead; none while the store has not answered. */
   brand?: Brand | null;
+  /** On a client's host, the studio's own host; none before it has one, or while the store has not answered. */
+  studio?: string | null;
   request: Request;
   at: Date;
   mailer?: Mailer | null;
@@ -689,10 +704,8 @@ async function showLink(ctx: Ctx, review: Review, at: HostScope, token: string):
   const { request } = ctx;
   const person = await ask(() => review.peekLink(at, token));
   if (person === undefined) return storeDown(request);
-  // A code reaches a Client on their client's host and Studio on the studio's own only (E4).
-  const byEmail = (p: Person) => p.email !== null && (p.kind === 'studio') === (at === STUDIO_SITE);
   return person
-    ? page(request, 200, linkPage(ctx, person, byEmail(person)), OPEN_IN_BROWSER, {
+    ? page(request, 200, linkPage(ctx, person, person.email !== null), OPEN_IN_BROWSER, {
         referrer: 'same-origin',
         cookie: tryCookie(),
       })
@@ -779,7 +792,7 @@ async function mailCode(
 /**
  * POST /_gate/code: a code for whoever holds the address where `at` is. The
  * answer is the code page, whatever the address: unknown, another client's,
- * Studio's on a client's host, revoked, over a limit, or known. The mail, if
+ * revoked, over a limit, or known. The mail, if
  * any, is work after the response.
  */
 async function askForCode(ctx: Ctx, mailer: Mailer, { review }: Setup, at: HostScope, form: URLSearchParams) {
@@ -1216,8 +1229,8 @@ const macDoor = (request: Request): Decision =>
  * The studio's own host (`studio.<apex>`): Studio signs in here with a
  * Studio person's link, and nobody else gets in. Its session is signed to
  * `studio`, so a client host's cookie never holds here, and a Client's
- * cookie answers the sign-in page a client host shows, word for word; a
- * Client's link reads as an unknown one (the used page). Its host proof
+ * cookie answers the sign-in page a client host shows (without its link to
+ * the studio); a Client's link reads as an unknown one (the used page). Its host proof
  * is answered before any session, and so is a POST to `/api/mac`, the Mac
  * door, which checks a Mac's token itself. Signed in, `/` is the studio hub and `/api/review` its data (the
  * review function checks the session again), a POST to /_gate/handoff
@@ -1284,19 +1297,22 @@ async function logoAnswer(request: Request, review: Review): Promise<Response> {
   });
 }
 
-/** How long one instance keeps the studio's brand before it reads it again: a change shows on the sign-in pages within it. */
-const BRAND_MS = 60_000;
+/** How long one instance keeps the studio's brand and host before it reads them again: a change shows on the sign-in pages within it. */
+const STUDIO_MS = 60_000;
 
-/** The brand for the gate's pages, read at most once a minute; a store that does not answer keeps the last one. */
-function brandCache(now: () => Date) {
-  let held: { brand: Brand; at: number } | null = null;
-  return async (review: Review): Promise<Brand | null> => {
+/** What the gate's pages say of the studio: its brand, and its own host. */
+type StudioFace = { brand: Brand | null; host: string | null };
+
+/** The studio for the gate's pages, read at most once a minute; a store that does not answer keeps the last one. */
+function studioCache(now: () => Date) {
+  let held: { studio: StudioFace; at: number } | null = null;
+  return async (review: Review): Promise<StudioFace> => {
     const at = now().getTime();
-    if (held && at - held.at < BRAND_MS) return held.brand;
-    const brand = await ask(() => review.brand());
-    if (brand === undefined) return held?.brand ?? null;
-    held = { brand, at };
-    return brand;
+    if (held && at - held.at < STUDIO_MS) return held.studio;
+    const read = await ask(() => Promise.all([review.brand(), review.signInHost()]));
+    if (read === undefined) return held?.studio ?? { brand: null, host: null };
+    held = { studio: { brand: read[0], host: read[1] }, at };
+    return held.studio;
   };
 }
 
@@ -1311,7 +1327,7 @@ function toHub(): Response {
 export function createGate(options: ProxyOptions = {}) {
   const { siteName = DEFAULT_SITE_NAME, now = () => new Date() } = options;
   const hosts = hostCache(now);
-  const brands = brandCache(now);
+  const studios = studioCache(now);
   const mailerNow = () => ('mailer' in options ? (options.mailer ?? null) : chooseMailer(process.env));
   return async function gate(request: Request, { address = null }: From = {}): Promise<Decision> {
     const ctx: Ctx = { siteName, request, at: now(), mailer: mailerNow(), address };
@@ -1319,8 +1335,10 @@ export function createGate(options: ProxyOptions = {}) {
     const looked = await lookUp(request, hosts, ctx.at);
     if ('refused' in looked) return refuse(ctx, looked);
     if (url.pathname === GATE_LOGO && isRead(request)) return logoAnswer(request, looked.review);
-    ctx.brand = await brands(looked.review);
+    const studio = await studios(looked.review);
+    ctx.brand = studio.brand;
     if (looked.site === STUDIO_SITE) return studioHost(ctx, looked, url);
+    ctx.studio = studio.host;
     const found = placeOf(looked, looked.site, request, url.pathname);
     const proof = await proven(found, request, url.pathname);
     if (proof) return proof;

@@ -1389,6 +1389,8 @@ const ACTORLESS = [
   // The studio's name and logo, which the sign-in pages show before anyone signs in.
   'brand',
   'logo',
+  // The studio's own host, which a client's sign-in page links to before anyone signs in.
+  'signInHost',
   // The actor's own name: it reaches nobody else's, so it has no client to cross.
   'renameSelf',
   // Whether a people answer carries usernames for the actor: it refuses nobody, and answers false for nobody signed in.
@@ -3150,16 +3152,13 @@ test('every askCode refusal is null, and those before any limit write nothing: m
   assert.equal(await r.useCode(ACME, 'rae@acme.test', sent.code), null);
 });
 
-test('E4: an address answers only where its person signs in; anywhere else it is an unknown address, and nothing is written', async () => {
-  const { r, ed, add, written } = await mailStudio();
+test('E4: a Client’s address answers only on their client’s host; anywhere else it is an unknown address, and nothing is written', async () => {
+  const { r, add, written } = await mailStudio();
   const rae = await add(ACME, 'Rae', 'rae@acme.test');
   const sam = await add('studio', 'Sam', 'sam@studio.test');
-  await r.setEmail('studio', ed, ed.id, 'ed@studio.test');
   const before = written();
-  // A Studio address on a client's host, a Client's on the studio's host or another client's host: nobody.
+  // A Client's on the studio's host or another client's host: nobody.
   for (const [at, email] of [
-    [ACME, 'sam@studio.test'],
-    [ACME, 'ed@studio.test'],
     ['studio', 'rae@acme.test'],
     [BRAVO, 'rae@acme.test'],
   ] as const)
@@ -3171,12 +3170,28 @@ test('E4: an address answers only where its person signs in; anywhere else it is
   assert.ok(forRae && forSam);
   assert.equal(await r.useCode(BRAVO, 'rae@acme.test', forRae.code), null);
   assert.equal(await r.useCode('studio', 'rae@acme.test', forRae.code), null);
-  assert.equal(await r.useCode(ACME, 'sam@studio.test', forSam.code), null);
   assert.equal((await r.useCode(ACME, 'rae@acme.test', forRae.code))?.id, rae.id);
   assert.equal((await r.useCode('studio', 'sam@studio.test', forSam.code))?.id, sam.id);
   // Bravo's person with the same address is Bravo's alone.
   const bea = await add(BRAVO, 'Bea', 'rae@acme.test');
   assert.equal((await r.askCode(BRAVO, 'rae@acme.test'))?.person.id, bea.id);
+});
+
+test('E4: a Studio address answers on every client’s host, unless a live person of that client holds it', async () => {
+  const { r, ed, add } = await mailStudio();
+  const sam = await add('studio', 'Sam', 'sam@studio.test');
+  const sent = await r.askCode(ACME, 'sam@studio.test');
+  assert.equal(sent?.person.id, sam.id);
+  assert.equal((await r.useCode(ACME, 'sam@studio.test', sent?.code ?? ''))?.id, sam.id);
+  const own = await add(BRAVO, 'Sam as a client', 'sam@studio.test');
+  const asClient = await r.askCode(BRAVO, 'sam@studio.test');
+  assert.equal(asClient?.person.id, own.id);
+  // Their client entry revoked, the address is the studio's person there again; revoked too, nobody's.
+  await r.revoke(BRAVO, ed, own.id);
+  await r.signOutEverywhere('studio', ed, sam.id);
+  await r.revoke('studio', ed, sam.id);
+  assert.equal(await r.askCode(BRAVO, 'sam@studio.test'), null);
+  assert.equal(await r.askCode(ACME, 'sam@studio.test'), null);
 });
 
 test('internal space: a Studio address signs in there by code, as on the studio’s host; a Client’s is nobody', async () => {

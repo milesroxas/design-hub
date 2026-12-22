@@ -103,7 +103,7 @@ They open it and press **Continue**. That signs in the device they are on, and i
 
 ## Sign in by email
 
-Email sign-in is a second way in, beside links. It is off until you turn it on, and links keep working either way. With it on, a person who has an email on their row signs in alone: they type their address on the sign-in page, get an 8-digit code by email, and type it in. A code lasts 10 minutes. Someone with no email on their row still signs in by link only. Adding a person with an email also mails them their link and the address to sign in at, unless you untick **Email them the link** under **Options**.
+Email sign-in is a second way in, beside links. It is off until you turn it on, and links keep working either way. With it on, a person who has an email on their row signs in alone: they type their address on the sign-in page, get an 8-digit code by email, and type it in. A code lasts 10 minutes. Someone with no email on their row still signs in by link only. The studio's own people get their code on any client's address as well as on the studio's. Adding a person with an email also mails them their link and the address to sign in at, unless you untick **Email them the link** under **Options**.
 
 The People tab says which it is. With email off it has **Copy a prompt to turn it on**: press it and paste the prompt to Claude. Or ask Claude:
 

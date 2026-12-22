@@ -2302,7 +2302,7 @@ onMail('links still work with email on, and a mailer that fails or hangs changes
 });
 
 onMail(
-  'nobody learns who is on the list: every address gets the same page, status and headers, and only the known one mail',
+  'nobody learns who is on the list: every address gets the same page, status and headers, and only the known ones mail',
   async () => {
     await withEmail('rae@acme.example');
     const gone = await withEmail('gone@acme.example');
@@ -2336,7 +2336,7 @@ onMail(
     await afterResponses();
     assert.deepEqual(
       mailer.sent.map((m) => m.to),
-      ['rae2@acme.example'],
+      ['rae2@acme.example', 'ed@studio.example'],
     );
     // A wrong code reads the same for each of them too.
     const tried = [];
@@ -2346,21 +2346,39 @@ onMail(
   },
 );
 
-onMail('a Studio address on a client’s host gets no mail and no session', async () => {
-  await review().addPerson(S, root, {
-    name: 'Ed',
-    team: 'Studio',
-    kind: 'studio',
-    email: 'ed@studio.example',
-  });
-  assert.equal((await proxy(askFor('ed@studio.example'))).status, 200);
-  await afterResponses();
-  assert.equal(mailer.sent.length, 0);
-  for (let i = 0; i < 3; i++) {
-    const r = await proxy(tryCode('ed@studio.example', '00000000'));
-    assert.equal(r.status, 401);
-    assert.doesNotMatch(r.headers.get('set-cookie') ?? '', /hub_person/);
-  }
+onMail(
+  'a Studio address on a client’s host gets a code, and signs in there as Studio, back on the page asked for',
+  async () => {
+    await review().addPerson(S, root, {
+      name: 'Ed',
+      team: 'Studio',
+      kind: 'studio',
+      email: 'ed@studio.example',
+    });
+    assert.equal((await proxy(askFor('ed@studio.example'))).status, 200);
+    await afterResponses();
+    assert.deepEqual(
+      mailer.sent.map((m) => m.to),
+      ['ed@studio.example'],
+    );
+    const wrong = await proxy(
+      tryCode('ed@studio.example', codeIn() === '00000000' ? '11111111' : '00000000'),
+    );
+    assert.equal(wrong.status, 401);
+    assert.doesNotMatch(wrong.headers.get('set-cookie') ?? '', /hub_person/);
+    const used = await proxy(tryCode('ed@studio.example', codeIn(), { next: '/rebrand/open-plan/' }));
+    assert.equal(used.status, 303);
+    assert.equal(used.headers.get('location'), '/rebrand/open-plan/');
+    assert.ok(passed(await proxy(page('/', { cookie: cookieOf(used) }))));
+  },
+);
+
+test('a client’s sign-in page links the studio’s people to the studio’s own host; the studio’s own page does not', async () => {
+  const LINK = /Work at the studio\? <a href="https:\/\/([^"/]+)\/">Sign in here<\/a>\./;
+  const { site } = await studioHostSite({ mailer: fakeMailer() });
+  const client = await (await site.gate(pageAt(ACME, '/'))).text();
+  assert.equal(client.match(LINK)?.[1], STUDIO);
+  assert.doesNotMatch(await (await site.gate(pageAt(STUDIO, '/'))).text(), /Work at the studio/);
 });
 
 test('studio host: a Studio address gets its code there, a Client address gets no mail and no session', async () => {
@@ -2436,8 +2454,8 @@ test('a link’s page says to sign in with email next time only to someone whose
           email: 'edie@studio.example',
         })
       ).token,
-      ASK,
       EMAIL,
+      ASK,
     ],
   ];
   const sam = await r.addStudioPerson(root, { name: 'Sam', team: 'Studio', email: 'sam@studio.example' });
