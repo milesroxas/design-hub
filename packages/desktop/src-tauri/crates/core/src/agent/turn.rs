@@ -20,6 +20,7 @@ use super::rules::{ALLOWED, ASKED};
 use super::stream::{self, Parser, Request};
 use crate::env::Env;
 use crate::items::{Ask, Event};
+use crate::made::MADE_ENV;
 
 /// How many of stderr's last lines an error carries.
 const STDERR_LINES: usize = 20;
@@ -43,6 +44,8 @@ pub struct Order {
     pub cwd: PathBuf,
     /// A file naming the app's MCP server for this chat, read by the agent and no one else.
     pub mcp_config: Option<PathBuf>,
+    /// The list the turn's commands add the files they write to ([`crate::made`]).
+    pub made: Option<PathBuf>,
     /// A Console API key the person keeps in the Keychain. It goes to the agent's environment
     /// and nowhere else.
     pub api_key: Option<String>,
@@ -379,6 +382,9 @@ pub fn run_turn(
         return;
     }
     let mut cmd = agent.command(env, order);
+    if let Some(made) = &order.made {
+        cmd.env(MADE_ENV, made);
+    }
     let program = cmd.get_program().to_string_lossy().into_owned();
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())

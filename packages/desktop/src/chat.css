@@ -530,7 +530,7 @@
   }
 }
 
-/* --- A picture Claude took --- */
+/* --- The cards: a picture Claude took, and the files an export wrote --- */
 
 .shown {
   display: flex;
@@ -543,6 +543,18 @@
 
 .shown:has(.shown__open:is(button):hover) {
   background: var(--bg-hover);
+}
+
+/* One export's cards belong together. */
+.shown-files {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.shown-files .link-button {
+  align-self: flex-start;
+  min-height: var(--control);
 }
 
 .shown__open {
@@ -607,6 +619,21 @@
 .shown__title {
   font-size: var(--text-sm);
   font-weight: var(--weight-medium);
+}
+
+/* A file's name gives way in the middle. */
+.shown__name {
+  display: flex;
+  white-space: pre;
+}
+
+.shown__name > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shown__name > :last-child {
+  flex: none;
 }
 
 .shown__about {

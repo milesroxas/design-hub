@@ -334,16 +334,16 @@ fn page_picture(desk: State<'_, Desk>) -> Result<PagePicture, String> {
     project::page_picture(window.shoot(&shot))
 }
 
-/// Open a picture Claude took in the Mac's own app for pictures, or show it in the Finder. The
-/// window names the step that took it, never a file.
+/// Open the file on a chat's card in the Mac's own app for it, or show it in the Finder. The
+/// window names the row and which of its cards, never a file.
 #[tauri::command(async)]
-fn open_picture(desk: State<'_, Desk>, id: String, reveal: bool) -> Result<(), String> {
-    let file = desk.room()?.picture(&id)?;
+fn open_file(desk: State<'_, Desk>, id: String, n: usize, reveal: bool) -> Result<(), String> {
+    let file = desk.room()?.file(&id, n)?;
     match reveal {
         true => tauri_plugin_opener::reveal_item_in_dir(file),
         false => tauri_plugin_opener::open_path(file, None::<&str>),
     }
-    .map_err(|e| format!("The picture did not open: {e}"))
+    .map_err(|e| format!("The file did not open: {e}"))
 }
 
 /// The project's canvas as the person left it.
@@ -485,7 +485,7 @@ pub fn run() {
             prototypes,
             set_screen,
             page_picture,
-            open_picture,
+            open_file,
             canvas_read,
             canvas_write,
             keep_edits,

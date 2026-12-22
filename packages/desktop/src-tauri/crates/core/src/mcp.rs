@@ -238,6 +238,11 @@ fn call(params: &Value, screen: &dyn Screen) -> Result<Value, (i64, String)> {
     }
 }
 
+/// What the agent knows before its first step. The files' part is here and not only in the
+/// command's answer, which an agent may cut short. An older project's command answers no `shown`:
+/// its files have no cards, so their paths are what the person needs.
+const INSTRUCTIONS: &str = "The Design Hub app's window. `canvas` says what the person is looking at, `selection` what they picked, `screenshot` pictures it and `focus` shows them a prototype or an element. Everything else is the design-hub CLI and the project's skills. Read the whole answer of `pnpm export`, never through `tail`, `head` or `grep`: when it has `shown`, the person already has each PNG and PDF as a card in this chat that opens it, so say what you made and that the cards open it, and give no file name, folder or path.";
+
 /// What the agent is told of a picture the person has: it has no path to give them.
 const SHOWN: &str = "The person sees this picture in the chat as a card, and a click opens it. Do not give them a file path to it.";
 
@@ -277,7 +282,7 @@ pub fn answer(message: &Value, screen: &dyn Screen) -> Option<Value> {
                 "protocolVersion": version,
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": MCP_NAME, "version": env!("CARGO_PKG_VERSION")},
-                "instructions": "The Design Hub app's window. `canvas` says what the person is looking at, `selection` what they picked, `screenshot` pictures it and `focus` shows them a prototype or an element. Everything else is the design-hub CLI and the project's skills.",
+                "instructions": INSTRUCTIONS,
             }))
         }
         "ping" => Ok(json!({})),

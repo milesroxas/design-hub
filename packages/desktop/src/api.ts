@@ -22,6 +22,17 @@ export type Shown = {
   page?: number;
 };
 
+/** A PNG or PDF a command of a turn wrote for the person. */
+export type MadeFile = {
+  file: string;
+  name: string;
+  /** A small picture of it, kept with the chat. */
+  face?: string;
+  width?: number;
+  height?: number;
+  pages?: number;
+};
+
 export type ItemKind =
   | { kind: 'user'; text: string; images?: string[]; model?: string; effort?: string; selected?: string[] }
   /** What the person changed by hand and kept: a line for each change, and the files. */
@@ -36,6 +47,7 @@ export type ItemKind =
       result?: { ok: boolean; output: string; picture?: Shown };
       ask?: Ask;
     }
+  | { kind: 'files'; files: MadeFile[] }
   | { kind: 'result'; ok: boolean; duration_ms: number; cost_usd_micros?: number }
   | { kind: 'stopped' }
   | { kind: 'error'; message: string }
@@ -120,8 +132,8 @@ type Commands = {
   set_screen: { args: { screen: unknown }; answer: null };
   /** The active artboard's whole page: a PNG in base64, and the height of a page too tall for it. */
   page_picture: { args: undefined; answer: { png: string; page: number | null } };
-  /** Open the picture a step took in the Mac's own app for pictures, or show it in the Finder. */
-  open_picture: { args: { id: string; reveal: boolean }; answer: null };
+  /** Open the file on card `n` of a row in the Mac's own app for it, or show it in the Finder. */
+  open_file: { args: { id: string; n: number; reveal: boolean }; answer: null };
   canvas_read: { args: undefined; answer: unknown };
   canvas_write: { args: { folder: string; canvas: Kept }; answer: null };
   keep_edits: { args: { edits: Edit[]; said: string[] }; answer: null };

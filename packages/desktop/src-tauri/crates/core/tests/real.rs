@@ -249,13 +249,12 @@ fn real_project(env: &Env) -> (PathBuf, project::Hub) {
     (folder, hub)
 }
 
-#[test]
-#[ignore = "runs this computer's claude on a real project"]
-fn a_real_picture_is_a_card_and_the_answer_names_no_path() {
+/// One turn on a real project with the window's own screenshot tool, and the home its chat is in.
+fn real_turn(name: &str, ask: &str) -> (Arc<Room>, PathBuf) {
     let env = Env::read();
     let (folder, hub) = real_project(&env);
     // The chat's file goes in a home of its own.
-    let home = std::env::temp_dir().join(format!("dh-shot-{}", std::process::id()));
+    let home = std::env::temp_dir().join(format!("dh-{name}-{}", std::process::id()));
     let mut own = env.clone();
     own.home = home.clone();
     let server = Server::start(Arc::new(Shown {
@@ -266,14 +265,34 @@ fn a_real_picture_is_a_card_and_the_answer_names_no_path() {
     .unwrap();
     let config = server.write_config(&home, "mcp.json").unwrap();
     let room = Room::open(own, &folder, Some(config), Arc::new(|_| {}));
-    let ask = "Take a full page screenshot of this prototype for me.";
     let haiku = Some("haiku".to_string());
     room.send(ask, &[], haiku, None, Default::default())
         .unwrap();
     wait(&room, Some(false));
     hub.stop();
-    let items = room.view().items;
-    let id = items
+    (room, home)
+}
+
+/// What Claude said names none of the files the person has as cards.
+fn names_no_file(room: &Room) {
+    for item in room.view().items {
+        if let ItemKind::Text { text } = &item.kind {
+            eprintln!("{text}");
+            for part in [".png", ".pdf", "/var/", "exports/"] {
+                assert!(!text.contains(part), "{part}: {text}");
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "runs this computer's claude on a real project"]
+fn a_real_picture_is_a_card_and_the_answer_names_no_path() {
+    let ask = "Take a full page screenshot of this prototype for me.";
+    let (room, home) = real_turn("shot", ask);
+    let id = room
+        .view()
+        .items
         .iter()
         .find_map(|i| match &i.kind {
             ItemKind::Tool {
@@ -282,14 +301,37 @@ fn a_real_picture_is_a_card_and_the_answer_names_no_path() {
             _ => None,
         })
         .expect("a step holds the picture");
-    let png = std::fs::read(room.picture(&id).unwrap()).unwrap();
+    let png = std::fs::read(room.file(&id, 0).unwrap()).unwrap();
     assert!(png.starts_with(b"\x89PNG"));
-    for item in &items {
-        if let ItemKind::Text { text } = &item.kind {
-            eprintln!("{text}");
-            assert!(!text.contains(".png") && !text.contains("/var/"), "{text}");
+    names_no_file(&room);
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+#[ignore = "runs this computer's claude on a real project"]
+fn a_real_export_is_cards_and_the_answer_names_no_path() {
+    let ask = "Export the sample-social prototype twice for me: as PNG, then as PDF. Then tell me where they are.";
+    let (room, home) = real_turn("export", ask);
+    let mut kinds = Vec::new();
+    for item in room.view().items {
+        let ItemKind::Files { files } = &item.kind else {
+            continue;
+        };
+        for (n, file) in files.iter().enumerate() {
+            eprintln!("{file:?}");
+            assert!(room.file(&item.id, n).unwrap().is_file());
+            assert!(Path::new(file.face.as_ref().expect("a small picture")).is_file());
+            assert!(file.pages.or(file.width).is_some_and(|n| n > 0));
+            kinds.push(file.name.rsplit('.').next().unwrap().to_string());
         }
     }
+    kinds.dedup();
+    assert_eq!(
+        kinds,
+        ["png", "pdf"],
+        "each export's files are cards, in order"
+    );
+    names_no_file(&room);
     let _ = std::fs::remove_dir_all(home);
 }
 

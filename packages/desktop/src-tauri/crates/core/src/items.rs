@@ -34,6 +34,23 @@ pub struct Picture {
     pub page: Option<i64>,
 }
 
+/// A PNG or PDF a command of the turn wrote for the person, which the chat shows as a card.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MadeFile {
+    /// Its whole path, where the command wrote it.
+    pub file: String,
+    pub name: String,
+    /// A small picture of it, kept with the chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pages: Option<i64>,
+}
+
 /// A tool's answer.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolResult {
@@ -82,6 +99,8 @@ pub enum ItemKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ask: Option<Ask>,
     },
+    /// The files one of the turn's commands wrote.
+    Files { files: Vec<MadeFile> },
     /// The turn ended: whether it went well, how long it took and what it cost.
     Result {
         ok: bool,
@@ -142,6 +161,8 @@ pub enum Event {
         id: String,
         result: ToolResult,
     },
+    /// A command of the turn wrote these files.
+    Made(Vec<MadeFile>),
     /// A tool waits on the person, or they answered.
     Asked {
         id: String,

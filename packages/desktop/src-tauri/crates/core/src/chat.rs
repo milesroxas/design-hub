@@ -21,6 +21,7 @@ use crate::agent::turn::{self, Agent, ClaudeCode, Control, Order, Say};
 use crate::checkpoint::Repo;
 use crate::env::Env;
 use crate::items::{Ask, Change, Event, Item, ItemKind, Picture, now_ms};
+use crate::made::{self, List};
 use crate::project::{Shot, Taken, project_id, state_dir};
 
 /// The most images one turn carries, and the most bytes of one.
@@ -211,6 +212,28 @@ impl Chat {
                     *r = Some(result);
                 }
                 vec![Change::Item { item: item.clone() }]
+            }
+            Event::Made(files) => {
+                // Written again: an earlier card of the same file shows what it opens now.
+                let mut changes = vec![];
+                for item in &mut self.items {
+                    let ItemKind::Files { files: before } = &mut item.kind else {
+                        continue;
+                    };
+                    let mut again = false;
+                    for old in before {
+                        if let Some(new) = files.iter().find(|new| new.file == old.file) {
+                            *old = new.clone();
+                            again = true;
+                        }
+                    }
+                    if again {
+                        changes.push(Change::Item { item: item.clone() });
+                    }
+                }
+                let id = format!("files-{turn}-{}", now_ms());
+                changes.push(self.push(id, turn, false, local, ItemKind::Files { files }));
+                changes
             }
             Event::Asked { id, ask } => {
                 let Some(item) = self.find(&id) else {
@@ -610,15 +633,17 @@ impl Room {
         event
     }
 
-    /// The file of the picture the step `id` took, for the person to open.
-    pub fn picture(&self, id: &str) -> Result<PathBuf, String> {
+    /// The file on the card `n` of the row `id`, for the person to open: a picture's row has one.
+    pub fn file(&self, id: &str, n: usize) -> Result<PathBuf, String> {
         let file = self.chat().find(id).and_then(|i| match &i.kind {
             ItemKind::Tool { result, .. } => Some(result.as_ref()?.picture.as_ref()?.file.clone()),
+            ItemKind::Files { files } => Some(files.get(n)?.file.clone()),
             _ => None,
         });
-        file.map(PathBuf::from)
-            .filter(|f| f.is_file())
-            .ok_or_else(|| "That picture is no longer on this Mac. Ask Claude for it again.".into())
+        // Where it is now: the file may have become a link since its card was made.
+        file.and_then(|f| std::fs::canonicalize(f).ok())
+            .filter(|f| made::opens(f))
+            .ok_or_else(|| "That file is no longer on this Mac. Ask Claude for it again.".into())
     }
 
     /// Keep a turn's images beside the chat: the files' paths, for the chat to show.
@@ -749,6 +774,7 @@ impl Room {
             effort,
             cwd: self.folder.clone(),
             mcp_config: self.mcp_config.clone(),
+            made: Some(self.images_dir().join(format!("made-{turn}.jsonl"))),
             api_key: (self.api_key)(),
         };
         drop(chat);
@@ -762,10 +788,32 @@ impl Room {
         let room = self.clone();
         let cwd = self.cwd();
         let saved = Mutex::new(Instant::now());
+        let list = Mutex::new(order.made.clone().map(List::new));
         let say: Say = Box::new(move |event| {
             let streamed = matches!(event, Event::Delta { .. });
-            let event = room.with_picture(event);
-            let changes = room.chat().apply(turn, event, &cwd, false);
+            // A command may have written files: after its step, or by the turn's end for one no
+            // step answers for.
+            let ends = matches!(
+                event,
+                Event::Result { .. } | Event::Stopped | Event::Error(_)
+            );
+            let files = match ends || matches!(event, Event::Answered { .. }) {
+                true => list
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .as_mut()
+                    .map(|l| l.more(&room.images_dir()))
+                    .unwrap_or_default(),
+                false => vec![],
+            };
+            let mut events = vec![room.with_picture(event)];
+            if !files.is_empty() {
+                events.insert(usize::from(!ends), Event::Made(files));
+            }
+            let changes: Vec<Change> = events
+                .into_iter()
+                .flat_map(|event| room.chat().apply(turn, event, &cwd, false))
+                .collect();
             if changes.is_empty() {
                 return;
             }
@@ -941,6 +989,10 @@ mod tests {
                     ..
                 } => {
                     format!("tool:{summary}:{ask:?}:{:?}", result.as_ref().map(|r| r.ok))
+                }
+                ItemKind::Files { files } => {
+                    let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
+                    format!("files:{}", names.join(","))
                 }
                 ItemKind::Result { ok, .. } => format!("result:{ok}"),
                 ItemKind::Stopped => "stopped".into(),
@@ -1433,7 +1485,7 @@ mod tests {
                 let event = room.with_picture(event);
                 room.chat().apply(1, event, "/w", false);
             }
-            room.picture(id)
+            room.file(id, 0)
         };
         let file = step("t1", SCREENSHOT, &kept.file).unwrap();
         assert_eq!(std::fs::read(&file).unwrap(), b"png");
@@ -1443,10 +1495,40 @@ mod tests {
             assert!(step("t2", SCREENSHOT, name).is_err(), "{name}");
         }
         assert!(step("t3", "Bash", &kept.file).is_err());
-        assert!(room.picture("nothing").is_err());
+        assert!(room.file("nothing", 0).is_err());
         // The person deleted it: the step says so.
         std::fs::remove_file(file).unwrap();
-        assert!(room.picture("t1").unwrap_err().contains("no longer"));
+        assert!(room.file("t1", 0).unwrap_err().contains("no longer"));
+        let _ = std::fs::remove_dir_all(folder.parent().unwrap());
+    }
+
+    #[test]
+    fn a_file_a_command_wrote_is_a_row_before_the_turn_ends_and_opens_by_it() {
+        let script = "read said; touch deck.pdf; echo \"{\\\"file\\\":\\\"$PWD/deck.pdf\\\",\\\"pages\\\":2}\" >> \"$DESIGN_HUB_MADE\"; echo 'result leaf-1'";
+        let (room, folder, _told) = room("made", script);
+        for turn in 1..=2 {
+            room.send("export it", &[], None, None, Selection::default())
+                .unwrap();
+            wait(&room);
+            assert_eq!(
+                kinds(&room.chat())[3 * (turn - 1)..],
+                ["user", "files:deck.pdf", "result:true"],
+                "each turn shows its own"
+            );
+        }
+        let id = room.chat().items[1].id.clone();
+        assert!(room.file(&id, 0).unwrap().ends_with("project/deck.pdf"));
+        assert!(room.file(&id, 1).is_err());
+        // The second turn wrote it again: both cards show the file as it is now.
+        let cards: Vec<ItemKind> = [1, 4].map(|n| room.chat().items[n].kind.clone()).into();
+        assert_eq!(cards[0], cards[1]);
+        std::fs::remove_file(folder.join("deck.pdf")).unwrap();
+        // A link in its place opens nothing of another kind.
+        std::fs::write(folder.join("run.command"), "echo").unwrap();
+        std::os::unix::fs::symlink(folder.join("run.command"), folder.join("deck.pdf")).unwrap();
+        assert!(room.file(&id, 0).is_err());
+        std::fs::remove_file(folder.join("deck.pdf")).unwrap();
+        assert!(room.file(&id, 0).unwrap_err().contains("no longer"));
         let _ = std::fs::remove_dir_all(folder.parent().unwrap());
     }
 

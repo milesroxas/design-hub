@@ -2,10 +2,10 @@
 
 import { type MouseEvent, memo, useMemo, useState } from 'react';
 import { call, fileSrc, type Item, type View } from './api.ts';
+import { FileCards, PictureCard } from './Cards.tsx';
 import { diffOf, type FileDiff, tally } from './diff.ts';
 import { Alert, Chevron, Undo } from './icons.tsx';
 import { render } from './markdown.ts';
-import { PictureCard } from './PictureCard.tsx';
 
 type Tool = Extract<Item, { kind: 'tool' }>;
 
@@ -234,7 +234,7 @@ const Row = memo(function Row({
   cut: boolean;
   onAnswer: (id: string, allow: boolean) => void;
   onRevert: (turn: number) => void;
-  onOpen: (id: string, reveal: boolean) => void;
+  onOpen: (id: string, n: number, reveal: boolean) => void;
 }) {
   switch (item.kind) {
     case 'user':
@@ -255,10 +255,12 @@ const Row = memo(function Row({
       );
     case 'tool':
       return pictured(item, cut) ? (
-        <PictureCard shown={item.result?.picture} onOpen={(reveal) => onOpen(item.id, reveal)} />
+        <PictureCard shown={item.result?.picture} onOpen={(reveal) => onOpen(item.id, 0, reveal)} />
       ) : (
         <ToolRow item={item} cut={cut} onAnswer={onAnswer} />
       );
+    case 'files':
+      return <FileCards files={item.files} onOpen={(n, reveal) => onOpen(item.id, n, reveal)} />;
     case 'result':
       return (
         <p className={item.ok ? 'note' : 'note note--failed'}>
@@ -294,8 +296,8 @@ export function Rows({
   showCost: boolean;
   onAnswer: (id: string, allow: boolean) => void;
   onRevert: (turn: number) => void;
-  /** Open the picture a step took, or show it in the Finder. */
-  onOpen: (id: string, reveal: boolean) => void;
+  /** Open the file on a row's card, or show it in the Finder. */
+  onOpen: (id: string, n: number, reveal: boolean) => void;
 }) {
   const last = view.items.at(-1);
   // The turn is running and nothing streams: Claude is working on its next step.
@@ -304,6 +306,10 @@ export function Rows({
     last &&
     !last.streaming &&
     !(last.kind === 'tool' && (!last.result || last.ask === 'waiting'));
+  // What a stopped step had written comes between it and the stop.
+  const cut = (n: number) =>
+    view.items[n].kind === 'tool' &&
+    view.items.slice(n + 1).find((i) => i.kind !== 'files')?.kind === 'stopped';
   return (
     <div className="rows">
       {view.items.map((item, n) => (
@@ -311,7 +317,7 @@ export function Rows({
           key={item.id}
           item={item}
           showCost={showCost}
-          cut={item.kind === 'tool' && view.items[n + 1]?.kind === 'stopped'}
+          cut={cut(n)}
           canRevert={
             !view.running &&
             (item.kind === 'user' || item.kind === 'edited') &&

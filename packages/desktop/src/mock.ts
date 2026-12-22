@@ -3,10 +3,10 @@
 // (Claude Code signed out), `missing` (not installed), `empty` (no projects), `old` (a project
 // on an older Design Hub), `fresh` (a chat with no rows), `stopped` (its dev server ended),
 // `unseen` (no picture of a whole page can be taken), `lost` (a picture Claude took was
-// deleted), `long` (one of a page too tall for it). A message with "screenshot" in it is
-// answered with one. A build never carries this file.
+// deleted), `long` (one of a page too tall for it), `many` (an export of many files). A
+// message with "screenshot" in it is answered with one. A build never carries this file.
 
-import type { Backend, Claude, Item, Newer, Opened, Shown, Told, View } from './api.ts';
+import type { Backend, Claude, Item, MadeFile, Newer, Opened, Shown, Told, View } from './api.ts';
 
 const state = new URLSearchParams(location.search).get('state') ?? '';
 // With `stopped`, the dev server is gone until it is started again.
@@ -31,6 +31,21 @@ function shown(): Shown {
     full: true,
     ...(state === 'long' ? { page: 24_310 } : {}),
   };
+}
+
+/** What an export wrote: two files, or with `many` a set of posts, a folder for each. */
+function made(): MadeFile[] {
+  const dir = '/p/exports/sample-social';
+  const post = { face: `data:image/png;base64,${picture().png}`, width: 1080, height: 1350 };
+  if (state === 'many') {
+    const name = 'sample-social-portrait.png';
+    return Array.from({ length: 8 }, (_, n) => ({ ...post, file: `${dir}/post-${n + 1}/${name}`, name }));
+  }
+  const name = 'sample-social-autumn-campaign-launch.png';
+  return [
+    { ...post, file: `${dir}/${name}`, name },
+    { file: `${dir}/sample-social.pdf`, name: 'sample-social.pdf', pages: 12 },
+  ];
 }
 
 const items: Item[] = [
@@ -100,6 +115,17 @@ const items: Item[] = [
     kind: 'text',
     text: 'Done. Two changes in `Card.css`:\n\n- Padding is `var(--space-3)`, down from `--space-4`.\n- The title uses `--text-sm`.\n\nThe check failed once on a token name I mistyped; it passes now. See the [token list](https://example.com/tokens).',
   },
+  {
+    id: 'k6',
+    turn: 1,
+    at: 8,
+    kind: 'tool',
+    name: 'Bash',
+    summary: 'Ran pnpm export sample-social',
+    input: { command: 'pnpm export sample-social' },
+    result: { ok: true, output: '' },
+  },
+  { id: 'f1', turn: 1, at: 8, kind: 'files', files: made() },
   { id: 'r1', turn: 1, at: 8, kind: 'result', ok: true, duration_ms: 42_000, cost_usd_micros: 61_000 },
   { id: 'u2', turn: 2, at: 9, kind: 'user', text: 'Good. Push it.' },
   {
@@ -302,11 +328,11 @@ export const mock: Backend = {
         await wait(1200);
         if (state === 'unseen') throw 'The prototype never finished loading.';
         return picture();
-      case 'open_picture':
-        if (state === 'lost') throw 'That picture is no longer on this Mac. Ask Claude for it again.';
+      case 'open_file':
+        if (state === 'lost') throw 'That file is no longer on this Mac. Ask Claude for it again.';
         throw args?.reveal
-          ? 'In the app, this shows the picture in the Finder.'
-          : 'In the app, this opens the picture.';
+          ? 'In the app, this shows the file in the Finder.'
+          : 'In the app, this opens the file.';
       case 'canvas_read':
         return canvas;
       case 'canvas_write':
