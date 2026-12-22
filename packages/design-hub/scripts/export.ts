@@ -8,10 +8,12 @@
 // are PNG; slides and print are PDF.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import type { Made } from '../core/desktop.ts';
 import { type As, type Board, exportUrl, fileNames, pdfFiles, plan } from '../core/export.ts';
 import { PROTOTYPES, ROOT } from '../server/paths.ts';
 import type { Browser } from './lib/cdp.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
+import { tellApp } from './lib/made.ts';
 import { checkDials, evaluate, hold, inBrowser, picture, startHub, waitReady } from './lib/page.ts';
 
 export const spec = {
@@ -45,7 +47,8 @@ export const spec = {
     },
     out: { type: 'string', description: 'Folder for the files. Default: exports/<prototype>/.' },
   },
-  output: '{ ok, files: [path], artboards }',
+  output:
+    '{ ok, files: [path], artboards, shown? }: shown is there when the Design Hub app shows the person the files.',
 } as const satisfies CommandSpec;
 
 const VIEWPORT = { width: 2400, height: 1600 };
@@ -58,13 +61,13 @@ const READ_BOARDS = `JSON.stringify([...document.querySelectorAll('[data-artboar
 }))`;
 
 /** One PNG per artboard; the page's device scale (--scale) sets the pixel density. */
-async function writePngs(browser: Browser, slug: string, boards: Board[], dir: string) {
+async function writePngs(browser: Browser, slug: string, boards: Board[], dir: string, scale: number) {
   const names = fileNames(slug, boards, 'png');
-  const files: string[] = [];
+  const files: Made[] = [];
   for (const [i, b] of boards.entries()) {
     const file = join(dir, names[i]);
     writeFileSync(file, await picture(browser, b));
-    files.push(file);
+    files.push({ file, width: Math.round(b.width * scale), height: Math.round(b.height * scale) });
   }
   return files;
 }
@@ -75,7 +78,7 @@ async function writePdfs(browser: Browser, slug: string, boards: Board[], dir: s
   // Without it the window is Chrome's own small one, which the page must not answer.
   await hold(browser);
   await browser.send('Emulation.clearDeviceMetricsOverride');
-  const files: string[] = [];
+  const files: Made[] = [];
   for (const { format, file } of pdfFiles(slug, boards)) {
     await evaluate(
       browser,
@@ -93,7 +96,7 @@ async function writePdfs(browser: Browser, slug: string, boards: Board[], dir: s
     });
     const path = join(dir, file);
     writeFileSync(path, Buffer.from(data, 'base64'));
-    files.push(path);
+    files.push({ file: path, pages: boards.filter((b) => b.format === format).length });
   }
   return files;
 }
@@ -129,7 +132,7 @@ async function render(
     });
   const { png, pdf } = plan(boards, flags.as as As);
   mkdirSync(dir, { recursive: true });
-  const files = await writePngs(browser, slug, png, dir);
+  const files = await writePngs(browser, slug, png, dir, flags.scale);
   if (pdf.length) files.push(...(await writePdfs(browser, slug, pdf, dir)));
   return { files, artboards: boards.length };
 }
@@ -140,6 +143,6 @@ export async function main({ positionals: [slug], flags }: Args<typeof spec>) {
   return inBrowser(startHub, async (browser, origin) => {
     const url = exportUrl(origin, slug, { dials: flags.dials, theme: flags.theme });
     const { files, artboards } = await render(browser, url, flags, slug, dir);
-    return { files: files.map((f) => relative(ROOT, f)), artboards };
+    return { files: files.map((f) => relative(ROOT, f.file)), artboards, ...tellApp(files) };
   });
 }

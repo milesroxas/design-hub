@@ -2,8 +2,9 @@
 // Every project upgrades on its own schedule and the app updates on its own,
 // so the app asks which number a project serves before it uses anything of the
 // project's. This file is the whole contract: the paths, the messages between
-// the app's window and a page in its frame (shell/desktop/bridge.ts), and the
-// edits the dev server writes (vite/desktop.ts).
+// the app's window and a page in its frame (shell/desktop/bridge.ts), the
+// edits the dev server writes (vite/desktop.ts), and the files a command tells
+// the app's chat it wrote (scripts/lib/made.ts).
 import type { Row } from './cascade.ts';
 
 /**
@@ -31,6 +32,15 @@ export const desktopAnswer = (version: string, root: string): DesktopAnswer => (
   version,
   root,
 });
+
+/**
+ * Set for a turn of the app's chat: the file a command adds a line to for each PNG or PDF it
+ * wrote (`Made`, as JSON), so the chat shows the person a card and not a path. A project on a
+ * Design Hub that does not know it writes no line, and the chat shows no card.
+ */
+export const MADE_ENV = 'DESIGN_HUB_MADE';
+/** A file a command wrote: its whole path, and a picture's size in px or a document's pages. */
+export type Made = { file: string } & ({ width: number; height: number } | { pages: number });
 
 /** The attribute `design-hub dev` puts on every element a project's file writes: `<file>:<line>:<column>`. */
 export const STAMP = 'data-dh-src';
