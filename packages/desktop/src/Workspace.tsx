@@ -5,7 +5,7 @@
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type Claude, call, type Opened, on as onEvent } from './api.ts';
 import { Chat } from './Chat.tsx';
-import { CanvasView } from './canvas/CanvasView.tsx';
+import { CanvasView, nameOf } from './canvas/CanvasView.tsx';
 import { SIZES, type Size } from './canvas/layout.ts';
 import { useBoards } from './canvas/useBoards.ts';
 import type { Tell } from './contract.ts';
@@ -17,8 +17,10 @@ import { useBridge } from './useBridge.ts';
 import { useChat } from './useChat.ts';
 import { type Hub, useHub } from './useHub.ts';
 import { useKeys } from './useKeys.ts';
+import { usePicture } from './usePicture.ts';
 import { useServer } from './useServer.ts';
 import { HUB, useStage } from './useStage.ts';
+import { WholePage } from './WholePage.tsx';
 
 type Props = {
   project: Opened;
@@ -133,7 +135,17 @@ export function Workspace({ project, claude, onClaude, onClose }: Props) {
   const stage = useStage(boards, bridge, view);
   heard.current = stage.onTell;
   const { seek } = stage;
-  useKeys(mode === 'canvas', boards, stage, size, view.running);
+  const looked = mode === 'canvas' ? canvas?.boards.find((b) => b.id === canvas.active) : undefined;
+  const whole = usePicture(
+    looked ? [slug, looked.id, looked.variant, looked.width, looked.height].join() : '',
+    {
+      state: JSON.stringify([stage.edits, looked && stage.pages[looked.id]?.moved, stage.drafts]),
+      unkept: stage.drafts.length > 0,
+    },
+  );
+  // Under the picture the canvas takes no keys.
+  const covered = Boolean(looked && whole.picture);
+  useKeys(mode === 'canvas' && !covered, boards, stage, size, view.running);
 
   const { element } = hub;
   const attachHub = useCallback(
@@ -265,6 +277,7 @@ export function Workspace({ project, claude, onClaude, onClose }: Props) {
           boards={boards}
           stage={stage}
           size={size}
+          covered={covered}
         />
         <div className="stage__hold">
           <HubFrame hub={hub} name={project.name} hidden={mode !== 'hub'} attach={attachHub} />
@@ -272,16 +285,28 @@ export function Workspace({ project, claude, onClaude, onClose }: Props) {
             url={url}
             title={canvas ? titleOf(canvas.slug) : ''}
             hidden={mode !== 'canvas'}
+            covered={covered}
             boards={boards}
             stage={stage}
             bridge={bridge}
             size={size}
             root={root}
           />
+          {looked && whole.picture && (
+            <WholePage
+              picture={whole.picture}
+              title={nameOf(stage.pages[looked.id], titleOf(slug ?? ''))}
+              old={whole.old}
+              onAgain={whole.take}
+              onClose={whole.close}
+            />
+          )}
           <Stopped onStarted={hub.reload} />
         </div>
       </section>
-      {mode === 'canvas' && <Inspector stage={stage} boards={boards} running={view.running} />}
+      {mode === 'canvas' && (
+        <Inspector stage={stage} boards={boards} running={view.running} onWhole={whole.take} />
+      )}
     </div>
   );
 }

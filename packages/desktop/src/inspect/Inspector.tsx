@@ -61,7 +61,17 @@ function Head({ stage, title }: { stage: Stage; title: string }) {
   );
 }
 
-function Styles({ stage, boards, active }: { stage: Stage; boards: Boards; active: Board | undefined }) {
+function Styles({
+  stage,
+  boards,
+  active,
+  onWhole,
+}: {
+  stage: Stage;
+  boards: Boards;
+  active: Board | undefined;
+  onWhole: () => void;
+}) {
   const many = stage.selected.length;
   if (many === 1)
     return (
@@ -81,7 +91,7 @@ function Styles({ stage, boards, active }: { stage: Stage; boards: Boards; activ
     return (
       <>
         <Head stage={stage} title="Artboard" />
-        <BoardPanel board={active} page={stage.pages[active.id]} boards={boards} />
+        <BoardPanel board={active} page={stage.pages[active.id]} boards={boards} onWhole={onWhole} />
       </>
     );
   return (
@@ -97,7 +107,9 @@ const TABS = [
   { id: 'controls', label: 'Controls' },
 ] as const;
 
-export function Inspector({ stage, boards, running }: { stage: Stage; boards: Boards; running: boolean }) {
+type Props = { stage: Stage; boards: Boards; running: boolean; onWhole: () => void };
+
+export function Inspector({ stage, boards, running, onWhole }: Props) {
   const { canvas } = boards;
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('styles');
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
@@ -114,7 +126,7 @@ export function Inspector({ stage, boards, running }: { stage: Stage; boards: Bo
       </header>
       <div className="rail__scroll" role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
         {tab === 'styles' ? (
-          <Styles stage={stage} boards={boards} active={active} />
+          <Styles stage={stage} boards={boards} active={active} onWhole={onWhole} />
         ) : of ? (
           <>
             {canvas.boards.length > 1 && (

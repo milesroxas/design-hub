@@ -10,6 +10,8 @@ type Props = {
   board: Board;
   page: PageState | undefined;
   boards: Boards;
+  /** Shows a picture of the whole page. */
+  onWhole: () => void;
 };
 
 function Side({ board, side, boards }: Pick<Props, 'board' | 'boards'> & { side: 'width' | 'height' }) {
@@ -35,7 +37,7 @@ function Side({ board, side, boards }: Pick<Props, 'board' | 'boards'> & { side:
   );
 }
 
-export function BoardPanel({ board, page, boards }: Props) {
+export function BoardPanel({ board, page, boards, onWhole }: Props) {
   const variants = page?.variants ?? [];
   const size = sizeName(board.width);
   const sizes = SIZES.map((s) => ({ value: s.name, label: s.name, note: `${s.width} × ${s.height}` }));
@@ -77,8 +79,8 @@ export function BoardPanel({ board, page, boards }: Props) {
         <button
           type="button"
           className="button button--small"
-          disabled={!page || page.height <= board.height || board.height >= LARGEST}
-          onClick={() => page && boards.change(board.id, { height: Math.min(LARGEST, page.height) })}
+          disabled={!page || page.height <= board.height}
+          onClick={onWhole}
         >
           Show whole page
         </button>

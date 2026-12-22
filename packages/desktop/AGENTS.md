@@ -47,6 +47,7 @@ The signing secrets live in the repo's `release` environment, limited to `main` 
 - Two opens never run at once (`Desk.opening`): each would start a dev server on the same port.
 - The MCP server holds only what lives in the window (D5): `canvas`, `selection`, `screenshot` and `focus`. Anything the `design-hub` CLI can do stays in the CLI.
 - The canvas is `src/canvas/` (artboards, never within 80px of each other), the properties are `src/inspect/` (Styles, and Controls: a prototype's own dials, drawn by the app and never shown over the artboard), and `useStage.ts` holds what both and the composer share. The page's side of the bridge is the package's (`packages/design-hub/shell/desktop/`); the messages are `core/desktop.ts`, which the app reads by source (`src/contract.ts`).
+- An artboard is its page's window: nothing makes one as tall as its page by itself, because a part sized in `vh` would grow with it. The whole page is a picture (`usePicture.ts`), which the project's `design-hub screenshot --full` takes.
 - A hand edit shows as a preview and writes only on Keep, through the project's dev server. The app writes it when one exact place holds it (`inspect/drafts.ts`); Claude gets every other as an instruction.
 - Properties and canvas tools are at a design app's density: a 240px rail, 24px controls, 11px text (`--control`, `--text-2xs`), two fields to a row. The chat keeps the window's own scale.
 - The window's look is the hub's own unbranded system (`tokens.css`): neutrals, hue only for status. It must never read as the design under review.

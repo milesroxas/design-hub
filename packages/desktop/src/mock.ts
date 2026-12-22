@@ -2,7 +2,7 @@
 // server (`pnpm dev`, then http://localhost:3099). `?state=` picks what it shows: `gate`
 // (Claude Code signed out), `missing` (not installed), `empty` (no projects), `old` (a project
 // on an older Design Hub), `fresh` (a chat with no rows),
-// `stopped` (its dev server ended). A build never carries this file.
+// `stopped` (its dev server ended), `unseen` (no picture of a whole page can be taken). A build never carries this file.
 
 import type { Backend, Claude, Item, Newer, Opened, Told, View } from './api.ts';
 
@@ -135,6 +135,22 @@ const project: Opened = {
   chat: view,
 };
 
+/** A page of the laptop's width and many windows tall, in bands. */
+function picture() {
+  const page = document.createElement('canvas');
+  page.width = 1280;
+  page.height = 5213;
+  const draw = page.getContext('2d');
+  for (let y = 0; draw && y < page.height; y += 800) {
+    draw.fillStyle = `hsl(${(y / 800) * 40} 30% 80%)`;
+    draw.fillRect(0, y, page.width, 800);
+    draw.fillStyle = '#222';
+    draw.font = '48px sans-serif';
+    draw.fillText(`Window ${y / 800 + 1}`, 64, y + 120);
+  }
+  return { png: page.toDataURL('image/png').split(',')[1], page: null };
+}
+
 async function reply(turn: number) {
   const id = `m${turn}`;
   tell({
@@ -238,6 +254,10 @@ export const mock: Backend = {
         };
       case 'prototypes':
         return project.prototypes;
+      case 'page_picture':
+        await wait(1200);
+        if (state === 'unseen') throw 'The prototype never finished loading.';
+        return picture();
       case 'canvas_read':
         return canvas;
       case 'canvas_write':

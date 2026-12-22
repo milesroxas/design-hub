@@ -44,6 +44,8 @@ type Props = {
   url: string;
   title: string;
   hidden: boolean;
+  /** Something stands over it: nothing on it takes the pointer or the focus. */
+  covered: boolean;
   boards: Boards;
   stage: Stage;
   bridge: Bridge;
@@ -119,9 +121,9 @@ function useSpace(hidden: boolean): boolean {
   return held;
 }
 
-export function CanvasView({ url, title, hidden, boards, stage, bridge, size, root }: Props) {
+export function CanvasView({ url, title, hidden, covered, boards, stage, bridge, size, root }: Props) {
   const { canvas, setView, activate, change, fit } = boards;
-  const space = useSpace(hidden);
+  const space = useSpace(hidden || covered);
   const [panning, setPanning] = useState(false);
   const from = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const view = useRef<View>({ x: 0, y: 0, zoom: 1 });
@@ -197,6 +199,7 @@ export function CanvasView({ url, title, hidden, boards, stage, bridge, size, ro
     <div
       className="canvas"
       ref={root}
+      inert={covered}
       data-hidden={hidden || undefined}
       data-hand={space || panning || undefined}
       data-panning={panning || undefined}

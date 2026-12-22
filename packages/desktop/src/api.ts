@@ -105,6 +105,8 @@ type Commands = {
   upgrade_project: { args: { folder: string }; answer: null };
   prototypes: { args: undefined; answer: Prototype[] };
   set_screen: { args: { screen: unknown }; answer: null };
+  /** The active artboard's whole page: a PNG in base64, and the height of a page too tall for it. */
+  page_picture: { args: undefined; answer: { png: string; page: number | null } };
   canvas_read: { args: undefined; answer: unknown };
   canvas_write: { args: { folder: string; canvas: Kept }; answer: null };
   keep_edits: { args: { edits: Edit[]; said: string[] }; answer: null };

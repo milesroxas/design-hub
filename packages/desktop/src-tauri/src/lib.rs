@@ -9,8 +9,8 @@ use design_hub_desktop_core::chat::{Image, Room, Selection, Tell, Told, View};
 use design_hub_desktop_core::env::Env;
 use design_hub_desktop_core::items::now_ms;
 use design_hub_desktop_core::keychain;
-use design_hub_desktop_core::mcp::{Focus, Screen, Server};
-use design_hub_desktop_core::project::{self, Hub, Known, OpenError, Prototype, Shot};
+use design_hub_desktop_core::mcp::{Focus, Screen, Server, shot_of};
+use design_hub_desktop_core::project::{self, Hub, Known, OpenError, PagePicture, Prototype, Shot};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
@@ -311,6 +311,19 @@ fn set_screen(desk: State<'_, Desk>, screen: Value) -> Result<(), String> {
     Ok(())
 }
 
+/// The whole page of the artboard the person works on: the picture Claude's `screenshot` tool
+/// takes of it with `full`.
+#[tauri::command(async)]
+fn page_picture(desk: State<'_, Desk>) -> Result<PagePicture, String> {
+    let window = desk.of(|o| o.window.clone())?;
+    let shot = shot_of(
+        &json!({"full": true}),
+        &window.canvas(),
+        &window.prototypes(),
+    )?;
+    project::page_picture(window.shoot(&shot))
+}
+
 /// The project's canvas as the person left it.
 #[tauri::command]
 fn canvas_read(desk: State<'_, Desk>) -> Result<Value, String> {
@@ -449,6 +462,7 @@ pub fn run() {
             upgrade_project,
             prototypes,
             set_screen,
+            page_picture,
             canvas_read,
             canvas_write,
             keep_edits,

@@ -443,6 +443,44 @@ pub fn screenshot(env: &Env, folder: &Path, shot: &Shot) -> Result<(Vec<u8>, Str
     Ok((bytes?, said))
 }
 
+/// A whole page as the window shows it: the PNG in base64, and the height of a page too tall
+/// for the picture.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PagePicture {
+    pub png: String,
+    pub page: Option<i64>,
+}
+
+/// The JSON object a `design-hub` command printed, after any words of the app's own.
+fn printed(text: &str) -> Value {
+    text.find('{')
+        .and_then(|at| serde_json::from_str(&text[at..]).ok())
+        .unwrap_or_default()
+}
+
+/// What `screenshot` answered, for a person: a refusal in the command's own words, without
+/// the JSON around them.
+pub fn page_picture(taken: Result<(Vec<u8>, String), String>) -> Result<PagePicture, String> {
+    use base64::Engine;
+    match taken {
+        Ok((png, said)) => Ok(PagePicture {
+            png: base64::engine::general_purpose::STANDARD.encode(png),
+            page: printed(&said)["page"].as_i64(),
+        }),
+        Err(why) => {
+            let said = printed(&why);
+            let words: Vec<&str> = [&said["error"], &said["fix"]]
+                .iter()
+                .filter_map(|v| v.as_str())
+                .collect();
+            Err(match words.is_empty() {
+                true => why,
+                false => words.join(" "),
+            })
+        }
+    }
+}
+
 /// Why a project did not open.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "why", rename_all = "kebab-case")]
@@ -762,6 +800,25 @@ mod tests {
                 "--full",
                 r#"--dials={"View":{"gap":2}}"#
             ]
+        );
+    }
+
+    #[test]
+    fn a_whole_page_says_its_height_when_cut_and_a_refusal_in_words() {
+        let page = |said: &str| page_picture(Ok((vec![1, 2, 3], said.into()))).unwrap();
+        assert_eq!(page("{\n\"ok\": true,\n\"page\": 8246\n}").page, Some(8246));
+        assert_eq!(page("{\"ok\": true}").page, None);
+        assert_eq!(page("{}").png, "AQID");
+        let refused = |why: &str| page_picture(Err(why.into())).unwrap_err();
+        assert_eq!(
+            refused(
+                "design-hub screenshot failed.\n{\n\"ok\": false,\n\"error\": \"No Chrome.\",\n\"fix\": \"Install it.\"\n}"
+            ),
+            "No Chrome. Install it."
+        );
+        assert_eq!(
+            refused("design-hub screenshot did not finish."),
+            "design-hub screenshot did not finish."
         );
     }
 

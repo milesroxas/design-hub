@@ -42,6 +42,8 @@ export function useStage(boards: Boards, bridge: Bridge, chat: ChatView) {
   const [keeping, setKeeping] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [ready, setReady] = useState<readonly string[]>([]);
+  /** How many times the project's source changed under the pages. */
+  const [edits, setEdits] = useState(0);
 
   // What the message handler reads: it is one function for the life of the project.
   const now = useRef({ selected, drafts, running: chat.running, pages });
@@ -152,6 +154,7 @@ export function useStage(boards: Boards, bridge: Bridge, chat: ChatView) {
           if (id !== HUB) dispatchEvent(new KeyboardEvent('keydown', { key: said.key, metaKey: said.meta }));
           return;
         case 'touched':
+          setEdits((n) => n + 1);
           if (now.current.running) flash(id, said.boxes);
       }
     },
@@ -281,6 +284,7 @@ export function useStage(boards: Boards, bridge: Bridge, chat: ChatView) {
     drafts,
     typing,
     touched,
+    edits,
     /** The selected element whose chip the person points at. */
     pointed: pointed === null ? null : (selected[pointed] ?? null),
     setPointed,

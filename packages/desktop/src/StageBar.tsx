@@ -20,6 +20,8 @@ type Props = {
   boards: Boards;
   stage: Stage;
   size: Size;
+  /** Something stands over the canvas: its tools go. */
+  covered: boolean;
 };
 
 const MODES = [
@@ -121,7 +123,7 @@ function CanvasTools({ boards, stage, size }: Pick<Props, 'boards' | 'stage' | '
   );
 }
 
-export function StageBar({ mode, onMode, canCanvas, here, hub, boards, stage, size }: Props) {
+export function StageBar({ mode, onMode, canCanvas, here, hub, boards, stage, size, covered }: Props) {
   return (
     <header className="stage__bar" data-tauri-drag-region>
       <div className="segments" role="toolbar" aria-label="Stage">
@@ -140,7 +142,7 @@ export function StageBar({ mode, onMode, canCanvas, here, hub, boards, stage, si
       </div>
       {mode === 'hub' && <HubMoves hub={hub} />}
       <span className="stage__here">{here}</span>
-      {mode === 'canvas' && <CanvasTools boards={boards} stage={stage} size={size} />}
+      {mode === 'canvas' && !covered && <CanvasTools boards={boards} stage={stage} size={size} />}
     </header>
   );
 }
