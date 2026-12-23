@@ -34,6 +34,8 @@ const SLOP = 6;
 const PROJECT_MS = 160;
 /** A sheet let go past this many px, counting its flick, closes. */
 const DISMISS = 96;
+/** The sheet's way out, in ms: harness.css holds the same number. */
+const LEAVE_MS = 200;
 
 type Press = { id: number; y: number; dy: number; moved: boolean; at: number; v: number };
 
@@ -195,15 +197,26 @@ function Sheet({
   const dialog = useRef<HTMLDialogElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const current = useRef<HTMLButtonElement>(null);
-  const close = useCallback(() => dialog.current?.close(), []);
+  // It slides out first, from wherever a drag left it, and only then is closed.
+  const close = useCallback(() => {
+    const el = dialog.current;
+    if (!el?.open || el.dataset.leaving !== undefined) return;
+    el.dataset.leaving = '';
+    setTimeout(() => {
+      delete el.dataset.leaving;
+      el.close();
+    }, LEAVE_MS);
+  }, []);
   useEffect(() => {
     const el = dialog.current;
     if (!open || !el || el.open) return;
-    if (panel.current) panel.current.style.translate = '';
     el.showModal();
     // The panel, not the row: Safari rings a row focused from a tap.
     panel.current?.focus({ preventScroll: true });
-    current.current?.scrollIntoView({ block: 'nearest' });
+    // The list alone. scrollIntoView would also scroll the dialog to a sheet still below the screen, and throw it up.
+    const row = current.current;
+    const list = row?.closest('ul');
+    if (row && list) list.scrollTop = row.offsetTop - (list.clientHeight - row.offsetHeight) / 2;
   }, [open]);
   const drag = useDragY(
     panel,
@@ -226,6 +239,10 @@ function Sheet({
       onClose={onClose}
       onClick={(e) => e.target === e.currentTarget && close()}
       onKeyDown={(e) => e.key === 'Escape' && e.stopPropagation()}
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
     >
       <div ref={panel} className="proto-sheet-panel" tabIndex={-1}>
         <header className="proto-sheet-head" {...drag}>

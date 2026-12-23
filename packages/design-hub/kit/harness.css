@@ -223,12 +223,16 @@
   margin: 0;
   padding: 0;
   border: 0;
+  /* clip, so nothing can scroll the sheet itself; hidden for a browser without it. */
   overflow: hidden;
+  overflow: clip;
   background: transparent;
   touch-action: none;
 }
 .proto-sheet[open] { display: flex; align-items: flex-end; justify-content: center; }
-.proto-sheet::backdrop { background: oklch(0 0 0 / 0.4); }
+.proto-sheet::backdrop { background: oklch(0 0 0 / 0.4); transition: background-color 200ms ease-out; }
+@starting-style { .proto-sheet[open]::backdrop { background: oklch(0 0 0 / 0); } }
+.proto-sheet[data-leaving]::backdrop { background: oklch(0 0 0 / 0); }
 .proto-sheet-panel {
   display: flex;
   flex-direction: column;
@@ -244,11 +248,12 @@
 .proto-sheet-panel:focus { outline: none; box-shadow: 0 0 0 1px oklch(1 0 0 / 0.08); }
 .proto-sheet-panel[data-dragging] { transition: none; }
 @starting-style { .proto-sheet[open] > .proto-sheet-panel { translate: 0 100%; } }
+.proto-sheet[data-leaving] > .proto-sheet-panel { translate: 0 100%; transition: translate 200ms cubic-bezier(0.32, 0.72, 0, 1); }
 .proto-sheet-head { position: relative; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 8px 4px 20px; touch-action: none; }
 .proto-sheet-head::before { content: ''; position: absolute; top: 6px; left: calc(50% - 18px); width: 36px; height: 4px; border-radius: 999px; background: oklch(1 0 0 / 0.25); }
 .proto-sheet-head h2 { margin: 0; color: oklch(1 0 0 / 0.6); font: inherit; letter-spacing: 0; }
 .proto-sheet .proto-sheet-done { flex: none; padding: 0 12px; }
-.proto-sheet-list { flex: 0 1 auto; min-height: 0; margin: 0; padding: 0 8px 8px; list-style: none; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+.proto-sheet-list { position: relative; flex: 0 1 auto; min-height: 0; margin: 0; padding: 0 8px 8px; list-style: none; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
 .proto-sheet .proto-sheet-row { justify-content: flex-start; gap: 8px; width: 100%; height: auto; min-height: 48px; padding: 8px 12px; border-radius: 10px; font-size: 16px; line-height: 22px; text-align: left; }
 .proto-sheet-row > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .proto-sheet-row[aria-current="true"] { background: oklch(1 0 0 / 0.08); }
@@ -259,3 +264,7 @@
 
 :root[data-motion="reduce"] :is(.proto-pill, .proto-sheet-panel) { transition: none; }
 @media (prefers-reduced-motion: reduce) { .proto-pill, .proto-sheet-panel { transition: none; } }
+/* Less motion: the sheet fades out where it is. */
+.proto-sheet { transition: opacity 200ms ease-out; }
+:root[data-motion="reduce"] .proto-sheet[data-leaving] { opacity: 0; }
+:root[data-motion="reduce"] .proto-sheet[data-leaving] > .proto-sheet-panel { translate: none; transition: none; }
