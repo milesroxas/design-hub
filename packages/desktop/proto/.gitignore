@@ -1,0 +1,3 @@
+# Pictures of a private project's pages stay on the machine: this repo is public.
+agent-first/faces/*
+!agent-first/faces/sample-*.jpg
