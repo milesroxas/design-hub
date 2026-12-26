@@ -1,0 +1,347 @@
+{
+  "format": "slide",
+  "slides": [
+    {
+      "id": "cover",
+      "name": "Cover",
+      "elements": [
+        {
+          "id": "cover-client",
+          "type": "text",
+          "style": "label",
+          "text": "Client name",
+          "x": 128,
+          "y": 128,
+          "width": 800,
+          "height": 32
+        },
+        {
+          "id": "cover-title",
+          "type": "text",
+          "style": "title",
+          "text": "{{title}}",
+          "x": 128,
+          "y": 560,
+          "width": 1408,
+          "height": 264
+        },
+        {
+          "id": "cover-date",
+          "type": "text",
+          "style": "body",
+          "text": "Presented by, date",
+          "x": 128,
+          "y": 888,
+          "width": 1408,
+          "height": 48
+        }
+      ]
+    },
+    {
+      "id": "agenda",
+      "name": "Agenda",
+      "elements": [
+        {
+          "id": "agenda-heading",
+          "type": "text",
+          "style": "heading",
+          "text": "What we will cover",
+          "x": 128,
+          "y": 128,
+          "width": 1408,
+          "height": 80
+        },
+        {
+          "id": "agenda-list",
+          "type": "text",
+          "style": "subheading",
+          "text": "Where we are\nWhat we found\nWhat we propose\nNext steps",
+          "x": 128,
+          "y": 336,
+          "width": 1408,
+          "height": 360,
+          "list": "number"
+        }
+      ]
+    },
+    {
+      "id": "context",
+      "name": "Context",
+      "elements": [
+        {
+          "id": "context-heading",
+          "type": "text",
+          "style": "heading",
+          "text": "One sentence that says what this slide proves",
+          "x": 128,
+          "y": 128,
+          "width": 1408,
+          "height": 160
+        },
+        {
+          "id": "context-body",
+          "type": "text",
+          "style": "body",
+          "text": "Two or three short lines that back it up. The rest is for the speaker to say.",
+          "x": 128,
+          "y": 400,
+          "width": 800,
+          "height": 192
+        },
+        {
+          "id": "context-picture",
+          "type": "image",
+          "src": "",
+          "alt": "A picture that shows it",
+          "x": 1024,
+          "y": 400,
+          "width": 768,
+          "height": 552
+        }
+      ]
+    },
+    {
+      "id": "finding",
+      "name": "Key number",
+      "elements": [
+        {
+          "id": "finding-number",
+          "type": "text",
+          "style": "number",
+          "text": "00%",
+          "x": 128,
+          "y": 336,
+          "width": 1664,
+          "height": 160
+        },
+        {
+          "id": "finding-words",
+          "type": "text",
+          "style": "heading",
+          "text": "What the number means for the client",
+          "x": 128,
+          "y": 544,
+          "width": 1408,
+          "height": 160
+        },
+        {
+          "id": "finding-source",
+          "type": "text",
+          "style": "caption",
+          "text": "Source and date",
+          "x": 128,
+          "y": 916,
+          "width": 1408,
+          "height": 36
+        }
+      ]
+    },
+    {
+      "id": "pillars",
+      "name": "Three points",
+      "elements": [
+        {
+          "id": "pillars-heading",
+          "type": "text",
+          "style": "heading",
+          "text": "Three things to take away",
+          "x": 128,
+          "y": 128,
+          "width": 1408,
+          "height": 80
+        },
+        {
+          "id": "pillars-grid",
+          "type": "grid",
+          "columns": 3,
+          "gap": 64,
+          "x": 128,
+          "y": 400,
+          "width": 1664,
+          "height": 400,
+          "items": [
+            { "id": "pillar-one", "type": "text", "style": "subheading", "text": "First point" },
+            { "id": "pillar-two", "type": "text", "style": "subheading", "text": "Second point" },
+            { "id": "pillar-three", "type": "text", "style": "subheading", "text": "Third point" },
+            {
+              "id": "pillar-one-body",
+              "type": "text",
+              "style": "body",
+              "text": "One or two lines on why it matters."
+            },
+            {
+              "id": "pillar-two-body",
+              "type": "text",
+              "style": "body",
+              "text": "One or two lines on why it matters."
+            },
+            {
+              "id": "pillar-three-body",
+              "type": "text",
+              "style": "body",
+              "text": "One or two lines on why it matters."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "film",
+      "name": "Video",
+      "elements": [
+        {
+          "id": "film-heading",
+          "type": "text",
+          "style": "heading",
+          "text": "See it working",
+          "x": 128,
+          "y": 96,
+          "width": 1664,
+          "height": 80
+        },
+        {
+          "id": "film-video",
+          "type": "video",
+          "src": "",
+          "title": "A video that plays on the slide",
+          "x": 288,
+          "y": 216,
+          "width": 1344,
+          "height": 756
+        }
+      ]
+    },
+    {
+      "id": "examples",
+      "name": "Video grid",
+      "elements": [
+        {
+          "id": "examples-heading",
+          "type": "text",
+          "style": "heading",
+          "text": "Three examples",
+          "x": 128,
+          "y": 128,
+          "width": 1408,
+          "height": 80
+        },
+        {
+          "id": "examples-grid",
+          "type": "grid",
+          "columns": 3,
+          "gap": 48,
+          "x": 128,
+          "y": 360,
+          "width": 1664,
+          "height": 440,
+          "items": [
+            {
+              "id": "example-one",
+              "type": "video",
+              "src": "",
+              "title": "A video that opens large",
+              "play": "modal"
+            },
+            {
+              "id": "example-two",
+              "type": "video",
+              "src": "",
+              "title": "A video that opens large",
+              "play": "modal"
+            },
+            {
+              "id": "example-three",
+              "type": "video",
+              "src": "",
+              "title": "A video that opens large",
+              "play": "modal"
+            },
+            { "id": "example-one-name", "type": "text", "style": "body", "text": "What this one shows" },
+            { "id": "example-two-name", "type": "text", "style": "body", "text": "What this one shows" },
+            { "id": "example-three-name", "type": "text", "style": "body", "text": "What this one shows" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "quote",
+      "name": "Quote",
+      "background": "--bg-secondary",
+      "elements": [
+        {
+          "id": "quote-words",
+          "type": "text",
+          "style": "quote",
+          "text": "“Something a person said that makes the point better than we can.”",
+          "x": 128,
+          "y": 336,
+          "width": 1536,
+          "height": 240
+        },
+        {
+          "id": "quote-name",
+          "type": "text",
+          "style": "body",
+          "text": "Name, role",
+          "x": 128,
+          "y": 656,
+          "width": 1408,
+          "height": 48
+        }
+      ]
+    },
+    {
+      "id": "next",
+      "name": "Next steps",
+      "elements": [
+        {
+          "id": "next-heading",
+          "type": "text",
+          "style": "heading",
+          "text": "What happens next",
+          "x": 128,
+          "y": 128,
+          "width": 1408,
+          "height": 80
+        },
+        {
+          "id": "next-list",
+          "type": "text",
+          "style": "body",
+          "text": "What we need from you, and by when\nWhat we do next\nWhen we meet again",
+          "x": 128,
+          "y": 336,
+          "width": 1408,
+          "height": 200,
+          "list": "bullet"
+        }
+      ]
+    },
+    {
+      "id": "close",
+      "name": "Close",
+      "elements": [
+        {
+          "id": "close-title",
+          "type": "text",
+          "style": "title",
+          "text": "Thank you",
+          "x": 128,
+          "y": 480,
+          "width": 1408,
+          "height": 132
+        },
+        {
+          "id": "close-contact",
+          "type": "text",
+          "style": "body",
+          "text": "Name and email",
+          "x": 128,
+          "y": 680,
+          "width": 1408,
+          "height": 48
+        }
+      ]
+    }
+  ]
+}

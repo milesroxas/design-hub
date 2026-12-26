@@ -1,0 +1,40 @@
+/* A deck: one slide scaled with CSS zoom to fit the window, so every value in
+   deck.json stays the slide's own pixels, and a bar under it. */
+.deck { height: 100dvh; display: flex; flex-direction: column; background: var(--bg-secondary); }
+.deck-stage { flex: 1; min-height: 0; display: grid; place-items: center; margin: 24px 24px 0; overflow: hidden; }
+.deck-frame { position: relative; flex: none; overflow: hidden; }
+.deck-bar { flex: none; height: 56px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.deck-count { min-width: 64px; text-align: center; font-size: 14px; line-height: 20px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+
+.deck-slide { position: absolute; inset: 0; background: var(--bg-primary); color: var(--text-primary); font-family: var(--font); }
+.deck-element { position: absolute; }
+.deck-text { margin: 0; white-space: pre-line; overflow-wrap: break-word; text-wrap: pretty; }
+h1.deck-text, h2.deck-text { text-wrap: balance; }
+.deck-list { padding-left: 1.2em; list-style: disc; }
+ol.deck-list { list-style: decimal; }
+.deck-list > li + li { margin-top: 0.4em; }
+.deck-media { display: block; width: 100%; height: 100%; object-fit: cover; }
+video.deck-media { object-fit: contain; background: #000; }
+.deck-shape, .deck-video, .deck-slot { width: 100%; height: 100%; }
+.deck-slot { display: grid; place-items: center; padding: 32px; text-align: center; font-size: 28px; line-height: 40px; color: var(--text-tertiary); background: var(--bg-tertiary); outline: 2px dashed var(--border-primary); outline-offset: -2px; }
+.deck-grid { display: grid; align-items: start; }
+.deck-cell { min-width: 0; }
+
+/* A video that plays large: its picture on the slide, with a mark that says it plays. */
+.deck-play { position: relative; display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: pointer; }
+.deck-play:focus-visible { outline: 6px solid var(--border-brand); outline-offset: 6px; }
+.deck-play-mark { position: absolute; inset: 0; margin: auto; width: 128px; height: 128px; border-radius: 50%; background: rgb(0 0 0 / 0.72); transition: transform var(--dur-press) var(--ease-press); }
+.deck-play-mark::after { content: ''; position: absolute; inset: 0 0 0 10px; margin: auto; width: 40px; height: 48px; background: #fff; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.deck-play:active .deck-play-mark { transform: scale(0.97); }
+.deck-dialog { width: min(92vw, calc(88dvh * 16 / 9)); aspect-ratio: 16 / 9; max-width: none; max-height: none; margin: auto; padding: 0; border: 0; overflow: visible; background: #000; }
+.deck-dialog::backdrop { background: rgb(0 0 0 / 0.8); }
+.deck-dialog-close { position: absolute; top: 12px; right: 12px; }
+
+.deck-problems { max-width: 65ch; margin: 0 auto; padding: 64px 24px; color: var(--text-primary); }
+.deck-problems h1 { font-size: 24px; line-height: 32px; font-weight: 600; }
+.deck-problems p { margin-top: 8px; color: var(--text-tertiary); }
+.deck-problems ul { margin-top: 16px; padding-left: 20px; list-style: disc; }
+
+@media (max-width: 720px) {
+  .deck-stage { margin: 12px 12px 0; }
+}

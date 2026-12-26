@@ -10,7 +10,7 @@ import {
 import { FORMATS, type Format, type FormatName, sizeLabel, zoomFor } from '../core/formats.ts';
 import { client, restoreDials, useDials } from './dials';
 import { pinAppearance, urlAppearance } from './prefs';
-import { drawImages, frames } from './settle';
+import { drawImages, frames, stillVideos } from './settle';
 import { ViewScope } from './ViewTools';
 import './artboard.css';
 
@@ -32,6 +32,7 @@ async function settleForExport() {
   // The state the dials ask for is drawn first: it may bring images and fonts of its own.
   await frames(2);
   await document.fonts.ready;
+  await stillVideos();
   await drawImages();
   await frames(2);
   document.documentElement.dataset.exportReady = '1';

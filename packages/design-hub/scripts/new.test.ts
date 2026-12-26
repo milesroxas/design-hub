@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { kindFor, main, templateFor } from './new.ts';
+import { readDeck } from '../core/deck.ts';
+import { TEMPLATES } from '../server/paths.ts';
+import { DECKS, kindFor, main, templateFor } from './new.ts';
 
 const none = () => undefined;
 const has = () => 'list-v1';
@@ -45,4 +49,26 @@ test('refuses a slug the hub owns, before anything is written', () => {
       /the hub's own path \(invite, api, _gate, _p, assets, guide, index\.html, favicon\.svg\)/,
     );
   assert.throws(() => main({ positionals: ['_p'], flags: {} } as never), /kebab-case/);
+});
+
+test('every deck template holds a deck with no problem, and a note for each of its slides', () => {
+  for (const name of DECKS) {
+    const json = (file: string) => JSON.parse(readFileSync(join(TEMPLATES, 'decks', name, file), 'utf8'));
+    const read = readDeck(json('deck.json'));
+    assert.ok('deck' in read, JSON.stringify(read));
+    assert.deepEqual(
+      Object.keys(json('notes.json')),
+      read.deck.slides.map((slide) => slide.id),
+      name,
+    );
+  }
+});
+
+test('a deck takes neither a shell nor the tool kind', () => {
+  for (const other of ['app', 'tool'])
+    assert.throws(
+      () =>
+        main({ positionals: ['pitch'], flags: { deck: 'client', track: 'brand', [other]: true } } as never),
+      /--deck takes neither/,
+    );
 });
