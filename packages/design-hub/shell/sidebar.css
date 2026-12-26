@@ -14,16 +14,10 @@
    index's main sits in a wrapper that is display: contents, so both paths are named. */
 .index-frame > main, .index-frame > .ix-behind > main { position: sticky; top: 8px; display: flex; flex-direction: column; min-width: 0; height: calc(100dvh - 16px); margin: 8px 8px 8px 0; overflow: hidden; border: 1px solid var(--border-secondary); border-radius: var(--radius-lg); background: var(--bg-primary); box-shadow: var(--shadow-xs); }
 .shell-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-/* The bar: the title (or a trail) on the left, the page's one primary action on the right, one hairline under both. */
-.shell-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 52px; padding: 8px 24px; border-bottom: 1px solid var(--border-secondary); }
-.shell-bar h1 { min-width: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* A bar's button is the bar's size: 32px, reaching 44px to the touch. */
-.shell-bar .btn { position: relative; height: 32px; padding: 0 12px; gap: 6px; font-size: 13px; }
-.shell-bar .btn::before { content: ''; position: absolute; inset: -6px 0; }
-.shell-bar .btn:has(> .icon:first-child) { padding-left: 10px; }
-.shell-bar .btn:has(> .icon:last-child):not(:has(> .icon:first-child)) { padding-right: 10px; }
-.shell-bar .btn .icon { width: 16px; height: 16px; }
-.index-rail { position: sticky; top: 0; height: 100dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding: calc(20px + env(safe-area-inset-top, 0px)) 12px 24px calc(12px + env(safe-area-inset-left, 0px)); transition: opacity var(--dur-dialog-out) var(--ease-in); }
+/* The bar: the title (or a trail) on the left, the page's one primary action on the right. */
+.shell-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 52px; padding: 8px 16px 8px 24px; }
+.shell-bar h1 { min-width: 0; font: var(--type-bar); color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.index-rail { --bg-active: var(--sidebar-pick); --bg-primary_hover: var(--sidebar-pick); position: sticky; top: 0; height: 100dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: calc(12px + env(safe-area-inset-top, 0px)) 8px 12px calc(8px + env(safe-area-inset-left, 0px)); transition: opacity var(--dur-dialog-out) var(--ease-in); }
 .index-rail-nav { display: flex; flex-direction: column; gap: 2px; }
 /* The studio's brand at the very top (BrandMark): a 24px mark beside the name, or a wordmark alone, the row a view
    link's height so the column keeps its rhythm. Empty while the page loads, it still holds the row. */
@@ -59,44 +53,47 @@
 @media (hover: hover) and (pointer: fine) { .index-search-clear:hover { background: var(--bg-primary_hover); color: var(--fg-secondary); } }
 /* A coarse pointer has no keyboard to press /, and iOS zooms into any field under 16px. */
 @media (pointer: coarse) { .index-search-key { display: none; } .index-search input { font-size: 16px; } }
-/* Search as a button (the index's command menu): the field's size and edge, so the rail reads the same. */
-.index-search-open { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 6px 0 8px; border: 0; border-radius: var(--radius-sm); background: var(--bg-primary); box-shadow: inset 0 0 0 1px var(--border-primary); font: inherit; font-size: 14px; line-height: 20px; color: var(--text-tertiary); cursor: pointer; transition: box-shadow var(--dur-hover) var(--ease-hover); }
+/* Search as a button (the index's command menu): a row like the views under it, with its key at the end. */
+.index-search-open { flex: none; display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 6px 0 8px; border: 0; border-radius: var(--corner-panel); background: none; font: var(--type-body); color: var(--text-tertiary); cursor: pointer; transition: background-color var(--dur-hover) var(--ease-hover); }
 .index-search-open > svg { flex: none; color: var(--fg-quaternary); }
 .index-search-open > span:not(.index-search-key) { flex: 1; text-align: left; }
-.index-search-open .index-search-key { position: static; }
-@media (hover: hover) and (pointer: fine) { .index-search-open:hover { box-shadow: inset 0 0 0 1px var(--border-brand); } }
+.index-search-open .index-search-key { position: static; box-shadow: none; font: 400 12px/16px var(--sans); }
+@media (hover: hover) and (pointer: fine) { .index-search-open:hover { background: var(--bg-active); } }
 @media (pointer: coarse) { .index-search-open { height: 44px; } }
 /* A long name ends in an ellipsis; the link never wraps to a second line. */
 .index-rail-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.index-rail-link { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 6px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; font: inherit; font-weight: 500; text-align: left; color: var(--text-secondary); text-decoration: none; cursor: pointer; transition: background-color var(--dur-hover) var(--ease-hover), color var(--dur-hover) var(--ease-hover); }
+.index-rail-link { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 6px 8px; border: 0; border-radius: var(--corner-panel); background: transparent; font: var(--type-body); text-align: left; color: var(--text-tertiary); text-decoration: none; cursor: pointer; transition: background-color var(--dur-hover) var(--ease-hover), color var(--dur-hover) var(--ease-hover); }
 /* Under a base, the way back to the client's hub sits above Search, a step quieter than the views. */
-.index-rail-back { color: var(--text-tertiary); font-weight: 400; }
+.index-rail-back { flex: none; color: var(--text-tertiary); }
+.index-rail-nav { margin-top: 8px; }
 /* The features sit under Prototypes, the view that holds them: their names
    line up with its name, and a hairline on the icon column ties them to it,
    as the alternates rail does in the list. They step down to 28px, regular
    weight and tertiary text, so the views lead. */
 .index-rail-sub { position: relative; list-style: none; margin: 2px 0 6px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .index-rail-sub::before { content: ""; position: absolute; left: 15px; top: 2px; bottom: 2px; width: 1px; background: var(--border-secondary); pointer-events: none; }
-.index-rail-sub .index-rail-link { min-height: 28px; padding: 4px 8px 4px 32px; font-weight: 400; color: var(--text-tertiary); }
+.index-rail-sub .index-rail-link { min-height: 28px; padding: 4px 8px 4px 34px; }
 /* While searching, a view or feature with no matches dims rather than hiding, so the sidebar never shifts. */
 .index-rail-link[data-empty], .index-rail-link:disabled { color: var(--text-disabled); }
 .index-rail-link[data-empty] svg { color: var(--fg-disabled); }
 .index-rail-link:disabled { cursor: default; }
 .index-rail-link svg { flex: none; color: var(--fg-quaternary); }
-.index-rail-link[aria-current="page"] { background: var(--bg-active); color: var(--text-primary); }
+.index-rail-link[aria-current="page"] { background: var(--bg-active); color: var(--text-primary); font-weight: 500; }
 .index-rail-link[aria-current="page"] svg { color: var(--fg-secondary); }
 @media (hover: hover) and (pointer: fine) { .index-rail-link:not([aria-current="page"], :disabled):hover { background: var(--bg-primary_hover); color: var(--text-primary); } }
 .index-rail-link:not([aria-current="page"], :disabled):active { background: var(--bg-active); }
 /* Who is signed in, at the foot of the sidebar under a hairline: the name, then the team a step quieter. */
 /* The foot: who is signed in, then Studio's way back on a line of its own, the sidebar's full width. */
 .index-rail-foot { margin-top: auto; display: flex; flex-direction: column; gap: 12px; padding-top: 16px; }
-.index-rail-who { display: flex; flex-direction: column; gap: 2px; padding-inline: 8px; font-size: 13px; line-height: 18px; }
+.index-rail-who { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: center; column-gap: 8px; padding-inline: 8px; font: var(--type-support); }
+/* The person's mark: their first letter, the one round thing in the sidebar. */
+.index-rail-mark { grid-row: 1 / 3; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--sidebar-pick); font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-primary); }
 /* Who is signed in, with Settings (the theme) at the row's end. */
 .index-rail-me { display: flex; align-items: center; gap: 8px; }
 .index-rail-me .index-rail-who { flex: 1; min-width: 0; }
 .index-rail-settings { flex: none; margin-left: auto; }
-.index-rail-who-name { font-weight: 500; color: var(--text-secondary); overflow-wrap: anywhere; }
-.index-rail-who-team { color: var(--text-tertiary); overflow-wrap: anywhere; }
+.index-rail-who-name { grid-column: 2; font: var(--type-body); font-weight: 500; color: var(--text-primary); overflow-wrap: anywhere; }
+.index-rail-who-team { grid-column: 2; color: var(--text-tertiary); overflow-wrap: anywhere; }
 /* Which Design Hub built the page, and when: the quietest line in the sidebar, the last thing in it. */
 .index-rail-build { display: flex; flex-direction: column; gap: 8px; }
 /* The words line up with the name above; the button runs the foot's full width, as Back to studio does. */
@@ -129,7 +126,7 @@
   .index-rail:has(> .index-rail-brand) .index-rail-foot { margin-left: 0; }
   /* The gear is the only door to Settings: a 44px target under a finger. */
   .index-rail-settings { position: relative; }
-  .index-rail-nav { flex-direction: row; }
+  .index-rail-nav { flex-direction: row; margin-top: 0; }
   .index-rail-nav .index-rail-link { width: auto; }
   .index-rail-sub { display: none; }
   .index-search-open { flex: 1 1 100%; order: 1; }
@@ -149,9 +146,9 @@
   .index-rail-settings::before { content: ''; position: absolute; inset: -6px; }
 }
 /* A phone holds the shell as an app does. The bar at the top keeps one row (the brand or the way back, and
-   Settings as a bare glyph) over Search, filled and a thumb tall. The views leave it for a tab bar pinned to the
-   bottom edge, where the thumb already rests: a glyph over a short label, the current one in full ink, clear of
-   the home indicator. Rows scroll under the bar's material, and under the status bar its own strip of page. */
+   Settings as a bare glyph). The views leave it for Surface's tab bar, a pill of glass that floats over the foot of
+   the page, where the thumb already rests: a glyph over a short label, the current one on a fill, with Search a
+   circle beside it. Rows scroll under the bar's material, and under the status bar its own strip of page. */
 @media (max-width: 640px) {
   .index-rail { gap: 8px; padding: calc(6px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px)) 8px calc(16px + env(safe-area-inset-left, 0px)); border-bottom: 0; }
   /* The bar is one row: Search's glyph (and the way back) at the left, the brand centred on the screen, Settings at
@@ -169,7 +166,7 @@
   .index-rail:has(> .index-rail-brand) .index-rail-back { margin-right: 0; }
   .index-rail-back svg { width: 22px; height: 22px; color: var(--fg-secondary); }
   .index-rail-foot .btn.index-rail-settings { width: 44px; height: 44px; padding: 11px; border-radius: var(--radius-full); color: var(--fg-secondary); }
-  .index-rail-settings svg { width: 22px; height: 22px; }
+  .index-rail .index-rail-settings .icon { width: 22px; height: 22px; }
   .index-rail-settings::before { content: none; }
   .index-rail-foot { margin-right: -6px; }
   /* Search is a glyph at the bar's left, the same 44px as Settings at its right. Tapped, the field opens under the
@@ -187,10 +184,10 @@
   .index-search-cancel { display: inline-flex; flex: none; align-items: center; height: 44px; padding: 0 4px 0 8px; border: 0; background: none; font: inherit; font-size: 16px; color: var(--text-primary); cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
   .index-search-cancel:active { opacity: 0.6; }
 
-  .index-rail-nav { position: fixed; z-index: 4; inset: auto 0 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); border-top: 1px solid var(--border-secondary); background: var(--bg-primary); }
-  .index-rail-nav .index-rail-link { flex-direction: column; justify-content: center; gap: 3px; width: 100%; min-height: 52px; padding: 7px 4px 5px; border-radius: 0; background: none; font-size: 11px; line-height: 13px; font-weight: 500; letter-spacing: 0.01em; color: var(--text-quaternary); touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: color var(--dur-hover) var(--ease-hover); }
-  .index-rail-nav .index-rail-link svg { width: 24px; height: 24px; color: inherit; }
-  .index-rail-nav .index-rail-link[aria-current="page"] { background: none; color: var(--text-primary); }
+  .index-rail-nav { position: fixed; z-index: 6; inset: auto 80px var(--tabs-off) 16px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); height: 56px; margin: 0; padding: 3px; border: 1px solid var(--border-primary); border-radius: 28px; background: var(--card); }
+  .index-rail-nav .index-rail-link { flex-direction: column; justify-content: center; gap: 3px; width: 100%; min-height: 48px; height: 48px; padding: 0 4px; border-radius: 24px; background: none; font: var(--type-tab); color: var(--text-quaternary); touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: color var(--dur-hover) var(--ease-hover); }
+  .index-rail-nav .index-rail-link svg { width: 20px; height: 20px; color: inherit; }
+  .index-rail-nav .index-rail-link[aria-current="page"] { background: var(--bg-active); color: var(--text-primary); }
   .index-rail-nav .index-rail-link[aria-current="page"] svg { color: inherit; }
   .index-rail-nav .index-rail-link:not([aria-current="page"], :disabled):active { background: none; }
   .index-rail-nav .index-rail-link[data-empty] { color: var(--text-disabled); }
@@ -199,15 +196,19 @@
   /* While the keyboard is up the tab bar steps out, as a native one does, rather than ride on the keys. */
   .index-frame:has(:is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="button"], [type="submit"], [type="range"], [type="color"]), textarea, select):focus) .index-rail-nav { display: none; }
   /* The page clears the tab bar, and so do a toast and the Client view note. */
-  .index-frame:has(.index-rail-item + .index-rail-item) > main, .index-frame:has(.index-rail-item + .index-rail-item) > .ix-behind > main { padding-bottom: calc(53px + env(safe-area-inset-bottom, 0px)); }
-  :root:has(.index-rail-item + .index-rail-item) { --toast-lift: 53px; --tab-lift: 53px; }
+  .index-frame:has(.index-rail-item + .index-rail-item) > main, .index-frame:has(.index-rail-item + .index-rail-item) > .ix-behind > main { padding-bottom: var(--under); }
+  /* Where the bar floats, and the room a page's foot leaves for it (--under), as Surface sets them. */
+  :root:has(.index-rail-item + .index-rail-item) { --tabs-off: max(calc(env(safe-area-inset-bottom, 0px) - 10px), 12px); --under: calc(var(--tabs-off) + 68px); --toast-lift: 72px; --tab-lift: 72px; }
+  /* Search leaves the top bar for the circle beside the pill. */
+  .index-rail:has(.index-rail-item + .index-rail-item) .index-search-open { position: fixed; z-index: 6; right: 16px; bottom: var(--tabs-off); width: 56px; height: 56px; margin: 0; border: 1px solid var(--border-primary); background: var(--card); color: var(--text-primary); }
+  .index-frame:has(:is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="button"], [type="submit"], [type="range"], [type="color"]), textarea, select):focus) .index-search-open { display: none; }
   /* The status bar's strip: what scrolls up passes under it rather than under the clock. */
   .index-frame::before { content: ''; position: fixed; z-index: 4; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); background: var(--bg-primary); pointer-events: none; }
 }
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   @media (max-width: 640px) {
-    .index-rail-nav { background: color-mix(in oklch, var(--bg-primary) 82%, transparent); -webkit-backdrop-filter: saturate(1.8) blur(20px); backdrop-filter: saturate(1.8) blur(20px); }
+    .index-rail .index-rail-nav, .index-rail:has(.index-rail-item + .index-rail-item) .index-search-open { background: color-mix(in oklch, var(--card) 72%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4); }
   }
 }
-@media (max-width: 640px) and (prefers-reduced-transparency: reduce) { .index-rail-nav { background: var(--bg-primary); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+@media (max-width: 640px) and (prefers-reduced-transparency: reduce) { .index-rail .index-rail-nav, .index-rail:has(.index-rail-item + .index-rail-item) .index-search-open { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 :root[data-motion="reduce"] :is(.index-rail-link, .index-search input, .index-search-clear, .index-search-open) { transition: none; }
