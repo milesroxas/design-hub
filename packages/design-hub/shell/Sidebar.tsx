@@ -158,6 +158,9 @@ function RailFoot({
       <div className="index-rail-me">
         {who ? (
           <p className="index-rail-who">
+            <span className="index-rail-mark" aria-hidden="true">
+              {Array.from(who.name)[0]}
+            </span>
             <span className="sr-only">Signed in as </span>
             <span className="index-rail-who-name">{who.name}</span>
             <span className="index-rail-who-team">{who.team}</span>

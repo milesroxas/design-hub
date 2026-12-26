@@ -71,7 +71,7 @@ function applyTheme() {
   root.style.colorScheme = dark ? 'dark' : 'light';
   document
     .querySelector('meta[name="theme-color"]')
-    ?.setAttribute('content', dark ? darkChrome() : '#ffffff');
+    ?.setAttribute('content', dark ? darkChrome() : lightChrome());
   if (dark === root.classList.contains('dark-mode')) return;
   root.classList.add('no-tx');
   root.classList.toggle('dark-mode', dark);
@@ -79,7 +79,9 @@ function applyTheme() {
 }
 
 /** The dark page background: the hub's own (.sys, --bg-primary), or a project's tokens on a prototype. */
-const darkChrome = () => (root.classList.contains('sys') ? '#0a0a0a' : '#0c0e12');
+const darkChrome = () => (root.classList.contains('sys') ? '#0b0c0e' : '#0c0e12');
+/** The light one: the hub's paper, or white on a prototype. */
+const lightChrome = () => (root.classList.contains('sys') ? '#f9f8f5' : '#ffffff');
 
 function applyMotion() {
   if (motionQuery.matches || urlReduce || forceReduce) root.dataset.motion = 'reduce';
