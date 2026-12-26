@@ -77,6 +77,7 @@ test('the track is read when known, and names the shell a prototype stands in', 
   assert.equal(placeLabel({ context: 'app', track: '' }), 'App shell');
   assert.equal(placeLabel({ context: 'space', track: 'website' }), 'Space');
   assert.equal(placeLabel({ context: 'board', track: 'brand' }), 'Artboards');
+  assert.equal(placeLabel({ context: 'deck', track: 'product' }), 'Deck');
 });
 
 test('retitled changes the title line and the heading that repeats it, and nothing else', () => {

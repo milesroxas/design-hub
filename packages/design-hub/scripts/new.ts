@@ -17,6 +17,9 @@ import { readProject } from '../server/project.ts';
 import { primaryOf } from './lib/catalog.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
 
+/** The presentations `--deck` starts from: a folder each in templates/decks/, over what every deck has in templates/deck/. */
+export const DECKS = ['client', 'blank'] as const;
+
 export const spec = {
   name: 'new',
   summary: 'Scaffold a prototype folder, or with --guide a feature walkthrough.',
@@ -34,6 +37,12 @@ export const spec = {
       choices: TRACKS,
       description:
         "The track it belongs to. Default: the project's only track; required when it has several.",
+    },
+    deck: {
+      type: 'string',
+      choices: DECKS,
+      description:
+        'A presentation of 16:9 slides (miles-deck), on any track. client: the client presentation template. blank: one empty slide.',
     },
     sprint: { type: 'boolean', description: "The feature's one primary prototype. Needs --feature." },
     alternate: {
@@ -55,15 +64,20 @@ export const spec = {
 const created = () => new Date().toISOString().slice(0, 10);
 const localUrl = (path: string) => `http://localhost:${devPort(readEnv(ROOT)) ?? '<port>'}${path}`;
 
-/** Copies a template file or folder and fills its {{placeholders}}. */
-function scaffold(src: string, dest: string, vars: Record<string, string>): void {
+/** A value as a file holds it: inside a JSON string, a quote or a backslash is escaped. */
+const written = (path: string, value: string) =>
+  path.endsWith('.json') ? JSON.stringify(value).slice(1, -1) : value;
+
+/** Copies a template file or folder, or several folders into one, and fills its {{placeholders}}. */
+function scaffold(from: string | string[], dest: string, vars: Record<string, string>): void {
   if (existsSync(dest)) throw new CliError(`${relative(ROOT, dest)} already exists.`);
   mkdirSync(dirname(dest), { recursive: true });
-  cpSync(src, dest, { recursive: true });
+  for (const src of [from].flat()) cpSync(src, dest, { recursive: true });
   const files = statSync(dest).isDirectory() ? readdirSync(dest).map((f) => join(dest, f)) : [dest];
   for (const path of files) {
     let text = readFileSync(path, 'utf8');
-    for (const [key, value] of Object.entries(vars)) text = text.replaceAll(`{{${key}}}`, () => value);
+    for (const [key, value] of Object.entries(vars))
+      text = text.replaceAll(`{{${key}}}`, () => written(path, value));
     writeFileSync(path, text);
   }
 }
@@ -137,6 +151,15 @@ export function kindFor(
   return kind;
 }
 
+/** What a prototype starts as: its README's `context`, and the template folders it is copied from, in order. */
+function startOf({ deck, app, tool }: Args<typeof spec>['flags'], track: ReturnType<typeof resolveTrack>) {
+  if (deck && (app || tool))
+    throw new CliError('A deck stands on its own: --deck takes neither --app nor --tool.');
+  if (deck) return { context: 'deck', from: ['deck', join('decks', deck)] };
+  const context = track === 'brand' ? 'board' : app ? 'app' : 'space';
+  return { context, from: [templateFor(track, app)] };
+}
+
 function prototype(slug: string, { flags }: Args<typeof spec>) {
   if (!SLUG.test(slug)) throw new CliError('The slug is kebab-case.', { got: slug });
   if (!isPrototypeSlug(slug))
@@ -148,16 +171,20 @@ function prototype(slug: string, { flags }: Args<typeof spec>) {
     throw new CliError('--feature takes a kebab-case slug.', { got: feature });
   const kind = kindFor(flags, feature);
   const track = resolveTrack(flags.track);
-  const context = track === 'brand' ? 'board' : flags.app ? 'app' : 'space';
-  scaffold(join(TEMPLATES, templateFor(track, flags.app)), join(PROTOTYPES, slug), {
-    title: flags.title ?? featureTitle(slug),
-    slug,
-    created: created(),
-    kind,
-    status: kind === 'tool' ? 'in-progress' : 'exploring',
-    feature,
-    track,
-  });
+  const { context, from } = startOf(flags, track);
+  scaffold(
+    from.map((name) => join(TEMPLATES, name)),
+    join(PROTOTYPES, slug),
+    {
+      title: flags.title ?? featureTitle(slug),
+      slug,
+      created: created(),
+      kind,
+      status: kind === 'tool' ? 'in-progress' : 'exploring',
+      feature,
+      track,
+    },
+  );
   return {
     created: `prototypes/${slug}/`,
     context,

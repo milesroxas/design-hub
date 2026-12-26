@@ -63,9 +63,10 @@ const rank = (status: string) => (status === 'exploring' || status === 'in-progr
 export const byIndexOrder = (a: Meta, b: Meta) =>
   rank(a.status) - rank(b.status) || b.created.localeCompare(a.created) || a.title.localeCompare(b.title);
 
-/** Where a prototype stands, in words: the Space, the shell its track draws, or a board of artboards. */
+/** Where a prototype stands, in words: the Space, the shell its track draws, a board of artboards, or a deck of slides. */
 export function placeLabel(m: Pick<Meta, 'context' | 'track'>): string {
   if (m.context === 'board') return 'Artboards';
+  if (m.context === 'deck') return 'Deck';
   if (m.context !== 'app') return 'Space';
   return m.track === 'website' ? 'Site shell' : 'App shell';
 }
