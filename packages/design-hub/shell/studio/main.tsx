@@ -1,6 +1,6 @@
 // A studio site's client hub, at the root of a client's host: every project
 // of that client, each a link to its own hub at /<project>/. Built by
-// `studioConfig` (vite/plugin.ts). It wears the hub's neutral system look,
+// `studioConfig` (vite/plugin.ts). It wears the hub's own look,
 // and lists only what the server sends for this host, which is one client's.
 import '@kit/base.css';
 import '@kit/prefs';

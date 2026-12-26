@@ -1,5 +1,5 @@
 /* The walkthrough: a long read in the shell's own voice, not the product's.
-   Prose keeps a 680px measure (about 75 characters at 16px); screenshots
+   Prose keeps a 680px measure (about 80 characters at 15px); screenshots
    and tables take the full 960px column, because a 1440px app at 680px is
    unreadable. The contents sit in a rail at the right on a wide screen and
    above the text on a narrow one: the left is the sidebar's. The page is the shell's panel (sidebar.css):
@@ -18,14 +18,14 @@
 
 /* Head */
 .doc-head { display: flex; flex-direction: column; gap: 8px; max-width: 680px; margin-bottom: 40px; }
-/* One step per level: the title 30, a section 20, a sub-section 16 at the body's size, so each reads as its rank. */
+/* One step per level: the title 28, a section 21, a sub-section 15 at the body's size, so each reads as its rank. */
 .doc-kicker { font-size: 13px; line-height: 20px; color: var(--text-tertiary); }
-.doc-title { font-size: 30px; line-height: 38px; font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
+.doc-title { font: var(--type-question); letter-spacing: -0.01em; text-wrap: balance; }
 
 /* Contents */
 .doc-toc { position: sticky; top: 32px; max-height: calc(100dvh - 64px); overflow-y: auto; overscroll-behavior: contain; font-size: 13px; line-height: 20px; }
 /* The label starts where the links' text does: past the 2px marker and its 12px. */
-.doc-toc-label { padding-inline-start: 14px; font-weight: 600; color: var(--text-tertiary); margin-bottom: 4px; }
+.doc-toc-label { padding-inline-start: 14px; font: var(--type-heading); color: var(--text-tertiary); margin-bottom: 4px; }
 .doc-toc ol { list-style: none; padding: 0; margin: 0; }
 .doc-toc a { display: block; padding: 4px 0 4px 12px; border-inline-start: 2px solid transparent; color: var(--text-tertiary); text-decoration: none; text-wrap: pretty; transition: color var(--dur-hover) var(--ease-hover), border-color var(--dur-hover) var(--ease-hover); }
 .doc-toc .is-sub a { padding-inline-start: 24px; }
@@ -33,14 +33,14 @@
 .doc-toc a[aria-current] { color: var(--text-primary); border-color: var(--fg-primary); }
 
 /* Body */
-.doc-body { font-size: 16px; line-height: 26px; color: var(--text-primary); }
+.doc-body { font: var(--type-reading); color: var(--text-primary); }
 .doc-body > * { max-width: 680px; }
 .doc-body > :is(.doc-figure, .doc-table) { max-width: none; }
 /* Blocks inside a section sit 20px apart; a section opens 56px down and a sub-section 32px, and a heading sits
    close to what it heads, so the space says what belongs together. */
 .doc-body > * + * { margin-top: 20px; }
-.doc-body > h2 { margin-top: 56px; font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em; text-wrap: balance; }
-.doc-body > h3 { margin-top: 32px; font-size: 16px; line-height: 24px; font-weight: 600; text-wrap: balance; }
+.doc-body > h2 { margin-top: 56px; font: var(--type-title); letter-spacing: -0.01em; text-wrap: balance; }
+.doc-body > h3 { margin-top: 32px; font: var(--type-reading); font-weight: 600; text-wrap: balance; }
 .doc-body > :is(h2, h3) + * { margin-top: 8px; }
 .doc-body :is(h2, h3) { scroll-margin-top: 24px; }
 .doc-body p { text-wrap: pretty; }
@@ -82,8 +82,7 @@
 /* Callouts: a quiet well with a labelled dot, so the kind is a word and a
    colour, never a colour alone. Note stays neutral; Iris is kept for the
    one action on the page. */
-.doc-callout { padding: 16px 20px; border-radius: var(--radius-md); background: var(--bg-secondary); box-shadow: inset 0 0 0 1px oklch(0 0 0 / 0.06); }
-.dark-mode .doc-callout { box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.08); }
+.doc-callout { padding: 16px 20px; border-radius: var(--radius-md); background: var(--bg-secondary); box-shadow: inset 0 0 0 1px var(--border-secondary); }
 .doc-callout-kind { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--text-tertiary); }
 .doc-callout-kind::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--fg-quinary); }
 .doc-callout[data-kind="tip"] .doc-callout-kind::before { background: var(--fg-success-primary); }
@@ -109,7 +108,8 @@
 @media (max-width: 1119px) {
   .doc-layout { grid-template-columns: minmax(0, 1fr); }
   .doc-head, .doc-body, .doc-toc { grid-column: 1; grid-row: auto; }
-  .doc-toc { position: static; max-height: none; overflow: visible; margin-bottom: 48px; max-width: 680px; }
+  /* Above the text it starts on the content's left edge: its words line up with the headings. */
+  .doc-toc { position: static; max-height: none; overflow: visible; margin: 0 0 48px -14px; max-width: 680px; }
   .doc-toc ol { columns: 2; column-gap: 24px; }
   .doc-toc li { break-inside: avoid; }
   .doc-toc .is-sub { display: none; }
