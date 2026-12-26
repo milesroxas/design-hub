@@ -85,7 +85,7 @@ Open every picture and look: text inside its box and clear of its neighbours, no
 ## What to tell the user
 
 - A new deck is Internal until Studio marks it client-facing in the hub. Sharing it (`miles-deploy`) also publishes the rest of the project.
-- A video is a still in the PDF. Before a client opens the link on an iPhone, try the videos on one.
+- A video is a still in the PDF. On a shared link, videos do not play on an iPhone yet: tell anyone opening a deck with video to use a computer.
 - Which gaps are still to fill: numbers, names, pictures, videos.
 
 Done is the definition in `AGENTS.md`, without its dark theme and reduced motion checks: a deck has one light look and nothing moves but its videos.
