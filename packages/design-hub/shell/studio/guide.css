@@ -1,45 +1,36 @@
 /* The studio page's Guide (StudioGuide.tsx). It reads as a walkthrough does (../guide.css, imported beside this):
    .doc-layout's column and rail, .doc-head's title, .doc-toc's On this page that follows the reader, at the right
    when wide and above the text when narrow. What is the Guide's own is here: its sections, its diagrams and its
-   prompt cards, on the hub's neutral system look. The diagrams lay out by the column's own width (a container
+   prompt cards, in the hub's own look. The diagrams lay out by the column's own width (a container
    query), across in the panel and down on a phone. The one colour is the amber that marks Internal elsewhere.
 
    Surfaces: a prompt card, the one thing here that can be pressed, is a small filled card with small rounded
    corners; under the pointer its fill steps a shade darker, and nothing moves. Everything that only shows (a map node, a card, a
-   flow step, the gate) is a well: a step-off fill with an inset ring. A line that separates (table rows, the step
+   flow step, the gate) is an outline with no fill. A line that separates (table rows, the step
    rail) stays a border, a hairline on a dense screen. */
-:root {
-  --sg-well: inset 0 0 0 1px oklch(0 0 0 / 0.06);
-  --sg-hairline: 1px;
-}
-@media (min-resolution: 2dppx) { :root { --sg-hairline: 0.5px; } }
-.dark-mode {
-  --sg-well: inset 0 0 0 1px oklch(1 0 0 / 0.08);
-}
+.sg { --sg-well: inset 0 0 0 1px var(--border-secondary); --sg-hairline: 1px; }
+@media (min-resolution: 2dppx) { .sg { --sg-hairline: 0.5px; } }
 
 .sg { padding: 36px 12px 0; }
 .sg p { margin: 0; }
 .sg-head { margin-bottom: 40px; }
 .sg-body { grid-column: 1; container-type: inline-size; display: flex; flex-direction: column; gap: 56px; min-width: 0; }
-.sg h3 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em; text-wrap: balance; scroll-margin-top: 24px; }
+.sg h3 { font: var(--type-title); letter-spacing: -0.01em; text-wrap: balance; scroll-margin-top: 24px; }
 .sg h3:focus { outline: none; }
 .sg h4 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; text-wrap: pretty; }
 .sg-lede { max-width: 680px; font-size: 15px; line-height: 24px; color: var(--text-secondary); text-wrap: pretty; }
 .sg-section { display: flex; flex-direction: column; gap: 8px; }
 .sg-section > :is(ol, ul, div, figure, button, details):nth-child(n + 2) { margin-top: 12px; }
 .sg-section > .sg-lede + * { margin-top: 16px; }
-/* Above the text, On this page starts on the content's left edge: its words line up with the headings. */
-@media (max-width: 1119px) { .sg-body { grid-row: auto; } .sg .doc-toc { margin-inline-start: -14px; } }
-@media (max-width: 640px) { .sg { padding-top: 24px; } .sg-head { margin-bottom: 28px; } .sg .doc-toc { margin-bottom: 40px; } }
+@media (max-width: 1119px) { .sg-body { grid-row: auto; } }
+/* On a phone the bar's large title already names the page, so this one steps down to a section's size. */
+@media (max-width: 640px) { .sg { padding-top: 12px; } .sg .doc-title { font: var(--type-title); } .sg-head { margin-bottom: 28px; } .sg .doc-toc { margin-bottom: 40px; } }
 
 /* A badge: where a step happens, who a card is for, where a place is. */
 .sg-badge {
-  flex: none; display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: var(--radius-full);
+  flex: none; display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: var(--radius-xs);
   background: var(--bg-tertiary); color: var(--text-secondary); font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap;
 }
-
-/* On a well the badge takes the page's own fill, so it still stands off the card. */
-.sg-card .sg-badge { background: var(--bg-primary); box-shadow: var(--sg-well); }
 
 /* ── A prompt card ── the whole card copies its prompt. The words lead; the parts to fill in sit in a quiet chip;
    Copy waits at the right edge and says Copied once it has.
@@ -75,7 +66,7 @@
 }
 .sg-node {
   display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 14px;
-  border-radius: var(--radius-xl); background: var(--bg-secondary); box-shadow: var(--sg-well);
+  border-radius: var(--radius-md); box-shadow: var(--sg-well);
 }
 .sg-node-icon { display: grid; place-items: center; width: 28px; height: 28px; margin-bottom: 6px; border-radius: var(--radius-md); background: var(--bg-tertiary); color: var(--fg-secondary); }
 .sg-node-title { font-size: 14px; line-height: 20px; font-weight: 600; }
@@ -157,7 +148,7 @@
 .sg-cards.is-two { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
 .sg-card {
   display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 16px;
-  border-radius: var(--radius-xl); background: var(--bg-secondary); box-shadow: var(--sg-well);
+  border-radius: var(--radius-md); box-shadow: var(--sg-well);
 }
 .sg-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
 .sg-card > p { font-size: 14px; line-height: 22px; color: var(--text-secondary); text-wrap: pretty; }
@@ -169,7 +160,7 @@
 .sg-flow { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 28px; }
 .sg-flow-step {
   position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 14px;
-  border-radius: var(--radius-lg); background: var(--bg-secondary); box-shadow: var(--sg-well);
+  border-radius: var(--radius-md); box-shadow: var(--sg-well);
 }
 .sg-flow-step:not(:last-child)::after {
   content: ''; position: absolute; top: 50%; right: -18px; width: 8px; height: 8px; box-sizing: border-box;
@@ -185,10 +176,10 @@
 /* After a share: internal in the hub's amber, then client-facing. They sit on the flow's four columns, two each,
    so their edges are the boxes' above, joined by the flow's own chevron. */
 .sg-gate { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px; }
-.sg-gate-side { position: relative; grid-column: span 2; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px; border-radius: var(--radius-lg); background: var(--bg-secondary); box-shadow: var(--sg-well); }
+.sg-gate-side { position: relative; grid-column: span 2; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px; border-radius: var(--radius-md); box-shadow: var(--sg-well); }
 .sg-gate-side > p { font-size: 13px; line-height: 20px; color: var(--text-secondary); text-wrap: pretty; }
-.sg-gate-tag { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: var(--radius-full); background: var(--bg-tertiary); color: var(--text-primary); font-size: 12px; line-height: 16px; font-weight: 600; }
-.sg-gate-side.is-internal .sg-gate-tag { background: var(--sys-internal); color: var(--sys-on-internal); }
+.sg-gate-tag { color: var(--text-primary); font-size: 12px; line-height: 16px; font-weight: 600; }
+.sg-gate-side.is-internal .sg-gate-tag { color: var(--text-warning-primary); }
 .sg-gate-side.is-internal::after {
   content: ''; position: absolute; top: 50%; right: -18px; width: 8px; height: 8px; box-sizing: border-box;
   border: solid var(--fg-quinary); border-width: 1.5px 1.5px 0 0; translate: 0 -50%; rotate: 45deg;

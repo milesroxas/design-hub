@@ -52,8 +52,9 @@ body:has(.rv-viewing) .index-viewing[data-at="top"] { display: none; }
 :root[data-motion="reduce"] .index-viewing { transition-property: opacity; }
 @starting-style { :root[data-motion="reduce"] .index-viewing { translate: -50% 0; } }
 
-.shell-notice { width: min(720px, 100% - 32px); margin: 0 auto; padding: 96px 0; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
-.shell-notice h1 { font-size: 18px; line-height: 28px; font-weight: 600; }
+/* The whole window on the hub's own page colour, since a prototype's page is behind it. */
+.shell-notice { min-height: 100dvh; background: var(--bg-primary); padding: 96px max(16px, (100% - 720px) / 2); display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.shell-notice h1 { font: var(--type-title); }
 .shell-notice p { color: var(--text-tertiary); }
 .shell-notice pre { max-width: 100%; overflow: auto; padding: 12px; border-radius: var(--radius-md); background: var(--bg-secondary); font: 12px/18px var(--sys-font-mono); color: var(--text-secondary); }
 .shell-notice a { color: var(--text-brand-secondary); font-weight: 600; }

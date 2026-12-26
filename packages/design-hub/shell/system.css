@@ -131,8 +131,9 @@
   --utility-warning-50: var(--bg-warning-primary); --utility-warning-200: var(--line); --utility-warning-600: var(--warn); --utility-warning-700: var(--warn);
   --utility-success-50: var(--bg-success-primary); --utility-success-200: var(--line); --utility-success-600: var(--ok); --utility-success-700: var(--ok);
 
-  /* Surface has no shadows: what floats takes an edge. */
-  --shadow-xs: none; --shadow-sm: none; --shadow-md: none; --shadow-lg: none; --shadow-xl: none;
+  /* Surface has no shadows: what floats takes an edge. A shadow of nothing, not `none`, so a list that
+     names one beside a focus ring still holds. */
+  --shadow-xs: 0 0 #0000; --shadow-sm: 0 0 #0000; --shadow-md: 0 0 #0000; --shadow-lg: 0 0 #0000; --shadow-xl: 0 0 #0000;
   --focus-ring: 0 0 0 2px var(--page), 0 0 0 4px var(--border-brand);
   --focus-ring-error: 0 0 0 2px var(--page), 0 0 0 4px var(--bad);
 
@@ -158,6 +159,14 @@
   .sys .btn { height: 32px; }
   .sys .btn.btn-icon { width: 32px; height: 32px; }
 }
+
+/* Fields stand on the card colour, and a choice of a few answers is one outline with the picked one filled. */
+.sys .input { background: var(--card); }
+.sys .segmented { gap: 2px; padding: 2px; border-radius: var(--corner-panel); overflow: visible; background: none; }
+.sys .segmented button { height: 22px; padding: 0 10px; border: 0; border-radius: var(--corner); font: var(--type-control); color: var(--quiet); }
+.sys .segmented button::before { content: ''; position: absolute; inset: -9px 0; }
+.sys .segmented button[aria-pressed="true"] { color: var(--ink); }
+@media (pointer: coarse) { .sys .segmented button { height: 28px; padding: 0 12px; } }
 
 /* Code in hub pages takes the mono face. */
 .sys :is(code, kbd, pre, samp) { font-family: var(--sys-font-mono); }
