@@ -2,6 +2,10 @@
    deck.json stays the slide's own pixels, and a bar under it. */
 .deck { height: 100dvh; display: flex; flex-direction: column; background: var(--bg-secondary); }
 .deck-stage { flex: 1; min-height: 0; display: grid; place-items: center; margin: 24px 24px 0; overflow: hidden; }
+/* Being given: nothing on screen but the slide. */
+.deck[data-presenting] { background: #000; cursor: none; }
+.deck[data-presenting] .deck-stage { margin: 0; }
+.deck-bar[hidden] { display: none; }
 .deck-frame { position: relative; flex: none; overflow: hidden; }
 .deck-bar { flex: none; height: 56px; display: flex; align-items: center; justify-content: center; gap: 8px; }
 .deck-count { min-width: 64px; text-align: center; font-size: 14px; line-height: 20px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }

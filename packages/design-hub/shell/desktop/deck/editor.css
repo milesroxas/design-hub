@@ -119,6 +119,14 @@
 .ed-preview .ed-bar { flex: none; }
 .ed-preview iframe { flex: 1; width: 100%; border: 0; }
 
+.ed-presenter { position: fixed; inset: 0; display: grid; grid-template: minmax(0, 1fr) minmax(0, 1fr) auto / minmax(0, 3fr) minmax(0, 2fr); gap: 16px 24px; padding-top: 16px; background: #ecebe8; }
+.ed-presenter > section { display: flex; flex-direction: column; gap: 8px; min-height: 0; padding-right: 16px; }
+.ed-presenter > section:first-child { grid-row: 1 / 3; padding: 0 0 0 16px; }
+.ed-presenter > section > h2 { background: none; font: var(--type-heading); color: var(--text-tertiary); }
+.ed-presenter .ed-say { margin-right: 16px; padding: 16px; overflow-y: auto; background: var(--bg-primary); color: var(--text-primary); border-radius: var(--radius-lg); font-size: 20px; line-height: 30px; white-space: pre-line; }
+.ed-presenter .ed-bar { grid-column: 1 / 3; height: 56px; border: 0; border-top: 1px solid var(--border-secondary); }
+.ed-drawn { flex: 1; display: grid; place-items: start; min-height: 0; }
+
 .ed-ask { width: min(440px, calc(100vw - 32px)); margin: auto; padding: 20px; border: 1px solid var(--border-primary); border-radius: var(--radius-xl); background: var(--bg-primary); color: var(--text-primary); }
 .ed-ask::backdrop { background: rgb(0 0 0 / 0.32); }
 .ed-ask form { display: grid; gap: 12px; }

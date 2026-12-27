@@ -29,6 +29,10 @@ export const EDIT_PATH = '/_dh/edit';
 export const DECK_PATH = '/_dh/deck';
 /** What the dev server tells its pages when a deck's files change: `{ prototype }`. */
 export const DECK_CHANGED = 'design-hub:deck';
+/** What the two windows of a presentation being given tell each other through the dev server (`Presenting`). */
+export const DECK_PRESENT = 'design-hub:present';
+/** The slide it is at, as its address, or null when it ends. */
+export type Presenting = { prototype: string; at: string | null };
 /** What opens a deck's page as its editor, in the app's window alone. */
 export const EDITOR_PARAM = 'edit';
 
@@ -70,6 +74,9 @@ export type EditorAsk =
   | { do: 'say'; text: string }
   /** Open another prototype, or with null the hub. */
   | { do: 'open'; prototype: string | null }
+  /** Give the presentation from a slide: the slides fill one screen, the notes go in a window of their own. */
+  | { do: 'present'; prototype: string; at: string }
+  | { do: 'present-end'; prototype: string }
   /** Open a file the last `export` wrote in the Mac's own app for it. */
   | { do: 'show'; file: string };
 /** What came of it: an `error` in words, or what the doing answers. */

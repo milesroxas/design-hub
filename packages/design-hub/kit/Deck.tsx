@@ -7,6 +7,9 @@ import { type Materials, materialsOf, SlideView, useFit } from './Slide';
 import { Button } from './ui/Button';
 import './deck.css';
 
+/** Being given, in a window of its own (shell/desktop/deck/present.ts): the slide alone, edge to edge. */
+const presenting = new URLSearchParams(location.search).has('present');
+
 type Shown = { deck: DeckData; materials: Materials };
 
 /** How far each key moves. Page Up and Page Down are what a presenter's clicker sends. */
@@ -80,7 +83,7 @@ function Show({ deck, materials }: Shown) {
   const slide = deck.slides[at];
 
   return (
-    <main className="deck">
+    <main className="deck" data-presenting={presenting || undefined}>
       <div className="deck-stage" ref={stage}>
         <section
           key={slide.id}
@@ -96,7 +99,7 @@ function Show({ deck, materials }: Shown) {
           <SlideView slide={slide} materials={materials} />
         </section>
       </div>
-      <nav className="deck-bar" aria-label="Slides">
+      <nav className="deck-bar" aria-label="Slides" hidden={presenting}>
         <Button
           kind="tertiary"
           size="sm"

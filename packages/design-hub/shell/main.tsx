@@ -23,13 +23,15 @@ const exporting = params.has('export');
 if (exporting) document.documentElement.dataset.export = '';
 // A deck shows a prototype in a frame with ?embed (kit/Slide.tsx): the prototype alone, as it runs.
 const embedded = params.has('embed');
-if (embedded) {
+// A presentation being given is its deck's page with ?present, dev only (shell/desktop/deck/present.ts).
+const presenting = import.meta.env.DEV && params.has('present');
+if (embedded || presenting) {
   const hidden = document.createElement('style');
   hidden.textContent = `:is(${HARNESS}) { display: none !important; }`;
   document.head.append(hidden);
 }
 /** The prototype alone: no comments, no accessibility overlay, no notes over it. */
-const bare = exporting || embedded;
+const bare = exporting || embedded || presenting;
 
 // Lapse patches the clocks, so it lands before any prototype (and Motion) loads.
 // The module is empty unless the project installed @aiforui/lapse (vite/lapse.ts).
@@ -108,6 +110,10 @@ if (slug === 'guide') {
   // A deck's editor, in the desktop app's window alone (shell/desktop/deck). No build has it.
   const { Editor } = await import('./desktop/deck/Editor');
   page = <Editor prototype={slug} />;
+} else if (slug && import.meta.env.DEV && params.has('presenter')) {
+  // What the person presenting reads, beside the slides in another window.
+  const { Presenter } = await import('./desktop/deck/Presenter');
+  page = <Presenter prototype={slug} />;
 } else if (slug) {
   // The controls' audience is read beside the entry, so the first render already has it.
   // The dials load here, beside the entry: the index shows none and never asks for them.
@@ -149,3 +155,4 @@ if (slug === 'guide') {
 
 createRoot(document.getElementById('root')!).render(<StrictMode>{page}</StrictMode>);
 afterRender?.();
+if (presenting && slug) void import('./desktop/deck/present').then((m) => m.joinPresentation(slug));

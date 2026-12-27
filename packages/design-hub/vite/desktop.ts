@@ -12,6 +12,7 @@ import type { Plugin } from 'vite';
 import {
   DECK_CHANGED,
   DECK_PATH,
+  DECK_PRESENT,
   DESKTOP_PATH,
   desktopAnswer,
   EDIT_PATH,
@@ -248,6 +249,8 @@ export function desktop(project: string): Plugin {
         const [status, body] = await answerDeck(root, req, asked(req, 'prototype'));
         send(res, status, body);
       });
+      // A presentation's two windows and the editor hear each other through here.
+      server.ws.on(DECK_PRESENT, (data) => server.ws.send({ type: 'custom', event: DECK_PRESENT, data }));
       // The editor reads its deck again when anything else writes it: Claude, git, another editor.
       const changed = (file: string) => {
         const prototype = deckOfFile(root, file);

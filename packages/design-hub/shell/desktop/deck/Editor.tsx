@@ -5,14 +5,16 @@
 import { pinAppearance } from '@kit/prefs';
 import { Button } from '@kit/ui';
 import { useCallback, useEffect, useState } from 'react';
+import { slideHash } from '../../../core/deck';
 import { removeParts } from '../../../core/deck-edit';
-import { onHeard } from './app';
+import { askApp, onHeard } from './app';
 import { type Beside, Toolbar, TopBar } from './Bar';
 import { Canvas, copySelected } from './Canvas';
 import { Comments } from './Comments';
 import { Docs } from './Docs';
 import { addMedia } from './make';
 import { Panel } from './Panel';
+import { onPresenting } from './present';
 import { Strip } from './Strip';
 import { useTokens } from './tokens';
 import { type Editor as Edited, type Loaded, useEditor, useLoaded, type View } from './useEditor';
@@ -46,6 +48,26 @@ function Preview({ editor, onClose }: { editor: Edited; onClose: () => void }) {
   );
 }
 
+/** Gives the presentation from the open slide. The editor is at the slide it ended on. */
+function usePresent({ prototype, slide, open, save }: Edited) {
+  useEffect(() => {
+    let at: string | null = null;
+    return onPresenting(prototype, (said) => {
+      if (said.at !== null) {
+        at = said.at;
+        return;
+      }
+      void askApp({ do: 'present-end', prototype });
+      if (at) open(at.replace(/^#\//, ''));
+      at = null;
+    });
+  }, [prototype, open]);
+  return async () => {
+    await save();
+    void askApp({ do: 'present', prototype, at: slideHash(slide.id) });
+  };
+}
+
 type WorkspaceProps = { prototype: string; loaded: Loaded; read: () => Promise<void> };
 
 function Workspace({ prototype, loaded, read }: WorkspaceProps) {
@@ -73,6 +95,7 @@ function Workspace({ prototype, loaded, read }: WorkspaceProps) {
       }),
     [editor],
   );
+  const present = usePresent(editor);
   const onType = useCallback((id: string | null) => setTyping(id), []);
 
   return (
@@ -84,6 +107,7 @@ function Workspace({ prototype, loaded, read }: WorkspaceProps) {
         beside={beside}
         onBeside={setBeside}
         onPreview={() => setPreview(true)}
+        onPresent={() => void present()}
       />
       <Toolbar
         editor={editor}

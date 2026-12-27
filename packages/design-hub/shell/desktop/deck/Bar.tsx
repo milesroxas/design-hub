@@ -100,6 +100,7 @@ export function TopBar({
   beside,
   onBeside,
   onPreview,
+  onPresent,
 }: {
   editor: Editor;
   view: View;
@@ -107,6 +108,7 @@ export function TopBar({
   beside: Beside;
   onBeside: (beside: Beside) => void;
   onPreview: () => void;
+  onPresent: () => void;
 }) {
   return (
     <header className="ed-bar sys">
@@ -128,6 +130,7 @@ export function TopBar({
           onClick={() => onBeside(beside === 'comments' ? 'panel' : 'comments')}
         />
         <Button size="sm" label="Preview" onClick={onPreview} />
+        <Button size="sm" kind="primary" label="Present" onClick={onPresent} />
       </div>
     </header>
   );
