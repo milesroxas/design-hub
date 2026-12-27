@@ -230,6 +230,8 @@ Ask the owner with the question tool for the name and the logo file. The logo is
 
 Every prototype is **Internal** until a Studio person marks it **Client-facing** with the switch beside it in its milestone's home on the hub's index, or on its row there when it has no feature. Only then can a Client open it or see it listed. To check, open the project signed in as Studio and turn on **Client view**. A switch flipped under `pnpm dev` changes the dev store only; the studio has its own.
 
+A presentation has two more choices, a link anyone can open and one with a password, set with `pnpm audience <slug> --for ...` (`miles-deck`, Who can see it). `pnpm share` builds each link's files and answers them under `links`. A studio site deployed before presentation links existed needs `pnpm studio deploy` first, with the owner's word; the same deploy lets an iPhone play the videos on a shared page.
+
 Dials and variants follow the same rule. A Client's **Controls** has only the View tools (theme, reduce motion, speed), and each internal dial stays at its default. A Client gets the first variant and no picker. Studio marks a dial with the eye beside its row in Controls, and variants with the eye at the end of the picker. The brand board's Zoom and Guides are the client's from the start. Copy parameters and Save version are Studio's only.
 
 Walkthroughs and feature names reach every signed-in person whatever the switches say, so a walkthrough that describes internal work must wait.
@@ -258,6 +260,7 @@ Only for a project made before studios. It has `proxy.ts`, `api/review.ts` and `
 
 - Every path of every client's address sits behind the gate. A Client's session works only on their own client's address. Another client's project, a project with no build and an internal prototype all answer the same 404 as a path that is not there.
 - The studio site sends `noindex`, `X-Frame-Options: SAMEORIGIN` (a presentation shows its own project's prototypes in a frame), `nosniff`, HSTS and a same-origin referrer on every path. The gate pages add a hash CSP, run no script and send no referrer.
-- A link is 32 random bytes, and the store keeps only its hash. Of two requests with the same link, only one signs in.
+- The one way in without signing in is a presentation's own link, `/_deck/<token>/`. It opens that presentation's own build, which holds no other prototype's name, no notes and no comments. A password is kept only as a slow hash, tries are limited per address, and a changed password asks everyone again.
+- A sign-in link is 32 random bytes, and the store keeps only its hash. Of two requests with the same link, only one signs in.
 - The session cookie carries when the store last said yes. After five minutes the gate asks the store again on the next request, so a revoke, a sign out everywhere or a changed access length reaches every device within five minutes. A store that does not answer gives 503 and signs nobody out.
 - The studio folder's `.env` holds the studio's secrets: the gate's signing secret, the database, the file store and, with email on, the Resend keys. The site holds only a key that can send, from the sender's domain. Never send it, never commit it, never copy it into a project.

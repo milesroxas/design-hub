@@ -1,6 +1,6 @@
 ---
 name: miles-deck
-description: "Presentations: a 16:9, US Paper or rich deck as slides of data in deck.json, with text, pictures, video, shapes, grids and live prototypes, speaker notes that never ship, comments on every element, and a PDF from pnpm export. Load when the user wants to make, change, outline, present or export a presentation, or turn a document into slides. Triggers on: presentation, deck, slide deck, slides, pitch, keynote, speaker notes, talk, client presentation, outline to slides, document to deck, video on a slide, prototype in a presentation."
+description: "Presentations: a 16:9, US Paper or rich deck as slides of data in deck.json, with text, pictures, video, shapes, grids and live prototypes, speaker notes that never ship, comments on every element, a link anyone can open, with or without a password, and a PDF from pnpm export. Load when the user wants to make, change, outline, present or export a presentation, or turn a document into slides. Triggers on: presentation, deck, slide deck, slides, pitch, keynote, speaker notes, talk, client presentation, outline to slides, document to deck, video on a slide, prototype in a presentation, public link, link with a password."
 ---
 
 # Presentations
@@ -89,9 +89,28 @@ pnpm export <slug>            # exports/<slug>/<slug>.pdf, one page per slide
 
 Open every picture and look: text inside its box and clear of its neighbours, nothing past the edge, no empty space left by mistake. For a rich deck, `pnpm screenshot <slug> --full` at `--width=1440` and `--width=390` instead. Then in the browser: arrow keys, Home and End move through the slides, each video plays, and the console is clean. A slide's address is `/<slug>/#/<slide id>`.
 
+## The person edits it too
+
+In the Design Hub app a presentation opens in its editor, which writes the same `deck.json` and `notes.json`. Read both again before every change, change only what was asked, and keep every id: the person may have moved things since you last looked. The app keeps earlier versions, under **Versions**, and gives the presentation with **Present**: full screen, with the notes in a window only the presenter sees.
+
+## Who can see it
+
+```bash
+pnpm audience <slug>                  # who sees it now, and its link
+pnpm audience <slug> --for client     # internal, client, public or password
+pnpm share                            # puts it on the studio's site (miles-deploy)
+```
+
+- **Internal** and **client** are the switch in the hub: people signed in to the studio, or to the client's address too.
+- **Public** is a link of its own that anyone can open, with no sign-in. It holds this presentation and the prototypes on its slides, and nothing else of the project. **Password** is the same link behind a password, which the command reads from `DESIGN_HUB_PASSWORD`, never from a flag. Better still, have the user set it under **Share** in the app, so it never passes through the chat.
+- A new link opens nothing until the next `pnpm share`.
+- Going back to internal or client ends the link for good. A later one has a new address.
+- Set public or password only when the user asked for exactly that: name what the link shows, the prototypes in `shows` included, and wait for their yes.
+- `studio_outdated` means the studio's site is older than presentation links. Its owner updates it (`miles-deploy`).
+
 ## What to tell the user
 
-- A new deck is Internal until Studio marks it client-facing in the hub. Sharing it (`miles-deploy`) also publishes the rest of the project.
+- A new deck is Internal until someone in the studio changes who sees it: **Share** in the app, `pnpm audience`, or the switch in the hub. Sharing it (`miles-deploy`) also publishes the rest of the project.
 - A video is a still in the PDF.
 - Which gaps are still to fill: numbers, names, pictures, videos.
 
