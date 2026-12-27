@@ -1,15 +1,14 @@
-/* The app's own look: the hub's unbranded system (packages/design-hub/shell/system.css), so
-   the window never reads as the design under review. Geist and pure neutrals; hue only for
-   status. Every name in the light block is restated in the dark block. */
+/* The names the app's stylesheets read, each pointed at one of Surface's values (surface.css), as the hub's own
+   pages are. Those values carry light and dark themselves, so only what they lack is said twice. Yellow is the one
+   next step, or work that runs. Nothing inverts, and nothing has a shadow: what floats takes an edge. */
 
 @import '@fontsource-variable/geist';
 @import '@fontsource-variable/geist-mono';
+@import './surface.css';
 
 :root {
-  color-scheme: light dark;
-
-  --font: 'Geist Variable', 'Geist', ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-mono: 'Geist Mono Variable', 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font: var(--sans);
+  --font-mono: var(--mono);
 
   --weight-normal: 400;
   --weight-medium: 500;
@@ -22,7 +21,7 @@
   --text-xs: 0.75rem;
   --text-sm: 0.8125rem;
   --text-md: 0.875rem;
-  --text-lg: 1.125rem;
+  --text-lg: 1.3125rem;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -32,98 +31,54 @@
   --space-6: 24px;
   --space-8: 32px;
 
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
+  --radius-sm: var(--corner);
+  --radius-md: var(--corner);
+  --radius-lg: var(--corner-panel);
 
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --fast: 150ms;
+  --fast: var(--dur-press);
 
   --z-menu: 100;
   --z-tooltip: 300;
   --z-notice: 400;
 
-  --bg: oklch(1 0 0);
-  --bg-side: oklch(0.975 0 0);
-  --bg-raised: oklch(1 0 0);
-  --bg-raised-hover: oklch(0.955 0 0);
-  --segment-track: oklch(0 0 0 / 0.08);
-  --segment-thumb: oklch(1 0 0);
-  --bg-hover: oklch(0 0 0 / 0.05);
-  --bg-active: oklch(0 0 0 / 0.08);
-  --bg-code: oklch(0.965 0 0);
-  --bg-said: oklch(0.95 0 0);
-  --text: oklch(0.205 0 0);
-  --text-2: oklch(0.371 0 0);
-  --text-3: oklch(0.5 0 0);
-  --text-disabled: oklch(0.66 0 0);
-  --border: oklch(0 0 0 / 0.1);
-  --border-strong: oklch(0 0 0 / 0.18);
+  --bg: var(--page);
+  --bg-side: var(--sidebar);
+  --bg-raised: var(--card);
+  --bg-hover: var(--pick);
+  --bg-active: var(--sidebar-pick);
+  --bg-code: var(--pick);
+  --bg-said: var(--pick);
+  --bg-canvas: var(--sidebar-pick);
+  --text: var(--ink);
+  --text-2: var(--ink);
+  --text-3: var(--quiet);
+  --text-disabled: color-mix(in oklch, var(--quiet) 60%, transparent);
+  --border: var(--line);
+  --border-strong: var(--edge);
   /* Over a picture, so it lets the picture through in both themes. */
   --image-edge: oklch(0 0 0 / 0.1);
-  --solid: oklch(0.205 0 0);
-  --solid-hover: oklch(0.32 0 0);
-  --on-solid: oklch(1 0 0);
-  --solid-disabled: oklch(0.88 0 0);
-  --on-solid-disabled: oklch(0.6 0 0);
-  --focus: oklch(0.205 0 0);
-  --error: oklch(0.505 0.213 27.518);
-  --error-bg: oklch(0.96 0.025 25);
-  --warning: oklch(0.555 0.163 48.998);
-  --added: oklch(0.45 0.13 150);
-  --added-bg: oklch(0.955 0.045 150);
-  --removed: oklch(0.5 0.19 27);
-  --removed-bg: oklch(0.955 0.03 25);
-  --scrollbar: oklch(0 0 0 / 0.2);
-  --selection: oklch(0 0 0 / 0.12);
-  --bg-canvas: oklch(0.93 0 0);
-  /* The marks over a prototype: the one hue that is no status, so it reads on any design. */
-  --mark: oklch(0.58 0.2 255);
+  --focus: color-mix(in oklch, var(--ink) 60%, transparent);
+  --error: var(--bad);
+  --error-bg: color-mix(in oklab, var(--bad) 8%, var(--page));
+  --warning: var(--warn);
+  --added: var(--ok);
+  --added-bg: color-mix(in oklab, var(--ok) 10%, var(--page));
+  --removed: var(--bad);
+  --removed-bg: color-mix(in oklab, var(--bad) 8%, var(--page));
+  --scrollbar: var(--edge);
+  --selection: color-mix(in oklch, var(--next) 55%, transparent);
+  /* What is picked on the canvas. Blue, as in design apps, so it never reads as the page's own or as a next step. */
+  --mark: oklch(0.55 0.2 255);
   --on-mark: oklch(1 0 0);
-  --tip-bg: oklch(0.25 0 0);
-  --tip-text: oklch(0.97 0 0);
-  --shadow-menu: 0 0 0 1px oklch(0 0 0 / 0.08), 0 2px 4px oklch(0 0 0 / 0.06), 0 8px 24px oklch(0 0 0 / 0.1);
+  --shadow-menu: 0 0 0 1px var(--edge);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: oklch(0.2 0 0);
-    --bg-side: oklch(0.17 0 0);
-    --bg-raised: oklch(0.245 0 0);
-    --bg-raised-hover: oklch(0.29 0 0);
-    --segment-track: oklch(0.15 0 0);
-    --segment-thumb: oklch(0.31 0 0);
-    --bg-hover: oklch(1 0 0 / 0.06);
-    --bg-active: oklch(1 0 0 / 0.1);
-    --bg-code: oklch(0.245 0 0);
-    --bg-said: oklch(0.27 0 0);
-    --text: oklch(0.95 0 0);
-    --text-2: oklch(0.8 0 0);
-    --text-3: oklch(0.66 0 0);
-    --text-disabled: oklch(0.48 0 0);
-    --border: oklch(0.29 0 0);
-    --border-strong: oklch(0.38 0 0);
+    --bg-canvas: var(--sidebar);
     --image-edge: oklch(1 0 0 / 0.1);
-    --solid: oklch(0.95 0 0);
-    --solid-hover: oklch(0.85 0 0);
-    --on-solid: oklch(0.17 0 0);
-    --solid-disabled: oklch(0.32 0 0);
-    --on-solid-disabled: oklch(0.52 0 0);
-    --focus: oklch(0.95 0 0);
-    --error: oklch(0.75 0.15 25);
-    --error-bg: oklch(0.27 0.045 25);
-    --warning: oklch(0.8 0.13 70);
-    --added: oklch(0.8 0.14 150);
-    --added-bg: oklch(0.27 0.045 150);
-    --removed: oklch(0.76 0.14 25);
-    --removed-bg: oklch(0.27 0.045 25);
-    --scrollbar: oklch(1 0 0 / 0.2);
-    --selection: oklch(1 0 0 / 0.2);
-    --bg-canvas: oklch(0.15 0 0);
+    --selection: color-mix(in oklch, var(--next) 30%, transparent);
     --mark: oklch(0.65 0.18 255);
     --on-mark: oklch(0.15 0 0);
-    --tip-bg: oklch(0.92 0 0);
-    --tip-text: oklch(0.2 0 0);
-    --shadow-menu: 0 0 0 1px oklch(0.34 0 0), 0 2px 4px oklch(0 0 0 / 0.3), 0 8px 24px oklch(0 0 0 / 0.45);
   }
 }

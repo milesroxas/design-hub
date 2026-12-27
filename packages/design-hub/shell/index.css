@@ -6,10 +6,9 @@
 /* `.ix-scope` gives another page's list the same rows (the studio hub's clients). */
 .ix-frame, .ix-scope { --ix-line: 40px; font-size: 14px; line-height: 20px; }
 .ix-behind { display: contents; }
-/* The toolbar is the shell's bar (sidebar.css), 52px, with a second row for filters when any are on. */
-.ix-toolbar { flex: none; display: flex; flex-direction: column; justify-content: center; gap: 8px; min-height: 52px; padding: 9px 12px 9px 24px; background: var(--bg-primary); border-bottom: 1px solid var(--border-secondary); }
+.ix-toolbar { flex: none; display: flex; flex-direction: column; justify-content: center; gap: 8px; min-height: 52px; padding: 9px 16px 9px 24px; background: var(--bg-primary); }
 @media (max-width: 1023px) { .ix-toolbar { padding-left: 16px; } }
-.ix-list { padding: 12px 12px 128px; }
+.ix-list { padding: 4px 12px 128px; }
 :is(.ix-cmd, .ix-toolbar) :is(kbd, .ix-kbd) { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px var(--border-secondary); font: 11px/16px var(--sys-font-mono); color: var(--text-quaternary); }
 /* Studio's switch ends a row of the home, inside the row's hover surface. */
 .ix-home-row > .index-audience { flex: none; padding-right: 10px; }
@@ -19,7 +18,7 @@
 .ix-rows[data-audience] > .ix-item > .index-audience { grid-column: 4; padding-right: 12px; }
 
 .ix-toolbar-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 32px; }
-.ix-toolbar h1 { font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text-primary); }
+.ix-toolbar h1 { font: var(--type-bar); color: var(--text-primary); }
 .ix-toolbar-actions { display: flex; align-items: center; gap: 4px; }
 .ix-toolbar-sep { width: 1px; height: 16px; margin: 0 4px; background: var(--border-secondary); }
 
@@ -81,12 +80,12 @@
 .ix-item[data-nested] .ix-lead { padding-left: 44px; }
 
 .ix-status { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-tertiary); white-space: nowrap; }
-.ix-status::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--fg-quinary); }
+.ix-status::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--fg-quinary); }
 /* Shape before colour: open work is a ring, settled work a solid dot, and only what waits on someone
-   (the client, or engineering) takes the accent. */
+   (the client, or engineering) takes amber. */
 .ix-status[data-status="exploring"]::before { background: none; box-shadow: inset 0 0 0 1.5px var(--fg-tertiary); }
 .ix-status[data-status="decided"]::before { background: var(--fg-tertiary); }
-.ix-status:is([data-status="ready"], [data-state="ready"], [data-state="for-dev"])::before { background: var(--fg-brand-primary); }
+.ix-status:is([data-status="ready"], [data-state="ready"], [data-state="for-dev"])::before { background: var(--warn); }
 
 .ix-item[data-current]:not(.ix-ms), .ix-ms[data-current] > .ix-row { background: var(--bg-active); }
 @media (hover: hover) and (pointer: fine) {
@@ -122,13 +121,12 @@
    Opened by pointer it fades in with its backdrop as one surface and grows from 96% on the strong ease-out, and leaves
    faster on the same curve: never ease-in, which holds still at the moment the eye is on it. By keyboard it is instant.
    The bar says where you are and holds every control but the one primary action, which sits alone in the foot. */
-.ix-overlay { position: fixed; z-index: 5; inset: 0; display: grid; place-items: start center; padding: clamp(24px, 8vh, 80px) clamp(16px, 4vw, 64px) clamp(16px, 4vh, 40px); background: oklch(0.2 0.02 265 / 0.32); opacity: 0; visibility: hidden; transition: opacity var(--dur-dialog-out) var(--ease-out), visibility 0s linear var(--dur-dialog-out); }
+.ix-overlay { position: fixed; z-index: 5; inset: 0; display: grid; place-items: start center; padding: clamp(24px, 8vh, 80px) clamp(16px, 4vw, 64px) clamp(16px, 4vh, 40px); background: oklch(0 0 0 / 0.32); opacity: 0; visibility: hidden; transition: opacity var(--dur-dialog-out) var(--ease-out), visibility 0s linear var(--dur-dialog-out); }
 .ix-overlay[data-open] { opacity: 1; visibility: visible; transition: opacity var(--dur-dialog) var(--ease-out), visibility 0s; }
-.ix-modal { container-type: inline-size; display: flex; flex-direction: column; width: min(clamp(760px, 72vw, 1280px), 100%); max-height: min(1040px, 100%); overflow: hidden; border-radius: var(--radius-xl); background: var(--bg-primary); box-shadow: 0 0 0 1px oklch(0 0 0 / 0.08), var(--shadow-xl); transform: scale(0.96); transition: transform var(--dur-dialog-out) var(--ease-out); }
+.ix-modal { container-type: inline-size; display: flex; flex-direction: column; width: min(clamp(760px, 72vw, 1280px), 100%); max-height: min(1040px, 100%); overflow: hidden; border-radius: var(--radius-xl); background: var(--bg-primary); box-shadow: 0 0 0 1px var(--border-primary); transform: scale(0.96); transition: transform var(--dur-dialog-out) var(--ease-out); }
 .ix-overlay[data-open] .ix-modal { transform: none; transition: transform var(--dur-dialog) var(--ease-out); }
 .ix-overlay[data-instant], .ix-overlay[data-instant] .ix-modal { transition: none; }
 .ix-modal:focus-visible { outline: none; }
-.dark-mode .ix-modal { box-shadow: 0 0 0 1px oklch(1 0 0 / 0.1); }
 
 .ix-modal-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 52px; padding: 0 10px 0 32px; border-bottom: 1px solid var(--border-secondary); }
 .ix-crumb { font-size: 13px; line-height: 20px; color: var(--text-quaternary); }
@@ -146,7 +144,7 @@
 /* The hub's scroll areas wear a thin thumb on no track, so a scrollbar that always shows (a mouse on macOS,
    Windows) reads as part of the panel, not a strip of system chrome across it. */
 .ix-read, .ix-facts, .ix-modal-body, .ix-cmd-list, .shell-scroll { scrollbar-width: thin; scrollbar-color: var(--border-primary) transparent; }
-.ix-read-title { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em; color: var(--text-primary); text-wrap: balance; overflow-wrap: anywhere; }
+.ix-read-title { font: var(--type-title); color: var(--text-primary); text-wrap: balance; overflow-wrap: anywhere; }
 .ix-read-summary { margin-top: 8px; max-width: 60ch; font-size: 14px; line-height: 22px; color: var(--text-secondary); text-wrap: pretty; }
 .ix-read-question { margin-top: 28px; }
 .ix-read-question h3 { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-quaternary); }
@@ -168,7 +166,7 @@
    the name, its summary on one line, an exploration's status, and an arrow on hover that says the row opens. What
    the client saw and the archive follow under a quiet label of their own. */
 .ix-mp { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--border-secondary); }
-.ix-mp-title { font-size: 16px; line-height: 24px; font-weight: 600; color: var(--text-primary); }
+.ix-mp-title { font: var(--type-bar); color: var(--text-primary); }
 .ix-mp-list { list-style: none; margin: 8px -12px 0; padding: 0; display: grid; gap: 2px; }
 .ix-mp-group { margin-top: 20px; }
 .ix-mp-group-title { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-quaternary); }
@@ -179,10 +177,9 @@
 .ix-mp-link { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto 16px; align-items: center; column-gap: 16px; min-height: 56px; padding: 10px 16px 10px 12px; border-radius: var(--radius-md); color: var(--text-primary); text-decoration: none; }
 .ix-mp-link:focus-visible { outline: 2px solid var(--fg-brand-primary); outline-offset: -2px; box-shadow: none; }
 .ix-mp-text { display: flex; flex-direction: column; min-width: 0; }
-/* Uppercase this small reads cramped at default tracking: it is opened up a little. */
-/* The eyebrow labels the name, so it sits tight on it: a line as tall as its caps, 2px over the name. The summary
+/* The eyebrow labels the name, so it sits tight on it, 2px over the name. The summary
    is the name's detail, a step further off, so the three read as label, name, detail and not three equal lines. */
-.ix-mp-eyebrow { margin-bottom: 2px; font-size: 11px; line-height: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-tertiary); }
+.ix-mp-eyebrow { margin-bottom: 2px; font: var(--type-heading); color: var(--text-tertiary); }
 .ix-mp-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 20px; font-weight: 500; }
 .ix-mp-summary { max-width: 60ch; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 18px; color: var(--text-tertiary); }
 .ix-mp-link .ix-status { grid-column: 2; }
@@ -205,8 +202,7 @@
 .ix-modal-foot .btn-tertiary { margin-right: auto; }
 .ix-open { padding-right: 8px; }
 .ix-foot-note { font-size: 13px; color: var(--text-quaternary); }
-.ix-kbd-on { display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-left: 4px; padding: 0 4px; border-radius: var(--radius-xs); background: oklch(1 0 0 / 0.16); font: 12px/16px var(--sys-font-mono); color: inherit; }
-.dark-mode .ix-kbd-on { background: oklch(0 0 0 / 0.12); }
+.ix-kbd-on { display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-left: 4px; padding: 0 4px; border-radius: var(--radius-xs); background: oklch(0 0 0 / 0.1); font: 12px/16px var(--sys-font-mono); color: inherit; }
 
 /* Full page: the same home with the whole screen, for a milestone with a long list. */
 .ix-overlay[data-full] { padding: 0; }
@@ -214,18 +210,16 @@
 /* The read's measure stays 720px, centred by its padding, so its scrollbar still runs down the column's edge. */
 .ix-overlay[data-full] .ix-read { padding-inline: max(32px, calc((100% - 656px) / 2)); }
 /* On a phone the home is a page pushed over the list, as a native app's: the whole width, no corners or edge, from
-   the top of what the keyboard leaves (--vv-top, --vv-height, viewport.ts) down to the tab bar, which stays in
-   reach (--home-lift; none while a field has the keyboard up, when the tab bar steps out). It slides in from the
+   the top of what the keyboard leaves (--vv-top, --vv-height, viewport.ts) to its foot, under the tab bar, which
+   floats over it and stays in reach. It slides in from the
    right on the drawer curve and back out faster than it came; the keyboard path ([data-instant]) skips the motion. */
 .ix-modal-back { display: none; }
 @media (max-width: 640px) {
-  :root:has(.index-rail-item + .index-rail-item) { --home-lift: calc(53px + env(safe-area-inset-bottom, 0px)); }
-  :root:has(:is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="button"], [type="submit"], [type="range"], [type="color"]), textarea, select):focus) { --home-lift: 0px; }
-  .ix-overlay { inset: var(--vv-top, 0px) 0 auto; height: calc(var(--vv-height, 100dvh) - var(--home-lift, 0px)); place-items: stretch; padding: 0; background: none; }
+  .ix-overlay { inset: var(--vv-top, 0px) 0 auto; height: var(--vv-height, 100dvh); place-items: stretch; padding: 0; background: none; }
   /* A pushed page slides, it does not fade: the layer stays opaque and only hides once the page is out. */
   .ix-overlay { opacity: 1; transition: visibility 0s linear var(--dur-dialog-out); }
   .ix-overlay[data-open] { transition: visibility 0s; }
-  .ix-modal, .dark-mode .ix-modal { width: 100%; height: 100%; max-height: none; padding-top: env(safe-area-inset-top, 0px); border-radius: 0; box-shadow: none; transform: translateX(100%); transition: transform var(--dur-dialog-out) var(--ease-out); }
+  .ix-modal { width: 100%; height: 100%; max-height: none; padding-top: env(safe-area-inset-top, 0px); border-radius: 0; box-shadow: none; transform: translateX(100%); transition: transform var(--dur-dialog-out) var(--ease-out); }
   .ix-overlay[data-open] .ix-modal { transform: none; transition: transform 340ms cubic-bezier(0.32, 0.72, 0, 1); }
   .ix-overlay[data-instant] .ix-modal { transition: none; }
   /* The bar: Back, named for the list, at the leading edge; the steps at the trailing one. Close is Back's job. */
@@ -241,8 +235,8 @@
   /* The foot is a phone's action bar: each action takes an equal share of the width, so the primary is a full-width
      button under the thumb rather than a small one stranded at the edge. A note stands centred in its place. */
   .ix-modal .ix-modal-foot { gap: 8px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); }
-  /* It sits on the tab bar, which keeps the home indicator clear, so it needs no inset of its own then. */
-  :root:has(.index-rail-item + .index-rail-item) .ix-modal .ix-modal-foot { padding-bottom: 12px; }
+  /* Its buttons rest above the tab bar, which floats over the foot. */
+  :root:has(.index-rail-item + .index-rail-item) .ix-modal .ix-modal-foot { padding-bottom: var(--under); }
   .ix-modal-foot > * { flex: 1 1 0; min-width: 0; margin: 0; }
   .ix-modal-foot > :not(.btn) > .btn { width: 100%; min-width: 0; }
   /* A prompt that could not be copied shows its text to copy by hand: that takes a row of its own, under the rest. */
@@ -269,11 +263,9 @@
 }
 
 /* The command menu: no motion, since it opens a hundred times a day. */
-.ix-cmd-overlay { position: fixed; z-index: 6; inset: 0; display: grid; place-items: start center; padding: 12vh 16px 16px; background: oklch(0.2 0.02 265 / 0.24); }
-.ix-cmd { display: flex; flex-direction: column; width: min(600px, 100%); max-height: min(480px, 100%); overflow: hidden; border-radius: var(--radius-xl); background: var(--bg-primary); box-shadow: 0 0 0 1px oklch(0 0 0 / 0.08), var(--shadow-xl); }
-.dark-mode .ix-cmd { box-shadow: 0 0 0 1px oklch(1 0 0 / 0.1); }
-.ix-cmd-field { flex: none; display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--border-secondary); transition: border-color var(--dur-hover) var(--ease-hover); }
-.ix-cmd-field:focus-within { border-bottom-color: var(--border-brand); }
+.ix-cmd-overlay { position: fixed; z-index: 6; inset: 0; display: grid; place-items: start center; padding: 12vh 16px 16px; background: oklch(0 0 0 / 0.24); }
+.ix-cmd { --bg-primary: var(--card); display: flex; flex-direction: column; width: min(600px, 100%); max-height: min(480px, 100%); overflow: hidden; border-radius: var(--radius-xl); background: var(--bg-primary); box-shadow: 0 0 0 1px var(--border-primary); }
+.ix-cmd-field { flex: none; display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--border-secondary); }
 .ix-cmd-field > svg { flex: none; color: var(--fg-quaternary); }
 .ix-cmd-field input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; font: inherit; font-size: 16px; color: var(--text-primary); }
 .ix-cmd-field input:focus-visible { outline: none; box-shadow: none; }
@@ -298,7 +290,7 @@
 }
 @media (max-width: 640px) {
   .ix-cmd-overlay { inset: var(--vv-top, 0px) 0 auto; height: var(--vv-height, 100dvh); place-items: stretch; padding: 0; background: var(--bg-primary); }
-  .ix-cmd, .dark-mode .ix-cmd { width: 100%; max-height: none; padding-top: env(safe-area-inset-top, 0px); border-radius: 0; box-shadow: none; }
+  .ix-cmd { --bg-primary: var(--page); width: 100%; max-height: none; padding-top: env(safe-area-inset-top, 0px); border-radius: 0; box-shadow: none; }
   .ix-cmd-field { height: 56px; }
   .ix-cmd-list { padding: 4px 8px calc(8px + env(safe-area-inset-bottom, 0px)); }
   .ix-cmd-item { height: 48px; font-size: 16px; }
@@ -317,8 +309,8 @@
   .ix-date, .ix-cue { display: none; }
   .ix-toolbar-actions .btn-label { display: none; }
   /* The title as a native list's large title, as on the hubs (studio/hub.css): no hairline, its tools beside it. */
-  .ix-toolbar { padding-left: 16px; border-bottom: 0; }
-  .ix-toolbar h1 { font-size: 30px; line-height: 36px; font-weight: 700; letter-spacing: -0.02em; }
+  .ix-toolbar { padding-left: 16px; }
+  .ix-toolbar h1 { font: var(--type-large); letter-spacing: -0.02em; }
 }
 
 /* On touch the peek's controls grow to 44px; the bar's buttons lose their gap so their areas never overlap.

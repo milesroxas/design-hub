@@ -33,10 +33,8 @@ body { background: var(--bg-primary); }
    hairline, its one action beside it. The tab bar already says where you are, so the title is for reading. */
 @media (max-width: 640px) {
   .hub-head.shell-bar { min-height: 0; padding: 4px 16px 4px; border-bottom: 0; }
-  .hub-head.shell-bar h1 { font-size: 30px; line-height: 36px; font-weight: 700; letter-spacing: -0.02em; }
+  .hub-head.shell-bar h1 { font: var(--type-large); letter-spacing: -0.02em; }
   .hub-body { padding: 4px 4px 32px; }
-  /* Cards are surfaces, not rows: they keep the title's 16px edge rather than the rows' 4px. */
-  .hub-body > .hub-pile-grid { margin-inline: 12px; }
 }
 
 .hub-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -50,8 +48,6 @@ body { background: var(--bg-primary); }
 .hub-empty .agent-prompt-note { margin-top: 12px; }
 /* The new-client prompt, copied by hand, shows whole: it runs to three paragraphs. */
 .hub .agent-prompt > .agent-prompt-field { min-height: 200px; }
-/* The 32px button reaches 44px to the touch; nothing sits within 6px of it. */
-.hub-empty .btn::before { content: ''; position: absolute; inset: -6px 0; }
 
 
 /* The studio hub: the index's rows (../index.css). A client is the row with a
@@ -111,7 +107,6 @@ body { background: var(--bg-primary); }
 .studio-people .rv-disclosure { font-size: 13px; line-height: 18px; max-width: 60ch; }
 .studio-people .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .studio-people .field-label { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--text-secondary); }
-.studio-people .btn { position: relative; height: 32px; padding: 0 12px; }
 /* Add person, a quiet row at the end of the list. Its fill runs the row's width and 10px past the text on both
    sides, so the icon stays on the names' left edge. */
 .studio-people .btn.rv-add-person { justify-content: flex-start; width: calc(100% + 20px); margin-inline: -10px; }
@@ -119,12 +114,12 @@ body { background: var(--bg-primary); }
    and what goes under it, so the cells align at the top and a refusal sits under its own field. */
 .studio-people .rv-invite { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px 16px; max-width: 720px; }
 .studio-people .rv-invite > :not(.field) { grid-column: 1 / -1; }
-/* Adding someone happens in one filled panel where Add person was: the form, the address check, then the new link,
+/* Adding someone happens in one outlined panel where Add person was: the form, the address check, then the new link,
    the box (.rv-add) staying mounted while the steps change inside it, so the list never jumps and the box never
    blinks between them. It settles in once, from 4px above on the strong ease-out, a dropdown's pace; reduced motion
-   keeps the fade. The border carries it in light mode, where the fill is a step off white. Inline, not a dialog: a
+   keeps the fade. An outline and no fill: only Claude's panel is raised. Inline, not a dialog: a
    client's people already sit in a dialog, and a dialog over a dialog is the pattern to avoid. */
-.studio-people .rv-add { display: flex; flex-direction: column; max-width: 720px; margin-top: 8px; padding: 16px; border: 1px solid var(--border-secondary); border-radius: var(--radius-lg); background: var(--bg-secondary); transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out); }
+.studio-people .rv-add { display: flex; flex-direction: column; max-width: 720px; margin-top: 8px; padding: 16px; border: 1px solid var(--border-secondary); border-radius: var(--radius-lg); transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out); }
 @starting-style { .studio-people .rv-add { opacity: 0; transform: translateY(-4px); } }
 :root[data-motion="reduce"] .studio-people .rv-add { transition: opacity 180ms var(--ease-out); }
 /* Inside the box the new link drops its own fill: the box is the surface. */
@@ -141,6 +136,8 @@ body { background: var(--bg-primary); }
 .rv-add-page-bar .btn.btn-icon { width: 44px; height: 44px; }
 .studio-people.rv-add-page .rv-add { max-width: none; margin: 0; padding: 16px; border: 0; border-radius: 0; background: none; transition: none; }
 body.has-page { overflow: hidden; }
+/* While someone is being added, Create link is the one next step, so the page's own action steps back. */
+:is(.hub, .ix-modal):has(.rv-add) :is(.hub-head, .ix-modal-foot) .btn-primary { --button-primary-bg: var(--button-secondary-bg); --button-primary-bg_hover: var(--button-secondary-bg_hover); --button-primary-fg: var(--button-secondary-fg); border-color: var(--button-secondary-border); }
 .studio-people .rv-add > .rv-invite:focus { outline: none; }
 .studio-people .rv-options { display: flex; flex-direction: column; gap: 8px; }
 .studio-people .rv-options > .rv-disclose { align-self: flex-start; margin-inline-start: -11px; gap: 2px; padding-inline-end: 6px; }
@@ -266,21 +263,16 @@ body.has-page { overflow: hidden; }
 @media (prefers-contrast: more) { .studio-people .input:focus-visible { box-shadow: var(--focus-ring), var(--shadow-xs); } }
 /* Every button shows the ring to the keyboard, the primary too, whose own shadow would otherwise win. */
 .studio-people .btn:focus-visible { box-shadow: var(--focus-ring), var(--shadow-xs); }
-/* Dark sets --shadow-xs to none, which would void the list above and the ring with it. */
-.dark-mode .studio-people .btn:focus-visible { box-shadow: var(--focus-ring); }
 /* The same for the page's own buttons and a home's foot: Open hub, New client, Open, Work on this. */
 .hub .btn:focus-visible, .ix-modal-foot .btn:focus-visible { box-shadow: var(--focus-ring), var(--shadow-xs); }
-.dark-mode .hub .btn:focus-visible, .dark-mode .ix-modal-foot .btn:focus-visible { box-shadow: var(--focus-ring); }
 /* 16px on a touch screen or a phone, as kit/base.css sets every input, so iOS does not zoom into a field. */
 @media (pointer: coarse), (max-width: 767px) { .studio-people .input { font-size: 16px; } }
-.studio-people .btn.rv-act { height: 32px; padding: 0 10px; color: var(--text-tertiary); font-weight: 500; }
+.studio-people .btn.rv-act { color: var(--text-tertiary); font-weight: 500; }
 .studio-people .btn.rv-act-danger { color: var(--text-error-primary); }
 @media (hover: hover) and (pointer: fine) {
   .studio-people .btn.rv-act:hover { color: var(--text-primary); }
   .studio-people .btn.rv-act-danger:hover { color: var(--text-error-primary_hover); }
 }
-/* Every 32px button reaches 44px to the touch. */
-.studio-people .btn::before { content: ''; position: absolute; inset: -6px 0; }
 .studio-people-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 12px; border-radius: var(--radius-md); background: var(--bg-error-primary); color: var(--text-error-primary); }
 .studio-people > .hub-empty { padding-inline: 0; }
 
@@ -338,7 +330,7 @@ body.has-page { overflow: hidden; }
    outlined, pressed with a quiet squeeze, ringed for the keyboard. */
 .hub-card {
   position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0;
-  border-radius: var(--radius-xl); background: var(--bg-primary); color: var(--text-primary); text-decoration: none;
+  border-radius: var(--radius-md); background: var(--bg-primary); color: var(--text-primary); text-decoration: none;
   outline: 1px solid var(--border-secondary); outline-offset: -1px;
   touch-action: manipulation; -webkit-tap-highlight-color: transparent;
   transition: outline-color var(--dur-hover) var(--ease-hover), box-shadow var(--dur-hover) var(--ease-hover), scale var(--dur-press-out) var(--ease-press);
@@ -349,10 +341,10 @@ body.has-page { overflow: hidden; }
 :root[data-motion="reduce"] .hub-card:active { scale: none; }
 
 /* The client hub: piles, in equal columns no narrower than 300px that fill the row: three on a laptop, one on a
-   phone. The name's left edge is the page title's. */
-.hub-pile-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; }
+   phone. A card's left edge is the page title's. */
+.hub-pile-grid { list-style: none; margin: 0 12px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; }
 .hub-pile-grid > li { display: flex; min-width: 0; }
-.hub-pile-tray { position: relative; aspect-ratio: 16 / 10; margin: 6px 6px 0; overflow: hidden; isolation: isolate; border-radius: calc(var(--radius-xl) - 6px); }
+.hub-pile-tray { position: relative; aspect-ratio: 16 / 10; margin: 6px 6px 0; overflow: hidden; isolation: isolate; border-radius: var(--radius-xs); }
 .hub-pile-foot { display: flex; flex-direction: column; gap: 2px; padding: 18px 12px 22px; }
 .hub-pile-name {
   font-size: 16px; line-height: 22px; font-weight: 500; letter-spacing: -0.01em; text-wrap: pretty; overflow-wrap: anywhere;
@@ -362,54 +354,37 @@ body.has-page { overflow: hidden; }
 /* The pile: blank sheets of paper. The front sheet sits dead centre of the tray, so front sheets line up across a
    row; the sheets behind stack upward from it. Each sheet back is 12px narrower a side (set, not scaled, so every
    edge stays 1px), its corners smaller in step with its width, its edge one step quieter. At rest 10px of each
-   shows; hover and the keyboard's focus open that to 14px and lift the front sheet 4px. Moves are transforms only. */
+   shows; hover and the keyboard's focus open that to 14px, lift the front sheet 4px and step the edges up. Moves are transforms only. */
 .hub-sheet {
   --edge: var(--border-secondary); --delay: 0ms;
   position: absolute; top: 25%; left: 27%; right: 27%; height: 50%;
-  border-radius: var(--r); background: var(--bg-primary);
+  border-radius: var(--r); background: var(--card);
   outline: 1px solid var(--edge); outline-offset: -1px;
   transition: transform 220ms var(--ease-out) var(--delay), outline-color 220ms var(--ease-out) var(--delay);
 }
 .hub-sheet[data-j="0"] { --r: 6px; }
 .hub-sheet[data-j="1"] { --r: 5.2px; left: calc(27% + 12px); right: calc(27% + 12px); transform: translateY(-10px); outline-color: color-mix(in oklch, var(--edge), var(--bg-primary) 25%); }
 .hub-sheet[data-j="2"] { --r: 4.4px; left: calc(27% + 24px); right: calc(27% + 24px); transform: translateY(-20px); outline-color: color-mix(in oklch, var(--edge), var(--bg-primary) 50%); }
-/* Light: each nearer sheet casts a soft contact shadow up onto the strip behind it, which parts the layers; each
-   face is a hair off white, one small step per sheet back, so a 1px white line just inside its top edge shows as
-   light on the paper's thickness. That line is an inset shadow on a layer 1px in, so it follows the corners. */
-:root:not(.dark-mode) .hub-sheet[data-j="0"] { background: oklch(0.996 0 0); box-shadow: 0 1px 2px oklch(0 0 0 / 0.04), 0 2px 4px -2px oklch(0 0 0 / 0.03), 0 -1px 2px oklch(0 0 0 / 0.025), 0 -3px 6px -3px oklch(0 0 0 / 0.045); }
-:root:not(.dark-mode) .hub-sheet[data-j="1"] { background: oklch(0.993 0 0); box-shadow: 0 -1px 2px oklch(0 0 0 / 0.015), 0 -3px 6px -3px oklch(0 0 0 / 0.03); }
-:root:not(.dark-mode) .hub-sheet[data-j="2"] { background: oklch(0.99 0 0); }
-:root:not(.dark-mode) .hub-sheet:not(.is-empty)::before { content: ''; position: absolute; inset: 1px; border-radius: calc(var(--r) - 1px); box-shadow: inset 0 1px 0 oklch(1 0 0); pointer-events: none; }
-/* The lift: under the front sheet a long shadow, tight near the sheet and falling off below, fades in by opacity on
-   the move's own curve (no box-shadow repaint per frame). Dark has no shadows, so there the edges step up instead. */
-:root:not(.dark-mode) .hub-sheet[data-j="0"]:not(.is-empty)::after {
-  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;
-  box-shadow: 0 1px 2px oklch(0 0 0 / 0.025), 0 4px 8px -2px oklch(0 0 0 / 0.03), 0 12px 20px -8px oklch(0 0 0 / 0.045), 0 24px 40px -16px oklch(0 0 0 / 0.055);
-  transition: opacity 220ms var(--ease-out) var(--delay);
-}
 /* On hover the pile fans from the front, each sheet behind 25ms after the one before; leaving, and the keyboard,
    move them together, so the card never lags the pointer. */
 @media (hover: hover) and (pointer: fine) {
   a.hub-pile:hover .hub-sheet[data-j="0"] { transform: translateY(-4px); }
   a.hub-pile:hover .hub-sheet[data-j="1"] { transform: translateY(-18px); --delay: 25ms; }
   a.hub-pile:hover .hub-sheet[data-j="2"] { transform: translateY(-32px); --delay: 50ms; }
-  a.hub-pile:hover .hub-sheet::after { opacity: 1; }
-  .dark-mode a.hub-pile:hover .hub-sheet { --edge: var(--border-primary); }
+  a.hub-pile:hover .hub-sheet { --edge: var(--border-primary); }
 }
 a.hub-pile:focus-visible .hub-sheet[data-j="0"] { transform: translateY(-4px); }
 a.hub-pile:focus-visible .hub-sheet[data-j="1"] { transform: translateY(-18px); }
 a.hub-pile:focus-visible .hub-sheet[data-j="2"] { transform: translateY(-32px); }
-a.hub-pile:focus-visible .hub-sheet::after { opacity: 1; }
-.dark-mode a.hub-pile:focus-visible .hub-sheet { --edge: var(--border-primary); }
-/* Reduced motion: no fan, no lift; the shadow and the edge still answer, at once. */
+a.hub-pile:focus-visible .hub-sheet { --edge: var(--border-primary); }
+/* Reduced motion: no fan, no lift; the edge still answers. */
 :root[data-motion="reduce"] .hub-sheet { --delay: 0ms !important; transform: none !important; transition: outline-color 150ms var(--ease-out); }
 :root[data-motion="reduce"] .hub-sheet[data-j="1"] { transform: translateY(-10px) !important; }
 :root[data-motion="reduce"] .hub-sheet[data-j="2"] { transform: translateY(-20px) !important; }
-:root[data-motion="reduce"] .hub-sheet::after { transition-duration: 0ms; }
 /* Nothing shared yet: one dashed sheet where the first project will land. The card is no link, so it holds still. */
 .hub-pile.is-empty:active, .hub-pile.is-loading:active { scale: none; }
 @media (hover: hover) and (pointer: fine) { .hub-pile.is-empty:hover { outline-color: var(--border-secondary); } }
-.hub-sheet.is-empty { background: none; box-shadow: none; outline-style: dashed; outline-color: var(--border-primary); }
+.hub-sheet.is-empty { background: none; outline-style: dashed; outline-color: var(--border-primary); }
 .hub-pile.is-empty .hub-pile-foot { gap: 4px; }
 .hub-pile-line { margin: 0; font-size: 13px; line-height: 18px; color: var(--text-tertiary); text-wrap: pretty; }
 /* Loading: the card's shape with nothing in it, in the skeleton's tone. */
@@ -421,7 +396,7 @@ a.hub-pile:focus-visible .hub-sheet::after { opacity: 1; }
    detail with what a press does at its end. Their outer edges are the heading's. */
 .ix-home-group .hub-tile-grid, .studio-internal .hub-tile-grid { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 10px; }
 .hub-tile-grid > li { display: flex; min-width: 0; }
-.hub-tile { justify-content: space-between; gap: 10px; min-height: 112px; padding: 14px; box-shadow: var(--shadow-xs); }
+.hub-tile { justify-content: space-between; gap: 10px; min-height: 112px; padding: 14px; }
 .hub-tile-name { font-size: 13px; line-height: 18px; font-weight: 500; text-wrap: pretty; overflow-wrap: anywhere; }
 .hub-tile-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; }
 .hub-meta { font-size: 13px; line-height: 18px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -454,7 +429,6 @@ a.hub-pile:focus-visible .hub-sheet::after { opacity: 1; }
 /* Internal (internal.md, I10): the studio's own projects as a client's home shows its own, on the page's edge. */
 .studio-internal { padding-inline: 12px; }
 .studio-internal-lead { margin-bottom: 6px; color: var(--text-tertiary); max-width: 52ch; text-wrap: pretty; }
-@media (max-width: 1023px) { .studio-internal { padding-inline: 8px; } }
 
 /* A project's prototypes in its home, as the index lists (../index.css): one grid, so title, milestone and status run
    down a column each, and a row a prototype that opens it on the client's site in a new tab (the arrow says so on
@@ -466,9 +440,6 @@ a.hub-pile:focus-visible .hub-sheet::after { opacity: 1; }
 .ix-protos-count { font-variant-numeric: tabular-nums; }
 .ix-protos-note { margin-top: 8px; font-size: 13px; line-height: 20px; color: var(--text-tertiary); }
 .ix-protos .ix-chips { margin-top: 8px; }
-/* The section's buttons are the bar's size: 32px, reaching 44px to the touch. */
-.ix-protos-head .btn, .ix-protos-more.btn { position: relative; height: 32px; padding-block: 6px; font-size: 13px; }
-.ix-protos-head .btn::before, .ix-protos-more.btn::before { content: ''; position: absolute; inset: -6px 0; }
 
 .ix-protos-rows { list-style: none; margin: 6px -12px 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) 136px 32px; column-gap: 16px; }
 /* A subgrid's padding comes out of its edge tracks: the last is the arrow's 16px plus the row's 16px of padding. */
@@ -519,31 +490,30 @@ a.hub-pile:focus-visible .hub-sheet::after { opacity: 1; }
 :root[data-motion="reduce"] .ix-protos-rows > li[data-more] { transition-property: opacity; transition-delay: 0s; }
 :root[data-motion="reduce"] .ix-protos-more .icon { transition: none; }
 
-/* Settings (Settings.tsx): groups of rows in a reading column, each row its label and hint on the left and its control
-   on the right, one hairline between rows. On a phone a row is one column. Inputs and buttons are 36px, reaching 44px
-   to the touch. */
-.set { display: flex; flex-direction: column; gap: 40px; width: 100%; max-width: 720px; margin-inline: auto; padding: 20px 12px 0; }
+/* Settings (Settings.tsx): groups of rows in a reading column on the title's edge, each row its label and hint on the left and its control
+   on the right, one hairline between rows. On a phone a row is one column. A field is 32px, as
+   Surface draws one, and 44px on touch; the button beside it stands on its middle. */
+.set { display: flex; flex-direction: column; gap: 40px; width: 100%; max-width: 720px; padding: 20px 12px 0; }
 .set-head { display: flex; flex-direction: column; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid var(--border-secondary); }
 .set-head h2 { font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text-primary); }
 .set-head p { color: var(--text-tertiary); max-width: 60ch; text-wrap: pretty; }
 .set-rows { display: flex; flex-direction: column; }
 .set-row { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 8px 32px; align-items: start; padding: 16px 0; border-bottom: 1px solid var(--border-secondary); }
 .set-row:last-child { border-bottom: 0; }
-.set-label { display: flex; flex-direction: column; gap: 2px; padding-top: 8px; }
+.set-label { display: flex; flex-direction: column; gap: 2px; padding-top: 6px; }
 .set-label > label, .set-label > p:first-child { font-weight: 500; color: var(--text-primary); }
 .set-hint { font-size: 13px; line-height: 18px; color: var(--text-tertiary); text-wrap: pretty; }
 .set-control { min-width: 0; }
 /* A value the person cannot change here reads as text on the control's line, not as a disabled field. */
-.set-value { padding-block: 8px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.set-value { padding-block: 6px; color: var(--text-secondary); overflow-wrap: anywhere; }
 .set-name { display: flex; flex-direction: column; gap: 6px; }
-.set-name-line { display: flex; gap: 8px; }
-.set-name .input { flex: 1; min-width: 0; height: 36px; }
+.set-name-line { display: flex; align-items: center; gap: 12px; }
+.set-name .input { flex: 1; min-width: 0; height: 32px; }
 /* A focused field says so with its edge, as the people's fields do: no ring, except when more contrast is asked for. */
 .set .input:focus-visible { box-shadow: var(--shadow-xs); border-color: var(--border-brand); }
 @media (prefers-contrast: more) { .set .input:focus-visible { box-shadow: var(--focus-ring), var(--shadow-xs); } }
 .set .input[aria-invalid="true"] { border-color: var(--border-error); }
-.set .btn-sm { position: relative; flex: none; height: 36px; padding: 0 12px; font-size: 13px; }
-.set .btn-sm::before { content: ''; position: absolute; inset: -4px 0; }
+.set .btn-sm { flex: none; }
 .set-error { font-size: 13px; line-height: 18px; color: var(--text-error-primary); }
 /* The logo: a 64px tile that shows it whole on the page's own surface, a wordmark in a wider one, and its buttons beside it. */
 .set-logo { display: flex; align-items: center; gap: 16px; }
@@ -563,4 +533,4 @@ a.hub-pile:focus-visible .hub-sheet::after { opacity: 1; }
   .set-row { grid-template-columns: minmax(0, 1fr); }
   .set-label { padding-top: 0; }
 }
-@media (pointer: coarse) { .set .input { font-size: 16px; } .set .btn-sm::before { inset: -6px 0; } }
+@media (pointer: coarse) { .set .input { height: 44px; font-size: 16px; } }

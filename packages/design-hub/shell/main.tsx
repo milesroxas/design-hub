@@ -79,8 +79,14 @@ function HiddenInClientView({ name }: { name: string }) {
 
 let page: ReactNode;
 let afterRender: (() => void) | undefined;
-// Hub pages wear the neutral system look; a prototype keeps the project's tokens.
-if (!slug || slug === 'guide') document.documentElement.classList.add('sys');
+// Hub pages wear Surface's design system; a prototype keeps the project's tokens.
+if (!slug || slug === 'guide') {
+  document.documentElement.classList.add('sys');
+  // prefs.ts painted the browser's bar before the page had its look.
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute('content', getComputedStyle(document.body).backgroundColor);
+}
 if (slug === 'guide') {
   page = (
     <Suspense fallback={null}>

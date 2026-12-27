@@ -12,7 +12,7 @@ function Command({ text }: { text: string }) {
       <code>{text}</code>
       <button
         type="button"
-        className="button button--small"
+        className="button"
         onClick={async () => {
           await navigator.clipboard.writeText(text);
           setCopied(true);

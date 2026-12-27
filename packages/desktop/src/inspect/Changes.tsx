@@ -44,12 +44,12 @@ export function Changes({ stage, running }: { stage: Stage; running: boolean }) 
         <>
           {running && <p className="rail__note">Claude is working. Keep these when it is done.</p>}
           <div className="changes__buttons">
-            <button type="button" className="button button--small" onClick={stage.discard} disabled={keeping}>
+            <button type="button" className="button" onClick={stage.discard} disabled={keeping}>
               Discard
             </button>
             <button
               type="button"
-              className="button button--small button--primary"
+              className="button button--primary"
               onClick={stage.keep}
               disabled={running || keeping}
             >
