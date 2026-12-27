@@ -62,6 +62,8 @@ export type Change =
   | { change: 'gone'; id: string };
 
 export type View = {
+  /** What the chat is called: the first thing said in it. */
+  title: string;
   items: Item[];
   running: boolean;
   /** The turns the person can revert. */
@@ -73,6 +75,13 @@ export type View = {
 };
 
 export type Told = { told: 'changes'; changes: Change[] } | { told: 'view'; view: View };
+/** What one of the project's chats says, with which one it is. */
+export type ChatTold = Told & { chat: string };
+
+/** The chats in tabs, in their order, and the one that shows. */
+export type Tabs = { open: { id: string; view: View }[]; active: string };
+/** A chat in no tab. `at` is when something was last said in it. */
+export type Past = { id: string; title: string; at: number };
 
 export type Claude = {
   installed: boolean;
@@ -111,7 +120,7 @@ export type Opened = {
   version: string;
   adopted: boolean;
   prototypes: Prototype[];
-  chat: View;
+  chats: Tabs;
 };
 
 export type OpenError =
@@ -142,16 +151,17 @@ type Commands = {
   /** The active artboard's whole page: a PNG in base64, and the height of a page too tall for it. */
   page_picture: { args: { density: number }; answer: { png: string; scale: number; page: number | null } };
   /** Open the file on card `n` of a row in the Mac's own app for it, or show it in the Finder. */
-  open_file: { args: { id: string; n: number; reveal: boolean }; answer: null };
+  open_file: { args: { chat: string; id: string; n: number; reveal: boolean }; answer: null };
   canvas_read: { args: undefined; answer: unknown };
   canvas_write: { args: { folder: string; canvas: Kept }; answer: null };
-  keep_edits: { args: { edits: Edit[]; said: string[] }; answer: null };
+  keep_edits: { args: { chat: string; edits: Edit[]; said: string[] }; answer: null };
   /** Have something done to the open deck by the project's dev server. */
   deck_do: { args: { ask: DeckDo }; answer: DeckDone };
   /** Open a file the project exported in the Mac's own app for it. */
   open_export: { args: { file: string }; answer: null };
   chat_send: {
     args: {
+      chat: string;
       text: string;
       images: Picture[];
       model: string | null;
@@ -160,21 +170,26 @@ type Commands = {
     };
     answer: null;
   };
-  chat_stop: { args: undefined; answer: null };
-  chat_answer: { args: { id: string; allow: boolean }; answer: null };
-  chat_revert: { args: { turn: number }; answer: number };
-  chat_terminal: { args: undefined; answer: null };
-  chat_new: { args: undefined; answer: null };
+  chat_stop: { args: { chat: string }; answer: null };
+  chat_answer: { args: { chat: string; id: string; allow: boolean }; answer: null };
+  chat_revert: { args: { chat: string; turn: number }; answer: number };
+  chat_terminal: { args: { chat: string }; answer: null };
+  chat_history: { args: undefined; answer: Past[] };
+  chat_new: { args: undefined; answer: Tabs };
+  chat_show: { args: { chat: string }; answer: Tabs };
+  chat_close: { args: { chat: string }; answer: Tabs };
   key_set: { args: { key: string }; answer: null };
   key_clear: { args: undefined; answer: null };
   open_web: { args: { url: string }; answer: null };
 };
 
 type Events = {
-  'chat://told': Told;
+  'chat://told': ChatTold;
   'open://progress': string;
   'hub://show': { path: string; source?: string };
 };
+
+type Dropped = (files: string[], on: Element | null) => void;
 
 export type Call = <K extends keyof Commands>(
   name: K,
@@ -186,7 +201,7 @@ export type Backend = {
   on: On;
   pick: () => Promise<string | null>;
   pickMedia: () => Promise<string[]>;
-  dropped: (heard: (files: string[]) => void) => () => void;
+  dropped: (heard: Dropped) => () => void;
   file: (path: string) => string;
 };
 
@@ -219,7 +234,9 @@ const app: Backend = {
   },
   dropped: (heard) => {
     const stop = getCurrentWebview().onDragDropEvent(({ payload }) => {
-      if (payload.type === 'drop' && payload.paths.length > 0) heard(payload.paths);
+      if (payload.type !== 'drop' || payload.paths.length === 0) return;
+      const { x, y } = payload.position.toLogical(devicePixelRatio);
+      heard(payload.paths, document.elementFromPoint(x, y));
     });
     return () => {
       stop.then((off) => off());
@@ -249,8 +266,8 @@ export const on: On = (name, heard) => {
 export const pickFolder = async () => (await backend).pick();
 export const pickMedia = async () => (await backend).pickMedia();
 
-/** Files of this Mac dropped anywhere on the window. */
-export const onDropped = (heard: (files: string[]) => void): (() => void) => {
+/** Files of this Mac dropped on the window, and what they were dropped on. */
+export const onDropped = (heard: Dropped): (() => void) => {
   let off = () => {};
   let gone = false;
   backend.then((b) => {

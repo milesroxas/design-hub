@@ -12,7 +12,7 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use design_hub_desktop_core::chat::{Room, Tell, Told, keep_picture};
+use design_hub_desktop_core::chat::{Place, Room, Tell, Told, keep_picture};
 use design_hub_desktop_core::env::Env;
 use design_hub_desktop_core::items::{Ask, ItemKind, Picture};
 use design_hub_desktop_core::mcp::{Focus, Screen, Server};
@@ -56,6 +56,14 @@ fn sh(dir: &Path, line: &str) {
             .unwrap()
             .success()
     );
+}
+
+fn room_in(env: Env, folder: &Path, config: Option<PathBuf>, tell: Tell) -> Arc<Room> {
+    Room::open(
+        Place::new(env, folder, config),
+        &project::project_id(folder),
+        tell,
+    )
 }
 
 fn wait(room: &Room, answer: Option<bool>) {
@@ -105,7 +113,7 @@ fn a_real_turn_reads_the_canvas_asks_before_a_push_and_resumes() {
             *d.lock().unwrap() += changes.len();
         }
     });
-    let room = Room::open(env, &folder, Some(config), tell);
+    let room = room_in(env, &folder, Some(config), tell);
 
     let haiku = || Some("haiku".to_string());
     room.send(
@@ -264,7 +272,7 @@ fn real_turn(name: &str, ask: &str) -> (Arc<Room>, PathBuf) {
     }))
     .unwrap();
     let config = server.write_config(&home, "mcp.json").unwrap();
-    let room = Room::open(own, &folder, Some(config), Arc::new(|_| {}));
+    let room = room_in(own, &folder, Some(config), Arc::new(|_| {}));
     let haiku = Some("haiku".to_string());
     room.send(ask, &[], haiku, None, Default::default())
         .unwrap();
@@ -354,7 +362,7 @@ fn a_change_kept_by_hand_lands_in_source_and_reverts() {
     let home = std::env::temp_dir().join(format!("dh-hand-{}", std::process::id()));
     let mut own = env.clone();
     own.home = home.clone();
-    let room = Room::open(own, &folder, None, Arc::new(|_| {}));
+    let room = room_in(own, &folder, None, Arc::new(|_| {}));
 
     let css = folder.join("prototypes/sample-list/styles.css");
     let words = folder.join("prototypes/sample-list/fixtures.json");

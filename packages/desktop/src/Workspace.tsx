@@ -3,8 +3,8 @@
 // serves or a prototype's canvas; and, with the canvas, the properties on the right.
 
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { type Claude, call, type Opened, on as onEvent, type Prototype } from './api.ts';
-import { Chat } from './Chat.tsx';
+import { type Claude, call, type Opened, on as onEvent, type Prototype, words } from './api.ts';
+import { Chat, type PanelTab } from './Chat.tsx';
 import { CanvasView, nameOf } from './canvas/CanvasView.tsx';
 import { SIZES, type Size } from './canvas/layout.ts';
 import { useBoards } from './canvas/useBoards.ts';
@@ -14,7 +14,7 @@ import { Prototypes } from './Prototypes.tsx';
 import { type Mode, StageBar } from './StageBar.tsx';
 import { canvasBoard, deckBoard, hubBoard, selectionFor } from './screen.ts';
 import { useBridge } from './useBridge.ts';
-import { useChat } from './useChat.ts';
+import { useChats } from './useChats.ts';
 import { DECK, useDeck } from './useDeck.ts';
 import { type Hub, useHub } from './useHub.ts';
 import { useKeys } from './useKeys.ts';
@@ -153,8 +153,12 @@ function Stopped({ onStarted }: { onStarted: () => void }) {
 
 export function Workspace({ project, claude, onClaude, onClose }: Props) {
   const { url } = project;
-  const view = useChat(project.chat);
-  const { prototypes, read } = usePrototypes(project, view.running);
+  const chats = useChats(project.chats);
+  const { chat, start } = chats;
+  const { prototypes, read } = usePrototypes(project, chats.running);
+  const [panel, setPanel] = useState<PanelTab>('chat');
+  /** Why the last thing asked of the chat was not done. */
+  const [refused, setRefused] = useState<string | null>(null);
   const hub = useHub(url);
   const [onHub, setOnHub] = useState(true);
   const [slug, setSlug] = useState<string | null>(null);
@@ -175,7 +179,7 @@ export function Workspace({ project, claude, onClaude, onClose }: Props) {
     url,
     useCallback((id: string, said: Tell) => heard.current(id, said), []),
   );
-  const stage = useStage(boards, bridge, view);
+  const stage = useStage(boards, bridge, chat);
   const { seek } = stage;
   const looked = mode === 'canvas' ? canvas?.boards.find((b) => b.id === canvas.active) : undefined;
   const whole = usePicture(
@@ -187,7 +191,7 @@ export function Workspace({ project, claude, onClaude, onClose }: Props) {
   );
   // Under the picture the canvas takes no keys.
   const covered = Boolean(looked && whole.picture);
-  useKeys(mode === 'canvas' && !covered, boards, stage, size, view.running);
+  useKeys(mode === 'canvas' && !covered, boards, stage, size, chat.running);
 
   const { element } = hub;
   const attachHub = useCallback(
@@ -219,14 +223,29 @@ export function Workspace({ project, claude, onClaude, onClose }: Props) {
     else if (own) toOwn(own);
   };
 
-  const { model, effort } = view;
+  const { id: chatId, model, effort } = chat;
+  /** Say something for the person, where they see the answer. */
+  const say = useCallback(
+    async (text: string, to = chatId) => {
+      setPanel('chat');
+      setRefused(null);
+      try {
+        await call('chat_send', { chat: to, text, images: [], model, effort, selection: null });
+      } catch (why) {
+        setRefused(words(why));
+        throw why;
+      }
+    },
+    [chatId, model, effort],
+  );
+  const newDeck = useCallback(async () => {
+    const fresh = await start();
+    await say('/miles-deck Set up a new presentation with me.', fresh).catch(() => {});
+  }, [start, say]);
   const editor = useDeck(bridge, {
     slug: deck?.slug ?? null,
     shown: mode === 'deck',
-    say: useCallback(
-      (text: string) => call('chat_send', { text, images: [], model, effort, selection: null }),
-      [model, effort],
-    ),
+    say,
     open: useCallback(
       async (one: string | null) => {
         await read();
@@ -318,8 +337,16 @@ export function Workspace({ project, claude, onClaude, onClose }: Props) {
   const onOpen = toOwn;
   const current = mode !== 'hub' ? slug : known(inHub) ? inHub : null;
   const list = useMemo(
-    () => <Prototypes prototypes={prototypes} current={current} onHub={toHub} onOpen={onOpen} />,
-    [prototypes, current, toHub, onOpen],
+    () => (
+      <Prototypes
+        prototypes={prototypes}
+        current={current}
+        onHub={toHub}
+        onOpen={onOpen}
+        onDeck={chats.running ? null : newDeck}
+      />
+    ),
+    [prototypes, current, toHub, onOpen, chats.running, newDeck],
   );
 
   return (
@@ -329,7 +356,11 @@ export function Workspace({ project, claude, onClaude, onClose }: Props) {
         claude={claude}
         onClaude={onClaude}
         onClose={onClose}
-        view={view}
+        chats={chats}
+        tab={panel}
+        onTab={setPanel}
+        failed={refused}
+        onFailed={setRefused}
         selection={selection}
         onUnpick={onDeck ? editor.unpick : stage.unpick}
         onPoint={stage.setPointed}
@@ -390,7 +421,7 @@ export function Workspace({ project, claude, onClaude, onClose }: Props) {
         </div>
       </section>
       {mode === 'canvas' && (
-        <Inspector stage={stage} boards={boards} running={view.running} onWhole={whole.take} />
+        <Inspector stage={stage} boards={boards} running={chat.running} onWhole={whole.take} />
       )}
     </div>
   );

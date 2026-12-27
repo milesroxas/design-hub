@@ -6,7 +6,7 @@
 // deleted), `long` (one of a page too tall for it), `many` (an export of many files). A
 // message with "screenshot" in it is answered with one. A build never carries this file.
 
-import type { Backend, Claude, Item, MadeFile, Newer, Opened, Shown, Told, View } from './api.ts';
+import type { Backend, Claude, Item, MadeFile, Newer, Opened, Past, Shown, Tabs, Told, View } from './api.ts';
 import { DECK_PATH } from './contract.ts';
 
 const state = new URLSearchParams(location.search).get('state') ?? '';
@@ -152,6 +152,7 @@ const items: Item[] = [
 let canvas: unknown = null;
 
 let view: View = {
+  title: state === 'fresh' ? 'New chat' : 'Tighten the cards',
   items: state === 'fresh' ? [] : items,
   running: state !== 'fresh',
   checkpoints: [1, 2],
@@ -160,7 +161,35 @@ let view: View = {
   effort: null,
 };
 
-const tell = (told: Told) => say('chat://told', told);
+// The chats beside the one that shows: every command and message here is about that one.
+let chat = 'sample';
+let others: Tabs['open'] = [];
+let past: Past[] = [{ id: 'old', title: 'Try the cards in two columns', at: Date.now() - 2 * 86_400_000 }];
+const blank: View = {
+  ...view,
+  title: 'New chat',
+  items: [],
+  checkpoints: [],
+  running: false,
+  session: false,
+};
+const tabs = (): Tabs => ({
+  open: [...others, { id: chat, view }].sort((a, b) => a.id.localeCompare(b.id)),
+  active: chat,
+});
+function turnTo(id: string) {
+  if (id === chat) return;
+  others.push({ id: chat, view });
+  view = others.find((t) => t.id === id)?.view ?? {
+    ...blank,
+    title: past.find((p) => p.id === id)?.title ?? blank.title,
+  };
+  others = others.filter((t) => t.id !== id);
+  past = past.filter((p) => p.id !== id);
+  chat = id;
+}
+
+const tell = (told: Told) => say('chat://told', { ...told, chat });
 const show = () => tell({ told: 'view', view });
 
 const claude: Claude = {
@@ -215,7 +244,7 @@ const project: Opened = {
     },
     { slug: 'tokens', title: 'Tokens', feature: '', kind: 'tool', status: '', context: 'app' },
   ],
-  chat: view,
+  chats: tabs(),
 };
 
 /** A picture of this size, in bands. */
@@ -349,7 +378,7 @@ export const mock: Backend = {
         say('open://progress', 'Starting the hub');
         await wait(700);
         if (state === 'old') throw { why: 'update-design-hub', version: '0.17.2' };
-        return { ...project, chat: view };
+        return { ...project, chats: tabs() };
       case 'hub_lives':
         return state !== 'stopped' || started;
       case 'restart_hub':
@@ -416,6 +445,7 @@ export const mock: Backend = {
         };
         view = {
           ...view,
+          title: view.items.length ? view.title : said.text,
           running: true,
           session: true,
           items: [...view.items, said],
@@ -465,10 +495,22 @@ export const mock: Backend = {
         show();
         return 1;
       }
+      case 'chat_history':
+        return past;
       case 'chat_new':
-        view = { ...view, items: [], checkpoints: [], session: false };
-        show();
-        return null;
+        turnTo(`sample.${Date.now()}`);
+        return tabs();
+      case 'chat_show':
+        turnTo(String(args?.chat));
+        return tabs();
+      case 'chat_close': {
+        const gone = tabs().open.find((t) => t.id === args?.chat);
+        if (gone?.view.running) throw 'Claude is working in this chat. Stop it before you close it.';
+        if (gone && gone.id === chat) turnTo(others.at(-1)?.id ?? `sample.${Date.now()}`);
+        others = others.filter((t) => t.id !== gone?.id);
+        if (gone?.view.items.length) past.unshift({ id: gone.id, title: gone.view.title, at: Date.now() });
+        return tabs();
+      }
       case 'chat_terminal':
         throw 'In the app, this opens Terminal with the chat.';
       case 'open_web':

@@ -66,7 +66,9 @@ export function useDeck(bridge: Bridge, { slug, shown, say, open }: Moves) {
   // Files dropped on the slide go into the deck, and onto the slide that is open.
   useEffect(() => {
     if (!shown || !slug) return;
-    return onDropped(async (files) => {
+    return onDropped(async (files, on) => {
+      // One dropped on the chat is for a message.
+      if (!on?.closest('.stage')) return;
       const done = await does({ do: 'media', prototype: slug, files });
       if (done.ok) bridge.tell(DECK, { ask: 'deck-added', names: done.names as string[] });
       else bridge.tell(DECK, { ask: 'deck-refused', why: done.error });

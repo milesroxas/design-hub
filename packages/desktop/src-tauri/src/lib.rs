@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use design_hub_desktop_core::agent::claude::{self, ClaudeState, Offers};
-use design_hub_desktop_core::chat::{self, Image, Room, Selection, Tell, Told, View};
+use design_hub_desktop_core::chat::{self, Image, Place, Room, Selection};
+use design_hub_desktop_core::chats::{Chats, Past, Tabs, TellChat};
 use design_hub_desktop_core::env::Env;
 use design_hub_desktop_core::items::{Picture, now_ms};
 use design_hub_desktop_core::keychain;
@@ -78,12 +79,12 @@ impl Screen for Window {
     }
 }
 
-/// The project that is open: its hub, its chat, and the MCP server its turns read the window
+/// The project that is open: its hub, its chats, and the MCP server its turns read the window
 /// through.
 struct Open {
     folder: PathBuf,
     hub: Hub,
-    room: Arc<Room>,
+    chats: Arc<Chats>,
     window: Arc<Window>,
     _mcp: Server,
 }
@@ -103,7 +104,7 @@ impl Open {
             version: self.hub.version.clone(),
             adopted: self.hub.adopted,
             prototypes: project::prototypes(&self.folder),
-            chat: self.room.view(),
+            chats: self.chats.tabs(),
         }
     }
 }
@@ -128,15 +129,19 @@ impl Desk {
             .ok_or_else(|| "No project is open.".into())
     }
 
-    fn room(&self) -> Result<Arc<Room>, String> {
-        self.of(|o| o.room.clone())
+    fn chats(&self) -> Result<Arc<Chats>, String> {
+        self.of(|o| o.chats.clone())
+    }
+
+    fn room(&self, chat: &str) -> Result<Arc<Room>, String> {
+        self.chats()?.room(chat)
     }
 
     /// Close the project: stop its turn, and the dev server the app started.
     fn close(&self) {
         let taken = self.open.lock().ok().and_then(|mut o| o.take());
         if let Some(open) = taken {
-            open.room.stop();
+            open.chats.stop();
             open.hub.stop();
         }
     }
@@ -192,7 +197,7 @@ struct Opened {
     /// The dev server was already running, so the app leaves it running when it closes.
     adopted: bool,
     prototypes: Vec<Prototype>,
-    chat: View,
+    chats: Tabs,
 }
 
 fn failed(message: impl Into<String>) -> OpenError {
@@ -237,15 +242,16 @@ fn open_project(
         )
         .map_err(|e| failed(format!("The app could not write its MCP config: {e}")))?;
     let teller = app.clone();
-    let tell: Tell = Arc::new(move |told: Told| {
+    let tell: TellChat = Arc::new(move |told| {
         let _ = teller.emit("chat://told", &told);
     });
-    let room = Room::open(desk.env.clone(), &folder, Some(config), tell);
+    let place = Place::new(desk.env.clone(), &folder, Some(config));
+    let chats = Arc::new(Chats::open(place, tell));
     let _ = project::remember(&desk.env.home, &folder, now_ms());
     let open = Open {
         folder,
         hub,
-        room,
+        chats,
         window,
         _mcp: mcp,
     };
@@ -338,8 +344,14 @@ fn page_picture(desk: State<'_, Desk>, density: f64) -> Result<PagePicture, Stri
 /// Open the file on a chat's card in the Mac's own app for it, or show it in the Finder. The
 /// window names the row and which of its cards, never a file.
 #[tauri::command(async)]
-fn open_file(desk: State<'_, Desk>, id: String, n: usize, reveal: bool) -> Result<(), String> {
-    let file = desk.room()?.file(&id, n)?;
+fn open_file(
+    desk: State<'_, Desk>,
+    chat: String,
+    id: String,
+    n: usize,
+    reveal: bool,
+) -> Result<(), String> {
+    let file = desk.room(&chat)?.file(&id, n)?;
     match reveal {
         true => tauri_plugin_opener::reveal_item_in_dir(file),
         false => tauri_plugin_opener::open_path(file, None::<&str>),
@@ -364,12 +376,17 @@ fn canvas_write(desk: State<'_, Desk>, folder: String, canvas: Value) -> Result<
     project::write_canvas(&open, &canvas)
 }
 
-/// Write what the person changed by hand to the project's source, as one step of the chat they
-/// can revert. `said` is each change as a line.
+/// Write what the person changed by hand to the project's source, as one step of the chat that
+/// shows, which they can revert. `said` is each change as a line.
 #[tauri::command(async)]
-fn keep_edits(desk: State<'_, Desk>, edits: Value, said: Vec<String>) -> Result<(), String> {
-    let (room, port) = desk.of(|o| (o.room.clone(), o.hub.port))?;
-    room.keep(said, || project::edit(&desk.env.home, port, &edits))
+fn keep_edits(
+    desk: State<'_, Desk>,
+    chat: String,
+    edits: Value,
+    said: Vec<String>,
+) -> Result<(), String> {
+    let (chats, port) = desk.of(|o| (o.chats.clone(), o.hub.port))?;
+    chats.keep_edits(&chat, said, || project::edit(&desk.env.home, port, &edits))
 }
 
 /// Have the open project's dev server do what the presentation's editor asks. The window passes
@@ -388,48 +405,63 @@ fn open_export(desk: State<'_, Desk>, file: String) -> Result<(), String> {
         .map_err(|e| format!("The file did not open: {e}"))
 }
 
-#[tauri::command]
-fn chat_view(desk: State<'_, Desk>) -> Result<View, String> {
-    Ok(desk.room()?.view())
+/// The project's chats that are in no tab.
+#[tauri::command(async)]
+fn chat_history(desk: State<'_, Desk>) -> Result<Vec<Past>, String> {
+    Ok(desk.chats()?.history())
+}
+
+/// Show a chat: its tab, or a new tab for one from the history.
+#[tauri::command(async)]
+fn chat_show(desk: State<'_, Desk>, chat: String) -> Result<Tabs, String> {
+    desk.chats()?.show(&chat)
+}
+
+#[tauri::command(async)]
+fn chat_close(desk: State<'_, Desk>, chat: String) -> Result<Tabs, String> {
+    desk.chats()?.close(&chat)
 }
 
 #[tauri::command(async)]
 fn chat_send(
     desk: State<'_, Desk>,
+    chat: String,
     text: String,
     images: Vec<Image>,
     model: Option<String>,
     effort: Option<String>,
     selection: Option<Selection>,
 ) -> Result<(), String> {
-    desk.room()?
-        .send(&text, &images, model, effort, selection.unwrap_or_default())
+    let selection = selection.unwrap_or_default();
+    desk.chats()?
+        .send(&chat, &text, &images, model, effort, selection)
 }
 
 #[tauri::command]
-fn chat_stop(desk: State<'_, Desk>) -> Result<(), String> {
-    desk.room()?.stop();
+fn chat_stop(desk: State<'_, Desk>, chat: String) -> Result<(), String> {
+    desk.room(&chat)?.stop();
     Ok(())
 }
 
 #[tauri::command]
-fn chat_answer(desk: State<'_, Desk>, id: String, allow: bool) -> Result<(), String> {
-    desk.room()?.answer(&id, allow)
+fn chat_answer(desk: State<'_, Desk>, chat: String, id: String, allow: bool) -> Result<(), String> {
+    desk.room(&chat)?.answer(&id, allow)
 }
 
 #[tauri::command(async)]
-fn chat_revert(desk: State<'_, Desk>, turn: i64) -> Result<usize, String> {
-    desk.room()?.revert(turn)
+fn chat_revert(desk: State<'_, Desk>, chat: String, turn: i64) -> Result<usize, String> {
+    desk.room(&chat)?.revert(turn)
 }
 
 #[tauri::command(async)]
-fn chat_terminal(desk: State<'_, Desk>) -> Result<(), String> {
-    desk.room()?.open_in_terminal()
+fn chat_terminal(desk: State<'_, Desk>, chat: String) -> Result<(), String> {
+    desk.room(&chat)?.open_in_terminal()
 }
 
-#[tauri::command]
-fn chat_new(desk: State<'_, Desk>) -> Result<(), String> {
-    desk.room()?.clear()
+/// A new chat, in a tab of its own.
+#[tauri::command(async)]
+fn chat_new(desk: State<'_, Desk>) -> Result<Tabs, String> {
+    Ok(desk.chats()?.new_chat())
 }
 
 /// Keep a Console API key in the Keychain. It is never sent back to the window.
@@ -508,7 +540,9 @@ pub fn run() {
             keep_edits,
             deck_do,
             open_export,
-            chat_view,
+            chat_history,
+            chat_show,
+            chat_close,
             chat_send,
             chat_stop,
             chat_answer,

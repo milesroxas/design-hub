@@ -6,7 +6,9 @@ GitHub says. A release without an entry does not build.
 
 ## Next
 
+- New presentation, in the Prototypes list, starts one with Claude: it asks what it is for, then makes the first slides.
 - Presentations: open one and edit it right in the app. Move and resize things, type over words, drag slides into order, and drop in pictures and videos. Every change saves by itself, and undo takes it back.
+- Several chats: each has a tab, and the clock button opens an earlier one. Claude works in one at a time, because they all change the same files. Revert stays with the chat that changed the files last.
 
 ## 0.1.6
 

@@ -47,6 +47,82 @@
   inset: -6px -2px;
 }
 
+.threads {
+  display: flex;
+  gap: 2px;
+  flex: none;
+  margin: 0;
+  padding: 0 var(--space-2) var(--space-2);
+  border-bottom: 1px solid var(--border);
+  list-style: none;
+}
+
+.threads li {
+  display: flex;
+  align-items: center;
+  flex: 0 1 160px;
+  min-width: 0;
+  border-radius: var(--radius-sm);
+}
+
+.threads li:hover,
+.threads li[data-current] {
+  background: var(--bg-hover);
+}
+
+.threads__one {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 0 0 var(--space-2);
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
+
+.threads__one > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.threads__one[aria-current] {
+  color: var(--text);
+}
+
+.threads__runs {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--next);
+}
+
+.threads__close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  opacity: 0;
+}
+
+.threads li:is(:hover, :focus-within, [data-current]) .threads__close {
+  opacity: 1;
+}
+
+.threads__close:hover {
+  color: var(--text);
+}
+
 .chat__scroll {
   flex: 1;
   min-height: 0;

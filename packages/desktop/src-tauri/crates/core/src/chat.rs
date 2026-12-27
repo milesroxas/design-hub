@@ -1,6 +1,7 @@
-//! A project's chat: its items, kept in `~/.design-hub/desktop/chats/<project id>.json`, and
-//! the room that runs its turns. One chat per project at a time, and one turn at a time: a
-//! desktop app for one person needs no database.
+//! One of a project's chats: its items, kept in `~/.design-hub/desktop/chats/<chat id>.json`,
+//! and the room that runs its turns. A project has several (`chats.rs`) and one turn at a time
+//! over all of them, because they change the same files. A desktop app for one person needs no
+//! database.
 //!
 //! [`Chat`] is the data and how a turn's events change it. [`Room`] is the chat while its
 //! project is open: it sends turns, stops them, takes the person's answers, takes and reverts
@@ -27,6 +28,8 @@ use crate::project::{Shot, Taken, project_id, state_dir};
 /// The most images one turn carries, and the most bytes of one.
 pub const IMAGES_MOST: usize = 8;
 pub const IMAGE_BYTES_MOST: usize = 8 * 1024 * 1024;
+/// The longest a chat's name is.
+const TITLE_MOST: usize = 60;
 /// How often a running turn's chat is written while it changes.
 const SAVE_EVERY: Duration = Duration::from_secs(1);
 /// How long a picture stays with the app once no chat shows it, counted from when it was made.
@@ -106,6 +109,26 @@ impl Chat {
         let mut chat: Chat = serde_json::from_str(text).ok()?;
         chat.settle();
         Some(chat)
+    }
+
+    /// What the chat is called: the first thing the person said in it, without the skill they
+    /// ran it with.
+    pub fn title(&self) -> String {
+        let said = self.items.iter().find_map(|i| match &i.kind {
+            ItemKind::User { text, .. } => text.lines().map(str::trim).find(|l| !l.is_empty()),
+            _ => None,
+        });
+        let Some(line) = said else {
+            return "New chat".into();
+        };
+        let line = match line.split_once(' ') {
+            Some((skill, words)) if skill.starts_with('/') => words.trim(),
+            _ => line,
+        };
+        match line.char_indices().nth(TITLE_MOST) {
+            Some((end, _)) => format!("{}…", line[..end].trim_end()),
+            None => line.to_string(),
+        }
     }
 
     /// End everything a turn left open: nothing streams, and an ask no one answered is
@@ -431,6 +454,7 @@ fn merged(old: &ItemKind, new: ItemKind) -> ItemKind {
 /// The chat as the window shows it.
 #[derive(Debug, Clone, Serialize)]
 pub struct View {
+    pub title: String,
     pub items: Vec<Item>,
     pub running: bool,
     /// The turns the person can revert.
@@ -457,29 +481,60 @@ pub type Tell = Arc<dyn Fn(Told) + Send + Sync>;
 /// Makes the agent a turn runs behind. Claude Code; a test gives its own.
 pub type MakeAgent = Arc<dyn Fn() -> Box<dyn Agent> + Send + Sync>;
 
-/// A project's chat while the project is open.
-pub struct Room {
-    folder: PathBuf,
-    env: Env,
-    file: PathBuf,
-    chat: Mutex<Chat>,
-    running: Mutex<Option<Arc<Control>>>,
+/// The turn that runs in a project, whichever of its chats it is in.
+pub type Busy = Arc<Mutex<Option<Arc<Control>>>>;
+
+/// What every chat of a project shares.
+#[derive(Clone)]
+pub struct Place {
+    pub env: Env,
+    pub folder: PathBuf,
     mcp_config: Option<PathBuf>,
-    tell: Tell,
+    busy: Busy,
     agent: MakeAgent,
     api_key: Arc<dyn Fn() -> Option<String> + Send + Sync>,
 }
 
-/// `~/.design-hub/desktop/chats/<project id>.json`.
-pub fn chat_file(home: &Path, folder: &Path) -> PathBuf {
-    state_dir(home)
-        .join("chats")
-        .join(format!("{}.json", project_id(folder)))
+impl Place {
+    pub fn new(env: Env, folder: &Path, mcp_config: Option<PathBuf>) -> Place {
+        Place {
+            env,
+            folder: folder.to_path_buf(),
+            mcp_config,
+            busy: Busy::default(),
+            agent: Arc::new(|| Box::new(ClaudeCode::default())),
+            api_key: Arc::new(crate::keychain::get),
+        }
+    }
+
+    /// The same project behind an agent of the caller's own, with no key: for a test.
+    pub fn with_agent(self, agent: MakeAgent) -> Place {
+        Place {
+            agent,
+            api_key: Arc::new(|| None),
+            ..self
+        }
+    }
 }
 
-/// The folder beside a chat's file that keeps its images and pictures.
-fn chat_images(file: &Path) -> PathBuf {
-    file.with_extension("")
+/// One of a project's chats while it is open.
+pub struct Room {
+    pub id: String,
+    place: Place,
+    file: PathBuf,
+    chat: Mutex<Chat>,
+    running: Mutex<Option<Arc<Control>>>,
+    tell: Tell,
+}
+
+/// `~/.design-hub/desktop/chats`, where every chat is a file by its id.
+pub fn chats_dir(home: &Path) -> PathBuf {
+    state_dir(home).join("chats")
+}
+
+/// The folder beside a project's chats that keeps the images and pictures of them all.
+fn chat_images(home: &Path, folder: &Path) -> PathBuf {
+    chats_dir(home).join(project_id(folder))
 }
 
 /// Keep a picture the agent took beside the project's chat, under a name that says what it is
@@ -491,7 +546,7 @@ pub fn keep_picture(
     shot: &Shot,
     taken: &Taken,
 ) -> std::io::Result<Picture> {
-    let dir = chat_images(&chat_file(home, folder));
+    let dir = chat_images(home, folder);
     std::fs::create_dir_all(&dir)?;
     let height = taken.said["height"].as_i64().unwrap_or(shot.height);
     let variant = shot.variant.map(|v| format!("-v{v}")).unwrap_or_default();
@@ -513,12 +568,20 @@ pub fn keep_picture(
     })
 }
 
-/// Delete the pictures in `dir` that `chat` no longer shows, once they are `PICTURE_KEPT` old:
-/// a revert and a new chat leave theirs behind. A file the chat names anywhere stays.
-fn sweep(dir: &Path, chat: &Chat, now: SystemTime) {
-    let (Ok(files), Ok(shown)) = (std::fs::read_dir(dir), serde_json::to_string(chat)) else {
+/// Delete the project's pictures that none of its chats shows, once they are `PICTURE_KEPT` old:
+/// a revert leaves its turns' behind. A file a chat names anywhere stays, and with a chat the app
+/// cannot read they all do.
+pub fn sweep(home: &Path, folder: &Path, now: SystemTime) {
+    let dir = chat_images(home, folder);
+    let texts: Option<Vec<String>> = crate::chats::files(home, folder)
+        .iter()
+        .map(|(_, file)| std::fs::read_to_string(file).ok())
+        .map(|text| text.filter(|t| Chat::read(t).is_some()))
+        .collect();
+    let (Ok(files), Some(texts)) = (std::fs::read_dir(dir), texts) else {
         return;
     };
+    let shown = texts.concat();
     for file in files.filter_map(Result::ok) {
         let old = file.metadata().is_ok_and(|m| {
             m.is_file()
@@ -549,45 +612,20 @@ fn extension(media_type: &str) -> Option<&'static str> {
 }
 
 impl Room {
-    /// The room for the project in `folder`, with its chat as it was left.
-    pub fn open(env: Env, folder: &Path, mcp_config: Option<PathBuf>, tell: Tell) -> Arc<Room> {
-        Room::with(
-            env,
-            folder,
-            mcp_config,
-            tell,
-            Arc::new(|| Box::new(ClaudeCode::default())),
-            Arc::new(crate::keychain::get),
-        )
-    }
-
-    pub fn with(
-        env: Env,
-        folder: &Path,
-        mcp_config: Option<PathBuf>,
-        tell: Tell,
-        agent: MakeAgent,
-        api_key: Arc<dyn Fn() -> Option<String> + Send + Sync>,
-    ) -> Arc<Room> {
-        let file = chat_file(&env.home, folder);
+    /// The chat `id` of the project, as it was left; an id with no file yet is a new one.
+    pub fn open(place: Place, id: &str, tell: Tell) -> Arc<Room> {
+        let file = chats_dir(&place.env.home).join(format!("{id}.json"));
         let chat = std::fs::read_to_string(&file)
             .ok()
-            .and_then(|t| Chat::read(&t));
-        // A chat that could not be read still has its pictures: they stay.
-        if let Some(chat) = &chat {
-            sweep(&chat_images(&file), chat, SystemTime::now());
-        }
-        let chat = chat.unwrap_or_default();
+            .and_then(|t| Chat::read(&t))
+            .unwrap_or_default();
         Arc::new(Room {
-            folder: folder.to_path_buf(),
-            env,
+            id: id.to_string(),
+            place,
             file,
             chat: Mutex::new(chat),
             running: Mutex::new(None),
-            mcp_config,
             tell,
-            agent,
-            api_key,
         })
     }
 
@@ -602,6 +640,25 @@ impl Room {
             .clone()
     }
 
+    /// Take the project's one turn for this chat, or say why not: `here` when this chat has it,
+    /// `elsewhere` when another does.
+    fn claim(&self, here: &str, elsewhere: &str) -> Result<Arc<Control>, String> {
+        let mut busy = self.place.busy.lock().unwrap_or_else(|p| p.into_inner());
+        if busy.as_ref().is_some_and(|c| !c.done()) {
+            return Err(if self.running() { here } else { elsewhere }.into());
+        }
+        let control = Arc::new(Control::default());
+        *busy = Some(control.clone());
+        *self.running.lock().unwrap_or_else(|p| p.into_inner()) = Some(control.clone());
+        Ok(control)
+    }
+
+    /// Whether a turn runs in any chat of the project.
+    fn busy(&self) -> bool {
+        let busy = self.place.busy.lock().unwrap_or_else(|p| p.into_inner());
+        busy.as_ref().is_some_and(|c| !c.done())
+    }
+
     pub fn running(&self) -> bool {
         self.control().is_some_and(|c| !c.done())
     }
@@ -610,6 +667,7 @@ impl Room {
         let running = self.running();
         let chat = self.chat();
         View {
+            title: chat.title(),
             items: chat.items.clone(),
             running,
             checkpoints: chat.checkpoints.iter().copied().collect(),
@@ -636,15 +694,15 @@ impl Room {
     }
 
     fn cwd(&self) -> String {
-        self.folder.to_string_lossy().into_owned()
+        self.place.folder.to_string_lossy().into_owned()
     }
 
     fn images_dir(&self) -> PathBuf {
-        chat_images(&self.file)
+        chat_images(&self.place.env.home, &self.place.folder)
     }
 
     fn sweep(&self) {
-        sweep(&self.images_dir(), &self.chat(), SystemTime::now());
+        sweep(&self.place.env.home, &self.place.folder, SystemTime::now());
     }
 
     /// An event with its picture as a file the window can show, or with none.
@@ -712,18 +770,14 @@ impl Room {
         if text.is_empty() && images.is_empty() {
             return Err("Write something first.".into());
         }
-        let control = Arc::new(Control::default());
-        {
-            let mut running = self.running.lock().unwrap_or_else(|p| p.into_inner());
-            if running.as_ref().is_some_and(|c| !c.done()) {
-                return Err("A turn is already running. Stop it, or wait for it to end.".into());
-            }
-            let session = self.chat().session.clone();
-            if session.as_deref().is_some_and(session::open_in_terminal) {
-                return Err(session::OPEN_ELSEWHERE.into());
-            }
-            *running = Some(control.clone());
+        let session = self.chat().session.clone();
+        if session.as_deref().is_some_and(session::open_in_terminal) {
+            return Err(session::OPEN_ELSEWHERE.into());
         }
+        let control = self.claim(
+            "A turn is already running. Stop it, or wait for it to end.",
+            "Claude is working in another chat of this project. Stop it there, or wait for it to end.",
+        )?;
         let started = self.begin(text, images, model, effort, selection);
         let order = match started {
             Ok(order) => order,
@@ -752,12 +806,11 @@ impl Room {
         let turn = self.chat().turns + 1;
         let kept = self.keep_images(turn, images)?;
         // A checkpoint is the files before the turn; a folder in no repo has none.
-        let checkpoint =
-            Repo::of(&self.folder).and_then(|r| r.take(&project_id(&self.folder), turn).ok());
+        let checkpoint = Repo::of(&self.place.folder).and_then(|r| r.take(&self.id, turn).ok());
         let mut chat = self.chat();
         if let (Some(s), Some(leaf)) = (chat.session.clone(), chat.leaf.clone())
             && chat.resume_at.is_none()
-            && let Some(lines) = session::since(&self.env.home, &self.folder, &s, &leaf)
+            && let Some(lines) = session::since(&self.place.env.home, &self.place.folder, &s, &leaf)
         {
             chat.bring_in(&lines, turn, &cwd);
         }
@@ -800,10 +853,13 @@ impl Room {
             resume_at: chat.resume_at.take(),
             model,
             effort,
-            cwd: self.folder.clone(),
-            mcp_config: self.mcp_config.clone(),
-            made: Some(self.images_dir().join(format!("made-{turn}.jsonl"))),
-            api_key: (self.api_key)(),
+            cwd: self.place.folder.clone(),
+            mcp_config: self.place.mcp_config.clone(),
+            made: Some(
+                self.images_dir()
+                    .join(format!("made-{}-{turn}.jsonl", self.id)),
+            ),
+            api_key: (self.place.api_key)(),
         };
         drop(chat);
         self.save();
@@ -849,7 +905,13 @@ impl Room {
             }
         });
         let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            turn::run_turn((self.agent)().as_mut(), &self.env, &order, &say, &control);
+            turn::run_turn(
+                (self.place.agent)().as_mut(),
+                &self.place.env,
+                &order,
+                &say,
+                &control,
+            );
         }));
         // A turn that broke still ends, so the chat never stays running.
         if ran.is_err() {
@@ -869,18 +931,12 @@ impl Room {
         changes: Vec<String>,
         write: impl FnOnce() -> Result<Vec<String>, String>,
     ) -> Result<(), String> {
-        let control = Arc::new(Control::default());
-        {
-            let mut running = self.running.lock().unwrap_or_else(|p| p.into_inner());
-            if running.as_ref().is_some_and(|c| !c.done()) {
-                return Err("Claude is working. Keep your changes when it is done.".into());
-            }
-            *running = Some(control.clone());
-        }
+        let working = "Claude is working. Keep your changes when it is done.";
+        let control = self.claim(working, working)?;
         let turn = self.chat().turns + 1;
-        let kept = Repo::of(&self.folder)
+        let kept = Repo::of(&self.place.folder)
             .ok_or("The project is not in a git repo, so a change could not be reverted.".into())
-            .and_then(|repo| repo.take(&project_id(&self.folder), turn))
+            .and_then(|repo| repo.take(&self.id, turn))
             .and_then(|_| write());
         control.ended();
         self.chat().edited(turn, changes, kept?);
@@ -909,7 +965,7 @@ impl Room {
     /// Revert the project's files to before `turn`, and the chat with them. Answers how many
     /// files changed. An error means no file was changed.
     pub fn revert(&self, turn: i64) -> Result<usize, String> {
-        if self.running() {
+        if self.busy() {
             return Err("Stop the running turn before you revert.".into());
         }
         if !self.chat().checkpoints.contains(&turn) {
@@ -919,11 +975,10 @@ impl Room {
         if session.as_deref().is_some_and(session::open_in_terminal) {
             return Err(session::OPEN_ELSEWHERE.into());
         }
-        let repo = Repo::of(&self.folder)
+        let repo = Repo::of(&self.place.folder)
             .ok_or("The project is no longer in a git repo, so there is nothing to revert to.")?;
-        let chat_id = project_id(&self.folder);
-        let changed = repo.revert(&chat_id, turn)?;
-        repo.forget_from(&chat_id, turn);
+        let changed = repo.revert(&self.id, turn)?;
+        repo.forget_from(&self.id, turn);
         self.chat().rewind(turn);
         self.save();
         self.sweep();
@@ -942,31 +997,31 @@ impl Room {
             .session
             .clone()
             .ok_or("Send a turn first: there is no chat to open yet.")?;
-        session::open_terminal(&self.folder, &session)
+        session::open_terminal(&self.place.folder, &session)
     }
 
-    /// Start a new chat. The old one's file is kept beside it, named by when it ended.
-    pub fn clear(&self) -> Result<(), String> {
-        if self.running() {
-            return Err("Stop the running turn before you start a new chat.".into());
+    /// Whether nothing was said in it yet.
+    pub fn empty(&self) -> bool {
+        self.chat().items.is_empty()
+    }
+
+    /// Let go of the checkpoints: what they would bring back is no longer this chat's alone.
+    /// Another chat changed the files since, or this one was closed.
+    pub fn settle_files(&self) {
+        if self.chat().checkpoints.is_empty() {
+            return;
         }
-        if !self.chat().items.is_empty() {
-            let old = self.file.with_extension(format!("{}.json", now_ms()));
-            let _ = std::fs::rename(&self.file, old);
+        if let Some(repo) = Repo::of(&self.place.folder) {
+            repo.forget_from(&self.id, 0);
         }
-        if let Some(repo) = Repo::of(&self.folder) {
-            repo.forget_from(&project_id(&self.folder), 0);
-        }
-        *self.chat() = Chat::default();
+        self.chat().checkpoints.clear();
         self.save();
-        self.sweep();
         self.tell_view();
-        Ok(())
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::agent::stream::{Parser, Request, request};
     use crate::items::ToolResult;
@@ -1306,7 +1361,8 @@ mod tests {
         );
     }
 
-    fn room(name: &str, script: &str) -> (Arc<Room>, PathBuf, Receiver<Told>) {
+    /// A project in a repo and a home of its own, behind an agent that runs `script`.
+    pub(crate) fn place(name: &str, script: &str) -> Place {
         let root = std::env::temp_dir().join(format!("dh-room-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let folder = root.join("project");
@@ -1322,21 +1378,24 @@ mod tests {
             path: std::env::var_os("PATH").unwrap_or_default(),
             home: root.join("home"),
         };
+        let script = script.to_string();
+        let agent: MakeAgent = Arc::new(move || Box::new(Script(script.clone(), false)));
+        Place::new(env, &folder, None).with_agent(agent)
+    }
+
+    fn room(name: &str, script: &str) -> (Arc<Room>, PathBuf, Receiver<Told>) {
         let (tx, rx) = channel();
         let tx = Mutex::new(tx);
         let tell: Tell = Arc::new(move |t| {
             let _ = tx.lock().unwrap().send(t);
         });
-        let script = script.to_string();
-        let agent: MakeAgent = Arc::new(move || Box::new(Script(script.clone(), false)));
-        (
-            Room::with(env, &folder, None, tell, agent, Arc::new(|| None)),
-            folder,
-            rx,
-        )
+        let place = place(name, script);
+        let folder = place.folder.clone();
+        let id = project_id(&folder);
+        (Room::open(place, &id, tell), folder, rx)
     }
 
-    fn wait(room: &Room) {
+    pub(crate) fn wait(room: &Room) {
         for _ in 0..500 {
             if !room.running() {
                 return;
@@ -1480,7 +1539,8 @@ mod tests {
             png: b"png".to_vec(),
             said: serde_json::json!({"ok": true, "width": 1089, "height": 5307}),
         };
-        let kept = keep_picture(&room.env.home, &folder, "Sample list", &shot, &taken).unwrap();
+        let kept =
+            keep_picture(&room.place.env.home, &folder, "Sample list", &shot, &taken).unwrap();
         assert!(
             kept.file.starts_with("sample-list-v2-1089x5307-"),
             "{}",
@@ -1558,8 +1618,7 @@ mod tests {
         aged(&young, PICTURE_KEPT / 2);
         let there = || [&shown, &left, &young].map(|f| f.exists());
         let open = || {
-            let tell: Tell = Arc::new(|_| {});
-            Room::open(room.env.clone(), &folder, None, tell)
+            crate::chats::Chats::open(room.place.clone(), Arc::new(|_| {}));
         };
 
         // A chat the app cannot read may still show them all.
@@ -1570,12 +1629,9 @@ mod tests {
         std::fs::write(&room.file, text).unwrap();
         open();
         assert_eq!(there(), [true, false, true]);
-        // A revert leaves the turn's image behind, and so does a new chat.
+        // A revert leaves the turn's image behind.
         room.revert(1).unwrap();
         assert_eq!(there(), [false, false, true]);
-        aged(&young, PICTURE_KEPT);
-        room.clear().unwrap();
-        assert_eq!(there(), [false, false, false]);
         let _ = std::fs::remove_dir_all(folder.parent().unwrap());
     }
 
@@ -1619,7 +1675,6 @@ mod tests {
                 .is_err()
         );
         assert!(room.revert(1).is_err());
-        assert!(room.clear().is_err());
         room.stop();
         wait(&room);
         assert_eq!(kinds(&room.chat()), ["user", "stopped"]);
@@ -1632,7 +1687,7 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_keeps_its_images_beside_the_chat_and_a_new_chat_keeps_the_old_file() {
+    fn a_turn_keeps_its_images_beside_the_chat() {
         let (room, folder, _told) = room("images", "read said; echo 'result leaf'");
         let png = base64::engine::general_purpose::STANDARD.encode([0x89, b'P', b'N', b'G']);
         let image = Image {
@@ -1663,17 +1718,6 @@ mod tests {
                 .is_err()
         );
         assert!(!room.running(), "a refused turn leaves the room free");
-        room.clear().unwrap();
-        assert!(room.chat().items.is_empty());
-        let dir = room.file.parent().unwrap();
-        assert_eq!(
-            std::fs::read_dir(dir)
-                .unwrap()
-                .filter_map(Result::ok)
-                .filter(|f| f.path().extension().is_some_and(|e| e == "json"))
-                .count(),
-            2
-        );
         let _ = std::fs::remove_dir_all(folder.parent().unwrap());
     }
 }
