@@ -4,7 +4,9 @@ One entry per version, newest first, in plain words for the people who use the a
 is what the app shows under "What's new" when an update is ready, and what the release on
 GitHub says. A release without an entry does not build.
 
-## Next
+## 0.2.0
+
+This version works with Design Hub 0.20.0, which your project gets by itself in its next new Claude session.
 
 - New presentation, in the Prototypes list, starts one with Claude: it asks what it is for, then makes the first slides.
 - Presentations: open one and edit it right in the app. Move and resize things, type over words, drag slides into order, and drop in pictures and videos. Every change saves by itself, and undo takes it back.
@@ -12,6 +14,7 @@ GitHub says. A release without an entry does not build.
 - Versions, on a presentation: go back to how it was earlier. Undo returns to now.
 - Present: the slides fill the screen, and your notes, with the next slide, are in a window only you see. With a second screen the slides go there. The arrow keys, a clicker or the buttons beside your notes move them, and Esc ends it.
 - Several chats: each has a tab, and the clock button opens an earlier one. Claude works in one at a time, because they all change the same files. Revert stays with the chat that changed the files last.
+- The window has a new look, the same as the hub's pages.
 
 ## 0.1.6
 
