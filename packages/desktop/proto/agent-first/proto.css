@@ -675,8 +675,9 @@ button {
 .said-now p {
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-md);
-  background: var(--tip-bg);
-  color: var(--tip-text);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-menu);
+  color: var(--text);
   font-size: var(--text-sm);
   animation: update-in 200ms var(--ease-out);
 }

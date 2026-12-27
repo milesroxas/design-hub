@@ -119,17 +119,12 @@ function ToolRow({
         <div className="tool__ask" role="status">
           <p>Claude asks before it does this.</p>
           <div className="tool__answers">
-            <button
-              type="button"
-              className="button button--small"
-              onClick={() => answer(false)}
-              disabled={answered}
-            >
+            <button type="button" className="button" onClick={() => answer(false)} disabled={answered}>
               Decline
             </button>
             <button
               type="button"
-              className="button button--small button--primary"
+              className="button button--primary"
               onClick={() => answer(true)}
               disabled={answered}
             >

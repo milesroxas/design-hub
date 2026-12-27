@@ -257,7 +257,7 @@ function DialLine(props: One & { onPress: () => void }) {
   if (dial.type === 'action')
     return (
       <span className="dial__press" data-hint={dial.hint}>
-        <button type="button" className="button button--small" aria-describedby={hint} onClick={onPress}>
+        <button type="button" className="button" aria-describedby={hint} onClick={onPress}>
           {dial.label}
         </button>
       </span>
@@ -461,7 +461,7 @@ export function MovedDials({ slug, id, page, stage, running }: Props & { running
       <div className="changes__buttons">
         <button
           type="button"
-          className="button button--small"
+          className="button"
           onClick={(event) => {
             byKey(event, 0);
             stage.resetDials(id);
@@ -471,7 +471,7 @@ export function MovedDials({ slug, id, page, stage, running }: Props & { running
         </button>
         <button
           type="button"
-          className="button button--small button--primary"
+          className="button button--primary"
           disabled={running || stage.keeping}
           onClick={() => stage.ask(dialsAsk(slug, moved))}
         >
