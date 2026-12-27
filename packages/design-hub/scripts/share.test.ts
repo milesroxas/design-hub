@@ -190,7 +190,16 @@ test('a presentation is set for a link and built for it in the next share, and o
 
   assert.deepEqual(await ask(), {
     client: 'Acme',
-    who: { prototype: 'pitch', for: 'internal', by: null, mine: false },
+    project: 'Rebrand',
+    repo: false,
+    shared: null,
+    who: {
+      prototype: 'pitch',
+      for: 'internal',
+      by: null,
+      mine: false,
+      url: `https://${ACME}/rebrand/pitch/`,
+    },
     shows: [{ prototype: 'live-one', for: 'internal' }],
   });
   await assert.rejects(ask('password'), /at least 6 characters/);
@@ -206,7 +215,9 @@ test('a presentation is set for a link and built for it in the next share, and o
 
   const miles = await s.aMac(s.miles);
   await assert.rejects(ask('password', 'my own one', miles), stops('not_yours', /Only Max/));
-  assert.equal((await ask('client', undefined, miles)).who.url, undefined);
+  const now = await ask('client', undefined, miles);
+  assert.equal(now.who.url, `https://${ACME}/rebrand/pitch/`);
+  assert.deepEqual(now.shared, { by: 'Max', at: new Date(s.clock.at).toISOString(), mine: false });
   assert.equal((await mac.send()).links, undefined);
   await assert.rejects(
     audience({ positionals: ['live-one'], flags: { for: 'public' } }, mac.deps),

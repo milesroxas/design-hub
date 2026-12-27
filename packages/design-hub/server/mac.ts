@@ -38,6 +38,7 @@ import {
   showCode,
   UNKNOWN_OP,
 } from '../core/review/model.ts';
+import { hasAudiences } from '../core/review/policy.ts';
 import { NO_PROJECT, type Review, ReviewError } from '../core/review/service.ts';
 import {
   hostSite,
@@ -234,6 +235,21 @@ async function readyShare({ review, actor, scope }: At) {
   };
 }
 
+/** Who sees some of the project's prototypes, with the client (null for the studio's own projects), and who shared the project last. */
+async function seeDecks({ review, actor, scope, body, client }: At) {
+  const who = await review.whoSees(scope, actor, body.prototypes);
+  const project = (await review.projectOf(scope)) as Project;
+  const last = project.shared;
+  return {
+    who,
+    client: hasAudiences(scope) ? client.name : null,
+    host: client.host,
+    name: project.name,
+    repo: project.repo !== null,
+    shared: last ? { by: last.by.name, at: last.at, mine: last.by.id === actor.id } : null,
+  };
+}
+
 /**
  * The ops of a linked project's commands. Each names `client`, and all but
  * CLIENT_OPS a `project` of it; each runs as the token's person.
@@ -293,11 +309,7 @@ const PROJECT_OPS: Record<string, (at: At) => Promise<unknown>> = {
     home: await review.githubHomeOf(actor),
   }),
   // Who sees a presentation, and the prototypes on its slides (core/review/decks.ts).
-  'decks.see': async ({ review, actor, scope, body, client }) => ({
-    who: await review.whoSees(scope, actor, body.prototypes),
-    client: client.name,
-    host: client.host,
-  }),
+  'decks.see': seeDecks,
   'decks.set': async ({ review, actor, scope, body, client }) => ({
     who: await review.setWhoSees(scope, actor, {
       prototype: body.prototype,

@@ -144,3 +144,33 @@ test('a changed file names its deck, and any other file none', () => {
   assert.equal(of('pitch/media/a.png'), 'pitch');
   assert.equal(of('pitch/README.md'), null);
 });
+
+test('publishing sets who sees it, then shares, and never over another person’s work it cannot check for', async () => {
+  put('talk/README.md', '---\ntitle: Talk\n---\n');
+  put('talk/deck.json', JSON.stringify(deck('Cover')));
+  const ran: [string[], Record<string, string>?][] = [];
+  let studio: object = { repo: false, shared: null };
+  const run: DeckPlace['run'] = async (_root, args, env) => {
+    ran.push(env && Object.keys(env).length ? [args, env] : [args]);
+    return { ok: true, ...studio };
+  };
+  const ask = { do: 'share', prototype: 'talk', for: 'password', password: 'open sesame' } as const;
+  assert.ok((await doDeck({ ...place, run }, ask)).ok);
+  assert.deepEqual(ran, [
+    [['audience', 'talk']],
+    // The password is in the environment, where no other program reads it.
+    [['audience', 'talk', '--for', 'password'], { DESIGN_HUB_PASSWORD: 'open sesame' }],
+    [['share']],
+    [['audience', 'talk']],
+  ]);
+
+  studio = { repo: false, shared: { by: 'Mo', at: '2030-01-01T00:00:00.000Z', mine: false } };
+  ran.length = 0;
+  assert.match(error(await doDeck({ ...place, run }, ask)), /^Mo shared this project last/);
+  assert.equal(ran.length, 1);
+  // With a repo recorded, `share` checks the copy itself.
+  studio = { ...studio, repo: true };
+  assert.ok((await doDeck({ ...place, run }, ask)).ok);
+  assert.equal(readDo(JSON.stringify({ ...ask, for: 'everyone' })), null);
+  assert.equal(readDo(JSON.stringify({ ...ask, for: undefined })), null);
+});

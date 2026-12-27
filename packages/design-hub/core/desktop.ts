@@ -6,6 +6,7 @@
 // edits the dev server writes (vite/desktop.ts), and the files a command tells
 // the app's chat it wrote (scripts/lib/made.ts).
 import type { Row } from './cascade.ts';
+import type { DeckFor } from './review/decks.ts';
 
 /**
  * The project's desktop API number: which of the things the desktop app talks
@@ -63,8 +64,24 @@ export type DeckDo = { prototype: string } & (
   | { do: 'keep' }
   | { do: 'comments' }
   | { do: 'resolve'; id: string; resolved: boolean }
+  /** Who can see it once it is shared, set to `for` first when that is given (design-hub audience): a `DeckAudience`. */
+  | { do: 'audience'; for?: DeckFor; password?: string }
+  /** The same, then the whole project shared, this deck in it. */
+  | { do: 'share'; for: DeckFor; password?: string }
   | { do: 'export' }
 );
+/** What `design-hub audience` answers of a deck. */
+export type DeckAudience = {
+  /** The client's name, or null for a project of the studio's own. */
+  client: string | null;
+  project: string;
+  repo: boolean;
+  /** Who shared the project last, or null before anyone has. */
+  shared: { by: string; at: string; mine: boolean } | null;
+  who: { for: DeckFor; by: string | null; mine: boolean; url: string };
+  /** The prototypes on its slides. */
+  shows: { prototype: string; for: DeckFor }[];
+};
 /** What the editor asks its app's window: something for its deck, or for the window itself. */
 export type EditorAsk =
   | DeckDo

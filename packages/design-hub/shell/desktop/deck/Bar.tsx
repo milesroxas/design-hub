@@ -99,6 +99,7 @@ export function TopBar({
   onView,
   beside,
   onBeside,
+  onShare,
   onPreview,
   onPresent,
 }: {
@@ -107,6 +108,7 @@ export function TopBar({
   onView: (view: View) => void;
   beside: Beside;
   onBeside: (beside: Beside) => void;
+  onShare: () => void;
   onPreview: () => void;
   onPresent: () => void;
 }) {
@@ -129,6 +131,7 @@ export function TopBar({
           aria-pressed={beside === 'comments'}
           onClick={() => onBeside(beside === 'comments' ? 'panel' : 'comments')}
         />
+        <Button kind="tertiary" size="sm" label="Share" onClick={onShare} />
         <Button size="sm" label="Preview" onClick={onPreview} />
         <Button size="sm" kind="primary" label="Present" onClick={onPresent} />
       </div>

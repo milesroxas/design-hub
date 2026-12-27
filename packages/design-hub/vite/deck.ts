@@ -23,8 +23,9 @@ import { basename, extname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { readMeta, retitled, titleProblem } from '../core/catalog.ts';
 import { readDeck } from '../core/deck.ts';
-import type { DeckDo, DeckDone, DeckFiles, DeckRead, DeckVersion } from '../core/desktop.ts';
+import type { DeckAudience, DeckDo, DeckDone, DeckFiles, DeckRead, DeckVersion } from '../core/desktop.ts';
 import { isPrototypeSlug } from '../core/prototype.ts';
+import { DECK_FOR } from '../core/review/decks.ts';
 import { SHARE } from '../core/review/shares.ts';
 import { PACKAGE } from '../server/paths.ts';
 
@@ -38,7 +39,13 @@ export class DeckRefused extends Error {
 }
 
 /** The project a deck is in, and where this Mac keeps what is not the project's: versions, and removed decks. */
-export type DeckPlace = { root: string; state: string; now?: () => number };
+export type DeckPlace = {
+  root: string;
+  state: string;
+  now?: () => number;
+  /** Runs one of this package's commands; tests answer for it. */
+  run?: typeof command;
+};
 
 /** Kept by the project's folder, so two checkouts of one project share no versions. */
 export const placeOf = (root: string, home = homedir()): DeckPlace => ({
@@ -243,15 +250,49 @@ function version(place: DeckPlace, slug: string, id: string): DeckDone {
 }
 
 /** One of this package's own commands, for its one JSON object. A refusal is in the command's words. */
-export async function command(root: string, args: string[]): Promise<DeckDone> {
+export async function command(
+  root: string,
+  args: string[],
+  env: Record<string, string> = {},
+): Promise<DeckDone> {
   const cli = join(PACKAGE, 'dist', 'scripts', 'cli.js');
   const { stdout } = await promisify(execFile)(process.execPath, [cli, ...args], {
     cwd: root,
+    env: { ...process.env, ...env },
     maxBuffer: 32 * 1024 * 1024,
   }).catch((error: { stdout?: string }) => ({ stdout: error.stdout ?? '' }));
   const said = json(stdout) as DeckDone | null;
   if (said?.ok) return said;
   throw new DeckRefused(said?.error ?? `design-hub ${args[0]} did not finish.`, said?.fix);
+}
+
+type Shares = Extract<DeckDo, { do: 'audience' | 'share' }>;
+
+/** Who sees the deck, set first when the ask says who. The password goes in the environment, as `audience` takes it. */
+const audience = ({ root, run = command }: DeckPlace, { prototype, for: to, password }: Shares) =>
+  run(
+    root,
+    ['audience', prototype, ...(to ? ['--for', to] : [])],
+    password ? { DESIGN_HUB_PASSWORD: password } : {},
+  );
+
+/**
+ * Sets who sees the deck, then shares the project. With no repo recorded,
+ * `share` cannot tell whether this copy has another person's work, so one
+ * they shared last is not replaced from here.
+ */
+async function share(place: DeckPlace, ask: Extract<DeckDo, { do: 'share' }>): Promise<DeckDone> {
+  const read = () => audience(place, { do: 'audience', prototype: ask.prototype });
+  const { repo, shared } = (await read()) as DeckDone & DeckAudience;
+  if (!repo && shared && !shared.mine)
+    throw new DeckRefused(
+      `${shared.by} shared this project last, and it has no GitHub repository, so Design Hub can’t tell whether your copy has their work.`,
+      'Nothing was published.',
+    );
+  await audience(place, ask);
+  keepVersion(place, ask.prototype);
+  await (place.run ?? command)(place.root, ['share']);
+  return read();
 }
 
 type Doing = {
@@ -275,10 +316,14 @@ const DOES: Doing = {
   },
   comments: ({ root }, { prototype }) => command(root, ['comments', 'list', prototype]),
   resolve: ({ root }, { id, resolved }) => command(root, ['comments', resolved ? 'resolve' : 'reopen', id]),
+  audience,
+  share,
   export: ({ root }, { prototype }) => command(root, ['export', prototype]),
 };
 
 const isText = (v: unknown): v is string => typeof v === 'string';
+const isWho = (v: unknown) => (DECK_FOR as readonly unknown[]).includes(v);
+const isPassword = (v: unknown) => v === undefined || isText(v);
 /** The fields each doing needs, beside the deck's name. */
 const NEEDS: Record<DeckDo['do'], Record<string, (v: unknown) => boolean>> = {
   save: { from: isText, notes: (v) => typeof v === 'object' && v !== null && Object.values(v).every(isText) },
@@ -291,6 +336,8 @@ const NEEDS: Record<DeckDo['do'], Record<string, (v: unknown) => boolean>> = {
   keep: {},
   comments: {},
   resolve: { id: (v) => isText(v) && /^\w[\w-]*$/.test(v), resolved: (v) => typeof v === 'boolean' },
+  audience: { for: (v) => v === undefined || isWho(v), password: isPassword },
+  share: { for: isWho, password: isPassword },
   export: {},
 };
 

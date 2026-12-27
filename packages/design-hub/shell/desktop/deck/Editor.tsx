@@ -15,6 +15,7 @@ import { Docs } from './Docs';
 import { addMedia } from './make';
 import { Panel } from './Panel';
 import { onPresenting } from './present';
+import { Share } from './Share';
 import { Strip } from './Strip';
 import { useTokens } from './tokens';
 import { type Editor as Edited, type Loaded, useEditor, useLoaded, type View } from './useEditor';
@@ -77,10 +78,11 @@ function Workspace({ prototype, loaded, read }: WorkspaceProps) {
   const [beside, setBeside] = useState<Beside>('panel');
   const [strip, setStrip] = useState(true);
   const [preview, setPreview] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [placing, setPlacing] = useState<string | null>(null);
   const [typing, setTyping] = useState<string | null>(null);
   useEditorKeys(editor, {
-    off: preview,
+    off: preview || sharing,
     escape: () => (placing ? setPlacing(null) : editor.select([])),
     remove: () => editor.selected.length && editor.change((doc) => removeParts(doc, editor.selected)),
     copy: () => copySelected(editor),
@@ -106,6 +108,7 @@ function Workspace({ prototype, loaded, read }: WorkspaceProps) {
         onView={setView}
         beside={beside}
         onBeside={setBeside}
+        onShare={() => setSharing(true)}
         onPreview={() => setPreview(true)}
         onPresent={() => void present()}
       />
@@ -148,6 +151,7 @@ function Workspace({ prototype, loaded, read }: WorkspaceProps) {
         </main>
         {beside === 'comments' ? <Comments editor={editor} /> : <Panel editor={editor} tokens={tokens} />}
       </div>
+      {sharing ? <Share editor={editor} onClose={() => setSharing(false)} /> : null}
       {preview ? <Preview editor={editor} onClose={() => setPreview(false)} /> : null}
     </div>
   );

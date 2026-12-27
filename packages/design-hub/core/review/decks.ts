@@ -22,6 +22,7 @@ import {
   type Project,
   type Scope,
 } from './model.ts';
+import { hasAudiences } from './policy.ts';
 import { type KV, keyOf } from './store.ts';
 
 /** Who a presentation can be for: the studio, the client too, or whoever has a link of its own. */
@@ -194,6 +195,10 @@ export function deckOps(deps: DeckDeps) {
       const prototype = slugOf(input.prototype);
       const to = DECK_FOR.find((k) => k === input.for);
       if (!to) throw refuse('invalid', NOT_VALID, [`for: ${DECK_FOR.join(', ')}`]);
+      if (to === 'client' && !hasAudiences(scope))
+        throw refuse('invalid', 'The studio’s own projects have no client.', [
+          'for: internal, public or password',
+        ]);
       const key = keyOf({ client: p.client }, 'decks');
       const [has, ...rest] = (await linksOf(p)).filter(([, l]) => l.prototype === prototype);
       for (const [token] of rest) await kv.hdel(key, token);

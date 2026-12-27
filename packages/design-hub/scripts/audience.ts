@@ -32,7 +32,7 @@ export const spec = {
     },
   },
   output:
-    '{ ok, client, who: { prototype, for, by, mine, url? } (by set the link; url is the link), shows: [{ prototype, for }] (the prototypes on its slides: a link shows them too, a client sees only the ones for client), next? } or { ok: false, error, fix, code? }. Codes: not_linked, not_joined, not_yours (someone else’s password), studio_outdated, studio_down.',
+    '{ ok, client (null for the studio’s own projects), project (its name), repo (it records a GitHub repo), shared: { by, at, mine } or null (who shared the project last), who: { prototype, for, by, mine, url } (by set the link; url is the link, or its page for whoever is signed in), shows: [{ prototype, for }] (the prototypes on its slides: a link shows them too, a client sees only the ones for client), next? } or { ok: false, error, fix, code? }. Codes: not_linked, not_joined, not_yours (someone else’s password), studio_outdated, studio_down.',
 } as const satisfies CommandSpec;
 
 /** The prototypes on the presentation's slides, which this project has. */
@@ -48,9 +48,10 @@ function shownBy(root: string, slug: string): string[] {
   return prototypesOf(read.deck).filter((p) => existsSync(join(root, 'prototypes', p)));
 }
 
-const shown = ({ token, ...who }: WhoSees, host: unknown) => ({
+/** The address of it: its own link, or its page in the project, for whoever is signed in. */
+const shown = ({ token, ...who }: WhoSees, host: unknown, project: string) => ({
   ...who,
-  ...(token ? { url: `https://${host}${deckPath(token)}` } : {}),
+  url: `https://${host}${token ? deckPath(token) : `/${project}/${who.prototype}/`}`,
 });
 
 export async function run(
@@ -75,7 +76,10 @@ export async function run(
   const [who, ...rest] = answer.who as WhoSees[];
   return {
     client: answer.client,
-    who: shown(who, answer.host),
+    project: answer.name,
+    repo: answer.repo,
+    shared: answer.shared,
+    who: shown(who, answer.host, link.project),
     shows: rest.map((w) => ({ prototype: w.prototype, for: w.for })),
     ...(flags.for ? { next: 'design-hub share, so people see it as it is now.' } : {}),
   };

@@ -114,6 +114,12 @@ test('a client’s person, and a project that is not there, get nothing', async 
   await assert.rejects(set('public', mo, undefined, { client: 'acme', project: 'nope' }), {
     code: 'not_found',
   });
+  await review.addClient(mo, { slug: 'internal', host: 'internal.studio.test', name: 'Studio' });
+  await review.addProject({ client: 'internal' }, mo, { slug: 'talks', name: 'Talks' });
+  await assert.rejects(
+    set('client', mo, undefined, { client: 'internal', project: 'talks' }),
+    /have no client/,
+  );
   await assert.rejects(set('everyone'), { code: 'invalid' });
 });
 
