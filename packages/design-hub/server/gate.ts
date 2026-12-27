@@ -142,7 +142,7 @@ body{margin:0;min-height:100%;display:grid;place-items:start center;padding:max(
 .brand{margin-bottom:48px;font-weight:500;overflow-wrap:anywhere;display:flex;align-items:center;gap:10px;min-height:28px}
 .brand img{display:block;flex:none;height:28px;width:auto;max-width:28px;object-fit:contain}
 .brand img.wide{max-width:min(100%,200px)}
-h1{margin:0;font-size:28px;line-height:36px;font-weight:600;letter-spacing:-.01em;text-wrap:balance;overflow-wrap:anywhere}
+h1{margin:0;font-size:22px;line-height:30px;font-weight:600;letter-spacing:-.01em;text-wrap:balance;overflow-wrap:anywhere}
 p{margin:0;text-wrap:pretty}
 .lead{margin-top:8px;font-size:15px;line-height:24px;overflow-wrap:anywhere}
 .note{margin-top:8px;color:var(--ink-3)}
