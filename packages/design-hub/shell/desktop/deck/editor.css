@@ -134,6 +134,7 @@
 .ed-ask p { color: var(--text-tertiary); }
 .ed-ask p.ed-failed { color: var(--text-error-primary); }
 .ed-ask-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.ed-versions { max-height: min(420px, 60vh); overflow-y: auto; overscroll-behavior: contain; }
 .ed-share { width: min(480px, calc(100vw - 32px)); }
 .ed-share header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .ed-share p { font: var(--type-support); }

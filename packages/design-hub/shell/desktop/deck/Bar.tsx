@@ -11,6 +11,7 @@ import { AlignGlyph } from './glyphs';
 import { addGrid, addMedia, addPrototype, addShape } from './make';
 import type { Tokens } from './tokens';
 import type { Editor, Saved, View } from './useEditor';
+import { Versions } from './Versions';
 
 const SAVED: Record<Saved['state'], string> = { saved: 'Saved', saving: 'Saving…', failed: 'Not saved' };
 
@@ -117,6 +118,7 @@ export function TopBar({
       <TitleMenu editor={editor} />
       <div className="ed-bar-end">
         <SavedState editor={editor} />
+        <Versions editor={editor} />
         <Button
           kind="tertiary"
           size="sm"
