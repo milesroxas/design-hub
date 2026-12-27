@@ -109,6 +109,7 @@ async function aProject() {
       writeFileSync(join(out, '.DS_Store'), 'x');
       writeFileSync(join(out, '.vite', 'manifest.json'), '{}');
     },
+    buildDeck: async () => false,
     preflight: async () => ({ ok: true, steps: [] }),
     opens: () => [sharp],
     upload: blob.upload,

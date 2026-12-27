@@ -3,6 +3,7 @@
 // `design-hub commands`: every command's schema in one JSON list, so an agent
 // finds what it can run, and with which flags, without reading any source.
 // Each schema is the command's own `spec`, the same one its --help prints.
+import * as audience from './audience.ts';
 import * as bootstrap from './bootstrap.ts';
 import * as calibrate from './calibrate.ts';
 import * as check from './check.ts';
@@ -56,6 +57,7 @@ export const COMMANDS: CommandSpec[] = [
   github.spec,
   work.spec,
   share.spec,
+  audience.spec,
   people.spec,
   studio.spec,
   client.spec,

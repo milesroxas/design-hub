@@ -38,7 +38,7 @@ export const PROTOTYPE_DIR = '_p';
  */
 export const DECK_DIR = '_deck';
 export const deckPath = (token: string) => `/${DECK_DIR}/${token}/`;
-const DECK_TOKEN = /^[\w-]{20,100}$/;
+export const isDeckToken = (v: unknown): v is string => typeof v === 'string' && /^[\w-]{20,100}$/.test(v);
 
 const FINGERPRINT = /-[\w-]{8}\.[a-z0-9]+$/i;
 /**
@@ -235,7 +235,7 @@ function projectRoute(project: string, rest: string[]): Where {
 }
 
 const deckRoute = ([token = '', ...file]: string[]): Where =>
-  DECK_TOKEN.test(token) ? { kind: 'deck', token, file } : { kind: 'none' };
+  isDeckToken(token) ? { kind: 'deck', token, file } : { kind: 'none' };
 
 function where(pathname: string): Where {
   const linked = pathname.match(LINK_PATH);

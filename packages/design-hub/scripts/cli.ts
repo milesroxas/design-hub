@@ -6,6 +6,7 @@
 // `preview` and `open` are the exceptions: they run a server and print
 // Vite's log. `hook <name>` is for Claude Code's settings.json and prints
 // hook JSON or nothing.
+import * as audience from './audience.ts';
 import * as bootstrap from './bootstrap.ts';
 import * as calibrate from './calibrate.ts';
 import * as check from './check.ts';
@@ -61,6 +62,7 @@ const COMMANDS: Record<string, Command> = {
   github,
   work,
   share,
+  audience,
   people,
   studio,
   client,

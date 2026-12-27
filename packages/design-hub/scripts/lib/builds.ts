@@ -19,7 +19,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { isBuildId, type Permit } from '../../core/files.ts';
-import { isSegment } from '../../core/prototype.ts';
+import { isDeckToken, isPrototypeSlug, isSegment } from '../../core/prototype.ts';
 import { type Repo, repoOf } from '../../core/review/model.ts';
 import type { Upload } from '../../server/blob.ts';
 import { CliError } from './cli.ts';
@@ -75,7 +75,14 @@ export type Ready = {
   repo: Repo | null;
   /** Who recorded the repo, or null when the record does not say. */
   repoBy: string | null;
+  /** The presentations with a link of their own; none from a studio older than them. */
+  decks: DeckLink[];
 };
+
+export type DeckLink = { prototype: string; token: string };
+
+const isDeckLink = (v: unknown): v is DeckLink =>
+  isPrototypeSlug((v as DeckLink | null)?.prototype) && isDeckToken((v as DeckLink).token);
 
 const isName = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 200;
 
@@ -111,7 +118,8 @@ export async function readyToShare(call: DoorCall): Promise<Ready> {
     !(repoBy === null || isName(repoBy))
   )
     throw siteTooOld(null);
-  return { build, shared, repo, repoBy };
+  const decks = Array.isArray(ready.decks) ? ready.decks.filter(isDeckLink) : [];
+  return { build, shared, repo, repoBy, decks };
 }
 
 /** Whether an upload failed because its file is already in the store: an upload the SDK sent again after it landed. */

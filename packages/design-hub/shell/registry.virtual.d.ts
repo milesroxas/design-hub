@@ -32,3 +32,11 @@ declare module 'virtual:design-hub/build' {
   /** When the build ran, as an ISO string; null on a dev server. */
   export const builtAt: string | null;
 }
+
+declare module 'virtual:design-hub/deck-link' {
+  import type { ComponentType } from 'react';
+  /** The presentation a link opens (vite/deck-link.ts). */
+  export const deck: { slug: string; title: string };
+  /** It and each prototype on its slides, by slug. */
+  export const pages: Record<string, () => Promise<{ default: ComponentType }>>;
+}

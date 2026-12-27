@@ -46,7 +46,7 @@ test('refuses a slug the hub owns, before anything is written', () => {
   for (const slug of ['guide', 'api', 'assets', 'invite'])
     assert.throws(
       () => main({ positionals: [slug], flags: {} } as never),
-      /the hub's own path \(invite, api, _gate, _p, assets, guide, index\.html, favicon\.svg\)/,
+      /the hub's own path \(invite, api, _gate, _p, _deck, assets, guide, index\.html, favicon\.svg\)/,
     );
   assert.throws(() => main({ positionals: ['_p'], flags: {} } as never), /kebab-case/);
 });

@@ -1,0 +1,85 @@
+#!/usr/bin/env node
+/// <reference types="node" />
+// Who can see a presentation once it is shared: the studio, the client too,
+// anyone with a link of its own, or anyone with the link and a password
+// (core/review/decks.ts). Read or set through the studio's Mac door, as the
+// person this Mac joined as. A link opens what the project's next share
+// builds, so `share` follows. The password comes in the environment, never as
+// a flag, where every program on the Mac could read it.
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { prototypesOf, readDeck } from '../core/deck.ts';
+import { deckPath, isPrototypeSlug } from '../core/prototype.ts';
+import { DECK_FOR, PASSWORD, type WhoSees } from '../core/review/decks.ts';
+import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
+import { LINK_FILE, type ProjectDeps, readLink, realProjectDeps } from './lib/linked.ts';
+import { openDoor } from './lib/review.ts';
+
+export const PASSWORD_ENV = 'DESIGN_HUB_PASSWORD';
+
+export const spec = {
+  name: 'audience',
+  summary:
+    'Who can see a presentation once it is shared, or set it with --for. Needs a project linked to a studio and a Mac that joined it. After a change, run design-hub share: a new link opens nothing until then.',
+  positionals: [
+    { name: 'prototype', description: 'The presentation’s folder, e.g. q3-review', required: true },
+  ],
+  flags: {
+    for: {
+      type: 'string',
+      choices: DECK_FOR,
+      description: `internal: the studio alone. client: the client’s people too, signed in. public: anyone with its link. password: anyone with its link and password, given in the environment as ${PASSWORD_ENV} (at least ${PASSWORD.min} characters); only the person who set it changes it. internal and client end a link for good.`,
+    },
+  },
+  output:
+    '{ ok, client, who: { prototype, for, by, mine, url? } (by set the link; url is the link), shows: [{ prototype, for }] (the prototypes on its slides: a link shows them too, a client sees only the ones for client), next? } or { ok: false, error, fix, code? }. Codes: not_linked, not_joined, not_yours (someone else’s password), studio_outdated, studio_down.',
+} as const satisfies CommandSpec;
+
+/** The prototypes on the presentation's slides, which this project has. */
+function shownBy(root: string, slug: string): string[] {
+  const file = join(root, 'prototypes', slug, 'deck.json');
+  if (!isPrototypeSlug(slug) || !existsSync(file))
+    throw new CliError(`There is no presentation called ${slug} in this project.`, {
+      fix: 'Name its folder in prototypes/. Who sees another prototype is set on its page in the studio.',
+    });
+  const read = readDeck(JSON.parse(readFileSync(file, 'utf8')));
+  if ('problems' in read)
+    throw new CliError('Its deck.json cannot be read.', { problems: read.problems.slice(0, 5) });
+  return prototypesOf(read.deck).filter((p) => existsSync(join(root, 'prototypes', p)));
+}
+
+const shown = ({ token, ...who }: WhoSees, host: unknown) => ({
+  ...who,
+  ...(token ? { url: `https://${host}${deckPath(token)}` } : {}),
+});
+
+export async function run(
+  { positionals: [slug], flags }: Args<typeof spec>,
+  deps: Pick<ProjectDeps, 'root' | 'home' | 'mac'> & { password?: string },
+) {
+  const inside = shownBy(deps.root, slug);
+  const link = readLink(deps.root);
+  if (!link)
+    throw new CliError('This project is not in a studio yet, so nobody else can see it.', {
+      code: 'not_linked',
+      fix: `Put it in a studio first (${LINK_FILE}): design-hub project link --help says how.`,
+    });
+  const { call } = openDoor(deps, link.id, { client: link.client, project: link.project });
+  if (flags.for)
+    await call('decks.set', {
+      prototype: slug,
+      for: flags.for,
+      ...(flags.for === 'password' && deps.password ? { password: deps.password } : {}),
+    });
+  const answer = await call('decks.see', { prototypes: [slug, ...inside] });
+  const [who, ...rest] = answer.who as WhoSees[];
+  return {
+    client: answer.client,
+    who: shown(who, answer.host),
+    shows: rest.map((w) => ({ prototype: w.prototype, for: w.for })),
+    ...(flags.for ? { next: 'design-hub share, so people see it as it is now.' } : {}),
+  };
+}
+
+export const main = (args: Args<typeof spec>) =>
+  run(args, { ...realProjectDeps(), password: process.env[PASSWORD_ENV] });
