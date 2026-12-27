@@ -376,6 +376,27 @@ pub fn deck(home: &Path, port: u16, what: &Value) -> Result<Value, String> {
     }
 }
 
+/// A page of a presentation being given: `what` is its slides or its notes, and `at` the slide's
+/// own address (`#/<slide>`).
+pub fn present_url(
+    hub: &str,
+    folder: &Path,
+    slug: &str,
+    what: &str,
+    at: &str,
+) -> Result<String, String> {
+    let deck = prototypes(folder).into_iter().find(|p| p.slug == slug);
+    if deck.is_none_or(|p| p.context != "deck") {
+        return Err("There is no presentation with that name in this project.".into());
+    }
+    let slide = at.strip_prefix("#/").unwrap_or_default();
+    let plain = slide
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    let at = if plain { slide } else { "" };
+    Ok(format!("{hub}/{slug}/?{what}#/{at}"))
+}
+
 /// The file at `file` in the project's `exports` folder, for the person to open: a picture or a
 /// document the project's own export made, never anything else of the Mac.
 pub fn exported(folder: &Path, file: &str) -> Result<PathBuf, String> {
@@ -1051,6 +1072,24 @@ mod tests {
         assert_eq!(lsof_field(out, 'p'), Some("4242"));
         assert_eq!(lsof_field(out, 'c'), Some("node"));
         assert_eq!(lsof_field(out, 'n'), None);
+    }
+
+    #[test]
+    fn a_presentation_opens_at_its_slide_and_nothing_else_opens() {
+        let dir = std::env::temp_dir().join(format!("dh-present-{}", std::process::id()));
+        for (slug, context) in [("pitch", "deck"), ("site", "app")] {
+            let at = dir.join("prototypes").join(slug);
+            std::fs::create_dir_all(&at).unwrap();
+            let readme = format!("---\ntitle: {slug}\ncontext: {context}\n---\n");
+            std::fs::write(at.join("README.md"), readme).unwrap();
+        }
+        let url = |slug, at| present_url("http://localhost:3100", &dir, slug, "present", at);
+        let at = "http://localhost:3100/pitch/?present#/";
+        assert_eq!(url("pitch", "#/cover"), Ok(format!("{at}cover")));
+        assert_eq!(url("pitch", "#/../x?y"), Ok(at.into()));
+        assert!(url("site", "#/cover").is_err());
+        assert!(url("../pitch", "#/cover").is_err());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

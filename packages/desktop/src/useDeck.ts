@@ -42,6 +42,12 @@ export function useDeck(bridge: Bridge, { slug, shown, say, open }: Moves) {
         case 'show':
           await call('open_export', { file: ask.file });
           return { ok: true };
+        case 'present':
+          await call('present', { slug: ask.prototype, at: ask.at });
+          return { ok: true };
+        case 'present-end':
+          await call('present_end');
+          return { ok: true };
         // The app alone names files of this Mac, from its own file picker or a drop.
         case 'media':
           return { ok: false, error: 'Choose the files in the app.' };

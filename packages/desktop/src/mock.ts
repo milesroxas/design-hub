@@ -161,6 +161,8 @@ let view: View = {
   effort: null,
 };
 
+const windows: (Window | null)[] = [];
+
 // The chats beside the one that shows: every command and message here is about that one.
 let chat = 'sample';
 let others: Tabs['open'] = [];
@@ -433,6 +435,13 @@ export const mock: Backend = {
         return (
           await fetch(`${project.url}${DECK_PATH}`, { method: 'POST', body: JSON.stringify(args?.ask) })
         ).json();
+      case 'present':
+        for (const what of ['present', 'presenter'])
+          windows.push(window.open(`${project.url}/${args?.slug}/?${what}${args?.at}`, what, 'popup'));
+        return null;
+      case 'present_end':
+        for (const one of windows.splice(0)) one?.close();
+        return null;
       case 'chat_send': {
         const turn = view.items.reduce((most, i) => Math.max(most, i.turn), 0) + 1;
         const said: Item = {

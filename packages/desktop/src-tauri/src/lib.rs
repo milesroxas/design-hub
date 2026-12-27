@@ -16,7 +16,9 @@ use design_hub_desktop_core::project::{
 };
 use serde::Serialize;
 use serde_json::{Value, json};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+};
 
 /// What the app's window shows, as the agent reads it.
 struct Window {
@@ -494,6 +496,70 @@ fn open_web(app: AppHandle, url: String) -> Result<(), String> {
         .map_err(|e| format!("The page did not open: {e}"))
 }
 
+/// The two windows of a presentation being given.
+const SLIDES: &str = "slides";
+const NOTES: &str = "notes";
+
+/// Give a presentation: its slides over a whole screen, and its notes in a window on the screen
+/// the app is on. With two screens the slides take the other one. Both are plain pages of the
+/// project's dev server, with none of the app's commands, and closing one ends both.
+#[tauri::command(async)]
+fn present(app: AppHandle, desk: State<'_, Desk>, slug: String, at: String) -> Result<(), String> {
+    let (hub, folder) = desk.of(|o| (o.hub.url(), o.folder.clone()))?;
+    let page = |what: &str| project::present_url(&hub, &folder, &slug, what, &at);
+    let (slides, notes) = (page("present")?, page("presenter")?);
+    present_end(app.clone());
+    let main = app.get_webview_window("main");
+    let here = main
+        .as_ref()
+        .and_then(|w| w.current_monitor().ok().flatten());
+    let other = app
+        .available_monitors()
+        .unwrap_or_default()
+        .into_iter()
+        .find(|m| here.as_ref().is_some_and(|h| h.position() != m.position()));
+    let failed = |e: tauri::Error| format!("The presentation did not open: {e}");
+    let open = |label: &str, url: String| {
+        let url = url.parse().map_err(|_| "That is not an address.")?;
+        Ok::<_, String>(WebviewWindowBuilder::new(
+            &app,
+            label,
+            WebviewUrl::External(url),
+        ))
+    };
+    let notes = open(NOTES, notes)?
+        .title("Speaker notes")
+        .inner_size(1180.0, 760.0)
+        .build()
+        .map_err(failed)?;
+    let mut slides = open(SLIDES, slides)?.title("Slides");
+    if let Some(screen) = other.as_ref() {
+        let at = screen.position().to_logical::<f64>(screen.scale_factor());
+        slides = slides.position(at.x, at.y);
+    }
+    let slides = slides.fullscreen(true).build().map_err(failed)?;
+    for window in [&notes, &slides] {
+        let app = app.clone();
+        window.on_window_event(move |event| {
+            if matches!(event, WindowEvent::Destroyed) {
+                present_end(app.clone());
+            }
+        });
+    }
+    // The keys move the slides from either window; the notes are the one the person looks at.
+    let front = if other.is_some() { notes } else { slides };
+    front.set_focus().map_err(failed)
+}
+
+#[tauri::command]
+fn present_end(app: AppHandle) {
+    for label in [SLIDES, NOTES] {
+        if let Some(window) = app.get_webview_window(label) {
+            let _ = window.destroy();
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -540,6 +606,8 @@ pub fn run() {
             keep_edits,
             deck_do,
             open_export,
+            present,
+            present_end,
             chat_history,
             chat_show,
             chat_close,

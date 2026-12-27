@@ -159,6 +159,9 @@ type Commands = {
   deck_do: { args: { ask: DeckDo }; answer: DeckDone };
   /** Open a file the project exported in the Mac's own app for it. */
   open_export: { args: { file: string }; answer: null };
+  /** Give a presentation: its slides over a whole screen, its notes in a window of their own. */
+  present: { args: { slug: string; at: string }; answer: null };
+  present_end: { args: undefined; answer: null };
   chat_send: {
     args: {
       chat: string;
