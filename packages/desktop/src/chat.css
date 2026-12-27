@@ -14,7 +14,6 @@
   gap: var(--space-2);
   height: 48px;
   padding: 0 var(--space-2);
-  border-bottom: 1px solid var(--border);
   flex: none;
 }
 
@@ -168,9 +167,9 @@
 
 .gate__key input {
   width: 100%;
-  height: 36px;
-  padding: 0 var(--space-3);
-  border: 1px solid var(--text-3);
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   background: var(--bg-raised);
   font-family: var(--font-mono);
@@ -244,8 +243,7 @@
 .said__images img {
   width: 72px;
   height: 72px;
-  /* The bubble's 12px radius less its 8px padding. */
-  border-radius: 4px;
+  border-radius: var(--corner-mark);
   object-fit: cover;
   outline: 1px solid var(--border);
   outline-offset: -1px;
@@ -445,8 +443,13 @@
   overflow: hidden;
 }
 
+/* Claude's own surface, since the work waits on the person. */
 .tool[data-state='waiting'] {
-  border-color: var(--border-strong);
+  --bg-hover: var(--claude-pick);
+  --bg-raised: var(--claude-card);
+  --bg-side: var(--claude-card);
+  border-color: var(--claude-edge);
+  background: var(--claude);
 }
 
 .tool__head {
@@ -516,18 +519,12 @@
 
 .tool__busy {
   flex: none;
-  width: 12px;
-  height: 12px;
-  border: 1.5px solid var(--border-strong);
-  border-top-color: var(--text-2);
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  animation: turn 0.8s linear infinite;
-}
-
-@keyframes turn {
-  to {
-    transform: rotate(360deg);
-  }
+  background: var(--next);
+  box-shadow: 0 0 0 1px var(--next-ring);
+  animation: breathe 1.6s ease-in-out infinite;
 }
 
 /* --- The cards: a picture Claude took, and the files an export wrote --- */
@@ -585,8 +582,7 @@
   flex: none;
   width: 72px;
   height: 56px;
-  /* The card's 8px radius less its 4px padding. */
-  border-radius: 4px;
+  border-radius: var(--corner-mark);
   background: var(--bg-code);
   color: var(--text-3);
   overflow: hidden;
@@ -613,7 +609,7 @@
   height: auto;
   max-width: 100%;
   max-height: 100%;
-  border-radius: 2px;
+  border-radius: var(--corner-mark);
 }
 
 .shown__what {
@@ -806,7 +802,7 @@
 
 .composer__box:focus-within,
 .composer[data-dragging] .composer__box {
-  border-color: var(--text-3);
+  border-color: color-mix(in oklch, var(--text) 55%, transparent);
 }
 
 .composer textarea {
@@ -912,10 +908,10 @@
   width: 20px;
   height: 20px;
   padding: 0;
-  border: 0;
+  border: 1px solid var(--border-strong);
   border-radius: 50%;
-  background: var(--solid);
-  color: var(--on-solid);
+  background: var(--bg-raised);
+  color: var(--text);
 }
 
 .composer__remove svg {
@@ -942,10 +938,10 @@
   width: 28px;
   height: 28px;
   padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: var(--solid);
-  color: var(--on-solid);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--next);
+  color: var(--next-ink);
   transition:
     background-color var(--fast) var(--ease-out),
     transform var(--fast) var(--ease-out);
@@ -958,7 +954,19 @@
 }
 
 .send:hover:not(:disabled) {
-  background: var(--solid-hover);
+  background: color-mix(in oklch, var(--next), black 6%);
+}
+
+/* Stopping is not the next step. */
+.send--stop,
+.send--stop:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--bg-raised);
+  color: var(--text);
+}
+
+.send--stop:hover:not(:disabled) {
+  background: var(--bg-hover);
 }
 
 .send:active:not(:disabled) {
@@ -966,8 +974,8 @@
 }
 
 .send:disabled {
-  background: var(--solid-disabled);
-  color: var(--on-solid-disabled);
+  background: var(--bg-hover);
+  color: var(--text-disabled);
   /* WebKit can leave a fill mid-way when a button is disabled during its transition. */
   transition: none;
 }
@@ -1001,8 +1009,7 @@
   gap: 1px;
   padding: var(--space-2);
   border: 0;
-  /* The menu's 12px radius less its 4px padding. */
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: none;
   text-align: left;
 }

@@ -102,7 +102,7 @@ export function WholePage({ picture, title, old, onAgain, onClose }: Props) {
               <>
                 <h3>The picture was not taken</h3>
                 <p>{picture.why}</p>
-                <button type="button" className="button button--small" onClick={again}>
+                <button type="button" className="button" onClick={again}>
                   Try again
                 </button>
               </>

@@ -78,13 +78,13 @@ export function BoardPanel({ board, page, boards, onWhole }: Props) {
       <div className="rail__buttons">
         <button
           type="button"
-          className="button button--small"
+          className="button"
           disabled={!page || page.height <= board.height}
           onClick={onWhole}
         >
           Show whole page
         </button>
-        <button type="button" className="button button--small" onClick={() => boards.remove(board.id)}>
+        <button type="button" className="button" onClick={() => boards.remove(board.id)}>
           Remove
         </button>
       </div>

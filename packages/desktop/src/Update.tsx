@@ -106,12 +106,7 @@ export function Update() {
             What’s new
           </button>
         )}
-        <button
-          type="button"
-          className="button button--small button--primary"
-          disabled={restarting}
-          onClick={restart}
-        >
+        <button type="button" className="button" disabled={restarting} onClick={restart}>
           Restart
         </button>
         <button
