@@ -94,11 +94,11 @@
   --bg-brand-secondary: var(--sidebar-pick);
   --bg-brand-solid: var(--ink);
   --bg-brand-solid_hover: var(--ink);
-  --bg-error-primary: color-mix(in oklch, var(--bad) 8%, var(--page));
-  --bg-error-secondary: color-mix(in oklch, var(--bad) 16%, var(--page));
+  --bg-error-primary: color-mix(in oklab, var(--bad) 8%, var(--page));
+  --bg-error-secondary: color-mix(in oklab, var(--bad) 16%, var(--page));
   --bg-error-solid: var(--bad);
-  --bg-warning-primary: color-mix(in oklch, var(--warn) 8%, var(--page));
-  --bg-success-primary: color-mix(in oklch, var(--ok) 8%, var(--page));
+  --bg-warning-primary: color-mix(in oklab, var(--warn) 8%, var(--page));
+  --bg-success-primary: color-mix(in oklab, var(--ok) 8%, var(--page));
 
   /* The primary button is the page's one next step, in yellow. A button that deletes is drawn as any other, its
      word in red. Nothing inverts. */
