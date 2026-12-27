@@ -222,7 +222,7 @@ const finishShare = ({ review, actor, scope, body, share }: At) =>
     (share as ShareSite).files,
   );
 
-/** What a share reads before it builds: the live build, who shared it and from which commit, and the project's repo. */
+/** What a share reads before it builds: the live build, who shared it and from which commit, the project's repo, and the presentations with a link of their own. */
 async function readyShare({ review, actor, scope }: At) {
   const ready = await review.readyShare(scope, actor);
   return {
@@ -230,6 +230,7 @@ async function readyShare({ review, actor, scope }: At) {
     shared: ready.shared,
     repo: ready.repo ? repoName(ready.repo) : null,
     repoBy: ready.repo?.by?.name ?? null,
+    decks: await review.deckLinks(scope, actor),
   };
 }
 
@@ -290,6 +291,20 @@ const PROJECT_OPS: Record<string, (at: At) => Promise<unknown>> = {
   'projects.get': async ({ review, actor, scope }) => ({
     project: projectShown((await review.projectOf(scope)) as Project),
     home: await review.githubHomeOf(actor),
+  }),
+  // Who sees a presentation, and the prototypes on its slides (core/review/decks.ts).
+  'decks.see': async ({ review, actor, scope, body, client }) => ({
+    who: await review.whoSees(scope, actor, body.prototypes),
+    client: client.name,
+    host: client.host,
+  }),
+  'decks.set': async ({ review, actor, scope, body, client }) => ({
+    who: await review.setWhoSees(scope, actor, {
+      prototype: body.prototype,
+      for: body.for,
+      password: body.password,
+    }),
+    host: client.host,
   }),
   'builds.ready': readyShare,
   'builds.start': startShare,

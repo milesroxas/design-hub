@@ -983,6 +983,105 @@ test('studio: the gate and the functions name the client from the forwarded host
   assert.equal((await site.api.fetch(elsewhere('/api/review?op=me&project=launch'))).status, 401);
 });
 
+/** A presentation of rebrand's with a link, its files in the live build: the link's path. */
+async function deckLinked(site: ReturnType<typeof studioSite>, to: 'public' | 'password', password?: string) {
+  const files = { 'index.html': 'the deck', 'assets/tour-BRDk38bD.mp4': 'tour video' };
+  for (const [file, text] of Object.entries(files))
+    await site.files.put(
+      filePath(REBRAND, BUILD_A, ['_deck', 'secret-plan', ...file.split('/')]),
+      new TextEncoder().encode(text),
+      'text/plain',
+    );
+  const { token } = await review().setWhoSees(REBRAND, root, { prototype: 'secret-plan', for: to, password });
+  return `/_deck/${token}/`;
+}
+
+test('studio: anyone with a public link opens that presentation, and nothing else of the project', async () => {
+  const site = studioSite();
+  await twoClients(site);
+  const link = await deckLinked(site, 'public');
+  const text = async (host: string, path: string, headers = {}) => {
+    const r = await site.through(at(host, path, headers));
+    return [r.status, await r.text()];
+  };
+  assert.deepEqual(await text(ACME, link), [200, 'the deck']);
+  // A prototype on one of its slides is a page of the same build.
+  assert.deepEqual(await text(ACME, `${link}open-plan/?embed`), [200, 'the deck']);
+  assert.deepEqual(await text(ACME, `${link}assets/tour-BRDk38bD.mp4`), [200, 'tour video']);
+  assert.deepEqual(await text(ACME, `${link}assets/tour-BRDk38bD.mp4`, { range: 'bytes=0-3' }), [
+    206,
+    'tour',
+  ]);
+  assert.equal((await text(ACME, `${link}notes.json`))[0], 404);
+  assert.equal((await text(ACME, `${link}%2e%2e/open-plan/index.html`))[0], 401);
+  const slash = await site.through(at(ACME, link.slice(0, -1)));
+  assert.deepEqual([slash.status, slash.headers.get('location')], [303, link]);
+  // No session comes with it, and on another client's host it is no link.
+  assert.equal((await text(ACME, '/rebrand/'))[0], 401);
+  assert.equal((await text(ACME, '/rebrand/_deck/secret-plan/'))[0], 401);
+  assert.deepEqual(await text(BRAVO, link), [404, 'This link no longer works.']);
+  const { cookie } = await signInAt(site, ACME, 'acme');
+  assert.equal((await text(ACME, '/rebrand/_deck/secret-plan/index.html', { cookie }))[0], 404);
+  assert.equal((await site.through(new Request(`https://${ACME}${link}`, { method: 'PUT' }))).status, 405);
+
+  await review().setWhoSees(REBRAND, root, { prototype: 'secret-plan', for: 'internal' });
+  const gone = await site.through(pageAt(ACME, link));
+  assert.equal(gone.status, 404);
+  assert.match(await gone.text(), /data-gate="deck-gone"/);
+});
+
+test('studio: a link with a password asks for it, and the files function asks too', async () => {
+  const site = studioSite();
+  await twoClients(site);
+  const link = await deckLinked(site, 'password', 'open sesame');
+  const locked = await site.through(pageAt(ACME, link));
+  assert.equal(locked.status, 401);
+  assert.match(await locked.text(), new RegExp(`<form method="post" action="${link}">`));
+  assert.equal((await site.through(at(ACME, `${link}assets/tour-BRDk38bD.mp4`))).status, 401);
+  assert.equal((await site.fn.fetch(direct(ACME, link))).status, 401);
+
+  const give = (password: string, more: Record<string, string> = {}, from: From = {}) =>
+    site.gate(
+      new Request(`https://${ACME}${link}`, {
+        method: 'POST',
+        headers: { 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'document', ...more },
+        body: new URLSearchParams({ password }),
+      }),
+      from,
+    );
+  const wrong = await give('open says me');
+  assert.equal(wrong.status, 401);
+  assert.equal(wrong.headers.get('set-cookie'), null);
+  assert.match(await wrong.text(), /That password did not work/);
+  assert.equal((await give('open sesame', { 'sec-fetch-site': 'cross-site' })).status, 403);
+
+  const opened = await give('open sesame');
+  assert.deepEqual([opened.status, opened.headers.get('location')], [303, link]);
+  assert.ok(opened.headers.get('set-cookie')?.includes(`; Path=${link}; `));
+  const cookie = cookieOf(opened);
+  const read = async (c = cookie) => (await site.through(at(ACME, link, { cookie: c }))).status;
+  assert.equal(await read(), 200);
+  assert.equal((await site.fn.fetch(direct(ACME, link, { cookie }))).status, 200);
+  assert.equal(await read(`${cookie}x`), 401);
+  // It opens nothing else, ends with the password, and lasts thirty days.
+  assert.equal((await site.through(at(ACME, '/rebrand/', { cookie }))).status, 401);
+  await review().setWhoSees(REBRAND, root, {
+    prototype: 'secret-plan',
+    for: 'password',
+    password: 'another',
+  });
+  assert.equal(await read(), 401);
+  const again = cookieOf(await give('another'));
+  assert.equal(await read(again), 200);
+  clock += 31 * DAY_MS;
+  assert.equal(await read(again), 401);
+
+  // Ten tries a minute from one address, right or wrong.
+  const from = { address: '203.0.113.7' };
+  for (let i = 0; i < 10; i++) assert.equal((await give('nope nope', {}, from)).status, 401);
+  assert.equal((await give('another', {}, from)).status, 429);
+});
+
 test('studio: a request for a part of a file gets that part, so a video plays on an iPhone', async () => {
   const site = studioSite();
   await twoClients(site);

@@ -20,7 +20,7 @@ import {
 test('a prototype or project slug is kebab-case and never a first segment the gate answers', () => {
   assert.deepEqual(
     [...RESERVED],
-    ['invite', 'api', '_gate', '_p', 'assets', 'guide', 'index.html', 'favicon.svg'],
+    ['invite', 'api', '_gate', '_p', '_deck', 'assets', 'guide', 'index.html', 'favicon.svg'],
   );
   for (const reserved of RESERVED) {
     assert.equal(isPrototypeSlug(reserved), false, reserved);

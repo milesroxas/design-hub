@@ -24,6 +24,7 @@ import {
   logoBytes,
   readLogoMeta,
 } from './brand.ts';
+import { deckOps } from './decks.ts';
 import { deviceOps } from './devices.ts';
 import { githubOps } from './github.ts';
 import {
@@ -238,7 +239,7 @@ const browserOf = async (value: string | null | undefined) =>
  * apart. `join --wait` asks every 2 seconds, 30 a minute, so `mac` leaves
  * room for a few people joining from one office at once.
  */
-const CAP = { post: 10, view: 60, join: 10, mac: 120 } as const;
+const CAP = { post: 10, view: 60, join: 10, mac: 120, deck: 10 } as const;
 export type CapKind = keyof typeof CAP;
 
 /** What a mail provider answered a send: taken, refused, or no answer at all (server/mailer.ts). */
@@ -931,6 +932,29 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
     isPrototypeSlug(prototype) && (await kv.hget(keyOf(scope, 'audiences'), prototype)) === 'client';
 
   /**
+   * Marks a prototype client-facing or internal. Only client-facing is
+   * stored, so internal deletes the field and a prototype nobody marked is
+   * internal. Studio only.
+   */
+  async function setAudience(
+    scope: Scope,
+    actor: Person | null,
+    prototype: unknown,
+    audience: unknown,
+  ): Promise<Audience> {
+    await allow(scope, actor, 'audience', NO_PROTOTYPE);
+    const [slug, value] = validAll<[string, Audience]>(
+      isPrototypeSlug(prototype)
+        ? { ok: true, value: prototype }
+        : { ok: false, problems: ['prototype: a prototype slug'] },
+      checkPrototypeAudience(audience),
+    );
+    if (value === 'client') await kv.hset(keyOf(scope, 'audiences'), slug, 'client');
+    else await kv.hdel(keyOf(scope, 'audiences'), slug);
+    return value;
+  }
+
+  /**
    * Whether a view reaches a prototype's comments at all. A Client's view
    * reaches only a client-facing prototype: on any other, every op answers
    * as if it had no comments, so no answer confirms an internal slug.
@@ -1149,6 +1173,17 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       allowOwner: (actor, task) => allowOwner(STUDIO_SITE, actor, task),
       projectAt,
       saveProject,
+      refuse: (code, message, problems, said) => new ReviewError(code, message, problems, said),
+    }),
+
+    ...deckOps({
+      kv,
+      now: () => deps.now(),
+      random: (n) => deps.random(n),
+      allow: (scope, actor) => allow(scope, actor, 'audience', NO_PROJECT),
+      audienceOf: async (scope, slug) => ((await isClientFacing(scope, slug)) ? 'client' : 'internal'),
+      setAudience,
+      projectAt,
       refuse: (code, message, problems, said) => new ReviewError(code, message, problems, said),
     }),
 
@@ -2332,28 +2367,7 @@ export function createReview(kv: KV, overrides: Partial<Deps> = {}) {
       return next;
     },
 
-    /**
-     * Marks a prototype client-facing or internal. Only client-facing is
-     * stored, so internal deletes the field and a prototype nobody marked is
-     * internal. Studio only.
-     */
-    async setAudience(
-      scope: Scope,
-      actor: Person | null,
-      prototype: unknown,
-      audience: unknown,
-    ): Promise<Audience> {
-      await allow(scope, actor, 'audience', NO_PROTOTYPE);
-      const [slug, value] = validAll<[string, Audience]>(
-        isPrototypeSlug(prototype)
-          ? { ok: true, value: prototype }
-          : { ok: false, problems: ['prototype: a prototype slug'] },
-        checkPrototypeAudience(audience),
-      );
-      if (value === 'client') await kv.hset(keyOf(scope, 'audiences'), slug, 'client');
-      else await kv.hdel(keyOf(scope, 'audiences'), slug);
-      return value;
-    },
+    setAudience,
 
     /**
      * What Studio marked on a prototype's dials and variants, with the view

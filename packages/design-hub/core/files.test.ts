@@ -68,7 +68,7 @@ test('the in-memory store keeps what is put, never overwrites, and lists by pref
   await files.put('c/acme/a/1', bytes, 'text/plain');
   await files.put('c/acme-co/a/1', bytes, 'text/plain');
   await assert.rejects(files.put('c/acme/a/1', bytes, 'text/plain'), /never overwritten/);
-  assert.deepEqual(await files.get('c/acme/a/1'), { body: bytes, type: 'text/plain' });
+  assert.deepEqual(await files.get('c/acme/a/1'), { body: bytes, type: 'text/plain', size: 5 });
   assert.equal(await files.get('c/acme/a/2'), null);
   assert.deepEqual(await files.list('c/acme/'), ['c/acme/a/1']);
   await files.remove(['c/acme/a/1', 'c/acme/none']);

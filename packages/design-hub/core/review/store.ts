@@ -127,7 +127,8 @@ const DIRECTORY: readonly string[] = ['clients', 'hosts', 'claims', 'held'];
  * hex(sha256(token)) to a Handoff, deleted when the client's host claims it.
  * `requests`: projects a studio person asked the owner for (requests.ts),
  * an id to a ProjectRequest, deleted when the project is made or the request
- * removed.
+ * removed. `decks`: the links that open one presentation with no sign-in
+ * (core/review/decks.ts), a link's token to its record.
  *
  * Email sign-in, kept the same way for a client's people and the studio's
  * own: `emails`, an address to the id of the one live person holding it,
@@ -160,7 +161,7 @@ type ClientName =
   | 'sends'
   | 'asks'
   | 'used';
-type ClientOnlyName = 'projects' | 'proof' | 'handoffs' | 'requests';
+type ClientOnlyName = 'projects' | 'proof' | 'handoffs' | 'requests' | 'decks';
 
 /**
  * A project's records. `audiences`: which prototypes are client-facing,

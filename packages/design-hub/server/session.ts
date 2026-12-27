@@ -154,6 +154,30 @@ export function readCookie(request: Request, name: string): string | undefined {
   return undefined;
 }
 
+// A pass for one presentation's link that has a password (core/review/decks.ts):
+// d1.<expires>.<sig>. The signature is over the link's token and its
+// password's hash, so a pass opens one link and ends when the password
+// changes. The cookie is the link's own: its Path sends it nowhere else.
+export const DECK_COOKIE = '__Secure-hub_deck';
+const DECK_SECONDS = 60 * 60 * 24 * 30;
+export type DeckLock = { token: string; key: string };
+const deckSigned = ({ token, key }: DeckLock, expires: number) => `d1\n${token}\n${key}\n${expires}`;
+
+export async function deckPass(gate: Gate, lock: DeckLock, at = new Date()): Promise<string> {
+  const expires = seconds(at) + DECK_SECONDS;
+  return `d1.${expires}.${await hmac(gate.secret, signed(gate, deckSigned(lock, expires)))}`;
+}
+
+export async function passHolds(gate: Gate, lock: DeckLock, pass: string | undefined, at = new Date()) {
+  const [version, expires, sig, extra] = (pass ?? '').split('.');
+  if (version !== 'd1' || !sig || extra !== undefined) return false;
+  if (!isCount(Number(expires)) || Number(expires) <= seconds(at)) return false;
+  return sameText(sig, await hmac(gate.secret, signed(gate, deckSigned(lock, Number(expires)))));
+}
+
+export const deckCookie = (path: string, pass: string) =>
+  `${DECK_COOKIE}=${pass}; Path=${path}; Max-Age=${DECK_SECONDS}; HttpOnly; Secure; SameSite=Lax`;
+
 /** A session cookie that lasts `seconds`: sessionSeconds of the same access end as its token. */
 export const sessionCookie = (name: string, value: string, seconds: number) =>
   `${name}=${value}; Path=/; Max-Age=${seconds}; HttpOnly; Secure; SameSite=Lax`;

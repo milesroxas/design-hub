@@ -1292,6 +1292,9 @@ const OPS: [string, (s: Scope, actor: Person, ids: Ids) => Promise<unknown>][] =
   ['setBuild', (s, a) => review.setBuild(s, a, 'c'.repeat(16))],
   ['buildsOf', (s, a) => review.buildsOf(s, a)],
   ['forgetBuilds', (s, a) => review.forgetBuilds(s, a, ['c'.repeat(16)])],
+  ['whoSees', (s, a) => review.whoSees(s, a, [anchor.prototype])],
+  ['setWhoSees', (s, a) => review.setWhoSees(s, a, { prototype: anchor.prototype, for: 'public' })],
+  ['deckLinks', (s, a) => review.deckLinks(s, a)],
   ['startShare', (s, a) => startAt(review, s, a, [{ path: 'index.html', size: 1 }])],
   [
     'finishShare',
@@ -1400,6 +1403,9 @@ const ACTORLESS = [
   'collectDevice',
   'deviceActor',
   'studioId',
+  // A presentation's own link, by its token, on its client's host.
+  'deckLink',
+  'opensDeck',
   // Whether a username is free for a person: read by add, change and join, by no person.
   'githubRefusal',
 ];
@@ -1803,7 +1809,18 @@ test('a project is its client’s: listed with a build, opened only from its own
   });
   await review.addProject(acme, studio, { slug: 'atlas', name: 'Atlas' });
   await rejects(review.addProject(acme, studio, { slug: 'rebrand', name: 'Again' }), 'invalid');
-  for (const slug of ['invite', 'api', '_gate', '_p', 'assets', 'guide', 'index.html', 'favicon.svg', 'A'])
+  for (const slug of [
+    'invite',
+    'api',
+    '_gate',
+    '_p',
+    '_deck',
+    'assets',
+    'guide',
+    'index.html',
+    'favicon.svg',
+    'A',
+  ])
     await rejects(review.addProject(acme, studio, { slug, name: 'X' }), 'invalid');
   await rejects(review.addProject(acme, client, { slug: 'mine', name: 'X' }), 'forbidden');
   // Nothing is listed until it has a build; then by name.
