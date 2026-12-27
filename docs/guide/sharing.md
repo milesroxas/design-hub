@@ -64,6 +64,23 @@ Someone who opens the address without signing in sees a short page that says to 
 
 Every prototype starts **Internal**: only your studio can open it. When one is ready for the client, open the project's **Milestones** page on the shared site, click the prototype's milestone, and turn on the switch at the end of the prototype's row; it is then **Client-facing**, and clients see it listed and can open it. A prototype with no milestone, or a tool, has its switch on its own row. Turn the switch off and it is internal again, for everyone, at once. A client never receives an internal prototype's page, code, text or images: it is not hidden on their screen, the site refuses it.
 
+## A link for a presentation
+
+A presentation can also go to people who do not sign in. Open it in the Design Hub app and press **Share**, or ask Claude.
+
+| Who can see it | Who opens it |
+| --- | --- |
+| **Internal** | Your studio, signed in. |
+| **Client** | Your studio and the client's people, signed in. |
+| **Public** | Anyone with the link. |
+| **Password** | Anyone with the link and the password you set. |
+
+A public or password link shows that one presentation and the prototypes on its slides, and nothing else of the project. Your notes and the comments are not in it. Press **Publish** after you change the slides: the link shows what was last published, and publishing updates the rest of the project too.
+
+Going back to Internal or Client ends the link for good. A copy someone already saved, or a PDF, stays with them.
+
+Studios set up before these links existed need one update first. Ask Claude to update the studio.
+
 ## What a client can change
 
 A client-facing prototype still keeps its controls inside the studio until you share them.
