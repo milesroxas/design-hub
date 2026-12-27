@@ -270,19 +270,7 @@ function Actions({ editor, inCell }: { editor: Editor; inCell: boolean }) {
           ))}
         </div>
       )}
-      <div className="ed-pairs">
-        {inCell ? null : (
-          <Button size="sm" icon="copy-01" iconSize={16} label="Copy" onClick={() => copySelected(editor)} />
-        )}
-        <Button
-          size="sm"
-          kind="secondary-error"
-          icon="trash-01"
-          iconSize={16}
-          label="Delete"
-          onClick={() => editor.change((doc) => removeParts(doc, editor.selected))}
-        />
-      </div>
+      <CopyDelete editor={editor} copies={!inCell} />
     </Group>
   );
 }
@@ -363,21 +351,30 @@ function Selected({ editor, tokens, tab }: { editor: Editor; tokens: Tokens; tab
   );
 }
 
+/** For all that is selected. A grid's own part has no place to be copied to. */
+function CopyDelete({ editor, copies }: { editor: Editor; copies: boolean }) {
+  return (
+    <div className="ed-pairs">
+      {copies ? (
+        <Button size="sm" icon="copy-01" iconSize={16} label="Copy" onClick={() => copySelected(editor)} />
+      ) : null}
+      <Button
+        size="sm"
+        kind="secondary-error"
+        icon="trash-01"
+        iconSize={16}
+        label="Delete"
+        onClick={() => editor.change((doc) => removeParts(doc, editor.selected))}
+      />
+    </div>
+  );
+}
+
 function Several({ editor }: { editor: Editor }) {
   return (
     <Group title={`${editor.selected.length} selected`}>
       <p className="ed-none">Drag them together, or line them up from the toolbar.</p>
-      <div className="ed-pairs">
-        <Button size="sm" icon="copy-01" iconSize={16} label="Copy" onClick={() => copySelected(editor)} />
-        <Button
-          size="sm"
-          kind="secondary-error"
-          icon="trash-01"
-          iconSize={16}
-          label="Delete"
-          onClick={() => editor.change((doc) => removeParts(doc, editor.selected))}
-        />
-      </div>
+      <CopyDelete editor={editor} copies />
     </Group>
   );
 }

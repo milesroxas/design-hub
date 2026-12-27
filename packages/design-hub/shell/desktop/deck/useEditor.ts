@@ -5,7 +5,14 @@
 import { useHashRoute } from '@kit/hooks';
 import { materialsOf } from '@kit/Slide';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { type DeckData, readDeck, type SlideElement, slideAt, slideHash } from '../../../core/deck';
+import {
+  type DeckData,
+  readDeck,
+  type Slide,
+  type SlideElement,
+  slideAt,
+  slideHash,
+} from '../../../core/deck';
 import {
   changed,
   type DeckDoc,
@@ -99,6 +106,30 @@ function useSaves(prototype: string, doc: DeckDoc, loaded: Loaded, again: () => 
 
 export type View = 'canvas' | 'docs';
 
+/** What is selected and still there. The app is told, for Claude. */
+function useSelection(prototype: string, deck: DeckData, slide: Slide, selected: readonly string[]) {
+  // What an undo took away is no longer selected.
+  const kept = useMemo(() => selected.filter((id) => findPart(deck, id)), [selected, deck]);
+  const elements = useMemo(
+    () => slide.elements.filter((e): e is SlideElement => kept.includes(e.id)),
+    [slide, kept],
+  );
+  useEffect(() => {
+    tellSelected(noteOf(prototype, deck, kept));
+  }, [prototype, deck, kept]);
+  useEffect(() => () => void tellSelected(null), []);
+  return { kept, elements };
+}
+
+function useMaterials(deck: DeckData, loaded: Loaded) {
+  const { media, mediaAt } = loaded.beside;
+  return useMemo(
+    () =>
+      materialsOf(deck, Object.fromEntries(media.map((name) => [name, mediaAt + encodeURIComponent(name)]))),
+    [deck, media, mediaAt],
+  );
+}
+
 export function useEditor(prototype: string, loaded: Loaded, again: () => Promise<void>) {
   const [history, setHistory] = useState<History>(() => started(loaded.doc));
   const { hash, go } = useHashRoute('');
@@ -138,23 +169,8 @@ export function useEditor(prototype: string, loaded: Loaded, again: () => Promis
     setHistory((had) => to(had) ?? had);
   }, []);
 
-  // What an undo took away is no longer selected.
-  const kept = useMemo(() => selected.filter((id) => findPart(deck, id)), [selected, deck]);
-  const elements = useMemo(
-    () => slide.elements.filter((e): e is SlideElement => kept.includes(e.id)),
-    [slide, kept],
-  );
-  useEffect(() => {
-    tellSelected(noteOf(prototype, deck, kept));
-  }, [prototype, deck, kept]);
-  useEffect(() => () => void tellSelected(null), []);
-
-  const { media, mediaAt } = loaded.beside;
-  const materials = useMemo(
-    () =>
-      materialsOf(deck, Object.fromEntries(media.map((name) => [name, mediaAt + encodeURIComponent(name)]))),
-    [deck, media, mediaAt],
-  );
+  const { kept, elements } = useSelection(prototype, deck, slide, selected);
+  const materials = useMaterials(deck, loaded);
 
   return {
     prototype,

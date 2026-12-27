@@ -1501,6 +1501,17 @@ function toHub(): Response {
   return new Response(null, { status: 303, headers });
 }
 
+/** The routes that need no session: each brings its own proof, a link's token or a code. Null for every other. */
+function opensItself(ctx: Ctx, found: ReturnType<typeof placeOf>, url: URL): Promise<Decision> | null {
+  const { route, place, review } = found;
+  const at = { review, gate: place.gate };
+  if (route.kind === 'link') return link(ctx, at, place.scope, route.token);
+  if (route.kind === 'handoff') return openHandoff(ctx, found, route.token);
+  if (route.kind === 'deck') return openDeck(ctx, found, route.token, url);
+  if (route.kind === 'code' && ctx.mailer) return code(ctx, ctx.mailer, at, place.scope, route.step);
+  return null;
+}
+
 /** The gate a host's adapter runs on every request (vercel/proxy.ts on Vercel). Its sign-in page names no client (S10). */
 export function createGate(options: ProxyOptions = {}) {
   const { siteName = DEFAULT_SITE_NAME, now = () => new Date() } = options;
@@ -1521,12 +1532,8 @@ export function createGate(options: ProxyOptions = {}) {
     const proof = await proven(found, request, url.pathname);
     if (proof) return proof;
     const { route, place } = found;
-    if (route.kind === 'link')
-      return link(ctx, { review: found.review, gate: place.gate }, place.scope, route.token);
-    if (route.kind === 'handoff') return openHandoff(ctx, found, route.token);
-    if (route.kind === 'deck') return openDeck(ctx, found, route.token, url);
-    if (route.kind === 'code' && ctx.mailer)
-      return code(ctx, ctx.mailer, { review: found.review, gate: place.gate }, place.scope, route.step);
+    const opened = opensItself(ctx, found, url);
+    if (opened) return opened;
     if (route.kind === 'asset' && isRead(request)) return { pass: 'next' };
     const admitted = await admit(found, request, ctx.at);
     if ('refused' in admitted)

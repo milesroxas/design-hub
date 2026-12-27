@@ -9,7 +9,7 @@ import type { Editor } from './useEditor';
 
 const THUMB = 152;
 
-export function useSlideActions(editor: Editor) {
+function useSlideActions(editor: Editor) {
   const { slide, deck } = editor;
   const at = deck.slides.indexOf(slide);
   const made = ({ doc, id }: ReturnType<typeof addSlide>) => {

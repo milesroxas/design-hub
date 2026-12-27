@@ -86,10 +86,41 @@ function ThreadCard({ editor, thread, onDone }: { editor: Editor; thread: Thread
 
 type Read = { threads: Thread[]; store: string } | { failed: string };
 
+type ThreadsProps = { editor: Editor; read: Extract<Read, { threads: Thread[] }>; onDone: () => void };
+
+function Threads({ editor, read, onDone }: ThreadsProps) {
+  const [all, setAll] = useState(false);
+  const shown = read.threads.filter((t) => all || t.status === 'open');
+  return (
+    <>
+      {!shown.length ? (
+        <p className="ed-none">
+          No open comments.{' '}
+          {read.store === 'studio'
+            ? 'People leave them on the shared presentation.'
+            : 'Leave one from the preview.'}
+        </p>
+      ) : null}
+      <ul className="ed-threads">
+        {shown.map((thread) => (
+          <ThreadCard key={thread.id} editor={editor} thread={thread} onDone={onDone} />
+        ))}
+      </ul>
+      {read.threads.some((t) => t.status === 'resolved') ? (
+        <Button
+          size="sm"
+          kind="tertiary"
+          label={all ? 'Hide resolved' : 'Show resolved'}
+          onClick={() => setAll(!all)}
+        />
+      ) : null}
+    </>
+  );
+}
+
 export function Comments({ editor }: { editor: Editor }) {
   const { prototype } = editor;
   const [read, setRead] = useState<Read | null>(null);
-  const [all, setAll] = useState(false);
   const load = useCallback(async () => {
     const done = await askApp({ do: 'comments', prototype });
     setRead(
@@ -100,8 +131,6 @@ export function Comments({ editor }: { editor: Editor }) {
   }, [prototype]);
   useEffect(() => void load(), [load]);
 
-  const threads = read && 'threads' in read ? read.threads : [];
-  const shown = threads.filter((t) => all || t.status === 'open');
   return (
     <aside className="ed-panel sys" aria-label="Comments">
       <div className="ed-comments-head">
@@ -118,26 +147,8 @@ export function Comments({ editor }: { editor: Editor }) {
       <div className="ed-fields">
         {read === null ? <p className="ed-none">Reading the comments…</p> : null}
         {read && 'failed' in read ? <p className="ed-failed">{read.failed}</p> : null}
-        {read && 'threads' in read && !shown.length ? (
-          <p className="ed-none">
-            No open comments.{' '}
-            {read.store === 'studio'
-              ? 'People leave them on the shared presentation.'
-              : 'Leave one from the preview.'}
-          </p>
-        ) : null}
-        <ul className="ed-threads">
-          {shown.map((thread) => (
-            <ThreadCard key={thread.id} editor={editor} thread={thread} onDone={() => void load()} />
-          ))}
-        </ul>
-        {threads.some((t) => t.status === 'resolved') ? (
-          <Button
-            size="sm"
-            kind="tertiary"
-            label={all ? 'Hide resolved' : 'Show resolved'}
-            onClick={() => setAll(!all)}
-          />
+        {read && 'threads' in read ? (
+          <Threads editor={editor} read={read} onDone={() => void load()} />
         ) : null}
       </div>
     </aside>

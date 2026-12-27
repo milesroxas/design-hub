@@ -4,7 +4,7 @@
 // around it can change without it.
 import { pinAppearance } from '@kit/prefs';
 import { Button } from '@kit/ui';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { slideHash } from '../../../core/deck';
 import { removeParts } from '../../../core/deck-edit';
 import { askApp, onHeard } from './app';
@@ -69,24 +69,8 @@ function usePresent({ prototype, slide, open, save }: Edited) {
   };
 }
 
-type WorkspaceProps = { prototype: string; loaded: Loaded; read: () => Promise<void> };
-
-function Workspace({ prototype, loaded, read }: WorkspaceProps) {
-  const editor = useEditor(prototype, loaded, read);
-  const tokens = useTokens();
-  const [view, setView] = useState<View>('canvas');
-  const [beside, setBeside] = useState<Beside>('panel');
-  const [strip, setStrip] = useState(true);
-  const [preview, setPreview] = useState(false);
-  const [sharing, setSharing] = useState(false);
-  const [placing, setPlacing] = useState<string | null>(null);
-  const [typing, setTyping] = useState<string | null>(null);
-  useEditorKeys(editor, {
-    off: preview || sharing,
-    escape: () => (placing ? setPlacing(null) : editor.select([])),
-    remove: () => editor.selected.length && editor.change((doc) => removeParts(doc, editor.selected)),
-    copy: () => copySelected(editor),
-  });
+/** What the app says without being asked: files dropped on the window, and a name taken off the chat's selection. */
+function useHeard(editor: Edited) {
   const [refused, setRefused] = useState<string | null>(null);
   useEffect(
     () =>
@@ -97,8 +81,69 @@ function Workspace({ prototype, loaded, read }: WorkspaceProps) {
       }),
     [editor],
   );
+  return { refused, setRefused };
+}
+
+function Fold({ open, onOpen }: { open: boolean; onOpen: (open: boolean) => void }) {
+  return (
+    <div className="ed-fold sys">
+      <Button
+        kind="tertiary"
+        size="sm"
+        icon={open ? 'chevron-left-double' : 'chevron-right-double'}
+        iconSize={16}
+        aria-label={open ? 'Hide the slides' : 'Show the slides'}
+        aria-expanded={open}
+        onClick={() => onOpen(!open)}
+      />
+    </div>
+  );
+}
+
+type CenterProps = { editor: Edited; view: View; placing: string | null; onPlaced: () => void };
+
+function Center({ editor, view, placing, onPlaced }: CenterProps) {
+  const [typing, setTyping] = useState<string | null>(null);
+  return (
+    <main className="ed-center">
+      {view === 'docs' ? (
+        <Docs editor={editor} />
+      ) : (
+        <>
+          <Canvas editor={editor} placing={placing} onPlaced={onPlaced} typing={typing} onType={setTyping} />
+          <Notes editor={editor} />
+        </>
+      )}
+    </main>
+  );
+}
+
+/** What lies over the whole editor, one at a time. */
+type Over = 'preview' | 'share' | null;
+
+function OverAll({ editor, over, onClose }: { editor: Edited; over: Over; onClose: () => void }) {
+  if (over === 'share') return <Share editor={editor} onClose={onClose} />;
+  return over === 'preview' ? <Preview editor={editor} onClose={onClose} /> : null;
+}
+
+type WorkspaceProps = { prototype: string; loaded: Loaded; read: () => Promise<void> };
+
+function Workspace({ prototype, loaded, read }: WorkspaceProps) {
+  const editor = useEditor(prototype, loaded, read);
+  const tokens = useTokens();
+  const [view, setView] = useState<View>('canvas');
+  const [beside, setBeside] = useState<Beside>('panel');
+  const [strip, setStrip] = useState(true);
+  const [over, setOver] = useState<Over>(null);
+  const [placing, setPlacing] = useState<string | null>(null);
+  useEditorKeys(editor, {
+    off: over !== null,
+    escape: () => (placing ? setPlacing(null) : editor.select([])),
+    remove: () => editor.selected.length && editor.change((doc) => removeParts(doc, editor.selected)),
+    copy: () => copySelected(editor),
+  });
+  const { refused, setRefused } = useHeard(editor);
   const present = usePresent(editor);
-  const onType = useCallback((id: string | null) => setTyping(id), []);
 
   return (
     <div className="ed" data-strip={strip || undefined}>
@@ -108,8 +153,8 @@ function Workspace({ prototype, loaded, read }: WorkspaceProps) {
         onView={setView}
         beside={beside}
         onBeside={setBeside}
-        onShare={() => setSharing(true)}
-        onPreview={() => setPreview(true)}
+        onShare={() => setOver('share')}
+        onPreview={() => setOver('preview')}
         onPresent={() => void present()}
       />
       <Toolbar
@@ -122,37 +167,11 @@ function Workspace({ prototype, loaded, read }: WorkspaceProps) {
       />
       <div className="ed-main">
         {strip ? <Strip editor={editor} /> : null}
-        <div className="ed-fold sys">
-          <Button
-            kind="tertiary"
-            size="sm"
-            icon={strip ? 'chevron-left-double' : 'chevron-right-double'}
-            iconSize={16}
-            aria-label={strip ? 'Hide the slides' : 'Show the slides'}
-            aria-expanded={strip}
-            onClick={() => setStrip(!strip)}
-          />
-        </div>
-        <main className="ed-center">
-          {view === 'docs' ? (
-            <Docs editor={editor} />
-          ) : (
-            <>
-              <Canvas
-                editor={editor}
-                placing={placing}
-                onPlaced={() => setPlacing(null)}
-                typing={typing}
-                onType={onType}
-              />
-              <Notes editor={editor} />
-            </>
-          )}
-        </main>
+        <Fold open={strip} onOpen={setStrip} />
+        <Center editor={editor} view={view} placing={placing} onPlaced={() => setPlacing(null)} />
         {beside === 'comments' ? <Comments editor={editor} /> : <Panel editor={editor} tokens={tokens} />}
       </div>
-      {sharing ? <Share editor={editor} onClose={() => setSharing(false)} /> : null}
-      {preview ? <Preview editor={editor} onClose={() => setPreview(false)} /> : null}
+      <OverAll editor={editor} over={over} onClose={() => setOver(null)} />
     </div>
   );
 }

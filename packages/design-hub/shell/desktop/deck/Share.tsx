@@ -165,6 +165,20 @@ function Who({ audience, to, onTo }: { audience: DeckAudience; to: DeckFor; onTo
   );
 }
 
+function Foot({ busy, closes, onStop }: { busy: Busy; closes: boolean; onStop: () => void }) {
+  return (
+    <div className="ed-ask-foot">
+      {closes ? <Button label="Only stop sharing it" disabled={busy !== null} onClick={onStop} /> : null}
+      <Button
+        type="submit"
+        kind="primary"
+        label={busy === 'publish' ? 'Publishing…' : 'Publish'}
+        disabled={busy !== null}
+      />
+    </div>
+  );
+}
+
 type FormProps = { editor: Editor; sharing: ReturnType<typeof useSharing>; audience: DeckAudience };
 
 function Form({ editor, sharing, audience }: FormProps) {
@@ -176,7 +190,7 @@ function Form({ editor, sharing, audience }: FormProps) {
     if (await set(what, to, to === 'password' ? password : '')) setPassword('');
   };
   // Closing a presentation to people needs nothing published.
-  const closes = audience.shared && to === 'internal' && audience.who.for !== 'internal';
+  const closes = audience.shared !== null && to === 'internal' && audience.who.for !== 'internal';
   return (
     <form
       onSubmit={(e) => {
@@ -195,17 +209,7 @@ function Form({ editor, sharing, audience }: FormProps) {
       <p role="status">
         {published && to === audience.who.for ? 'Published. The link shows this version now.' : null}
       </p>
-      <div className="ed-ask-foot">
-        {closes ? (
-          <Button label="Only stop sharing it" disabled={busy !== null} onClick={() => void go('set')} />
-        ) : null}
-        <Button
-          type="submit"
-          kind="primary"
-          label={busy === 'publish' ? 'Publishing…' : 'Publish'}
-          disabled={busy !== null}
-        />
-      </div>
+      <Foot busy={busy} closes={closes} onStop={() => void go('set')} />
     </form>
   );
 }

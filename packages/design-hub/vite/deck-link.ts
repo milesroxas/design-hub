@@ -33,7 +33,7 @@ export function linkedDeck(root: string, slug: string): Linked | null {
   };
 }
 
-export function linkSource({ slug, title, pages }: Linked): string {
+function linkSource({ slug, title, pages }: Linked): string {
   const loads = Object.entries(pages).map(
     ([page, file]) => `  ${JSON.stringify(page)}: () => import(${JSON.stringify(file)}),`,
   );

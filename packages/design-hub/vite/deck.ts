@@ -30,7 +30,7 @@ import { SHARE } from '../core/review/shares.ts';
 import { PACKAGE } from '../server/paths.ts';
 
 /** Why something was not done, in words for the person. */
-export class DeckRefused extends Error {
+class DeckRefused extends Error {
   readonly fix?: string;
   constructor(message: string, fix?: string) {
     super(message);
@@ -250,11 +250,7 @@ function version(place: DeckPlace, slug: string, id: string): DeckDone {
 }
 
 /** One of this package's own commands, for its one JSON object. A refusal is in the command's words. */
-export async function command(
-  root: string,
-  args: string[],
-  env: Record<string, string> = {},
-): Promise<DeckDone> {
+async function command(root: string, args: string[], env: Record<string, string> = {}): Promise<DeckDone> {
   const cli = join(PACKAGE, 'dist', 'scripts', 'cli.js');
   const { stdout } = await promisify(execFile)(process.execPath, [cli, ...args], {
     cwd: root,
