@@ -4,8 +4,9 @@
 
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
 import type { Kept } from './canvas/layout.ts';
-import type { Edit } from './contract.ts';
+import type { DeckDo, DeckDone, Edit } from './contract.ts';
 
 export type Ask = 'waiting' | 'approved' | 'declined';
 
@@ -92,7 +93,15 @@ export type SlashCommand = { name: string; description: string; hint: string };
 export type Offers = { models: Model[]; commands: SlashCommand[] };
 
 export type Known = { id: string; name: string; folder: string; opened: number };
-export type Prototype = { slug: string; title: string; feature: string; kind: string; status: string };
+export type Prototype = {
+  slug: string;
+  title: string;
+  feature: string;
+  kind: string;
+  status: string;
+  /** What it stands on: `space`, `app`, `board` or `deck`. */
+  context: string;
+};
 
 export type Opened = {
   id: string;
@@ -137,6 +146,10 @@ type Commands = {
   canvas_read: { args: undefined; answer: unknown };
   canvas_write: { args: { folder: string; canvas: Kept }; answer: null };
   keep_edits: { args: { edits: Edit[]; said: string[] }; answer: null };
+  /** Have something done to the open deck by the project's dev server. */
+  deck_do: { args: { ask: DeckDo }; answer: DeckDone };
+  /** Open a file the project exported in the Mac's own app for it. */
+  open_export: { args: { file: string }; answer: null };
   chat_send: {
     args: {
       text: string;
@@ -172,8 +185,13 @@ export type Backend = {
   call: Call;
   on: On;
   pick: () => Promise<string | null>;
+  pickMedia: () => Promise<string[]>;
+  dropped: (heard: (files: string[]) => void) => () => void;
   file: (path: string) => string;
 };
+
+/** What a slide can show (`PLACED` in the package's vite/deck.ts, which has the last word). */
+const MEDIA = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'mp4', 'webm'];
 
 const inApp = '__TAURI_INTERNALS__' in window;
 
@@ -189,6 +207,23 @@ const app: Backend = {
     const { open } = await import('@tauri-apps/plugin-dialog');
     const folder = await open({ directory: true, title: 'Open a Design Hub project' });
     return typeof folder === 'string' ? folder : null;
+  },
+  pickMedia: async () => {
+    const { open } = await import('@tauri-apps/plugin-dialog');
+    const files = await open({
+      multiple: true,
+      title: 'Add to the presentation',
+      filters: [{ name: 'Pictures and videos', extensions: MEDIA }],
+    });
+    return files ?? [];
+  },
+  dropped: (heard) => {
+    const stop = getCurrentWebview().onDragDropEvent(({ payload }) => {
+      if (payload.type === 'drop' && payload.paths.length > 0) heard(payload.paths);
+    });
+    return () => {
+      stop.then((off) => off());
+    };
   },
   file: (path) => convertFileSrc(path),
 };
@@ -212,6 +247,20 @@ export const on: On = (name, heard) => {
 };
 
 export const pickFolder = async () => (await backend).pick();
+export const pickMedia = async () => (await backend).pickMedia();
+
+/** Files of this Mac dropped anywhere on the window. */
+export const onDropped = (heard: (files: string[]) => void): (() => void) => {
+  let off = () => {};
+  let gone = false;
+  backend.then((b) => {
+    if (!gone) off = b.dropped(heard);
+  });
+  return () => {
+    gone = true;
+    off();
+  };
+};
 
 /** The address the window shows a kept file at (a chat's image). */
 export const fileSrc = (path: string) => (inApp ? convertFileSrc(path) : path);

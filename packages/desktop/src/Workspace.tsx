@@ -3,7 +3,7 @@
 // serves or a prototype's canvas; and, with the canvas, the properties on the right.
 
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { type Claude, call, type Opened, on as onEvent } from './api.ts';
+import { type Claude, call, type Opened, on as onEvent, type Prototype } from './api.ts';
 import { Chat } from './Chat.tsx';
 import { CanvasView, nameOf } from './canvas/CanvasView.tsx';
 import { SIZES, type Size } from './canvas/layout.ts';
@@ -12,9 +12,10 @@ import type { Tell } from './contract.ts';
 import { Inspector } from './inspect/Inspector.tsx';
 import { Prototypes } from './Prototypes.tsx';
 import { type Mode, StageBar } from './StageBar.tsx';
-import { canvasBoard, hubBoard, selectionFor } from './screen.ts';
+import { canvasBoard, deckBoard, hubBoard, selectionFor } from './screen.ts';
 import { useBridge } from './useBridge.ts';
 import { useChat } from './useChat.ts';
+import { DECK, useDeck } from './useDeck.ts';
 import { type Hub, useHub } from './useHub.ts';
 import { useKeys } from './useKeys.ts';
 import { usePicture } from './usePicture.ts';
@@ -51,13 +52,17 @@ function useSize(root: RefObject<HTMLElement | null>, mode: Mode): Size {
 /** The project's prototypes: one the agent made shows when the window is looked at, or a turn ends. */
 function usePrototypes(project: Opened, running: boolean) {
   const [prototypes, setPrototypes] = useState(project.prototypes);
+  const read = useCallback(async () => {
+    const all = await call('prototypes');
+    setPrototypes(all);
+    return all;
+  }, []);
   useEffect(() => {
-    const read = () => call('prototypes').then(setPrototypes);
     if (!running) read();
     addEventListener('focus', read);
     return () => removeEventListener('focus', read);
-  }, [running]);
-  return prototypes;
+  }, [running, read]);
+  return { prototypes, read };
 }
 
 function HubFrame({
@@ -94,6 +99,37 @@ function HubFrame({
   );
 }
 
+/** A presentation in its editor, which is a page of the project's own (`?edit`). */
+function DeckFrame({
+  url,
+  deck,
+  title,
+  hidden,
+  attach,
+}: {
+  url: string;
+  deck: { slug: string; at: string };
+  title: string;
+  hidden: boolean;
+  attach: (el: HTMLIFrameElement | null) => void;
+}) {
+  return (
+    <div className="stage__hub" data-hidden={hidden || undefined}>
+      <iframe
+        key={deck.slug}
+        ref={attach}
+        className="stage__frame"
+        src={`${url}/${deck.slug}/?edit${deck.at}`}
+        title={`${title} editor`}
+        allow="clipboard-read; clipboard-write; fullscreen"
+      />
+    </div>
+  );
+}
+
+const isDeck = (prototypes: readonly Prototype[], slug: string | null) =>
+  prototypes.some((p) => p.slug === slug && p.context === 'deck');
+
 /** Over the stage, whatever it shows: its pages stand still without their server. */
 function Stopped({ onStarted }: { onStarted: () => void }) {
   const { stopped, starting, refused, start } = useServer();
@@ -118,10 +154,17 @@ function Stopped({ onStarted }: { onStarted: () => void }) {
 export function Workspace({ project, claude, onClaude, onClose }: Props) {
   const { url } = project;
   const view = useChat(project.chat);
-  const prototypes = usePrototypes(project, view.running);
+  const { prototypes, read } = usePrototypes(project, view.running);
   const hub = useHub(url);
-  const [mode, setMode] = useState<Mode>('hub');
+  const [onHub, setOnHub] = useState(true);
   const [slug, setSlug] = useState<string | null>(null);
+  const mode: Mode = onHub ? 'hub' : isDeck(prototypes, slug) ? 'deck' : 'canvas';
+  // The presentation in the editor, and the slide it was last sent to: it stays while another
+  // prototype shows, so its undo does too.
+  const [deck, setDeck] = useState<{ slug: string; at: string } | null>(null);
+  useEffect(() => {
+    if (mode === 'deck' && slug) setDeck((had) => (had?.slug === slug ? had : { slug, at: '' }));
+  }, [mode, slug]);
   const root = useRef<HTMLDivElement>(null);
   const size = useSize(root, mode);
   const boards = useBoards(project.folder, size);
@@ -133,7 +176,6 @@ export function Workspace({ project, claude, onClaude, onClose }: Props) {
     useCallback((id: string, said: Tell) => heard.current(id, said), []),
   );
   const stage = useStage(boards, bridge, view);
-  heard.current = stage.onTell;
   const { seek } = stage;
   const looked = mode === 'canvas' ? canvas?.boards.find((b) => b.id === canvas.active) : undefined;
   const whole = usePicture(
@@ -161,19 +203,42 @@ export function Workspace({ project, claude, onClaude, onClose }: Props) {
   const slugs = useMemo(() => prototypes.map((p) => p.slug), [prototypes]);
   const titleOf = (one: string) => prototypes.find((p) => p.slug === one)?.title || one;
 
-  const toCanvas = useCallback((one: string) => {
+  const toOwn = useCallback((one: string) => {
     setSlug(one);
-    setMode('canvas');
+    setOnHub(false);
   }, []);
   const { show } = hub;
   const toHub = useCallback(() => {
-    setMode('hub');
+    setOnHub(true);
     show('/');
   }, [show]);
+  // From a prototype's page in the hub, its own canvas or editor; else the one that was open.
+  const own = onHub && known(inHub) ? inHub : (slug ?? prototypes[0]?.slug ?? null);
   const onMode = (to: Mode) => {
-    if (to === 'hub') setMode('hub');
-    // From a prototype's page in the hub, its own canvas; else the one that was open.
-    else toCanvas(known(inHub) ? inHub : (slug ?? prototypes[0].slug));
+    if (to === 'hub') setOnHub(true);
+    else if (own) toOwn(own);
+  };
+
+  const { model, effort } = view;
+  const editor = useDeck(bridge, {
+    slug: deck?.slug ?? null,
+    shown: mode === 'deck',
+    say: useCallback(
+      (text: string) => call('chat_send', { text, images: [], model, effort, selection: null }),
+      [model, effort],
+    ),
+    open: useCallback(
+      async (one: string | null) => {
+        await read();
+        if (one) toOwn(one);
+        else toHub();
+      },
+      [read, toOwn, toHub],
+    ),
+  });
+  heard.current = (id, said) => {
+    stage.onTell(id, said);
+    if (id === DECK) editor.onTell(said);
   };
 
   // After the layout, so a canvas is fitted to the room it has.
@@ -189,10 +254,14 @@ export function Workspace({ project, claude, onClaude, onClose }: Props) {
         const to = new URL(path, url);
         const one = to.pathname.split('/')[1] ?? '';
         if (!one) return toHub();
-        toCanvas(one);
+        toOwn(one);
+        // One Claude just made is not in the list yet.
+        void read().then((all) => {
+          if (isDeck(all, one)) setDeck({ slug: one, at: to.hash });
+        });
         setWanted({ slug: one, variant: Number(to.searchParams.get('v')) || null, source: source ?? null });
       }),
-    [url, toHub, toCanvas],
+    [url, toHub, toOwn, read],
   );
   useEffect(() => {
     if (!wanted || canvas?.slug !== wanted.slug || canvas.boards.length === 0) return;
@@ -217,13 +286,20 @@ export function Workspace({ project, claude, onClaude, onClose }: Props) {
   const on = mode === 'canvas' ? canvas : null;
   const [shown, layout, active] = [on?.slug, on?.boards, on?.active];
   const { pages, selected } = stage;
-  const selection = useMemo(
-    () => (shown && layout ? selectionFor(shown, layout, selected) : null),
-    [shown, layout, selected],
-  );
+  const onDeck = mode === 'deck';
+  const selection = useMemo(() => {
+    if (onDeck) return editor.selection;
+    return shown && layout ? selectionFor(shown, layout, selected) : null;
+  }, [onDeck, editor.selection, shown, layout, selected]);
 
   // What the agent's tools read of the window.
   const screen = useMemo(() => {
+    if (onDeck && slug)
+      return {
+        mode: 'deck',
+        artboards: [deckBoard(slug, pages[DECK])],
+        selection: editor.selection ? [editor.selection.note] : [],
+      };
     if (!shown || !layout)
       return { mode: 'hub', artboards: [hubBoard(url, slugs, hub.frame, pages[HUB])], selection: [] };
     return {
@@ -234,13 +310,13 @@ export function Workspace({ project, claude, onClaude, onClose }: Props) {
         return { ...picked, artboard: { prototype: shown, variant: b?.variant, width: b?.width } };
       }),
     };
-  }, [url, slugs, hub.frame, pages, shown, layout, active, selected]);
+  }, [url, slugs, hub.frame, pages, shown, layout, active, selected, onDeck, slug, editor.selection]);
   useEffect(() => {
     call('set_screen', { screen });
   }, [screen]);
 
-  const onOpen = toCanvas;
-  const current = mode === 'canvas' ? slug : known(inHub) ? inHub : null;
+  const onOpen = toOwn;
+  const current = mode !== 'hub' ? slug : known(inHub) ? inHub : null;
   const list = useMemo(
     () => <Prototypes prototypes={prototypes} current={current} onHub={toHub} onOpen={onOpen} />,
     [prototypes, current, toHub, onOpen],
@@ -255,17 +331,17 @@ export function Workspace({ project, claude, onClaude, onClose }: Props) {
         onClose={onClose}
         view={view}
         selection={selection}
-        onUnpick={stage.unpick}
+        onUnpick={onDeck ? editor.unpick : stage.unpick}
         onPoint={stage.setPointed}
         prototypes={list}
       />
-      <section className="stage" aria-label={mode === 'hub' ? 'Hub' : 'Canvas'}>
+      <section className="stage" aria-label={{ hub: 'Hub', canvas: 'Canvas', deck: 'Presentation' }[mode]}>
         <StageBar
           mode={mode}
           onMode={onMode}
-          canCanvas={prototypes.length > 0}
+          beside={own === null ? null : isDeck(prototypes, own) ? 'deck' : 'canvas'}
           here={
-            mode === 'canvas' && slug
+            mode !== 'hub' && slug
               ? titleOf(slug)
               : known(inHub)
                 ? titleOf(inHub)
@@ -281,6 +357,15 @@ export function Workspace({ project, claude, onClaude, onClose }: Props) {
         />
         <div className="stage__hold">
           <HubFrame hub={hub} name={project.name} hidden={mode !== 'hub'} attach={attachHub} />
+          {deck && (
+            <DeckFrame
+              url={url}
+              deck={deck}
+              title={titleOf(deck.slug)}
+              hidden={!onDeck}
+              attach={bridge.attach(DECK)}
+            />
+          )}
           <CanvasView
             url={url}
             title={canvas ? titleOf(canvas.slug) : ''}

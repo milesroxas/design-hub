@@ -4,6 +4,10 @@ One entry per version, newest first, in plain words for the people who use the a
 is what the app shows under "What's new" when an update is ready, and what the release on
 GitHub says. A release without an entry does not build.
 
+## Next
+
+- Presentations: open one and edit it right in the app. Move and resize things, type over words, drag slides into order, and drop in pictures and videos. Every change saves by itself, and undo takes it back.
+
 ## 0.1.6
 
 - Show whole page is now sharp on a Retina screen. Your project needs Design Hub 0.19.5, which it gets by itself.

@@ -16,11 +16,18 @@ use crate::env::Env;
 
 /// The desktop API numbers this app works with (`core/desktop.ts` in the package): a project
 /// below the range updates Design Hub first, one above it needs a newer app.
-pub const DESKTOP_APIS: (i64, i64) = (2, 2);
+pub const DESKTOP_APIS: (i64, i64) = (3, 3);
 /// Where a project's dev server answers its number.
 const DESKTOP_PATH: &str = "/_dh/desktop";
 /// Where it takes a hand edit.
 const EDIT_PATH: &str = "/_dh/edit";
+/// Where it does what a presentation's editor asks.
+const DECK_PATH: &str = "/_dh/deck";
+/// How long a hand edit may take.
+const EDIT_WAIT: Duration = Duration::from_secs(10);
+/// How long the longest thing a presentation asks for may take: an export draws every slide, and
+/// a share builds and uploads the project.
+const DECK_WAIT: Duration = Duration::from_secs(15 * 60);
 /// How long a dev server has to answer after it starts.
 const START_WAIT: Duration = Duration::from_secs(90);
 /// How long an install or a setup step may take.
@@ -173,6 +180,8 @@ pub struct Prototype {
     pub feature: String,
     pub kind: String,
     pub status: String,
+    /// What it stands on, as `design-hub new` wrote it: `deck` is a presentation.
+    pub context: String,
 }
 
 /// A README's frontmatter: flat `key: value` lines between two `---` lines, quotes stripped.
@@ -221,6 +230,7 @@ pub fn prototypes(folder: &Path) -> Vec<Prototype> {
                 feature: get("feature"),
                 kind: get("kind"),
                 status: get("status"),
+                context: get("context"),
                 slug,
             })
         })
@@ -340,22 +350,47 @@ pub fn edit_token(home: &Path) -> Result<String, String> {
     Ok(token)
 }
 
-/// Have the project's dev server write hand edits to source. Answers the files it wrote; an
-/// error means it wrote none.
-pub fn edit(home: &Path, port: u16, edits: &Value) -> Result<Vec<String>, String> {
+/// Ask the project's dev server for something only the app may: its JSON answer.
+fn post(home: &Path, port: u16, path: &str, body: &Value, wait: Duration) -> Result<Value, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
-        .timeout_global(Some(Duration::from_secs(10)))
+        .timeout_global(Some(wait))
         .build()
         .into();
     let mut response = agent
-        .post(format!("http://localhost:{port}{EDIT_PATH}"))
+        .post(format!("http://localhost:{port}{path}"))
         .header("Content-Type", "application/json")
         .header("Authorization", format!("Bearer {}", edit_token(home)?))
-        .send(serde_json::json!({ "edits": edits }).to_string())
+        .send(body.to_string())
         .map_err(|_| "The project's dev server did not answer, so nothing was written.")?;
     let body = response.body_mut().read_to_string().unwrap_or_default();
-    let answer: Value = serde_json::from_str(&body).unwrap_or_default();
+    Ok(serde_json::from_str(&body).unwrap_or_default())
+}
+
+/// Have the project's dev server do what a presentation's editor asks (`DeckDo` in
+/// `core/desktop.ts`). Its answer goes to the editor as it is, refusals and all.
+pub fn deck(home: &Path, port: u16, what: &Value) -> Result<Value, String> {
+    match post(home, port, DECK_PATH, what, DECK_WAIT)? {
+        Value::Null => Err("The project's dev server gave no answer.".into()),
+        answer => Ok(answer),
+    }
+}
+
+/// The file at `file` in the project's `exports` folder, for the person to open: a picture or a
+/// document the project's own export made, never anything else of the Mac.
+pub fn exported(folder: &Path, file: &str) -> Result<PathBuf, String> {
+    let exports = real(&folder.join("exports"));
+    std::fs::canonicalize(folder.join(file))
+        .ok()
+        .filter(|f| f.starts_with(&exports) && crate::made::opens(f))
+        .ok_or_else(|| "That file is no longer in the project's exports.".into())
+}
+
+/// Have the project's dev server write hand edits to source. Answers the files it wrote; an
+/// error means it wrote none.
+pub fn edit(home: &Path, port: u16, edits: &Value) -> Result<Vec<String>, String> {
+    let edits = serde_json::json!({ "edits": edits });
+    let answer = post(home, port, EDIT_PATH, &edits, EDIT_WAIT)?;
     if answer["ok"] != true {
         let why = answer["error"]
             .as_str()
@@ -908,6 +943,7 @@ mod tests {
                 feature: "sample".into(),
                 kind: "sprint".into(),
                 status: "exploring".into(),
+                context: String::new(),
             }]
         );
         assert!(frontmatter("# no frontmatter").is_empty());
@@ -1015,5 +1051,27 @@ mod tests {
         assert_eq!(lsof_field(out, 'p'), Some("4242"));
         assert_eq!(lsof_field(out, 'c'), Some("node"));
         assert_eq!(lsof_field(out, 'n'), None);
+    }
+
+    #[test]
+    fn only_a_file_the_project_exported_opens() {
+        let dir = real(&std::env::temp_dir()).join(format!("dh-exports-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("exports/pitch")).unwrap();
+        for file in ["exports/pitch/pitch.pdf", "exports/run.sh", "secret.pdf"] {
+            std::fs::write(dir.join(file), "x").unwrap();
+        }
+        let pdf = dir.join("exports/pitch/pitch.pdf");
+        assert_eq!(exported(&dir, "exports/pitch/pitch.pdf"), Ok(pdf.clone()));
+        assert_eq!(exported(&dir, &pdf.to_string_lossy()), Ok(pdf));
+        for file in [
+            "exports/run.sh",
+            "secret.pdf",
+            "exports/../secret.pdf",
+            "exports",
+            "gone.pdf",
+        ] {
+            assert!(exported(&dir, file).is_err(), "{file}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

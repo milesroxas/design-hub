@@ -372,6 +372,22 @@ fn keep_edits(desk: State<'_, Desk>, edits: Value, said: Vec<String>) -> Result<
     room.keep(said, || project::edit(&desk.env.home, port, &edits))
 }
 
+/// Have the open project's dev server do what the presentation's editor asks. The window passes
+/// on what the editor's frame said, after checking that it is about the open presentation.
+#[tauri::command(async)]
+fn deck_do(desk: State<'_, Desk>, ask: Value) -> Result<Value, String> {
+    let port = desk.of(|o| o.hub.port)?;
+    project::deck(&desk.env.home, port, &ask)
+}
+
+/// Open a file the project exported in the Mac's own app for it.
+#[tauri::command(async)]
+fn open_export(desk: State<'_, Desk>, file: String) -> Result<(), String> {
+    let file = project::exported(&desk.of(|o| o.folder.clone())?, &file)?;
+    tauri_plugin_opener::open_path(file, None::<&str>)
+        .map_err(|e| format!("The file did not open: {e}"))
+}
+
 #[tauri::command]
 fn chat_view(desk: State<'_, Desk>) -> Result<View, String> {
     Ok(desk.room()?.view())
@@ -490,6 +506,8 @@ pub fn run() {
             canvas_read,
             canvas_write,
             keep_edits,
+            deck_do,
+            open_export,
             chat_view,
             chat_send,
             chat_stop,

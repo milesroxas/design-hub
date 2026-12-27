@@ -7,6 +7,7 @@
 // message with "screenshot" in it is answered with one. A build never carries this file.
 
 import type { Backend, Claude, Item, MadeFile, Newer, Opened, Shown, Told, View } from './api.ts';
+import { DECK_PATH } from './contract.ts';
 
 const state = new URLSearchParams(location.search).get('state') ?? '';
 // With `stopped`, the dev server is gone until it is started again.
@@ -179,16 +180,40 @@ const project: Opened = {
   version: '0.18.21',
   adopted: true,
   prototypes: [
-    { slug: 'sample-list', title: 'Sample list', feature: 'Onboarding', kind: 'prototype', status: 'review' },
-    { slug: 'sample-page', title: 'Sample page', feature: 'Onboarding', kind: 'prototype', status: 'draft' },
+    {
+      slug: 'sample-list',
+      title: 'Sample list',
+      feature: 'Onboarding',
+      kind: 'prototype',
+      status: 'review',
+      context: 'app',
+    },
+    {
+      slug: 'sample-page',
+      title: 'Sample page',
+      feature: 'Onboarding',
+      kind: 'prototype',
+      status: 'draft',
+      context: 'app',
+    },
+    // `pnpm new demo-deck --deck client` in the sample project makes the one this opens.
+    {
+      slug: 'demo-deck',
+      title: 'Demo deck',
+      feature: '',
+      kind: 'exploration',
+      status: 'draft',
+      context: 'deck',
+    },
     {
       slug: 'checkout-flow',
       title: 'Checkout with a long name that runs out of room',
       feature: 'Checkout',
       kind: 'prototype',
       status: 'draft',
+      context: 'space',
     },
-    { slug: 'tokens', title: 'Tokens', feature: '', kind: 'tool', status: '' },
+    { slug: 'tokens', title: 'Tokens', feature: '', kind: 'tool', status: '', context: 'app' },
   ],
   chat: view,
 };
@@ -273,6 +298,9 @@ export const mock: Backend = {
     return () => set.delete(one as (said: never) => void);
   },
   pick: async () => project.folder,
+  // A browser gives no file's path, so nothing is added to a deck here.
+  pickMedia: async () => [],
+  dropped: () => () => {},
   file: (path) => path,
   call: (async (name: string, args?: Record<string, unknown>) => {
     switch (name) {
@@ -371,6 +399,11 @@ export const mock: Backend = {
         show();
         return null;
       }
+      // The dev server writes for the app alone, so from a browser it says no.
+      case 'deck_do':
+        return (
+          await fetch(`${project.url}${DECK_PATH}`, { method: 'POST', body: JSON.stringify(args?.ask) })
+        ).json();
       case 'chat_send': {
         const turn = view.items.reduce((most, i) => Math.max(most, i.turn), 0) + 1;
         const said: Item = {
