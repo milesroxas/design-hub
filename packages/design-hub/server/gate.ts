@@ -45,6 +45,7 @@ import {
   CODE_ASK,
   CODE_USE,
   CONNECT_PATH,
+  deckPath,
   GATE_FONT,
   handoffPath,
   hostName,
@@ -58,6 +59,7 @@ import {
   studioRouteOf,
 } from '../core/prototype.ts';
 import { type Brand, GATE_LOGO } from '../core/review/brand.ts';
+import type { OpenLink } from '../core/review/decks.ts';
 import {
   type Client,
   CODE,
@@ -77,11 +79,15 @@ import { type HostLookup, hostCache, hostOf } from './hosts.ts';
 import { chooseMailer, codeMail, inviteHeadline, type Mailer, STUDIO_SEES, sendAndRecord } from './mailer.ts';
 import {
   clearedCookie,
+  DECK_COOKIE,
+  deckCookie,
+  deckPass,
   type Gate,
   type GateKeys,
   isFresh,
   issuePersonToken,
   PERSON_COOKIE,
+  passHolds,
   readCookie,
   readPersonToken,
   type SessionClaim,
@@ -183,7 +189,9 @@ type GatePage =
   | 'connect'
   | 'connected'
   | 'connect-gone'
-  | 'connect-refused';
+  | 'connect-refused'
+  | 'deck'
+  | 'deck-gone';
 
 /**
  * Whose pages these are: the site's name, in the tab, and the studio's
@@ -429,6 +437,25 @@ const connectRefusedPage = (face: Face) =>
     lead: 'Only the studio’s own people can.',
   });
 
+const DECK_LOCKED = 'This presentation has a password.';
+const DECK_WRONG = 'That password did not work. Try again.';
+/** A presentation's link with a password: its form posts back to the link itself. */
+const deckPage = (face: Face, path: string, wrong = false) =>
+  shell(face, 'deck', {
+    title: 'Enter the password',
+    lead: DECK_LOCKED,
+    body: `<form method="post" action="${escapeHtml(path)}">
+<div class="field"><label for="password">Password</label>
+<input id="password" name="password" type="password" autocomplete="current-password" maxlength="200" required${wrong ? ' aria-describedby="password-hint" aria-invalid="true"' : ''}>
+${wrong ? `<p class="hint" id="password-hint" data-error>${DECK_WRONG}</p>\n` : ''}</div>
+<button class="go" type="submit">Open</button></form>`,
+    help: 'No password? Ask the person who sent you the link.',
+  });
+
+const DECK_GONE = 'This link no longer works.';
+const deckGonePage = (face: Face) =>
+  shell(face, 'deck-gone', { title: DECK_GONE, lead: 'Ask the person who sent it for a new one.' });
+
 const SIGNED_OUT = 'Sign in with the link the studio sent you.';
 const USED = 'This link has been used, has expired or was removed.';
 const OPEN_IN_BROWSER = 'Open this link in a browser to sign in.';
@@ -483,12 +510,16 @@ const PREVIEWS: Record<string, (face: Face) => string> = {
   connected: (face) => connectedPage(face, SAMPLE_MAC.as),
   'connect-gone': connectGonePage,
   'connect-refused': connectRefusedPage,
+  deck: (face) => deckPage(face, '/_gate/'),
+  'deck-wrong': (face) => deckPage(face, '/_gate/', true),
+  'deck-gone': deckGonePage,
 };
 
 // `design-hub dev` has no gate; the Vite plugin serves this at /_gate/ so the pages can be reviewed:
 // ?page=link, link-no-email, link-studio, used, stopped, email (sign-in with the email form), email-client (the same on a client's host), code, code-wrong, code-expired,
 // code-tries, code-long (a long address), slow (the cap's 429), and the connect page's states: connect,
-// connect-sending, connect-long (a long Mac name and person), connected, connect-gone and connect-refused.
+// connect-sending, connect-long (a long Mac name and person), connected, connect-gone and connect-refused;
+// and a presentation's link: deck (its password), deck-wrong and deck-gone.
 export async function gatePreview(
   page: string | null,
   siteName = DEFAULT_SITE_NAME,
@@ -962,7 +993,10 @@ export type Refusal =
   | { refused: 'not-found' }
   | { refused: 'store-down' }
   | { refused: 'unavailable'; error: string }
-  | { refused: 'signed-out'; stale: boolean };
+  | { refused: 'signed-out'; stale: boolean }
+  /** A presentation's link that is no more, and one whose password this browser has not given. */
+  | { refused: 'deck-gone' }
+  | { refused: 'deck-locked'; path: string };
 
 const NOT_THERE: Refusal = { refused: 'not-found' };
 const DOWN: Refusal = { refused: 'store-down' };
@@ -1018,7 +1052,7 @@ async function boundary(
   { review, place, route }: Found,
   kind: PersonKind,
 ): Promise<Project | null | Refusal> {
-  if (route.kind === 'none' || route.kind === 'link' || route.kind === 'handoff') return NOT_THERE;
+  if (['none', 'link', 'handoff', 'deck'].includes(route.kind)) return NOT_THERE;
   const named = route.kind === 'file' || route.kind === 'api' ? route.project : null;
   if (named === null) return null;
   const scope = { client: place.client.slug, project: named };
@@ -1082,7 +1116,69 @@ export function refuse(ctx: Ctx, refusal: Refusal): Promise<Response> | Response
       return unavailable(ctx.request, refusal.error);
     case 'signed-out':
       return signedOut(ctx, refusal.stale);
+    case 'deck-gone':
+      return page(ctx.request, 404, deckGonePage(ctx), DECK_GONE);
+    case 'deck-locked':
+      return page(ctx.request, 401, deckPage(ctx, refusal.path), DECK_LOCKED, FORM_PAGE);
   }
+}
+
+/** A presentation a request may have by its link: the project it is in, and the prototype it is. */
+export type OpenDeck = { project: Project; prototype: string };
+
+const deckLock = (token: string, link: OpenLink) => ({ token, key: link.key });
+
+/**
+ * The checks a presentation's own link passes, in the gate and again in the
+ * files function, with no session: the link is one the store holds for this
+ * host's client, its project is shared, and this browser gave its password
+ * when it has one.
+ */
+export async function admitDeck(
+  { review, place }: Found,
+  token: string,
+  request: Request,
+  at: Date,
+): Promise<OpenDeck | Refusal> {
+  const client = place.client.slug;
+  const link = await ask(() => review.deckLink(client, token));
+  if (link === undefined) return DOWN;
+  if (!link) return { refused: 'deck-gone' };
+  const pass = readCookie(request, DECK_COOKIE);
+  if (link.locked && !(await passHolds(place.gate, deckLock(token, link), pass, at)))
+    return { refused: 'deck-locked', path: deckPath(token) };
+  const project = await ask(() => review.projectOf({ client, project: link.project }));
+  if (project === undefined) return DOWN;
+  return project?.build ? { project, prototype: link.prototype } : { refused: 'deck-gone' };
+}
+
+/** A password typed on a link's page: its cookie and the presentation, or the page again. */
+async function unlockDeck(ctx: Ctx, { review, place }: Found, token: string): Promise<Response> {
+  const { request } = ctx;
+  if (!sameOrigin(request)) return plain(request, 403, 'Cross-origin request refused');
+  const over = await capped(ctx, review, 'deck');
+  if (over) return over;
+  const password = (await formOf(request)).get('password') ?? '';
+  const client = place.client.slug;
+  const opened = await ask(() => review.opensDeck(client, token, password));
+  const link = opened ? await ask(() => review.deckLink(client, token)) : null;
+  if (opened === undefined || link === undefined) return storeDown(request);
+  const path = deckPath(token);
+  if (!link) return page(request, 401, deckPage(ctx, path, true), DECK_WRONG, FORM_PAGE);
+  return signedIn(deckCookie(path, await deckPass(place.gate, deckLock(token, link), ctx.at)), path);
+}
+
+/** A presentation's own link (`/_deck/<token>/`): its password, or its files from the files function. */
+async function openDeck(ctx: Ctx, found: Found, token: string, url: URL): Promise<Decision> {
+  const { request } = ctx;
+  if (request.method === 'POST') return unlockDeck(ctx, found, token);
+  if (!isRead(request)) return plain(request, 405, 'Method not allowed', { allow: 'GET, HEAD, POST' });
+  // Its cookie is sent below the slash alone.
+  if (url.pathname === deckPath(token).slice(0, -1)) return signedIn(undefined, deckPath(token));
+  const admitted = await admitDeck(found, token, request, ctx.at);
+  if ('refused' in admitted) return refuse(ctx, admitted);
+  const to = new URL(`/api/files?path=${encodeURIComponent(url.pathname)}`, url);
+  return { pass: 'rewrite', to, headers: {} };
 }
 
 /**
@@ -1405,6 +1501,17 @@ function toHub(): Response {
   return new Response(null, { status: 303, headers });
 }
 
+/** The routes that need no session: each brings its own proof, a link's token or a code. Null for every other. */
+function opensItself(ctx: Ctx, found: ReturnType<typeof placeOf>, url: URL): Promise<Decision> | null {
+  const { route, place, review } = found;
+  const at = { review, gate: place.gate };
+  if (route.kind === 'link') return link(ctx, at, place.scope, route.token);
+  if (route.kind === 'handoff') return openHandoff(ctx, found, route.token);
+  if (route.kind === 'deck') return openDeck(ctx, found, route.token, url);
+  if (route.kind === 'code' && ctx.mailer) return code(ctx, ctx.mailer, at, place.scope, route.step);
+  return null;
+}
+
 /** The gate a host's adapter runs on every request (vercel/proxy.ts on Vercel). Its sign-in page names no client (S10). */
 export function createGate(options: ProxyOptions = {}) {
   const { siteName = DEFAULT_SITE_NAME, now = () => new Date() } = options;
@@ -1425,11 +1532,8 @@ export function createGate(options: ProxyOptions = {}) {
     const proof = await proven(found, request, url.pathname);
     if (proof) return proof;
     const { route, place } = found;
-    if (route.kind === 'link')
-      return link(ctx, { review: found.review, gate: place.gate }, place.scope, route.token);
-    if (route.kind === 'handoff') return openHandoff(ctx, found, route.token);
-    if (route.kind === 'code' && ctx.mailer)
-      return code(ctx, ctx.mailer, { review: found.review, gate: place.gate }, place.scope, route.step);
+    const opened = opensItself(ctx, found, url);
+    if (opened) return opened;
     if (route.kind === 'asset' && isRead(request)) return { pass: 'next' };
     const admitted = await admit(found, request, ctx.at);
     if ('refused' in admitted)

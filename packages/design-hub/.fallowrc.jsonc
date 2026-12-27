@@ -7,6 +7,7 @@
     "kit/**/*.{ts,tsx}",
     "shell/main.tsx",
     "shell/desktop/main.ts",
+    "shell/link/main.tsx",
     "shell/studio/main.tsx",
     "shell/studio/studio.tsx"
   ],

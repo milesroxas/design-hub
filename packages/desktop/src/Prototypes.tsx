@@ -2,7 +2,7 @@
 
 import { memo } from 'react';
 import type { Prototype } from './api.ts';
-import { Home } from './icons.tsx';
+import { Home, Plus } from './icons.tsx';
 
 type Props = {
   prototypes: Prototype[];
@@ -10,6 +10,8 @@ type Props = {
   current: string | null;
   onHub: () => void;
   onOpen: (slug: string) => void;
+  /** Set up a new presentation with Claude, in a chat of its own. Null while Claude works. */
+  onDeck: (() => void) | null;
 };
 
 /** A milestone's slug as words: `sample-site` is Sample site. */
@@ -29,7 +31,7 @@ function groups(prototypes: Prototype[]): { name: string; items: Prototype[] }[]
   return [...all.filter((g) => g.name !== 'Tools'), ...all.filter((g) => g.name === 'Tools')];
 }
 
-export const Prototypes = memo(function Prototypes({ prototypes, current, onHub, onOpen }: Props) {
+export const Prototypes = memo(function Prototypes({ prototypes, current, onHub, onOpen, onDeck }: Props) {
   const grouped = groups(prototypes);
   return (
     <nav className="list" aria-label="Prototypes">
@@ -41,6 +43,10 @@ export const Prototypes = memo(function Prototypes({ prototypes, current, onHub,
       >
         <Home />
         <span>Hub</span>
+      </button>
+      <button type="button" className="list__item" disabled={!onDeck} onClick={onDeck ?? undefined}>
+        <Plus />
+        <span>New presentation</span>
       </button>
       {grouped.length === 0 && (
         <p className="list__empty">No prototypes yet. Ask Claude for one in the chat, and it shows here.</p>

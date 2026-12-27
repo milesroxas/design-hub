@@ -5,9 +5,13 @@ export type { Row } from '../../design-hub/core/cascade.ts';
 export {
   type Ask,
   type Box,
+  DECK_PATH,
+  type DeckDo,
+  type DeckDone,
   type Dial,
   type DialPanel,
   type Edit,
+  type EditorAsk,
   isSealed,
   type Moved,
   type PageState,

@@ -10,6 +10,9 @@ import { homedir } from 'node:os';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Plugin } from 'vite';
 import {
+  DECK_CHANGED,
+  DECK_PATH,
+  DECK_PRESENT,
   DESKTOP_PATH,
   desktopAnswer,
   EDIT_PATH,
@@ -21,12 +24,15 @@ import {
 import { isPrototypeSlug } from '../core/prototype.ts';
 import { PACKAGE, SHELL } from '../server/paths.ts';
 import { packageVersion } from './build-info.ts';
+import { deckOfFile, deckRead, doDeck, placeOf, readDo } from './deck.ts';
 import { EditRefused, pathOfWords, rulesOf, stamped, withDeclaration, withText } from './source.ts';
 
 /** The folders a hand edit may write in, and the stamp reads. */
 const WRITTEN = ['prototypes', 'kit'];
 const SHEETS = ['.css', '.pcss'];
 const BODY_MOST = 64 * 1024;
+/** A deck is sent whole: hundreds of slides fit well inside. */
+const DECK_MOST = 4 * 1024 * 1024;
 const EDITS_MOST = 50;
 
 /** The page's side of the bridge, as the dev server serves the shell. */
@@ -127,11 +133,11 @@ function readToken(): string | null {
   return existsSync(file) ? readFileSync(file, 'utf8').trim() || null : null;
 }
 
-async function bodyOf(req: IncomingMessage): Promise<string | null> {
+async function bodyOf(req: IncomingMessage, most = BODY_MOST): Promise<string | null> {
   let body = '';
   for await (const chunk of req) {
     body += chunk;
-    if (body.length > BODY_MOST) return null;
+    if (body.length > most) return null;
   }
   return body;
 }
@@ -149,6 +155,22 @@ async function answerEdit(root: string, req: IncomingMessage): Promise<[number, 
     if (error instanceof EditRefused) return [409, { ok: false, error: error.message }];
     return [500, { ok: false, error: error instanceof Error ? error.message : String(error) }];
   }
+}
+
+/** A deck for its editor on a GET; on the app's own POST, what came of what it asked. */
+async function answerDeck(root: string, req: IncomingMessage, slug: string): Promise<[number, unknown]> {
+  const place = placeOf(root);
+  if (req.method !== 'POST') {
+    const deck = deckRead(place, slug);
+    return deck ? [200, deck] : [404, { ok: false, error: 'There is no presentation with that name.' }];
+  }
+  if (!isApp(req.headers, readToken()))
+    return [401, { ok: false, error: 'Only the desktop app writes here.' }];
+  const ask = readDo((await bodyOf(req, DECK_MOST)) ?? '');
+  // A refusal is an answer: the app shows its words.
+  return ask
+    ? [200, await doDeck(place, ask)]
+    : [400, { ok: false, error: 'That is nothing to do to a deck.' }];
 }
 
 /** A stylesheet's rules, or null for a file that is neither the project's nor this package's. */
@@ -223,6 +245,18 @@ export function desktop(project: string): Plugin {
         const [status, body] = await answerEdit(root, req);
         send(res, status, body);
       });
+      middlewares.use(DECK_PATH, async (req, res) => {
+        const [status, body] = await answerDeck(root, req, asked(req, 'prototype'));
+        send(res, status, body);
+      });
+      // A presentation's two windows and the editor hear each other through here.
+      server.ws.on(DECK_PRESENT, (data) => server.ws.send({ type: 'custom', event: DECK_PRESENT, data }));
+      // The editor reads its deck again when anything else writes it: Claude, git, another editor.
+      const changed = (file: string) => {
+        const prototype = deckOfFile(root, file);
+        if (prototype) server.ws.send({ type: 'custom', event: DECK_CHANGED, data: { prototype } });
+      };
+      for (const event of ['add', 'change', 'unlink'] as const) server.watcher.on(event, changed);
     },
     transform(code, id) {
       const path = id.split('?')[0];

@@ -1,0 +1,21 @@
+{
+  "format": "{{format}}",
+  "slides": [
+    {
+      "id": "cover",
+      "name": "Cover",
+      "elements": [
+        {
+          "id": "cover-title",
+          "type": "text",
+          "style": "title",
+          "text": "{{title}}",
+          "x": 72,
+          "y": 360,
+          "width": 672,
+          "height": 132
+        }
+      ]
+    }
+  ]
+}

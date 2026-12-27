@@ -46,6 +46,12 @@ export const Terminal = () => (
     <path d="m4.5 6 2 2-2 2M8.5 10h3" />
   </Svg>
 );
+export const Clock = () => (
+  <Svg>
+    <circle cx="8" cy="8" r="5.5" />
+    <path d="M8 5v3.2l2 1.3" />
+  </Svg>
+);
 export const Reload = () => (
   <Svg>
     <path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.5v3h-3" />

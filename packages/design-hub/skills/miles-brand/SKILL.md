@@ -1,6 +1,6 @@
 ---
 name: miles-brand
-description: "Brand collateral as prototypes: social post templates, stories, link previews, banners, slides and print, drawn on artboards at real pixel size from the project's tokens and DESIGN.md, Brand, with copy and layout on dials, and written to PNG and PDF with pnpm export. Load when the work is the brand track, or when the user asks for a post, a story, a deck, a slide, a one-pager, a flyer, a banner, an export or a template. Triggers on: brand, collateral, social post, Instagram, LinkedIn, story, carousel, link preview, banner, slide, deck, presentation, one-pager, flyer, print, A4, letter, artboard, export, PNG, PDF, template."
+description: "Brand collateral as prototypes: social post templates, stories, link previews, banners, slides and print, drawn on artboards at real pixel size from the project's tokens and DESIGN.md, Brand, with copy and layout on dials, and written to PNG and PDF with pnpm export. Load when the work is the brand track, or when the user asks for a post, a story, a one-pager, a flyer, a banner, an export or a template. A presentation is miles-deck. Triggers on: brand, collateral, social post, Instagram, LinkedIn, story, carousel, link preview, banner, one-pager, flyer, print, A4, letter, artboard, export, PNG, PDF, template."
 ---
 
 # Brand collateral
@@ -28,7 +28,7 @@ Collateral is a file: a PNG or a PDF. Nothing in it moves and it has no dark mod
 - **No motion.** No `transition`, `animation`, `@keyframes` or `motion/react` in a brand prototype, and no reduce-motion or speed control. Export turns motion off, so anything that moves on the board is not what ships. The guard warns on it.
 - **No theme.** A board is held to the look it exports in: light, whatever theme the person looking has. Never style collateral with `.dark-mode`, `prefers-color-scheme`, `useDark` or `useAppearance`, and never mount `ViewTools`. A dark or inverse version is a `tone` dial on the piece, so it is a state a reviewer can see and an export can name.
 - **A piece that moves is not collateral here.** An animated story, a logo sting or a transition between slides is a `Space` prototype (`pnpm new <slug> --feature <feature>`), where View has the motion tools and nothing is exported. Say so to the user instead of animating an artboard.
-- **A slide deck is stills.** One artboard per slide, no builds or slide transitions.
+- **A presentation is a deck.** Anything presented slide by slide, or with video or speaker notes, is `pnpm new <slug> --deck client` (`miles-deck`). A `slide` artboard is one still made beside the other formats of the same piece.
 - **Collateral beside a product or a site.** A mock of a screen inside a post is drawn still, as a picture of that screen. It does not make the board a product prototype.
 
 ## Dials are the template's slots

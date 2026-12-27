@@ -13,10 +13,15 @@ function fakeSdk() {
     get: async (path: string, options: unknown) => {
       calls.push(['get', path, options]);
       if (path === 'missing') return null;
-      const stream = new Response('bytes').body;
+      const range = new Headers((options as { headers?: HeadersInit }).headers).get('range');
+      if (range === 'bytes=99-') throw new Error('Failed to fetch blob: 416');
+      const stream = new Response(range ? 'yt' : 'bytes').body;
+      const headers = new Headers(
+        range ? { 'content-length': '2', 'content-range': 'bytes 1-2/5' } : { 'content-length': '5' },
+      );
       return path === 'stale'
-        ? { statusCode: 304, stream: null, blob: { contentType: null } }
-        : { statusCode: 200, stream, blob: { contentType: 'text/javascript' } };
+        ? { statusCode: 304, stream: null, headers, blob: { contentType: null } }
+        : { statusCode: 200, stream, headers, blob: { contentType: 'text/javascript' } };
     },
     list: async (options: { cursor?: string }) => {
       calls.push(['list', options]);
@@ -48,6 +53,16 @@ test('the Blob adapter keeps every file private and passes a token only when giv
   const withToken = fakeSdk();
   await blobFiles('vercel_blob_rw_x', withToken.sdk).get('c/acme/x.js');
   assert.deepEqual(withToken.calls[0][2], { access: 'private', token: 'vercel_blob_rw_x' });
+});
+
+test('the Blob adapter answers the part of a file that is asked for, or the whole of one without it', async () => {
+  const { calls, sdk } = fakeSdk();
+  const files = blobFiles(undefined, sdk);
+  const part = await files.get('tour.mp4', 'bytes=1-2');
+  assert.deepEqual([part?.size, part?.part], [2, 'bytes 1-2/5']);
+  assert.deepEqual(calls[0][2], { access: 'private', headers: { range: 'bytes=1-2' } });
+  const whole = await files.get('tour.mp4', 'bytes=99-');
+  assert.deepEqual([whole?.size, whole?.part], [5, undefined]);
 });
 
 test('the Blob adapter lists every page and removes nothing when given nothing', async () => {

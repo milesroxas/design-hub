@@ -26,8 +26,10 @@ import {
   crossImport,
   ENTRY_ID,
   fromRoot,
+  isNotes,
   looseFile,
   newUrlTargets,
+  notesRefused,
   ownerOf,
   ownersOf,
   PREPROCESSED,
@@ -155,13 +157,15 @@ async function hubGraph(ctx: PluginContext): Promise<Set<string>> {
 /**
  * What is wrong with `importer` reaching `file`, or null: a file in
  * prototypes/ outside any prototype's folder, or another owner's prototype
- * file (for the kit and the hub, any prototype's). The registry's own virtual
+ * file (for the kit and the hub, any prototype's), or a deck's speaker notes,
+ * which nothing imports. The registry's own virtual
  * modules load prototypes by design.
  */
 function reachProblem(j: Judge, importer: string, file: string): string | null {
   const to = j.owner(file);
   if (to === null) return null;
   if (!j.isPrototype(to)) return looseFile(j.root, importer, file);
+  if (isNotes(file)) return notesRefused(j.root, importer, file);
   const from = j.owner(importer);
   if (from === to || (from === null && importer.startsWith('\0virtual:design-hub/'))) return null;
   return crossImport(j.root, importer, file, from !== null);

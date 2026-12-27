@@ -38,6 +38,7 @@ import {
   showCode,
   UNKNOWN_OP,
 } from '../core/review/model.ts';
+import { hasAudiences } from '../core/review/policy.ts';
 import { NO_PROJECT, type Review, ReviewError } from '../core/review/service.ts';
 import {
   hostSite,
@@ -222,7 +223,7 @@ const finishShare = ({ review, actor, scope, body, share }: At) =>
     (share as ShareSite).files,
   );
 
-/** What a share reads before it builds: the live build, who shared it and from which commit, and the project's repo. */
+/** What a share reads before it builds: the live build, who shared it and from which commit, the project's repo, and the presentations with a link of their own. */
 async function readyShare({ review, actor, scope }: At) {
   const ready = await review.readyShare(scope, actor);
   return {
@@ -230,6 +231,22 @@ async function readyShare({ review, actor, scope }: At) {
     shared: ready.shared,
     repo: ready.repo ? repoName(ready.repo) : null,
     repoBy: ready.repo?.by?.name ?? null,
+    decks: await review.deckLinks(scope, actor),
+  };
+}
+
+/** Who sees some of the project's prototypes, with the client (null for the studio's own projects), and who shared the project last. */
+async function seeDecks({ review, actor, scope, body, client }: At) {
+  const who = await review.whoSees(scope, actor, body.prototypes);
+  const project = (await review.projectOf(scope)) as Project;
+  const last = project.shared;
+  return {
+    who,
+    client: hasAudiences(scope) ? client.name : null,
+    host: client.host,
+    name: project.name,
+    repo: project.repo !== null,
+    shared: last ? { by: last.by.name, at: last.at, mine: last.by.id === actor.id } : null,
   };
 }
 
@@ -290,6 +307,16 @@ const PROJECT_OPS: Record<string, (at: At) => Promise<unknown>> = {
   'projects.get': async ({ review, actor, scope }) => ({
     project: projectShown((await review.projectOf(scope)) as Project),
     home: await review.githubHomeOf(actor),
+  }),
+  // Who sees a presentation, and the prototypes on its slides (core/review/decks.ts).
+  'decks.see': seeDecks,
+  'decks.set': async ({ review, actor, scope, body, client }) => ({
+    who: await review.setWhoSees(scope, actor, {
+      prototype: body.prototype,
+      for: body.for,
+      password: body.password,
+    }),
+    host: client.host,
   }),
   'builds.ready': readyShare,
   'builds.start': startShare,

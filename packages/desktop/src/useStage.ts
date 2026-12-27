@@ -3,12 +3,13 @@
 // and keeps the pages in step with it over the bridge.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { type View as ChatView, call, words } from './api.ts';
+import { call, words } from './api.ts';
 import type { Boards } from './canvas/useBoards.ts';
 import type { Box, PageState, Picked, Tell, Token } from './contract.ts';
 import { type Draft, keepPlan, previewsFor, withDraft, wordsDraft } from './inspect/drafts.ts';
 import type { Selected } from './screen.ts';
 import type { Bridge } from './useBridge.ts';
+import type { OpenChat } from './useChats.ts';
 
 /** The hub's frame, beside the artboards' ids. */
 export const HUB = 'hub';
@@ -21,7 +22,7 @@ export type Tool = 'select' | 'use';
 const NO_DRAFTS: Draft[] = [];
 type Seek = { id: string; source: string };
 
-export function useStage(boards: Boards, bridge: Bridge, chat: ChatView) {
+export function useStage(boards: Boards, bridge: Bridge, chat: OpenChat) {
   const { canvas } = boards;
   const [tool, setTool] = useState<Tool>('select');
   const [pages, setPages] = useState<Record<string, PageState>>({});
@@ -229,8 +230,15 @@ export function useStage(boards: Boards, bridge: Bridge, chat: ChatView) {
 
   const send = useCallback(
     (text: string) =>
-      call('chat_send', { text, images: [], model: chat.model, effort: chat.effort, selection: null }),
-    [chat.model, chat.effort],
+      call('chat_send', {
+        chat: chat.id,
+        text,
+        images: [],
+        model: chat.model,
+        effort: chat.effort,
+        selection: null,
+      }),
+    [chat.id, chat.model, chat.effort],
   );
 
   /** Run something that can be refused, and say why it was. */
@@ -255,7 +263,7 @@ export function useStage(boards: Boards, bridge: Bridge, chat: ChatView) {
           const shown = new Promise<void>((done) => {
             onRead.current = done;
           });
-          await call('keep_edits', { edits: plan.edits, said: plan.said });
+          await call('keep_edits', { chat: chat.id, edits: plan.edits, said: plan.said });
           await Promise.race([shown, new Promise((done) => setTimeout(done, SHOWN_MS))]);
           onRead.current = null;
           setDrafts((had) => had.filter((d) => keepPlan([d]).ask !== null || !drafts.includes(d)));
@@ -265,7 +273,7 @@ export function useStage(boards: Boards, bridge: Bridge, chat: ChatView) {
           setDrafts((had) => had.filter((d) => !drafts.includes(d)));
         }
       }),
-    [attempt, drafts, send, setDrafts],
+    [attempt, chat.id, drafts, send, setDrafts],
   );
 
   // Back to selecting: the keys are the window's again, not the page's last used.

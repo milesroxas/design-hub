@@ -1,12 +1,14 @@
 // The chat with the person's own Claude Code: its rows, and the composer under them.
 
 import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { type Claude, call, type Offers, type Opened, type Selection, type View, words } from './api.ts';
+import { type Claude, call, type Offers, type Opened, type Selection, words } from './api.ts';
 import { ClaudeGate } from './ClaudeGate.tsx';
 import { Composer } from './Composer.tsx';
 import { Rows } from './Items.tsx';
-import { Grid, Plus, Terminal } from './icons.tsx';
+import { Clock, Close, Grid, Plus, Terminal } from './icons.tsx';
+import { Pick } from './Pick.tsx';
 import { Tabs } from './Tabs.tsx';
+import type { Chats } from './useChats.ts';
 
 type Props = {
   project: Opened;
@@ -15,7 +17,12 @@ type Props = {
   onClose: () => void;
   /** The project's prototypes, shown in place of the chat when the person switches to them. */
   prototypes: ReactNode;
-  view: View;
+  chats: Chats;
+  tab: PanelTab;
+  onTab: (tab: PanelTab) => void;
+  /** Why the last thing asked was not done. */
+  failed: string | null;
+  onFailed: (why: string | null) => void;
   /** What is selected on the canvas, which a message is about. */
   selection: Selection | null;
   onUnpick: (n: number) => void;
@@ -24,17 +31,26 @@ type Props = {
 
 const NOTHING: string[] = [];
 
-type Tab = 'chat' | 'prototypes';
-const TABS: { id: Tab; label: string }[] = [
+export type PanelTab = 'chat' | 'prototypes';
+const TABS: { id: PanelTab; label: string }[] = [
   { id: 'chat', label: 'Chat' },
   { id: 'prototypes', label: 'Prototypes' },
 ];
 
+const said = (at: number) =>
+  new Date(at).toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+
 export const Chat = memo(function Chat(props: Props) {
-  const { project, claude, onClaude, onClose, prototypes, view, selection, onUnpick, onPoint } = props;
-  const [tab, setTab] = useState<Tab>('chat');
+  const { project, claude, onClaude, onClose, prototypes, chats, selection, onUnpick, onPoint } = props;
+  const { tab, onTab, failed, onFailed: setFailed } = props;
+  const { chat: view, open, past } = chats;
+  const { id: chat } = view;
   const [offers, setOffers] = useState<Offers | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
 
@@ -42,6 +58,13 @@ export const Chat = memo(function Chat(props: Props) {
   useEffect(() => {
     if (ready) call('claude_offers').then(setOffers);
   }, [ready]);
+
+  // Another chat opens at its newest row.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when another chat shows
+  useLayoutEffect(() => {
+    pinned.current = true;
+    setFailed(null);
+  }, [chat]);
 
   // Stay at the newest row while it streams, unless the person scrolled up to read.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the rows change
@@ -61,14 +84,17 @@ export const Chat = memo(function Chat(props: Props) {
     return () => watch.disconnect();
   }, []);
 
-  const run = useCallback(async (does: () => Promise<unknown>) => {
-    setFailed(null);
-    try {
-      await does();
-    } catch (why) {
-      setFailed(words(why));
-    }
-  }, []);
+  const run = useCallback(
+    async (does: () => Promise<unknown>) => {
+      setFailed(null);
+      try {
+        await does();
+      } catch (why) {
+        setFailed(words(why));
+      }
+    },
+    [setFailed],
+  );
 
   const empty = view.items.length === 0;
 
@@ -85,13 +111,21 @@ export const Chat = memo(function Chat(props: Props) {
         >
           <Grid />
         </button>
-        <Tabs label="Left panel" tabs={TABS} tab={tab} onTab={setTab} />
+        <Tabs label="Left panel" tabs={TABS} tab={tab} onTab={onTab} />
         <span className="chat__space" />
         <div className="chat__tools" hidden={tab !== 'chat'}>
+          <Pick
+            label="Earlier chats"
+            icon={<Clock />}
+            options={past.map((p) => ({ value: p.id, label: p.title, note: said(p.at) }))}
+            value=""
+            disabled={past.length === 0}
+            onPick={(id) => run(() => chats.show(id))}
+          />
           <button
             type="button"
             className="icon-button"
-            onClick={() => run(() => call('chat_terminal'))}
+            onClick={() => run(() => call('chat_terminal', { chat }))}
             disabled={!view.session || view.running}
             aria-label="Open this chat in Terminal"
             data-tip={
@@ -107,8 +141,8 @@ export const Chat = memo(function Chat(props: Props) {
           <button
             type="button"
             className="icon-button"
-            onClick={() => run(() => call('chat_new'))}
-            disabled={empty || view.running}
+            onClick={() => run(chats.start)}
+            disabled={empty}
             aria-label="Start a new chat"
             data-tip="New chat"
             data-tip-align="end"
@@ -124,6 +158,31 @@ export const Chat = memo(function Chat(props: Props) {
         aria-labelledby="tab-chat"
         hidden={tab !== 'chat'}
       >
+        {open.length > 1 && (
+          <ul className="threads" aria-label="Open chats">
+            {open.map((one) => (
+              <li key={one.id} data-current={one.id === chat || undefined}>
+                <button
+                  type="button"
+                  className="threads__one"
+                  aria-current={one.id === chat || undefined}
+                  onClick={() => run(() => chats.show(one.id))}
+                >
+                  {one.view.running && <span className="threads__runs" role="img" aria-label="Working" />}
+                  <span>{one.view.title}</span>
+                </button>
+                <button
+                  type="button"
+                  className="threads__close"
+                  aria-label={`Close ${one.view.title}`}
+                  onClick={() => run(() => chats.close(one.id))}
+                >
+                  <Close />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         <div
           className="chat__scroll"
           ref={scroller}
@@ -148,9 +207,9 @@ export const Chat = memo(function Chat(props: Props) {
               showCost={Boolean(
                 claude && (claude.has_key || (claude.auth !== null && claude.auth !== 'claude.ai')),
               )}
-              onAnswer={(id, allow) => run(() => call('chat_answer', { id, allow }))}
-              onRevert={(turn) => run(() => call('chat_revert', { turn }))}
-              onOpen={(id, n, reveal) => run(() => call('open_file', { id, n, reveal }))}
+              onAnswer={(id, allow) => run(() => call('chat_answer', { chat, id, allow }))}
+              onRevert={(turn) => run(() => call('chat_revert', { chat, turn }))}
+              onOpen={(id, n, reveal) => run(() => call('open_file', { chat, id, n, reveal }))}
             />
           )}
         </div>
@@ -159,20 +218,26 @@ export const Chat = memo(function Chat(props: Props) {
             {failed}
           </p>
         )}
-        <Composer
-          onEdit={() => setFailed(null)}
-          offers={offers}
-          view={view}
-          disabled={!ready}
-          selected={selection?.labels ?? NOTHING}
-          onUnpick={onUnpick}
-          onPoint={onPoint}
-          onSend={(text, images, model, effort) => {
-            pinned.current = true;
-            return run(() => call('chat_send', { text, images, model, effort, selection }));
-          }}
-          onStop={() => run(() => call('chat_stop'))}
-        />
+        {open.map((one) => (
+          // Each chat keeps the message being written in it.
+          <div key={one.id} hidden={one.id !== chat}>
+            <Composer
+              onEdit={() => setFailed(null)}
+              offers={offers}
+              view={one.view}
+              shown={one.id === chat}
+              disabled={!ready}
+              selected={selection?.labels ?? NOTHING}
+              onUnpick={onUnpick}
+              onPoint={onPoint}
+              onSend={(text, images, model, effort) => {
+                pinned.current = true;
+                return run(() => call('chat_send', { chat: one.id, text, images, model, effort, selection }));
+              }}
+              onStop={() => run(() => call('chat_stop', { chat: one.id }))}
+            />
+          </div>
+        ))}
       </div>
       <div
         className="chat__panel chat__panel--list"

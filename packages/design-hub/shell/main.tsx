@@ -4,10 +4,12 @@ import './system.css';
 import { attachLapse, isClientView, setClientView } from '@kit/prefs';
 import { lazy, type ReactNode, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
+import { EDITOR_PARAM, HARNESS } from '../core/desktop';
 import { guideHref } from '../core/feature';
 import { hiddenFor } from './audience';
 import { ClientViewNote, PrototypeClientView } from './ClientViewNote';
 import { exportControls, loadControls } from './controls';
+import { appOrigin } from './desktop/frame';
 import { readHub } from './hub';
 import { Index } from './Index';
 import { Notice } from './Notice';
@@ -19,6 +21,17 @@ const params = new URLSearchParams(location.search);
 // review panel, no dials, no accessibility overlay (kit/Artboard.tsx).
 const exporting = params.has('export');
 if (exporting) document.documentElement.dataset.export = '';
+// A deck shows a prototype in a frame with ?embed (kit/Slide.tsx): the prototype alone, as it runs.
+const embedded = params.has('embed');
+// A presentation being given is its deck's page with ?present, dev only (shell/desktop/deck/present.ts).
+const presenting = import.meta.env.DEV && params.has('present');
+if (embedded || presenting) {
+  const hidden = document.createElement('style');
+  hidden.textContent = `:is(${HARNESS}) { display: none !important; }`;
+  document.head.append(hidden);
+}
+/** The prototype alone: no comments, no accessibility overlay, no notes over it. */
+const bare = exporting || embedded || presenting;
 
 // Lapse patches the clocks, so it lands before any prototype (and Motion) loads.
 // The module is empty unless the project installed @aiforui/lapse (vite/lapse.ts).
@@ -28,7 +41,7 @@ if (import.meta.env.DEV && params.has('lapse')) {
   else console.warn('[design-hub] ?lapse needs Lapse in the project: pnpm add -D @aiforui/lapse');
 }
 
-if (import.meta.env.DEV && !exporting && params.get('a11y') !== '0') {
+if (import.meta.env.DEV && !bare && params.get('a11y') !== '0') {
   import('./a11y').then((m) => m.watchA11y());
 }
 
@@ -93,6 +106,14 @@ if (slug === 'guide') {
       <Guide feature={sub} />
     </Suspense>
   );
+} else if (slug && import.meta.env.DEV && params.has(EDITOR_PARAM) && appOrigin()) {
+  // A deck's editor, in the desktop app's window alone (shell/desktop/deck). No build has it.
+  const { Editor } = await import('./desktop/deck/Editor');
+  page = <Editor prototype={slug} />;
+} else if (slug && import.meta.env.DEV && params.has('presenter')) {
+  // What the person presenting reads, beside the slides in another window.
+  const { Presenter } = await import('./desktop/deck/Presenter');
+  page = <Presenter prototype={slug} />;
 } else if (slug) {
   // The controls' audience is read beside the entry, so the first render already has it.
   // The dials load here, beside the entry: the index shows none and never asks for them.
@@ -115,11 +136,11 @@ if (slug === 'guide') {
   ) : (
     <>
       <Prototype slug={slug} entry={entry} />
-      {exporting ? null : <PrototypeClientView />}
+      {bare ? null : <PrototypeClientView />}
     </>
   );
   // The comment panel loads after the prototype is on the page, never before its first paint.
-  if (entry && !exporting)
+  if (entry && !bare)
     afterRender = () =>
       void import('./review/mount').then(({ mountReview }) =>
         mountReview({
@@ -134,3 +155,4 @@ if (slug === 'guide') {
 
 createRoot(document.getElementById('root')!).render(<StrictMode>{page}</StrictMode>);
 afterRender?.();
+if (presenting && slug) void import('./desktop/deck/present').then((m) => m.joinPresentation(slug));

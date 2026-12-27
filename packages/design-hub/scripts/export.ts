@@ -128,7 +128,7 @@ async function render(
   const boards = JSON.parse(await evaluate<string>(browser, READ_BOARDS)) as Board[];
   if (!boards.length)
     throw new CliError(`${slug} has no artboards to export.`, {
-      fix: 'Export reads <Artboard> elements inside a <Board> from @kit/Artboard.',
+      fix: 'Export reads <Artboard> elements inside a <Board> from @kit/Artboard. A rich deck has no pages to export: share it instead.',
     });
   const { png, pdf } = plan(boards, flags.as as As);
   mkdirSync(dir, { recursive: true });

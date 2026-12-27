@@ -34,9 +34,9 @@ export const spec = {
     {
       name: 'action',
       description:
-        'summary (default): open, resolved, internal and client-facing counts per prototype. pull: docs/sprints/<feature>/comments.md, by state then kind, each thread with its number and audience. resolve or reopen <id>. triage: sort what Jev left unsorted, against the README states on disk.',
+        'summary (default): open, resolved, internal and client-facing counts per prototype. pull: docs/sprints/<feature>/comments.md, by state then kind, each thread with its number and audience. resolve or reopen <id>. list <prototype>: its threads as they are, each with its replies. triage: sort what Jev left unsorted, against the README states on disk.',
     },
-    { name: 'id', description: 'The comment, for resolve and reopen' },
+    { name: 'id', description: 'The comment, for resolve and reopen; the prototype, for list' },
   ],
   flags: {
     all: { type: 'boolean', description: 'For pull: include resolved threads.' },
@@ -155,6 +155,35 @@ function pull({ store, all, roots }: Context, includeResolved: boolean) {
   return { store, threads: keep.size, written };
 }
 
+/** One prototype's threads for a page to draw: where each is, what it says, and its replies. */
+export function list(
+  { store, all, roots }: Pick<Context, 'store' | 'all' | 'roots'>,
+  prototype: string | undefined,
+) {
+  if (!prototype) throw new CliError('Name the prototype: pnpm comments list <prototype>.');
+  const said = (c: Comment) => ({
+    id: c.id,
+    author: c.author.name,
+    team: c.author.team,
+    body: c.body,
+    at: c.createdAt,
+  });
+  return {
+    store,
+    threads: roots
+      .filter((c) => c.anchor?.prototype === prototype)
+      .map((c) => ({
+        ...said(c),
+        label: threadLabel(c),
+        audience: c.audience,
+        status: c.status,
+        url: c.anchor?.url ?? null,
+        target: c.anchor?.target ?? null,
+        replies: all.filter((r) => r.thread === c.id && !isRoot(r)).map(said),
+      })),
+  };
+}
+
 async function setStatus(
   { review, store, scope, actor }: Context,
   id: string | undefined,
@@ -201,13 +230,17 @@ function act(ctx: Context, action: string, id: string | undefined, all: boolean)
       return summary(ctx);
     case 'pull':
       return pull(ctx, all);
+    case 'list':
+      return list(ctx, id);
     case 'resolve':
     case 'reopen':
       return setStatus(ctx, id, action === 'resolve');
     case 'triage':
       return triage(ctx);
     default:
-      throw new CliError(`Unknown action ${action}.`, { fix: 'summary, pull, resolve, reopen or triage' });
+      throw new CliError(`Unknown action ${action}.`, {
+        fix: 'summary, pull, list, resolve, reopen or triage',
+      });
   }
 }
 

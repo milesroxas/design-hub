@@ -41,6 +41,18 @@ export function hubBoard(
   };
 }
 
+/** A presentation in its editor, as the one artboard: its address without what opens the editor. */
+export function deckBoard(slug: string, state: PageState | undefined) {
+  const url = new URL(state?.url ?? `/${slug}/`, 'http://hub');
+  return {
+    prototype: slug,
+    address: url.pathname + url.hash,
+    viewport: { width: 1600, height: 900 },
+    active: true,
+    ...pageOf(state),
+  };
+}
+
 export const canvasBoard = (slug: string, board: Board, state: PageState | undefined, active: boolean) => ({
   prototype: slug,
   address: state?.url ?? `/${slug}/?v=${board.variant}`,

@@ -13,6 +13,7 @@ export const RESERVED = [
   'api',
   '_gate',
   '_p',
+  '_deck',
   'assets',
   'guide',
   'index.html',
@@ -28,6 +29,16 @@ export const RESERVED_CLIENTS = ['studio', 'www', 'api', 'mail'] as const;
  * has no underscore.
  */
 export const PROTOTYPE_DIR = '_p';
+
+/**
+ * A presentation's own link, `/_deck/<token>/`, at the client's host root
+ * (core/review/decks.ts), and the folder of a project's build that holds what
+ * each one opens, `_deck/<prototype>/`. Under a project's path nothing there is served
+ * to a Client: `_deck` is no prototype.
+ */
+export const DECK_DIR = '_deck';
+export const deckPath = (token: string) => `/${DECK_DIR}/${token}/`;
+export const isDeckToken = (v: unknown): v is string => typeof v === 'string' && /^[\w-]{20,100}$/.test(v);
 
 const FINGERPRINT = /-[\w-]{8}\.[a-z0-9]+$/i;
 /**
@@ -190,6 +201,7 @@ const FUNCTIONS: readonly string[] = ['review', 'files'];
  * - `asset`: the gate's font and the favicon, served before sign-in.
  * - `code`: `/_gate/code` and `/_gate/code/use`, email sign-in, when the studio has a mailer.
  * - `hub`: the client's hub page and its own files (`/`, `/index.html`, `/assets/…`, `/_gate/…`).
+ * - `deck`: `/_deck/<token>/…`, a presentation's own link, and the file of its build it asks for.
  * - `api`: a function at the root (`project` null), or a project's review API, `/<project>/api/review`.
  * - `file`: a file of a project's build, as its segments ([] for the project's own page), and
  *   the prototype it belongs to (`prototypeOfParts`), read below the project.
@@ -201,6 +213,7 @@ export type Where =
   | { kind: 'asset' }
   | { kind: 'code'; step: CodeStep }
   | { kind: 'hub' }
+  | { kind: 'deck'; token: string; file: string[] }
   | { kind: 'api'; project: string | null }
   | { kind: 'file'; project: string; file: string[]; prototype: string | null };
 
@@ -221,6 +234,9 @@ function projectRoute(project: string, rest: string[]): Where {
   return rest.length === 2 && rest[1] === 'review' ? { kind: 'api', project } : { kind: 'none' };
 }
 
+const deckRoute = ([token = '', ...file]: string[]): Where =>
+  isDeckToken(token) ? { kind: 'deck', token, file } : { kind: 'none' };
+
 function where(pathname: string): Where {
   const linked = pathname.match(LINK_PATH);
   if (linked) return { kind: 'link', token: linked[1] };
@@ -233,6 +249,7 @@ function where(pathname: string): Where {
   if (!parts) return { kind: 'none' };
   const [first, ...rest] = parts;
   if (first === undefined || ROOT_HUB.includes(first)) return { kind: 'hub' };
+  if (first === DECK_DIR) return deckRoute(rest);
   if (first === 'api')
     return rest.length === 1 && FUNCTIONS.includes(rest[0])
       ? { kind: 'api', project: null }

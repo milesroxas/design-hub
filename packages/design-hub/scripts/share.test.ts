@@ -14,12 +14,14 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { getPayloadFromClientToken } from '@vercel/blob/client';
 import { memoryFiles } from '../core/files.ts';
+import type { DECK_FOR } from '../core/review/decks.ts';
 import { KEY_HOLDER, MAC_API, MAC_APIS, type Person, type Scope, UNKNOWN_OP } from '../core/review/model.ts';
 import { createReview, type Review } from '../core/review/service.ts';
 import { keyOf, memoryKV } from '../core/review/store.ts';
 import { blobPermits } from '../server/blob.ts';
 import { hostCache } from '../server/hosts.ts';
 import { macDoor } from '../server/mac.ts';
+import { run as audience } from './audience.ts';
 import { run as comments } from './comments.ts';
 import { fakeBlob, fakeMac } from './lib/fake-host.ts';
 import { commitOf } from './lib/git.ts';
@@ -124,6 +126,13 @@ async function aShare() {
         writeFileSync(join(out, 'index.html'), '<p>hi</p>');
         writeFileSync(join(out, 'assets', 'app.js'), 'console.log(1)');
       },
+      // The project still has every presentation but `gone`.
+      buildDeck: async ({ prototype, token }, out) => {
+        if (prototype === 'gone') return false;
+        mkdirSync(out, { recursive: true });
+        writeFileSync(join(out, 'index.html'), token);
+        return true;
+      },
       preflight: async () => ({ ok: true, steps: [] }),
       opens: () => [],
       upload: blob.upload,
@@ -164,6 +173,56 @@ test('M10’s record: a share records who sent it, from which commit and when, a
   await miles.send();
   assert.deepEqual((await s.review.projectOf(scope))?.shared?.by.name, 'Miles');
   assert.equal((await s.review.projectOf(scope))?.shared?.commit, null);
+});
+
+test('a presentation is set for a link and built for it in the next share, and only its own person changes its password', async () => {
+  const s = await aShare();
+  const mac = await s.aMac(s.max);
+  const deck = join(mac.root, 'prototypes', 'pitch');
+  mkdirSync(deck, { recursive: true });
+  mkdirSync(join(mac.root, 'prototypes', 'live-one'));
+  const box = { x: 0, y: 0, width: 400, height: 300 };
+  const live = { id: 'live', type: 'prototype', prototype: 'live-one', title: 'Live', ...box };
+  const slides = [{ id: 'cover', name: 'Cover', elements: [live] }];
+  writeFileSync(join(deck, 'deck.json'), JSON.stringify({ format: 'slide', slides }));
+  const ask = (to?: (typeof DECK_FOR)[number], password?: string, by = mac) =>
+    audience({ positionals: ['pitch'], flags: { for: to } }, { ...by.deps, root: mac.root, password });
+
+  assert.deepEqual(await ask(), {
+    client: 'Acme',
+    project: 'Rebrand',
+    repo: false,
+    shared: null,
+    who: {
+      prototype: 'pitch',
+      for: 'internal',
+      by: null,
+      mine: false,
+      url: `https://${ACME}/rebrand/pitch/`,
+    },
+    shows: [{ prototype: 'live-one', for: 'internal' }],
+  });
+  await assert.rejects(ask('password'), /at least 6 characters/);
+  const { who } = await ask('password', 'open sesame');
+  assert.match(String(who.url), new RegExp(`^https://${ACME}/_deck/[\\w-]{22}/$`));
+  assert.deepEqual([who.for, who.by, who.mine], ['password', 'Max', true]);
+  await s.review.setWhoSees(scope, s.max, { prototype: 'gone', for: 'public' });
+
+  const shared = await mac.send();
+  assert.deepEqual(shared.links, [{ prototype: 'pitch', url: who.url }]);
+  const page = await s.files.get(`c/acme/rebrand/${shared.build}/_deck/pitch/index.html`);
+  assert.ok(String(who.url).includes(new TextDecoder().decode(page?.body as Uint8Array)));
+
+  const miles = await s.aMac(s.miles);
+  await assert.rejects(ask('password', 'my own one', miles), stops('not_yours', /Only Max/));
+  const now = await ask('client', undefined, miles);
+  assert.equal(now.who.url, `https://${ACME}/rebrand/pitch/`);
+  assert.deepEqual(now.shared, { by: 'Max', at: new Date(s.clock.at).toISOString(), mine: false });
+  assert.equal((await mac.send()).links, undefined);
+  await assert.rejects(
+    audience({ positionals: ['live-one'], flags: { for: 'public' } }, mac.deps),
+    /no presentation called live-one/,
+  );
 });
 
 test('no share path opens the store, reads the studio folder or reaches the host: a home with no studio list', async () => {

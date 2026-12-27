@@ -18,6 +18,8 @@ import { Pick } from './Pick.tsx';
 type Props = {
   offers: Offers | null;
   view: View;
+  /** Whether its chat is the one that shows. */
+  shown: boolean;
   disabled: boolean;
   /** What is selected on the canvas, by name: the message is about these. */
   selected: readonly string[];
@@ -48,6 +50,7 @@ const read = (file: File) =>
 export function Composer({
   offers,
   view,
+  shown,
   disabled,
   selected,
   onUnpick,
@@ -82,10 +85,10 @@ export function Composer({
   const menuOpen = matches.length > 0 && !dismissed;
   const active = Math.min(chosen, matches.length - 1);
 
-  // The chat is where the person works: the cursor is there when the project opens.
+  // The chat is where the person works: the cursor is there when a chat shows.
   useEffect(() => {
-    if (!disabled) area.current?.focus();
-  }, [disabled]);
+    if (shown && !disabled) area.current?.focus();
+  }, [shown, disabled]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the height follows the text
   useEffect(() => {
@@ -277,7 +280,7 @@ export function Composer({
         )}
         <textarea
           ref={area}
-          id="ask"
+          id={shown ? 'ask' : undefined}
           rows={1}
           value={text}
           onChange={(event) => {

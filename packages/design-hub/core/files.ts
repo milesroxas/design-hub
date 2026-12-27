@@ -7,21 +7,52 @@
 import { isClientSlug, isProjectSlug, isSegment } from './prototype.ts';
 import type { Scope } from './review/model.ts';
 
-/** A file's bytes as the store hands them, and the type it was stored with. */
-export type StoredFile = { body: ReadableStream<Uint8Array> | Bytes; type: string };
+/**
+ * A file's bytes as the store hands them, and the type it was stored with.
+ * `size` is how many bytes `body` holds, when the store says; `part` is there
+ * when they are the part that was asked for, as `Content-Range` says it.
+ */
+export type StoredFile = {
+  body: ReadableStream<Uint8Array> | Bytes;
+  type: string;
+  size?: number;
+  part?: string;
+};
 type Bytes = Uint8Array<ArrayBuffer>;
 
 export interface Files {
   /** Writes a file that is not there yet. A build's paths are never overwritten. */
   put(path: string, body: Bytes, type: string): Promise<void>;
-  /** The file and its type, or null when there is none. */
-  get(path: string): Promise<StoredFile | null>;
+  /**
+   * The file and its type, or null when there is none. With `range`
+   * (`rangeOf`) that part of it; the whole file when it has no such part.
+   */
+  get(path: string, range?: string | null): Promise<StoredFile | null>;
   /** Every path that starts with `prefix`. A scope's prefix ends in `/`, so `c/acme/` never lists `c/acme-co/`. */
   list(prefix: string): Promise<string[]>;
   /** The same paths, each with its size in bytes, from the same one listing. */
   sizes(prefix: string): Promise<Map<string, number>>;
   /** Removes these paths; one that is not there is no error. */
   remove(paths: string[]): Promise<void>;
+}
+
+/**
+ * The one part of a file a request asks for, as the store takes it, or null
+ * for the whole file: no `Range`, several parts at once, or one that is not
+ * understood, which HTTP lets a server ignore. Safari plays a video only from
+ * a server that answers one.
+ */
+export function rangeOf(headers: Headers): string | null {
+  const asked = headers.get('range')?.trim() ?? '';
+  return /^bytes=(\d{1,15}-\d{0,15}|-\d{1,15})$/.test(asked) ? asked : null;
+}
+
+/** The first and last byte of `range` in a file of `size` bytes, or null when it has no such part. */
+function bounds(range: string, size: number): [number, number] | null {
+  const [from, to] = range.replace('bytes=', '').split('-');
+  const first = from ? Number(from) : Math.max(0, size - Number(to));
+  const last = from && to ? Math.min(Number(to), size - 1) : size - 1;
+  return first <= last ? [first, last] : null;
 }
 
 /**
@@ -133,7 +164,15 @@ export function memoryFiles(): Files {
       if (files.has(path)) throw new Error(`${path} exists; a build's paths are never overwritten.`);
       files.set(path, { body, type });
     },
-    get: async (path) => files.get(path) ?? null,
+    get: async (path, range) => {
+      const file = files.get(path);
+      if (!file || !(file.body instanceof Uint8Array)) return file ?? null;
+      const size = file.body.byteLength;
+      const at = range ? bounds(range, size) : null;
+      if (!at) return { ...file, size };
+      const body = file.body.slice(at[0], at[1] + 1);
+      return { ...file, body, size: body.byteLength, part: `bytes ${at[0]}-${at[1]}/${size}` };
+    },
     list: async (prefix) => [...files.keys()].filter((p) => p.startsWith(prefix)).sort(),
     sizes: async (prefix) =>
       new Map(

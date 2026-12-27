@@ -9,7 +9,7 @@ This project holds prototypes, the materials they are drawn with, and the docume
 Code here is for sketching, not shipping. Following Karri Saarinen's [Design is more than code](https://linear.app/now/design-is-more-than-code), a prototype answers a question that was written down first, in words. Speed comes from removing production constraints, never from skipping the problem.
 
 1. **Problem first.** `README.md` states the problem and the one question before any code exists. Restate it when you present the prototype.
-2. **Where it stands.** Pick one per prototype: the shell of its track (`AppShell` for product, `SiteShell` for website), the project's chrome from `kit/shell.ts` and `DESIGN.md`, Shell; or the low-gravity space (`Space`), one thing alone on a quiet canvas with the picker and live dials. Brand collateral always stands on a `Board` of `Artboard`s, each at its real pixel size.
+2. **Where it stands.** Pick one per prototype: the shell of its track (`AppShell` for product, `SiteShell` for website), the project's chrome from `kit/shell.ts` and `DESIGN.md`, Shell; or the low-gravity space (`Space`), one thing alone on a quiet canvas with the picker and live dials. Brand collateral always stands on a `Board` of `Artboard`s, each at its real pixel size. A presentation is a `Deck`, on any track.
 3. **Low gravity.** A prototype imports only `@kit/*` and its own folder. Never another prototype: the build refuses it. No tests, no stories, no abstractions for later. The fidelity ceiling is in the `miles-prototype` skill, and the fidelity guard hook says so when a write goes over it.
 4. **Fork, don't flex.** If a kit piece needs to behave differently, copy it into the prototype folder and change the copy. Never add a prop or a variant to `kit/` for one prototype.
 5. **Promote on second use.** When a second prototype copies the same thing, move it into `kit/` and point both at it.
@@ -43,9 +43,10 @@ pnpm new <slug> --app --sprint --feature <feature>   # the feature's one primary
 pnpm new <slug> --app --alternate --feature <feature>   # another take on the primary
 pnpm new <slug> --app --track website ... # with several tracks, name the one it belongs to
 pnpm new <slug> --track brand --feature <feature>   # brand collateral: a Board of artboards
+pnpm new <slug> --deck client             # a presentation from the client template, or --deck blank; --format slide, letter or rich (miles-deck)
 pnpm rename <slug> --title "New title"   # a prototype's title; its folder and address stay
 pnpm guide <feature>                      # the feature's walkthrough, docs/sprints/<feature>/guide.md
-pnpm export <slug>                        # brand artboards to exports/<slug>/: PNG for posts, PDF for slides and print (miles-brand)
+pnpm export <slug>                        # brand artboards to exports/<slug>/: PNG for posts, PDF for slides and print (miles-brand); a deck to one PDF (miles-deck)
 pnpm screenshot <slug> --variant 2 --width 390   # a picture of a prototype to .design-hub/shots/<slug>.png, to look at your own work
 pnpm check                                # TypeScript and Biome; must pass before you report done
 pnpm fix                                  # Biome format and safe fixes
@@ -53,6 +54,7 @@ pnpm project link --studio <s> --client <c> --project <p>   # put the project in
 pnpm project rename --studio <s> --client <c> --project <p> --name "New name"   # the project's name in the studio and on the client's hub; its address stays (miles-deploy)
 pnpm preflight                            # every check a share link needs (miles-deploy)
 pnpm share                                # preflight, build, upload into the studio, print the address (miles-deploy)
+pnpm audience <slug>                      # who can see a presentation, or set it with --for internal, client, public or password (miles-deck)
 pnpm people add --name <n>                # a person's own sign-in link, on the client's address (miles-deploy)
 pnpm people link <id> --studio <s>        # a new link for a Studio person, the owner too, on studio.<apex> (miles-deploy)
 pnpm signin                               # Vercel sign-in as a link for the user to click, for the studio commands (miles-deploy)
@@ -80,7 +82,7 @@ Each track's sample is the reference for its conventions: `prototypes/sample-lis
 
 ## A prototype
 
-README frontmatter, all fields required (`feature` may be empty for a one-off or a tool): `title`, `summary`, `context` (space | app | board), `track` (product | website | brand), `status` (exploring | decided | ready | in-progress | presented | archived), `kind` (sprint | alternate | exploration | tool), `feature`, `created`. `pnpm new` writes it. `ready` is a sprint handed to engineering; `in-progress` a tool being built. A take the client saw and did not pick gets `status: presented` and `presented: <date>`: it stays under Presented in its milestone's home, so the studio can show what they weighed, and frees the primary's place. A `tool` (`pnpm new <slug> --tool`) makes assets for several features: it lists under Tools in the hub's sidebar, never under a milestone.
+README frontmatter, all fields required (`feature` may be empty for a one-off or a tool): `title`, `summary`, `context` (space | app | board | deck), `track` (product | website | brand), `status` (exploring | decided | ready | in-progress | presented | archived), `kind` (sprint | alternate | exploration | tool), `feature`, `created`. `pnpm new` writes it. `ready` is a sprint handed to engineering; `in-progress` a tool being built. A take the client saw and did not pick gets `status: presented` and `presented: <date>`: it stays under Presented in its milestone's home, so the studio can show what they weighed, and frees the primary's place. A `tool` (`pnpm new <slug> --tool`) makes assets for several features: it lists under Tools in the hub's sidebar, never under a milestone.
 
 The hub's index shows these fields under the names people use: a `feature` is a **Milestone**, its `sprint` the milestone's **Main**, its walkthrough the **Guide**, and an `alternate` or `exploration` an **Exploration**. The index lists milestones; a milestone's row opens its home, which shows the Main's summary and the first paragraph under its README's `## Question`.
 
@@ -93,14 +95,14 @@ The README's `## States` table lists every state the prototype holds and how to 
 
 ## Who sees a prototype
 
-- A new prototype is **Internal**: only Studio can open it. A Studio person marks it **Client-facing** with the switch beside it in its milestone's home on the hub's index, or on its row there when it has no feature (no command reads or sets it); a Client's index lists only client-facing prototypes. Say so when you hand a new one over. A switch flipped under `pnpm dev` writes this machine's store only; the studio keeps its own.
+- A new prototype is **Internal**: only Studio can open it. A Studio person marks it **Client-facing** with the switch beside it in its milestone's home on the hub's index, or on its row there when it has no feature (no command reads or sets it, except a presentation's: `pnpm audience`, which can also give it a link anyone can open, `miles-deck`); a Client's index lists only client-facing prototypes. Say so when you hand a new one over. A switch flipped under `pnpm dev` writes this machine's store only; the studio keeps its own.
 - Everything in `prototypes/<slug>/` (code, README, styles, fixtures, images) ships only to people who may see that prototype. The studio refuses its page and files to a Client while it is internal.
 - Never reach into another prototype's files (an import, a CSS `@import` or `url()`, a `new URL`): the build refuses it, naming both. No web worker in a prototype either: the build refuses it (a worker in `kit/` that uses no prototype's files is fine). Run `pnpm build` before you share: it checks more than `pnpm dev` does. Never put shared code directly in `prototypes/` or in a folder there without a README: the build refuses it; shared code belongs in `kit/`. Write styles in plain CSS (or `.pcss`): Sass, Less and Stylus are refused in prototypes and in `kit/`, in `pnpm dev` and `pnpm build`, because their own imports resolve where no check sees them. The build also fails when a file outside a prototype's folder is one of that prototype's files whole (the same bytes, a `data:` URI of it, or its whole text as a string), however it got there; it does not look for part of a file, so shared lines and rules build. A `new URL` whose path is built at run time is not seen until its content lands outside the folder.
 - A prototype's small images and SVGs are files of their own, never `data:` URIs, so the site can refuse them to a Client while the prototype is internal.
 - `kit/` is shared with every signed-in person, clients included: nothing client-secret goes there, and nothing in it may point into a prototype's folder (the build refuses it). A link from one prototype's page to another's is fine.
 - A dial is **Internal** too: a client's Controls panel has only the View tools until a dial is marked client-facing. Mark one in code with `client(...)` from `@kit/dials` only when the user asks for clients to have it; otherwise leave it, and Studio marks it with the eye beside its row in the Controls panel, which overrules the code on that site. Never mark fixtures, roles or scenarios: they are how the studio tests. An internal dial's name, range and default are still in the page's code a client's browser loads, so a dial's name never says what a client must not read. A client reads an internal dial's default, so the default is the value to present.
 - Walkthrough text (`docs/sprints/<feature>/guide.md`) and feature names go to every signed-in person, clients included, whether or not the feature's prototypes are client-facing: a walkthrough must not name or describe internal work until the client may see it.
-- `invite`, `api`, `_gate`, `_p`, `assets`, `guide`, `index.html` and `favicon.svg` are the hub's paths: a prototype may not be named any of them (`pnpm new` refuses them).
+- `invite`, `api`, `_gate`, `_p`, `_deck`, `assets`, `guide`, `index.html` and `favicon.svg` are the hub's paths: a prototype may not be named any of them (`pnpm new` refuses them).
 
 ## A feature
 
@@ -116,6 +118,7 @@ One slug in two places: `docs/sprints/<feature>/` and the `feature:` line of eve
 | `@kit/AppShell`, `@kit/SiteShell` | The disposable shells. Mount the dialog, sheet and toast hosts and the View dials (theme, reduce motion, speed). A prototype never mounts `ViewTools` itself. `PageHead({ title, desc, back, actions })`. |
 | `@kit/Space` | `<Space title lede width tools?>`: the low-gravity canvas. `tools` narrows the View panel to what changes something here: `['theme']` when nothing moves, `['motion']` when there is one theme, `false` for neither. |
 | `@kit/Artboard` | `<Board title lede>` holding `<Artboard format name>`s: collateral at real pixel size, scaled to fit on screen, written to files by `pnpm export`. `FORMATS` lists the sizes. A board has no View panel and is held to the light look it exports in: no motion, no theme styles, no `ViewTools`; a dark version is a `tone` dial. |
+| `@kit/Deck` | `<Deck deck media>`: a presentation from the prototype's `deck.json`, one slide at a time, written to one PDF by `pnpm export`, or a rich one as a page of sections. Its speaker notes, `notes.json`, are never imported: the build refuses it. No View panel; it is held to the light look. |
 | `@kit/ui` | `Button`, `Chevron`, `Segmented`, `Badge`, `Checkbox`, `useMenu`, `Select`, `openDialog`, `confirmDialog`, `openSheet`, `toast()`, `notInPrototype(what)`. Card, table and empty-state classes in `ui.css`. |
 | `@kit/fixtures` | `fixtureSets({ real, missing }, { max, text })` returns `{ real, longest, empty, max, missing }`; `SET_NAMES` for the dial. |
 | `@kit/Variants` | `<Variants options={{ Quiet, Editorial }}>`: the picker. Keys 1-N, arrows, R; `?v=N`. On a phone it folds to one pill that opens a list, and drags to the top or bottom edge. A client gets only the variants Studio marks with the picker's eye, the first when none is marked, and no picker when there is one. |
@@ -160,6 +163,7 @@ The `miles-*` skills in `.claude/skills/` come from the `@milesroxas/design-hub`
 | `miles-review` | Comments on the shared prototypes, and who may comment. |
 | `miles-port` | Turning an approved prototype into production. |
 | `miles-brand` | Brand collateral: social posts, slides, print; artboards, formats and export. |
+| `miles-deck` | Presentations: making, changing or exporting a deck, or turning an outline or a document into slides. |
 | `miles-worktrees` | Worktrees, parallel agents, T3 Code and Claude Code project setup, and port collisions. |
 | `miles-writing-check` | After changing any Markdown file: READMEs, walkthroughs, design docs, `DESIGN.md`, this file. The Markdown hook asks for it. |
 

@@ -44,7 +44,10 @@ const SCAFFOLDS = [
   ['fixture-site-shell', 'website', true],
   ['fixture-brand-board', 'brand', false],
 ] as const;
-const ALL = [...SLUGS, ...TWINS, ...SCAFFOLDS.map(([slug]) => slug), FONTED];
+/** A presentation from `design-hub new --deck client`, with a picture, and speaker notes that must stay home. */
+const DECK = 'fixture-deck';
+const NOTE = 'SPEAKER-NOTE-SENTINEL';
+const ALL = [...SLUGS, ...TWINS, ...SCAFFOLDS.map(([slug]) => slug), FONTED, DECK];
 const KINDS = ['README', 'CODE', 'CSS', 'FIXTURE', 'LAZY', 'BG', 'PHOTO', 'SHAREDCSS'] as const;
 const sentinel = (kind: string, slug: string) => `${kind}-SENTINEL-${slug.toUpperCase()}`;
 
@@ -110,11 +113,13 @@ function prototype(root: string, slug: string) {
  * scripts/new.ts: `space`, `app` for a product, `site` for a website, `brand`
  * for brand collateral), its placeholders filled.
  */
-function fromTemplate(slug: string, track: Track = 'product', app = false): Record<string, string> {
-  const dir = join(
-    TEMPLATES,
-    track === 'brand' ? 'brand' : !app ? 'space' : track === 'website' ? 'site' : 'app',
-  );
+function fromTemplate(
+  slug: string,
+  track: Track = 'product',
+  app = false,
+  from = track === 'brand' ? 'brand' : !app ? 'space' : track === 'website' ? 'site' : 'app',
+): Record<string, string> {
+  const dir = join(TEMPLATES, from);
   const vars: Record<string, string> = {
     title: slug,
     slug,
@@ -182,6 +187,12 @@ function project() {
   for (const slug of TWINS) write(root, fromTemplate(slug));
   for (const [slug, track, app] of SCAFFOLDS) write(root, fromTemplate(slug, track, app));
   fonted(root);
+  write(root, {
+    ...fromTemplate(DECK, 'brand', false, 'deck'),
+    ...fromTemplate(DECK, 'brand', false, 'decks/client'),
+    [`prototypes/${DECK}/notes.json`]: JSON.stringify({ cover: NOTE }),
+    [`prototypes/${DECK}/media/deck-picture.png`]: image('PHOTO', DECK),
+  });
   return root;
 }
 
@@ -258,6 +269,15 @@ test('everything built from a prototype is under _p/<slug>/, and found there', (
 
 test('a build has no source stamp and nothing of the desktop app: both are dev only', () => {
   for (const mark of ['data-dh-src', '/_dh/', 'tauri://']) assert.deepEqual(holding(mark), [], mark);
+});
+
+test('a deck ships its slides and media under its own folder, and its speaker notes nowhere', () => {
+  assert.deepEqual(holding(NOTE), []);
+  for (const text of ['What we will cover', sentinel('PHOTO', DECK)]) {
+    const where = holding(text);
+    assert.ok(where.length > 0, `${text} is in the build`);
+    for (const name of where) assert.ok(name.startsWith(`_p/${DECK}/`), `${text} in ${name}`);
+  }
 });
 
 test('every file an entry preloads is its own or shared, and exists', () => {
@@ -473,6 +493,21 @@ const REFUSED: {
   extra?: (root: string) => Extra;
   message: RegExp;
 }[] = [
+  ...(
+    [
+      ['an import', "import './notes.json';\n"],
+      ['its text', "import './notes.json?raw';\n"],
+      ['a glob', "import.meta.glob('./*.json', { eager: true });\n"],
+    ] as const
+  ).map(([what, code]) => ({
+    name: `a deck's speaker notes by ${what}`,
+    files: {
+      [`${A}/deck.json`]: '{}',
+      [`${A}/notes.json`]: '{}',
+      [`${A}/index.tsx`]: code + INDEX,
+    },
+    message: /alpha-proto\/index\.tsx imports prototypes\/alpha-proto\/notes\.json, the deck's speaker notes/,
+  })),
   {
     name: 'a JS import',
     files: { [`${A}/index.tsx`]: `import '../beta-proto/fixtures.json';\n${INDEX}` },

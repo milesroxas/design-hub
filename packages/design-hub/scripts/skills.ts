@@ -60,6 +60,7 @@ export const SCRIPTS: Record<string, string> = {
   preflight: 'design-hub preflight',
   signin: 'design-hub signin',
   share: 'design-hub share',
+  audience: 'design-hub audience',
   project: 'design-hub project',
   studio: 'design-hub studio',
   client: 'design-hub client',

@@ -7,13 +7,14 @@ import { Pick } from './Pick.tsx';
 import type { Hub } from './useHub.ts';
 import type { Stage } from './useStage.ts';
 
-export type Mode = 'hub' | 'canvas';
+/** `deck` is a presentation in its editor, where another prototype has its canvas. */
+export type Mode = 'hub' | 'canvas' | 'deck';
 
 type Props = {
   mode: Mode;
   onMode: (mode: Mode) => void;
-  /** Whether there is a prototype for the canvas to show. */
-  canCanvas: boolean;
+  /** What the second segment opens: a prototype's canvas, or a presentation's editor. Null with no prototype. */
+  beside: 'canvas' | 'deck' | null;
   /** What the stage shows, as words. */
   here: string;
   hub: Hub;
@@ -24,10 +25,6 @@ type Props = {
   covered: boolean;
 };
 
-const MODES = [
-  { id: 'hub', label: 'Hub' },
-  { id: 'canvas', label: 'Canvas' },
-] as const;
 const TOOLS = [
   { id: 'select', label: 'Select', tip: 'Select elements (V)', icon: <Pointer /> },
   { id: 'use', label: 'Use', tip: 'Use the prototype (U)', icon: <Press /> },
@@ -123,22 +120,27 @@ function CanvasTools({ boards, stage, size }: Pick<Props, 'boards' | 'stage' | '
   );
 }
 
-export function StageBar({ mode, onMode, canCanvas, here, hub, boards, stage, size, covered }: Props) {
+export function StageBar({ mode, onMode, beside, here, hub, boards, stage, size, covered }: Props) {
   return (
     <header className="stage__bar" data-tauri-drag-region>
       <div className="segments" role="toolbar" aria-label="Stage">
-        {MODES.map(({ id, label }) => (
-          <button
-            key={id}
-            type="button"
-            className="segments__one"
-            aria-pressed={mode === id}
-            disabled={id === 'canvas' && !canCanvas}
-            onClick={() => onMode(id)}
-          >
-            {label}
-          </button>
-        ))}
+        <button
+          type="button"
+          className="segments__one"
+          aria-pressed={mode === 'hub'}
+          onClick={() => onMode('hub')}
+        >
+          Hub
+        </button>
+        <button
+          type="button"
+          className="segments__one"
+          aria-pressed={mode !== 'hub'}
+          disabled={!beside}
+          onClick={() => beside && onMode(beside)}
+        >
+          {beside === 'deck' ? 'Edit' : 'Canvas'}
+        </button>
       </div>
       {mode === 'hub' && <HubMoves hub={hub} />}
       <span className="stage__here">{here}</span>

@@ -46,13 +46,28 @@ Claude changes the prototype, adds a state, or makes a second prototype, and tel
 With the brand track, ask for collateral the same way:
 
 > Make a launch post template for Instagram and LinkedIn: square, portrait and story.
-> Make a five-slide deck for the pitch.
 
 Each piece sits on a board at its real size, with the copy, layout and tone on Controls. When it is right:
 
 > Export the posts.
 
 Claude writes the files into the project's `exports/` folder: PNGs for posts, a PDF for slides and print. Chrome has to be installed on the computer.
+
+## Presentations
+
+Ask for a deck in any project, and paste the outline or document it should come from:
+
+> Make a presentation for the kickoff from this outline.
+> Put the walkthrough video on slide six.
+> Export the deck as a PDF.
+
+Claude asks who it is for, where to start and what goes in it, then writes the slides. Move through them with the arrow keys. A reviewer can comment on anything on a slide, and videos play in place or open large. In the PDF each video is a still. Speaker notes stay in the project folder: nobody you share the deck with gets them.
+
+In the Design Hub app for Mac, a presentation opens in an editor. Move and resize things, type over words, drag slides into order, drop in pictures and videos, or keep asking Claude in the chat beside it. Every change saves by itself.
+
+- **Versions** goes back to how the presentation was earlier. Undo returns to now.
+- **Present** fills the screen with the slides and keeps your notes in a window only you see. With a second screen, the slides go there. Esc ends it.
+- **Share** says who can see it, publishes it and gives you the link, or exports the PDF. [Share a link](sharing.md) says what each choice means.
 
 ## Where things live
 

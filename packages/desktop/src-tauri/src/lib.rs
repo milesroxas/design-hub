@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use design_hub_desktop_core::agent::claude::{self, ClaudeState, Offers};
-use design_hub_desktop_core::chat::{self, Image, Room, Selection, Tell, Told, View};
+use design_hub_desktop_core::chat::{self, Image, Place, Room, Selection};
+use design_hub_desktop_core::chats::{Chats, Past, Tabs, TellChat};
 use design_hub_desktop_core::env::Env;
 use design_hub_desktop_core::items::{Picture, now_ms};
 use design_hub_desktop_core::keychain;
@@ -15,7 +16,9 @@ use design_hub_desktop_core::project::{
 };
 use serde::Serialize;
 use serde_json::{Value, json};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+};
 
 /// What the app's window shows, as the agent reads it.
 struct Window {
@@ -78,12 +81,12 @@ impl Screen for Window {
     }
 }
 
-/// The project that is open: its hub, its chat, and the MCP server its turns read the window
+/// The project that is open: its hub, its chats, and the MCP server its turns read the window
 /// through.
 struct Open {
     folder: PathBuf,
     hub: Hub,
-    room: Arc<Room>,
+    chats: Arc<Chats>,
     window: Arc<Window>,
     _mcp: Server,
 }
@@ -103,7 +106,7 @@ impl Open {
             version: self.hub.version.clone(),
             adopted: self.hub.adopted,
             prototypes: project::prototypes(&self.folder),
-            chat: self.room.view(),
+            chats: self.chats.tabs(),
         }
     }
 }
@@ -128,15 +131,19 @@ impl Desk {
             .ok_or_else(|| "No project is open.".into())
     }
 
-    fn room(&self) -> Result<Arc<Room>, String> {
-        self.of(|o| o.room.clone())
+    fn chats(&self) -> Result<Arc<Chats>, String> {
+        self.of(|o| o.chats.clone())
+    }
+
+    fn room(&self, chat: &str) -> Result<Arc<Room>, String> {
+        self.chats()?.room(chat)
     }
 
     /// Close the project: stop its turn, and the dev server the app started.
     fn close(&self) {
         let taken = self.open.lock().ok().and_then(|mut o| o.take());
         if let Some(open) = taken {
-            open.room.stop();
+            open.chats.stop();
             open.hub.stop();
         }
     }
@@ -192,7 +199,7 @@ struct Opened {
     /// The dev server was already running, so the app leaves it running when it closes.
     adopted: bool,
     prototypes: Vec<Prototype>,
-    chat: View,
+    chats: Tabs,
 }
 
 fn failed(message: impl Into<String>) -> OpenError {
@@ -237,15 +244,16 @@ fn open_project(
         )
         .map_err(|e| failed(format!("The app could not write its MCP config: {e}")))?;
     let teller = app.clone();
-    let tell: Tell = Arc::new(move |told: Told| {
+    let tell: TellChat = Arc::new(move |told| {
         let _ = teller.emit("chat://told", &told);
     });
-    let room = Room::open(desk.env.clone(), &folder, Some(config), tell);
+    let place = Place::new(desk.env.clone(), &folder, Some(config));
+    let chats = Arc::new(Chats::open(place, tell));
     let _ = project::remember(&desk.env.home, &folder, now_ms());
     let open = Open {
         folder,
         hub,
-        room,
+        chats,
         window,
         _mcp: mcp,
     };
@@ -338,8 +346,14 @@ fn page_picture(desk: State<'_, Desk>, density: f64) -> Result<PagePicture, Stri
 /// Open the file on a chat's card in the Mac's own app for it, or show it in the Finder. The
 /// window names the row and which of its cards, never a file.
 #[tauri::command(async)]
-fn open_file(desk: State<'_, Desk>, id: String, n: usize, reveal: bool) -> Result<(), String> {
-    let file = desk.room()?.file(&id, n)?;
+fn open_file(
+    desk: State<'_, Desk>,
+    chat: String,
+    id: String,
+    n: usize,
+    reveal: bool,
+) -> Result<(), String> {
+    let file = desk.room(&chat)?.file(&id, n)?;
     match reveal {
         true => tauri_plugin_opener::reveal_item_in_dir(file),
         false => tauri_plugin_opener::open_path(file, None::<&str>),
@@ -364,56 +378,92 @@ fn canvas_write(desk: State<'_, Desk>, folder: String, canvas: Value) -> Result<
     project::write_canvas(&open, &canvas)
 }
 
-/// Write what the person changed by hand to the project's source, as one step of the chat they
-/// can revert. `said` is each change as a line.
+/// Write what the person changed by hand to the project's source, as one step of the chat that
+/// shows, which they can revert. `said` is each change as a line.
 #[tauri::command(async)]
-fn keep_edits(desk: State<'_, Desk>, edits: Value, said: Vec<String>) -> Result<(), String> {
-    let (room, port) = desk.of(|o| (o.room.clone(), o.hub.port))?;
-    room.keep(said, || project::edit(&desk.env.home, port, &edits))
+fn keep_edits(
+    desk: State<'_, Desk>,
+    chat: String,
+    edits: Value,
+    said: Vec<String>,
+) -> Result<(), String> {
+    let (chats, port) = desk.of(|o| (o.chats.clone(), o.hub.port))?;
+    chats.keep_edits(&chat, said, || project::edit(&desk.env.home, port, &edits))
 }
 
-#[tauri::command]
-fn chat_view(desk: State<'_, Desk>) -> Result<View, String> {
-    Ok(desk.room()?.view())
+/// Have the open project's dev server do what the presentation's editor asks. The window passes
+/// on what the editor's frame said, after checking that it is about the open presentation.
+#[tauri::command(async)]
+fn deck_do(desk: State<'_, Desk>, ask: Value) -> Result<Value, String> {
+    let port = desk.of(|o| o.hub.port)?;
+    project::deck(&desk.env.home, port, &ask)
+}
+
+/// Open a file the project exported in the Mac's own app for it.
+#[tauri::command(async)]
+fn open_export(desk: State<'_, Desk>, file: String) -> Result<(), String> {
+    let file = project::exported(&desk.of(|o| o.folder.clone())?, &file)?;
+    tauri_plugin_opener::open_path(file, None::<&str>)
+        .map_err(|e| format!("The file did not open: {e}"))
+}
+
+/// The project's chats that are in no tab.
+#[tauri::command(async)]
+fn chat_history(desk: State<'_, Desk>) -> Result<Vec<Past>, String> {
+    Ok(desk.chats()?.history())
+}
+
+/// Show a chat: its tab, or a new tab for one from the history.
+#[tauri::command(async)]
+fn chat_show(desk: State<'_, Desk>, chat: String) -> Result<Tabs, String> {
+    desk.chats()?.show(&chat)
+}
+
+#[tauri::command(async)]
+fn chat_close(desk: State<'_, Desk>, chat: String) -> Result<Tabs, String> {
+    desk.chats()?.close(&chat)
 }
 
 #[tauri::command(async)]
 fn chat_send(
     desk: State<'_, Desk>,
+    chat: String,
     text: String,
     images: Vec<Image>,
     model: Option<String>,
     effort: Option<String>,
     selection: Option<Selection>,
 ) -> Result<(), String> {
-    desk.room()?
-        .send(&text, &images, model, effort, selection.unwrap_or_default())
+    let selection = selection.unwrap_or_default();
+    desk.chats()?
+        .send(&chat, &text, &images, model, effort, selection)
 }
 
 #[tauri::command]
-fn chat_stop(desk: State<'_, Desk>) -> Result<(), String> {
-    desk.room()?.stop();
+fn chat_stop(desk: State<'_, Desk>, chat: String) -> Result<(), String> {
+    desk.room(&chat)?.stop();
     Ok(())
 }
 
 #[tauri::command]
-fn chat_answer(desk: State<'_, Desk>, id: String, allow: bool) -> Result<(), String> {
-    desk.room()?.answer(&id, allow)
+fn chat_answer(desk: State<'_, Desk>, chat: String, id: String, allow: bool) -> Result<(), String> {
+    desk.room(&chat)?.answer(&id, allow)
 }
 
 #[tauri::command(async)]
-fn chat_revert(desk: State<'_, Desk>, turn: i64) -> Result<usize, String> {
-    desk.room()?.revert(turn)
+fn chat_revert(desk: State<'_, Desk>, chat: String, turn: i64) -> Result<usize, String> {
+    desk.room(&chat)?.revert(turn)
 }
 
 #[tauri::command(async)]
-fn chat_terminal(desk: State<'_, Desk>) -> Result<(), String> {
-    desk.room()?.open_in_terminal()
+fn chat_terminal(desk: State<'_, Desk>, chat: String) -> Result<(), String> {
+    desk.room(&chat)?.open_in_terminal()
 }
 
-#[tauri::command]
-fn chat_new(desk: State<'_, Desk>) -> Result<(), String> {
-    desk.room()?.clear()
+/// A new chat, in a tab of its own.
+#[tauri::command(async)]
+fn chat_new(desk: State<'_, Desk>) -> Result<Tabs, String> {
+    Ok(desk.chats()?.new_chat())
 }
 
 /// Keep a Console API key in the Keychain. It is never sent back to the window.
@@ -444,6 +494,70 @@ fn open_web(app: AppHandle, url: String) -> Result<(), String> {
         .build()
         .map(|_| ())
         .map_err(|e| format!("The page did not open: {e}"))
+}
+
+/// The two windows of a presentation being given.
+const SLIDES: &str = "slides";
+const NOTES: &str = "notes";
+
+/// Give a presentation: its slides over a whole screen, and its notes in a window on the screen
+/// the app is on. With two screens the slides take the other one. Both are plain pages of the
+/// project's dev server, with none of the app's commands, and closing one ends both.
+#[tauri::command(async)]
+fn present(app: AppHandle, desk: State<'_, Desk>, slug: String, at: String) -> Result<(), String> {
+    let (hub, folder) = desk.of(|o| (o.hub.url(), o.folder.clone()))?;
+    let page = |what: &str| project::present_url(&hub, &folder, &slug, what, &at);
+    let (slides, notes) = (page("present")?, page("presenter")?);
+    present_end(app.clone());
+    let main = app.get_webview_window("main");
+    let here = main
+        .as_ref()
+        .and_then(|w| w.current_monitor().ok().flatten());
+    let other = app
+        .available_monitors()
+        .unwrap_or_default()
+        .into_iter()
+        .find(|m| here.as_ref().is_some_and(|h| h.position() != m.position()));
+    let failed = |e: tauri::Error| format!("The presentation did not open: {e}");
+    let open = |label: &str, url: String| {
+        let url = url.parse().map_err(|_| "That is not an address.")?;
+        Ok::<_, String>(WebviewWindowBuilder::new(
+            &app,
+            label,
+            WebviewUrl::External(url),
+        ))
+    };
+    let notes = open(NOTES, notes)?
+        .title("Speaker notes")
+        .inner_size(1180.0, 760.0)
+        .build()
+        .map_err(failed)?;
+    let mut slides = open(SLIDES, slides)?.title("Slides");
+    if let Some(screen) = other.as_ref() {
+        let at = screen.position().to_logical::<f64>(screen.scale_factor());
+        slides = slides.position(at.x, at.y);
+    }
+    let slides = slides.fullscreen(true).build().map_err(failed)?;
+    for window in [&notes, &slides] {
+        let app = app.clone();
+        window.on_window_event(move |event| {
+            if matches!(event, WindowEvent::Destroyed) {
+                present_end(app.clone());
+            }
+        });
+    }
+    // The keys move the slides from either window; the notes are the one the person looks at.
+    let front = if other.is_some() { notes } else { slides };
+    front.set_focus().map_err(failed)
+}
+
+#[tauri::command]
+fn present_end(app: AppHandle) {
+    for label in [SLIDES, NOTES] {
+        if let Some(window) = app.get_webview_window(label) {
+            let _ = window.destroy();
+        }
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -490,7 +604,13 @@ pub fn run() {
             canvas_read,
             canvas_write,
             keep_edits,
-            chat_view,
+            deck_do,
+            open_export,
+            present,
+            present_end,
+            chat_history,
+            chat_show,
+            chat_close,
             chat_send,
             chat_stop,
             chat_answer,

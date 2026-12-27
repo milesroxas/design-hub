@@ -13,8 +13,8 @@
 // what a prototype owns, fails the build. These are the pure rules;
 // vite/registry.ts and vite/settle.ts apply them to the modules and bundle
 // Rolldown hands them.
-import { realpathSync } from 'node:fs';
-import nodePath, { extname, posix, resolve } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
+import nodePath, { basename, dirname, extname, join, posix, resolve } from 'node:path';
 import { parseSync, Visitor } from 'vite';
 import { ALL_FILE, INDEX_FILE, PROTOTYPE_DIR } from '../core/prototype.ts';
 
@@ -179,6 +179,14 @@ export function copyFor(places: Placement[], reader: Owner): Placement | null {
 /** The error for a file that reads what another prototype owns, naming reader and source. */
 export const readsAcross = (reader: string, source: Source) =>
   `${reader} reads ${source.file}, which belongs to prototypes/${source.owner}/. A prototype's files are read only by that prototype: copy the file into the one that reads it, or move it into kit/.`;
+
+/** A deck's speaker notes: the file beside its deck.json. Another prototype's file of that name is its own. */
+export const isNotes = (file: string) =>
+  basename(fileOf(file)) === 'notes.json' && existsSync(join(dirname(fileOf(file)), 'deck.json'));
+
+/** The error for a deck's code reading its speaker notes, which would ship them to everyone who opens it. */
+export const notesRefused = (root: string, importer: string, file: string) =>
+  `${relativeTo(root, importer)} imports ${relativeTo(root, file)}, the deck's speaker notes. Only the studio reads them: anything a deck imports reaches the browser of everyone who opens it. Remove the import; the notes stay in the file.`;
 
 /** The error for a reach into `prototypes/` outside any prototype's folder. */
 export const looseFile = (root: string, importer: string, file: string) =>
