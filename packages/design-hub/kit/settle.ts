@@ -1,7 +1,7 @@
 // What a page waits for before a picture of it is taken: `design-hub export`
 // (Artboard.tsx) and `design-hub screenshot` (shell/desktop/shot.ts) both do.
 
-/** How long an image may take to arrive before the picture goes on without it. */
+/** How long an image, a video or a framed page may take to arrive before the picture goes on without it. */
 const IMAGES_MS = 5000;
 
 export async function frames(n: number): Promise<void> {
@@ -63,4 +63,18 @@ export async function stillVideos(): Promise<void> {
       video.replaceWith(still);
     }),
   );
+}
+
+/** Every page shown inside this one, loaded, or given up on when the time is up. */
+export async function loadFrames(): Promise<void> {
+  await Promise.race([
+    Promise.all(
+      [...document.querySelectorAll('iframe')].map(async (frame) => {
+        const inside = frame.contentDocument;
+        if (inside?.readyState === 'complete' && inside.URL !== 'about:blank') return;
+        await new Promise((resolve) => frame.addEventListener('load', resolve, { once: true }));
+      }),
+    ),
+    new Promise((resolve) => setTimeout(resolve, IMAGES_MS)),
+  ]);
 }

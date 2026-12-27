@@ -4,6 +4,7 @@ import './system.css';
 import { attachLapse, isClientView, setClientView } from '@kit/prefs';
 import { lazy, type ReactNode, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
+import { HARNESS } from '../core/desktop';
 import { guideHref } from '../core/feature';
 import { hiddenFor } from './audience';
 import { ClientViewNote, PrototypeClientView } from './ClientViewNote';
@@ -19,6 +20,15 @@ const params = new URLSearchParams(location.search);
 // review panel, no dials, no accessibility overlay (kit/Artboard.tsx).
 const exporting = params.has('export');
 if (exporting) document.documentElement.dataset.export = '';
+// A deck shows a prototype in a frame with ?embed (kit/Slide.tsx): the prototype alone, as it runs.
+const embedded = params.has('embed');
+if (embedded) {
+  const hidden = document.createElement('style');
+  hidden.textContent = `:is(${HARNESS}) { display: none !important; }`;
+  document.head.append(hidden);
+}
+/** The prototype alone: no comments, no accessibility overlay, no notes over it. */
+const bare = exporting || embedded;
 
 // Lapse patches the clocks, so it lands before any prototype (and Motion) loads.
 // The module is empty unless the project installed @aiforui/lapse (vite/lapse.ts).
@@ -28,7 +38,7 @@ if (import.meta.env.DEV && params.has('lapse')) {
   else console.warn('[design-hub] ?lapse needs Lapse in the project: pnpm add -D @aiforui/lapse');
 }
 
-if (import.meta.env.DEV && !exporting && params.get('a11y') !== '0') {
+if (import.meta.env.DEV && !bare && params.get('a11y') !== '0') {
   import('./a11y').then((m) => m.watchA11y());
 }
 
@@ -115,11 +125,11 @@ if (slug === 'guide') {
   ) : (
     <>
       <Prototype slug={slug} entry={entry} />
-      {exporting ? null : <PrototypeClientView />}
+      {bare ? null : <PrototypeClientView />}
     </>
   );
   // The comment panel loads after the prototype is on the page, never before its first paint.
-  if (entry && !exporting)
+  if (entry && !bare)
     afterRender = () =>
       void import('./review/mount').then(({ mountReview }) =>
         mountReview({

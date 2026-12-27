@@ -10,7 +10,7 @@ import {
 import { FORMATS, type Format, type FormatName, sizeLabel, zoomFor } from '../core/formats.ts';
 import { client, restoreDials, useDials } from './dials';
 import { pinAppearance, urlAppearance } from './prefs';
-import { drawImages, frames, stillVideos } from './settle';
+import { drawImages, frames, loadFrames, stillVideos } from './settle';
 import { ViewScope } from './ViewTools';
 import './artboard.css';
 
@@ -34,6 +34,7 @@ async function settleForExport() {
   await document.fonts.ready;
   await stillVideos();
   await drawImages();
+  await loadFrames();
   await frames(2);
   document.documentElement.dataset.exportReady = '1';
 }

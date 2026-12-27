@@ -4,6 +4,8 @@
 // Every slide and element has an id of its own, unique in the deck, which a
 // comment and an edit find it by after slides are reordered.
 import { SLUG } from './feature.ts';
+import { FORMATS } from './formats.ts';
+import { isPrototypeSlug } from './prototype.ts';
 
 /** How one kind of text looks, in the slide's own pixels. Colours and fonts are tokens. */
 export type TextStyle = {
@@ -52,8 +54,18 @@ export type ShapePart = {
   fill: string;
   radius?: number;
 };
+/** A prototype of the same project, live in its place on the slide. */
+export type PrototypePart = {
+  id: string;
+  type: 'prototype';
+  /** Its folder under prototypes/. */
+  prototype: string;
+  /** What it opens at: what follows `/<prototype>/` in its address, such as `?v=2` or `#/items/42`. */
+  path?: string;
+  title: string;
+};
 /** What a grid's cell holds: any element but a grid. */
-export type Part = TextPart | ImagePart | VideoPart | ShapePart;
+export type Part = TextPart | ImagePart | VideoPart | ShapePart | PrototypePart;
 export type GridPart = {
   id: string;
   type: 'grid';
@@ -68,11 +80,32 @@ export type GridPart = {
 /** Where an element is on its slide, in the slide's own pixels. */
 export type Place = { x: number; y: number; width: number; height: number };
 export type SlideElement = Place & (Part | GridPart);
-export type Slide = { id: string; name: string; background?: string; elements: SlideElement[] };
-export type DeckData = { format: 'slide'; styles?: Record<string, TextStyle>; slides: Slide[] };
+export type Slide = {
+  id: string;
+  name: string;
+  background?: string;
+  /** A rich deck's section alone: how tall it is, 1080 when not given. */
+  height?: number;
+  elements: SlideElement[];
+};
+/**
+ * `slide` is 16:9 and `letter` is US Paper, each one slide at a time. `rich`
+ * is one page that scrolls: its slides are sections, each as tall as it says,
+ * and on a narrow screen a section's elements stack.
+ */
+export const DECK_FORMATS = ['slide', 'letter', 'rich'] as const;
+export type DeckFormat = (typeof DECK_FORMATS)[number];
+export type DeckData = { format: DeckFormat; styles?: Record<string, TextStyle>; slides: Slide[] };
+
+/** A slide's own size in px. */
+export function sizeOf(format: DeckFormat, slide?: Slide): { width: number; height: number } {
+  if (format === 'letter') return FORMATS.letter;
+  const { width, height } = FORMATS.slide;
+  return { width, height: (format === 'rich' && slide?.height) || height };
+}
 
 /** The text styles every deck has. A deck's own `styles` add to them, or replace one by its name. */
-export const TEXT_STYLES: Record<string, TextStyle> = {
+const TEXT_STYLES: Record<string, TextStyle> = {
   title: { size: 128, line: 132, weight: 700, tracking: -0.03 },
   heading: { size: 72, line: 80, weight: 700, tracking: -0.02 },
   subheading: { size: 44, line: 56, weight: 600, tracking: -0.01 },
@@ -82,6 +115,16 @@ export const TEXT_STYLES: Record<string, TextStyle> = {
   quote: { size: 64, line: 80, weight: 500, tracking: -0.02 },
   number: { size: 160, line: 160, weight: 700, tracking: -0.04, color: '--text-brand-primary' },
 };
+
+/** The styles a deck's text can name: the ones every deck has, half the size on paper, and its own. */
+export function stylesOf({ format, styles }: Pick<DeckData, 'format' | 'styles'>): Record<string, TextStyle> {
+  if (format !== 'letter') return { ...TEXT_STYLES, ...styles };
+  const paper = Object.entries(TEXT_STYLES).map(([name, style]) => [
+    name,
+    { ...style, size: style.size / 2, line: style.line / 2 },
+  ]);
+  return { ...Object.fromEntries(paper), ...styles };
+}
 
 type Rec = Record<string, unknown>;
 /** What a value must be, in words, and whether it is. */
@@ -107,6 +150,15 @@ const media: Rule = {
   is: (v) => typeof v === 'string' && !/[/\\]/.test(v),
   want: 'the name of a file in media/, or "" for a slot to fill',
 };
+const prototype: Rule = {
+  is: (v) => typeof v === 'string' && isPrototypeSlug(v),
+  want: 'the folder of a prototype in this project',
+};
+/** Kept inside the prototype: a query, a hash, or a page under it. */
+const inside: Rule = {
+  is: (v) => typeof v === 'string' && !/^\/|\.\.|^[a-z]+:|\\/i.test(v),
+  want: 'what follows the prototype in its address, such as ?v=2',
+};
 const oneOf = (...values: string[]): Rule => ({
   is: (v) => values.includes(v as string),
   want: `one of ${values.join(', ')}`,
@@ -124,6 +176,7 @@ const PARTS: Record<string, Rules> = {
   },
   image: { src: media, alt: text, fit: maybe(oneOf('cover', 'contain')) },
   video: { src: media, title: words, poster: maybe(media), play: maybe(oneOf('inline', 'modal')) },
+  prototype: { prototype, title: words, path: maybe(inside) },
   shape: { shape: oneOf('rectangle', 'ellipse'), fill: token, radius: maybe(notNegative) },
   grid: { columns: count, gap: notNegative, ratio: maybe(positive), items: list },
 };
@@ -136,10 +189,10 @@ const STYLE: Rules = {
   font: maybe(token),
 };
 const SLIDE: Rules = { name: words, background: maybe(token), elements: list };
-const DECK: Rules = { format: oneOf('slide'), slides: list };
+const DECK: Rules = { format: oneOf(...DECK_FORMATS), slides: list };
 
 /** The check of one deck: what is wrong so far, the ids taken, and the text styles it has. */
-type Check = { problems: string[]; ids: Set<string>; styles: Set<string> };
+type Check = { problems: string[]; ids: Set<string>; styles: Set<string>; slide: Rules };
 
 /** Each field against its rule. A field no rule knows is a slip of the pen, so it is a problem too. */
 function fields(check: Check, at: string, value: Rec, rules: Rules, known: readonly string[] = []) {
@@ -190,7 +243,7 @@ function slide(check: Check, at: string, value: unknown): void {
     return;
   }
   const name = identified(check, at, value);
-  fields(check, name, value, SLIDE, ['id']);
+  fields(check, name, value, check.slide, ['id']);
   each(value.elements, (item, i) => element(check, `${name}.elements[${i}]`, item, true));
 }
 
@@ -210,7 +263,12 @@ function styles(check: Check, value: unknown): void {
 /** The deck a `deck.json` holds, or everything wrong with it, each problem named by the id it is at. */
 export function readDeck(value: unknown): { deck: DeckData } | { problems: string[] } {
   if (!isRecord(value)) return { problems: ['deck.json must hold a deck: { format, slides }'] };
-  const check: Check = { problems: [], ids: new Set(), styles: new Set(Object.keys(TEXT_STYLES)) };
+  const check: Check = {
+    problems: [],
+    ids: new Set(),
+    styles: new Set(Object.keys(TEXT_STYLES)),
+    slide: value.format === 'rich' ? { ...SLIDE, height: maybe(positive) } : SLIDE,
+  };
   fields(check, 'deck', value, DECK, ['styles']);
   styles(check, value.styles);
   each(value.slides, (item, i) => slide(check, `slides[${i}]`, item));
@@ -218,15 +276,47 @@ export function readDeck(value: unknown): { deck: DeckData } | { problems: strin
   return check.problems.length ? { problems: check.problems } : { deck: value as DeckData };
 }
 
+/** Every part of a deck, a grid's own among them. */
+const partsOf = (deck: DeckData): (Part | GridPart)[] =>
+  deck.slides.flatMap((s) => s.elements.flatMap((e) => (e.type === 'grid' ? [e, ...e.items] : [e])));
+
 /** The files in `media/` a deck names, each once. */
 export function mediaOf(deck: DeckData): string[] {
-  const named = (part: Part | GridPart): (string | undefined)[] => {
-    if (part.type === 'grid') return part.items.flatMap(named);
+  const named = partsOf(deck).flatMap((part) => {
     if (part.type === 'image') return [part.src];
     return part.type === 'video' ? [part.src, part.poster] : [];
-  };
-  const all = deck.slides.flatMap((s) => s.elements.flatMap(named));
-  return [...new Set(all.filter((name): name is string => Boolean(name)))];
+  });
+  return [...new Set(named.filter((name): name is string => Boolean(name)))];
+}
+
+/** The prototypes a deck shows, each once. */
+export const prototypesOf = (deck: DeckData): string[] => [
+  ...new Set(partsOf(deck).flatMap((part) => (part.type === 'prototype' ? [part.prototype] : []))),
+];
+
+/**
+ * The order a slide's elements stack in on a narrow screen: down the slide
+ * and across it, but where things sit side by side each column goes whole, so
+ * a caption stays under its picture.
+ */
+export function stackOrder(elements: readonly SlideElement[]): SlideElement[] {
+  const left = elements.toSorted((a, b) => a.y - b.y || a.x - b.x);
+  const out: SlideElement[] = [];
+  for (let next = left.shift(); next; next = left.shift()) {
+    const top = next;
+    out.push(top);
+    const beside = left.some((e) => e.y < top.y + top.height && e.x !== top.x);
+    const column = beside ? left.filter((e) => e.x === top.x && e.width === top.width) : [];
+    for (const e of column) out.push(...left.splice(left.indexOf(e), 1));
+  }
+  return out;
+}
+
+/** The address of a prototype shown in a deck, under the site's base: marked, so its page leaves the hub's own parts out. */
+export function embedUrl(base: string, { prototype, path = '' }: PrototypePart): string {
+  const url = new URL(`${base}${prototype}/${path}`, 'http://hub');
+  url.searchParams.set('embed', '');
+  return url.pathname + url.search + url.hash;
 }
 
 /** A slide's address in its deck's page. */

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { readDeck } from '../core/deck.ts';
+import { DECK_FORMATS, readDeck } from '../core/deck.ts';
 import { TEMPLATES } from '../server/paths.ts';
 import { DECKS, kindFor, main, templateFor } from './new.ts';
 
@@ -52,8 +52,13 @@ test('refuses a slug the hub owns, before anything is written', () => {
 });
 
 test('every deck template holds a deck with no problem, and a note for each of its slides', () => {
-  for (const name of DECKS) {
-    const json = (file: string) => JSON.parse(readFileSync(join(TEMPLATES, 'decks', name, file), 'utf8'));
+  for (const [name, format] of [
+    ...DECKS.flatMap((deck) => [[deck, 'slide'] as const, [deck, 'rich'] as const]),
+    ['letter', 'letter'] as const,
+  ]) {
+    assert.ok(DECK_FORMATS.includes(format));
+    const json = (file: string) =>
+      JSON.parse(readFileSync(join(TEMPLATES, 'decks', name, file), 'utf8').replace('{{format}}', format));
     const read = readDeck(json('deck.json'));
     assert.ok('deck' in read, JSON.stringify(read));
     assert.deepEqual(
@@ -71,4 +76,11 @@ test('a deck takes neither a shell nor the tool kind', () => {
         main({ positionals: ['pitch'], flags: { deck: 'client', track: 'brand', [other]: true } } as never),
       /--deck takes neither/,
     );
+});
+
+test('a format needs a deck, and the client presentation is not one for paper', () => {
+  const run = (flags: object) => () =>
+    main({ positionals: ['pitch'], flags: { track: 'brand', ...flags } } as never);
+  assert.throws(run({ format: 'rich' }), /add --deck/);
+  assert.throws(run({ deck: 'client', format: 'letter' }), /not for paper/);
 });

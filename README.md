@@ -94,7 +94,7 @@ DESIGN.md  PRODUCT.md  AGENTS.md
 - **Kit.** `@kit/ui`, `@kit/Space`, `@kit/Artboard`, `@kit/Deck` and more. A project's `kit/<name>` overrides the package's.
 - **Real content.** `fixtures-pull` reads Webflow, Payload, WordPress, or a JSON file (EmDash, anything else).
 - **Brand export.** `export` writes artboards to PNG and PDF through the installed Chrome.
-- **Presentations.** `new --deck` makes a 16:9 deck from `deck.json`: text, pictures, video, shapes and grids, speaker notes that never ship, and one PDF from `export`.
+- **Presentations.** `new --deck` makes a 16:9, US Paper or rich deck from `deck.json`: text, pictures, video, shapes, grids and live prototypes, speaker notes that never ship, and one PDF from `export`.
 - **Review.** Named people, each signed in by a one-time link or a code sent by email, comments pinned to the element, the dial state and the state a prototype keeps (`@kit/kept-state`).
 - **Guardrails.** The fidelity guard on every write, axe in dev, `check` (TypeScript, Biome), `preflight` before sharing.
 - **CLI and skills.** `design-hub <command>`: flags only, one JSON object out, `--help` for the schema. The `miles-*` skills ship with it.

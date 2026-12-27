@@ -1,6 +1,6 @@
 ---
 name: miles-deck
-description: "Presentations: a 16:9 deck as slides of data in deck.json, with text, pictures, video, shapes and grids, speaker notes that never ship, comments on every element, and a PDF from pnpm export. Load when the user wants to make, change, outline, present or export a presentation, or turn a document into slides. Triggers on: presentation, deck, slide deck, slides, pitch, keynote, speaker notes, talk, client presentation, outline to slides, document to deck, video on a slide."
+description: "Presentations: a 16:9, US Paper or rich deck as slides of data in deck.json, with text, pictures, video, shapes, grids and live prototypes, speaker notes that never ship, comments on every element, and a PDF from pnpm export. Load when the user wants to make, change, outline, present or export a presentation, or turn a document into slides. Triggers on: presentation, deck, slide deck, slides, pitch, keynote, speaker notes, talk, client presentation, outline to slides, document to deck, video on a slide, prototype in a presentation."
 ---
 
 # Presentations
@@ -13,7 +13,7 @@ One still slide beside social posts, from one template, is collateral instead: `
 
 Ask in this order, one short question at a time, and skip any the user has already answered. Only the first must be settled before slides exist.
 
-1. **Whose it is, and the format.** This project's client, or internal. The format is 16:9; it is the only one so far, so say so when they ask for paper or a responsive page.
+1. **Whose it is, and the format.** This project's client, or internal. The format is hard to change once slides exist: 16:9 slides, US Paper pages, or rich, one page of sections that scrolls and stacks on a phone.
 2. **Starting point.** The client presentation template (cover, agenda, context, key number, three points, video, video grid, quote, next steps, close), or blank.
 3. **Design system.** The project's own: `kit/tokens.css` and `DESIGN.md`. If they want another, its tokens go into `kit/tokens.css` first, which changes every prototype in the project: say that before doing it.
 4. **Rules, or skip.** Tone, words to avoid, how a section opens. If they skip, decide as you go and write each rule under Rules in the deck's README.
@@ -22,7 +22,7 @@ Ask in this order, one short question at a time, and skip any the user has alrea
 Then scaffold, from the project root:
 
 ```bash
-pnpm new <slug> --deck client --title "Title"   # or --deck blank; add --track when the project has several, --feature <feature> when it belongs to one
+pnpm new <slug> --deck client --title "Title"   # or --deck blank; --format letter (blank only) or rich; add --track when the project has several, --feature <feature> when it belongs to one
 ```
 
 ## From words to slides
@@ -50,20 +50,27 @@ pnpm new <slug> --deck client --title "Title"   # or --deck blank; add --track w
 }
 ```
 
-A slide is 1920 × 1080, and `x`, `y`, `width` and `height` are its pixels. Keep a margin of 128 at the sides. Later elements draw over earlier ones. A field not listed here is refused, and the page lists every problem in the file.
+`format` is `slide` (1920 × 1080), `letter` (US Paper, 816 × 1056) or `rich` (sections 1920 wide, each as tall as its own `height`, 1080 when left out). `x`, `y`, `width` and `height` are a slide's own pixels. Keep a margin of 128 at the sides, 72 on paper. Later elements draw over earlier ones. A field not listed here is refused, and the page lists every problem in the file.
 
 | `type` | Fields |
 | --- | --- |
 | `text` | `style`, `text` (a new line starts a line, or an item with `list`); optional `list` (`bullet`, `number`), `align` (`left`, `center`, `right`), `color` |
 | `image` | `src`, `alt`; optional `fit` (`cover`, `contain`) |
 | `video` | `src`, `title`; optional `poster`, `play` (`inline` in its place, `modal` large over the slide) |
+| `prototype` | `prototype` (its folder in this project), `title`; optional `path`, what it opens at: `?v=2`, `#/items/42` |
 | `shape` | `shape` (`rectangle`, `ellipse`), `fill`; optional `radius` |
 | `grid` | `columns`, `gap`, `items` (row by row, any type but `grid`, without a place of their own); optional `ratio` for its pictures and videos, 16:9 when left out (`1.7778`) |
 
 - **Ids** are kebab-case, start with a letter and are used once in the deck. Never change one that exists: comments and links hold it.
-- **Text styles:** `title` 128px, `heading` 72, `subheading` 44, `body` 32, `label` 24, `caption` 24, `quote` 64, `number` 160. To change one for the whole deck, or add one, put it in a top-level `styles`: `{ "body": { "size": 36, "line": 52, "weight": 400, "color": "--text-secondary" } }`. Never restyle one element.
+- **Text styles:** `title` 128px, `heading` 72, `subheading` 44, `body` 32, `label` 24, `caption` 24, `quote` 64, `number` 160. On paper each is half that. To change one for the whole deck, or add one, put it in a top-level `styles`: `{ "body": { "size": 36, "line": 52, "weight": 400, "color": "--text-secondary" } }`. Never restyle one element.
 - **Colours and fonts** are token names from `kit/tokens.css`, never raw values.
 - **Text does not shrink to fit.** Give it the height its lines need; when it runs over, cut words or split the slide.
+
+## Rich decks
+
+A section is laid out like a slide and scales with the window. Under 900px wide its elements stack in reading order, side by side columns one after the other, text gets smaller and shapes drop out, so never let a shape carry meaning. Give each section only the height it needs. A rich deck has no PDF: share it.
+
+A `prototype` element is live and people can use it. A client can open only what is client-facing, so mark a prototype the deck shows client-facing too.
 
 ## Pictures and video
 
@@ -80,7 +87,7 @@ pnpm export <slug> --as png   # exports/<slug>/, one picture per slide
 pnpm export <slug>            # exports/<slug>/<slug>.pdf, one page per slide
 ```
 
-Open every picture and look: text inside its box and clear of its neighbours, nothing past the edge, no empty space left by mistake. Then in the browser: arrow keys, Home and End move through the slides, each video plays, and the console is clean. A slide's address is `/<slug>/#/<slide id>`.
+Open every picture and look: text inside its box and clear of its neighbours, nothing past the edge, no empty space left by mistake. For a rich deck, `pnpm screenshot <slug> --full` at `--width=1440` and `--width=390` instead. Then in the browser: arrow keys, Home and End move through the slides, each video plays, and the console is clean. A slide's address is `/<slug>/#/<slide id>`.
 
 ## What to tell the user
 

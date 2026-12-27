@@ -1,261 +1,26 @@
-import {
-  type CSSProperties,
-  type ReactNode,
-  type RefObject,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
-import {
-  type DeckData,
-  type GridPart,
-  type ImagePart,
-  mediaOf,
-  type Part,
-  readDeck,
-  type ShapePart,
-  type Slide,
-  type SlideElement,
-  slideAt,
-  slideHash,
-  TEXT_STYLES,
-  type TextPart,
-  type TextStyle,
-  type VideoPart,
-} from '../core/deck.ts';
-import { FORMATS } from '../core/formats.ts';
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type DeckData, mediaOf, readDeck, sizeOf, slideAt, slideHash } from '../core/deck.ts';
 import { Artboard, Board, exporting } from './Artboard';
 import { useHashRoute } from './hooks';
 import { pinAppearance, urlAppearance } from './prefs';
+import { type Materials, materialsOf, SlideView } from './Slide';
 import { Button } from './ui/Button';
 import './deck.css';
 
-const { width: WIDTH, height: HEIGHT } = FORMATS.slide;
+type Shown = { deck: DeckData; materials: Materials };
 
-/** Where a deck's elements find what they are drawn with: its text styles, and each media file's address. */
-type Materials = { styles: Record<string, TextStyle>; media: Record<string, string> };
-
-const color = (token: string | undefined) => (token ? `var(${token})` : undefined);
-/** An element's own id on the page. A review comment's path stops at it, so reordering slides moves no comment. */
-const domId = (id: string) => `s-${id}`;
-
-const textCss = (part: TextPart, style: TextStyle): CSSProperties => ({
-  fontSize: style.size,
-  lineHeight: `${style.line}px`,
-  fontWeight: style.weight,
-  letterSpacing: style.tracking === undefined ? undefined : `${style.tracking}em`,
-  fontFamily: color(style.font),
-  color: color(part.color ?? style.color),
-  textAlign: part.align,
-});
-
-/** The heading a style stands for, so a screen reader moves through the slides by their titles. */
-const HEADINGS: Record<string, 'h1' | 'h2'> = { title: 'h1', heading: 'h2' };
-
-function Text({ part, styles }: { part: TextPart; styles: Materials['styles'] }) {
-  const css = textCss(part, styles[part.style]);
-  if (part.list) {
-    const List = part.list === 'number' ? 'ol' : 'ul';
-    return (
-      <List id={domId(part.id)} className="deck-text deck-list" style={css}>
-        {part.text.split('\n').map((item, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: an item is its place in the text
-          <li key={i}>{item}</li>
-        ))}
-      </List>
-    );
-  }
-  const Tag = HEADINGS[part.style] ?? 'p';
-  return (
-    <Tag id={domId(part.id)} className="deck-text" style={css}>
-      {part.text}
-    </Tag>
-  );
-}
-
-/** A picture or video still to come: the space it will take, and what goes there. */
-const Slot = ({ id, words }: { id: string; words: string }) => (
-  <div id={domId(id)} className="deck-slot">
-    {words}
-  </div>
-);
-
-function Picture({ part, media }: { part: ImagePart; media: Materials['media'] }) {
-  if (!part.src) return <Slot id={part.id} words={part.alt || 'A picture goes here'} />;
-  return (
-    <img
-      id={domId(part.id)}
-      className="deck-media"
-      src={media[part.src]}
-      alt={part.alt}
-      style={{ objectFit: part.fit }}
-    />
-  );
-}
-
-function Player({
-  part,
-  media,
-  ...rest
-}: {
-  part: VideoPart;
-  media: Materials['media'];
-  autoPlay?: boolean;
-}) {
-  return (
-    <video
-      className="deck-media"
-      src={media[part.src]}
-      poster={part.poster && media[part.poster]}
-      aria-label={part.title}
-      controls={!exporting}
-      playsInline
-      preload="metadata"
-      {...rest}
-    />
-  );
-}
-
-/** The video large over the page. The browser's own dialog holds the focus, and Esc closes it. */
-function VideoDialog({
-  part,
-  media,
-  onClose,
-}: {
-  part: VideoPart;
-  media: Materials['media'];
-  onClose: () => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => dialog.current?.showModal(), []);
-  return (
-    // biome-ignore lint/a11y/useKeyWithClickEvents: a click beside the video closes it; Esc is the dialog's own
-    <dialog
-      ref={dialog}
-      className="deck-dialog"
-      aria-label={part.title}
-      onClose={onClose}
-      onClick={(e) => e.target === dialog.current && dialog.current.close()}
-    >
-      <Player part={part} media={media} autoPlay />
-      <Button
-        className="deck-dialog-close"
-        icon="x-close"
-        aria-label="Close the video"
-        onClick={() => dialog.current?.close()}
-      />
-    </dialog>
-  );
-}
-
-/** What stands on the slide for a video that plays large: its poster, or a frame a second in, since a first frame is often black. */
-function VideoFace({ part, media }: { part: VideoPart; media: Materials['media'] }) {
-  if (part.poster) return <img className="deck-media" src={media[part.poster]} alt="" />;
-  return <video className="deck-media" src={`${media[part.src]}#t=1`} muted playsInline preload="metadata" />;
-}
-
-function Video({ part, media }: { part: VideoPart; media: Materials['media'] }) {
-  const [open, setOpen] = useState(false);
-  if (!part.src) return <Slot id={part.id} words={part.title} />;
-  if (exporting || part.play !== 'modal')
-    return (
-      <div id={domId(part.id)} className="deck-video">
-        <Player part={part} media={media} />
-      </div>
-    );
-  return (
-    <div id={domId(part.id)} className="deck-video">
-      <button
-        type="button"
-        className="deck-play"
-        aria-label={`Play ${part.title}`}
-        onClick={() => setOpen(true)}
-      >
-        <VideoFace part={part} media={media} />
-        <span className="deck-play-mark" aria-hidden="true" />
-      </button>
-      {open ? <VideoDialog part={part} media={media} onClose={() => setOpen(false)} /> : null}
-    </div>
-  );
-}
-
-const Shape = ({ part }: { part: ShapePart }) => (
-  <div
-    id={domId(part.id)}
-    className="deck-shape"
-    style={{ background: color(part.fill), borderRadius: part.shape === 'ellipse' ? '50%' : part.radius }}
-  />
-);
-
-function Grid({ part, materials }: { part: GridPart; materials: Materials }) {
-  return (
-    <div
-      id={domId(part.id)}
-      className="deck-grid"
-      style={{ gridTemplateColumns: `repeat(${part.columns}, minmax(0, 1fr))`, gap: part.gap }}
-    >
-      {part.items.map((item) => (
-        <div
-          key={item.id}
-          className="deck-cell"
-          style={item.type === 'text' ? undefined : { aspectRatio: part.ratio ?? 16 / 9 }}
-        >
-          <Drawn part={item} materials={materials} />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function Drawn({ part, materials }: { part: Part | GridPart; materials: Materials }): ReactNode {
-  switch (part.type) {
-    case 'text':
-      return <Text part={part} styles={materials.styles} />;
-    case 'image':
-      return <Picture part={part} media={materials.media} />;
-    case 'video':
-      return <Video part={part} media={materials.media} />;
-    case 'shape':
-      return <Shape part={part} />;
-    case 'grid':
-      return <Grid part={part} materials={materials} />;
-  }
-}
-
-const placeCss = ({ x, y, width, height }: SlideElement): CSSProperties => ({
-  left: x,
-  top: y,
-  width,
-  height,
-});
-
-/** One slide at its real size. The elements are drawn in order, a later one over an earlier one. */
-function SlideView({ slide, materials }: { slide: Slide; materials: Materials }) {
-  return (
-    <div className="deck-slide" style={{ background: color(slide.background) }}>
-      {slide.elements.map((element) => (
-        <div key={element.id} className="deck-element" style={placeCss(element)}>
-          <Drawn part={element} materials={materials} />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/** How far a slide scales to fit the space it has. */
-function useFit(ref: RefObject<HTMLElement | null>): number {
+/** How far something `width` by `height` scales to fit the space it has. */
+function useFit(ref: RefObject<HTMLElement | null>, width: number, height: number): number {
   const [fit, setFit] = useState(0);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const measure = () => setFit(Math.min(el.clientWidth / WIDTH, el.clientHeight / HEIGHT));
+    const measure = () => setFit(Math.min(el.clientWidth / width, el.clientHeight / height));
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [ref]);
+  }, [ref, width, height]);
   return fit;
 }
 
@@ -274,23 +39,26 @@ const STEPS: Record<string, number> = {
 const OWNS_KEYS =
   'input, textarea, select, video, dialog, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"], [role="menu"], [role="listbox"], [role="dialog"], [role="slider"]';
 
-const stepOf = (e: KeyboardEvent): number => {
+/** On a page that scrolls the up and down arrows are the page's own. */
+const PAGE_STEPS: Record<string, number> = { ArrowRight: 1, PageDown: 1, ArrowLeft: -1, PageUp: -1 };
+
+const stepOf = (e: KeyboardEvent, steps: Record<string, number>): number => {
   const held = e.metaKey || e.ctrlKey || e.altKey || e.shiftKey;
   if (e.defaultPrevented || held || (e.target as Element).closest?.(OWNS_KEYS)) return 0;
-  return STEPS[e.key] ?? 0;
+  return steps[e.key] ?? 0;
 };
 
-function useSlideKeys(move: (by: number) => void) {
+function useSlideKeys(move: (by: number) => void, steps = STEPS) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const by = stepOf(e);
+      const by = stepOf(e, steps);
       if (!by) return;
       e.preventDefault();
       move(by);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [move]);
+  }, [move, steps]);
 }
 
 /** The slide that is open, kept in the page's address so a link and a comment open the same one. */
@@ -309,18 +77,22 @@ function useSlide(deck: DeckData) {
   return { at, last, move };
 }
 
-function Show({ deck, materials }: { deck: DeckData; materials: Materials }) {
-  const { at, last, move } = useSlide(deck);
-  useSlideKeys(move);
-  const stage = useRef<HTMLDivElement>(null);
-  const fit = useFit(stage);
-  const slide = deck.slides[at];
-
-  // A deck has one look, the one its PDF is written in, whatever theme the person has.
+/** A deck has one look, the one its PDF is written in, whatever theme the person has. */
+function useOneLook() {
   useLayoutEffect(() => {
     pinAppearance(urlAppearance() ?? 'light');
     return () => pinAppearance(null);
   }, []);
+}
+
+function Show({ deck, materials }: Shown) {
+  const { at, last, move } = useSlide(deck);
+  useSlideKeys(move);
+  useOneLook();
+  const stage = useRef<HTMLDivElement>(null);
+  const { width, height } = sizeOf(deck.format);
+  const fit = useFit(stage, width, height);
+  const slide = deck.slides[at];
 
   return (
     <main className="deck">
@@ -329,8 +101,8 @@ function Show({ deck, materials }: { deck: DeckData; materials: Materials }) {
           key={slide.id}
           className="deck-frame"
           style={{
-            width: WIDTH,
-            height: HEIGHT,
+            width,
+            height,
             zoom: fit || undefined,
             visibility: fit ? undefined : 'hidden',
           }}
@@ -364,11 +136,89 @@ function Show({ deck, materials }: { deck: DeckData; materials: Materials }) {
   );
 }
 
+/** Under this width a section's elements stack: scaled down any further, its text is too small to read. */
+const STACK_UNDER = 900;
+
+/** The section at the top of the window: the last one that starts above its middle. */
+const sectionNow = (deck: DeckData) =>
+  Math.max(
+    0,
+    deck.slides.findLastIndex(({ id }) => {
+      const top = document.getElementById(id)?.getBoundingClientRect().top;
+      return top !== undefined && top < innerHeight / 2;
+    }),
+  );
+
+/** A rich deck: one page of sections. The address follows the section in view, and opens at one. */
+function Sections({ deck, materials }: Shown) {
+  const page = useRef<HTMLElement>(null);
+  const [width, setWidth] = useState(0);
+  const { hash } = useHashRoute('');
+  useOneLook();
+
+  useLayoutEffect(() => {
+    const el = page.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => setWidth(el.clientWidth));
+    setWidth(el.clientWidth);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const drawn = width > 0;
+  // An address someone opened or followed. A scroll changes it without this.
+  useLayoutEffect(() => {
+    if (drawn && hash) document.getElementById(deck.slides[slideAt(deck, hash)].id)?.scrollIntoView();
+  }, [drawn, hash, deck]);
+
+  useEffect(() => {
+    const onScroll = () => {
+      const to = slideHash(deck.slides[sectionNow(deck)].id);
+      if (location.hash !== to) history.replaceState(history.state, '', to);
+    };
+    addEventListener('scroll', onScroll, { passive: true });
+    return () => removeEventListener('scroll', onScroll);
+  }, [deck]);
+
+  useSlideKeys(
+    useCallback(
+      (by: number) => {
+        const to = Math.min(deck.slides.length - 1, Math.max(0, sectionNow(deck) + by));
+        document.getElementById(deck.slides[to].id)?.scrollIntoView();
+      },
+      [deck],
+    ),
+    PAGE_STEPS,
+  );
+
+  const stacked = width < STACK_UNDER;
+  return (
+    <main className="deck-page" ref={page}>
+      {drawn
+        ? deck.slides.map((slide) => {
+            const size = sizeOf(deck.format, slide);
+            return (
+              <section
+                key={slide.id}
+                id={slide.id}
+                className="deck-section"
+                aria-label={slide.name}
+                style={stacked ? undefined : { ...size, zoom: width / size.width }}
+              >
+                <SlideView slide={slide} materials={materials} stacked={stacked} />
+              </section>
+            );
+          })
+        : null}
+    </main>
+  );
+}
+
 /** Every slide as an artboard, which `design-hub export` writes to one PDF. */
-const Pages = ({ deck, materials }: { deck: DeckData; materials: Materials }) => (
+const Pages = ({ deck, materials }: Shown) => (
   <Board title="">
     {deck.slides.map((slide) => (
-      <Artboard key={slide.id} format="slide" name={slide.id}>
+      <Artboard key={slide.id} format={deck.format === 'letter' ? 'letter' : 'slide'} name={slide.id}>
         <SlideView slide={slide} materials={materials} />
       </Artboard>
     ))}
@@ -392,19 +242,13 @@ function Problems({ problems }: { problems: string[] }) {
   );
 }
 
-/** `import.meta.glob`'s keys are paths (`./media/tour.mp4`); a deck names the file alone. */
-const byName = (media: Record<string, string>) =>
-  Object.fromEntries(Object.entries(media).map(([path, url]) => [path.split('/').at(-1), url]));
-
-type Read = { deck: DeckData; materials: Materials } | { problems: string[] };
-
-function readAll(source: unknown, files: Record<string, string>): Read {
+function readAll(source: unknown, files: Record<string, string>): Shown | { problems: string[] } {
   const read = readDeck(source);
   if ('problems' in read) return read;
-  const media = byName(files);
-  const missing = mediaOf(read.deck).filter((name) => !Object.hasOwn(media, name));
+  const materials = materialsOf(read.deck, files);
+  const missing = mediaOf(read.deck).filter((name) => !Object.hasOwn(materials.media, name));
   if (missing.length) return { problems: missing.map((name) => `media/${name} is not in the deck's folder`) };
-  return { deck: read.deck, materials: { media, styles: { ...TEXT_STYLES, ...read.deck.styles } } };
+  return { deck: read.deck, materials };
 }
 
 type DeckProps = {
@@ -417,12 +261,15 @@ type DeckProps = {
 const NO_MEDIA: Record<string, string> = {};
 
 /**
- * A presentation: one 16:9 slide at a time, scaled to fit, each at an address
- * of its own (`#/<slide id>`). Arrow keys, Home, End and a clicker move
- * through it. Under `design-hub export` it is every slide at its real size.
+ * A presentation: one slide at a time, scaled to fit, each at an address of
+ * its own (`#/<slide id>`). Arrow keys, Home, End and a clicker move through
+ * it. A rich one is a page of sections instead. Under `design-hub export` a
+ * deck of slides is every slide at its real size; a rich one has no pages.
  */
 export function Deck({ deck, media = NO_MEDIA }: DeckProps) {
   const read = useMemo(() => readAll(deck, media), [deck, media]);
   if ('problems' in read) return <Problems problems={read.problems} />;
-  return exporting ? <Pages {...read} /> : <Show {...read} />;
+  const rich = read.deck.format === 'rich';
+  if (exporting) return rich ? <Board title="">{null}</Board> : <Pages {...read} />;
+  return rich ? <Sections {...read} /> : <Show {...read} />;
 }

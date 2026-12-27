@@ -8,7 +8,7 @@
 
 .deck-slide { position: absolute; inset: 0; background: var(--bg-primary); color: var(--text-primary); font-family: var(--font); }
 .deck-element { position: absolute; }
-.deck-text { margin: 0; white-space: pre-line; overflow-wrap: break-word; text-wrap: pretty; }
+.deck-text { margin: 0; font-size: var(--size); white-space: pre-line; overflow-wrap: break-word; text-wrap: pretty; }
 h1.deck-text, h2.deck-text { text-wrap: balance; }
 .deck-list { padding-left: 1.2em; list-style: disc; }
 ol.deck-list { list-style: decimal; }
@@ -17,6 +17,7 @@ ol.deck-list { list-style: decimal; }
 video.deck-media { object-fit: contain; background: #000; }
 .deck-shape, .deck-video, .deck-slot { width: 100%; height: 100%; }
 .deck-slot { display: grid; place-items: center; padding: 32px; text-align: center; font-size: 28px; line-height: 40px; color: var(--text-tertiary); background: var(--bg-tertiary); outline: 2px dashed var(--border-primary); outline-offset: -2px; }
+.deck-embed { display: block; width: 100%; height: 100%; border: 0; background: var(--bg-primary); }
 .deck-grid { display: grid; align-items: start; }
 .deck-cell { min-width: 0; }
 
@@ -29,6 +30,20 @@ video.deck-media { object-fit: contain; background: #000; }
 .deck-dialog { width: min(92vw, calc(88dvh * 16 / 9)); aspect-ratio: 16 / 9; max-width: none; max-height: none; margin: auto; padding: 0; border: 0; overflow: visible; background: #000; }
 .deck-dialog::backdrop { background: rgb(0 0 0 / 0.8); }
 .deck-dialog-close { position: absolute; top: 12px; right: 12px; }
+
+/* A rich deck: its sections one under the other. Narrow, a section's elements
+   stack in reading order: text at two fifths of its size and never under 16px,
+   shapes left out since they only sit behind other things. */
+.deck-page { background: var(--bg-primary); }
+.deck-section { position: relative; overflow: hidden; }
+.deck-stack { display: grid; gap: 24px; padding: 48px 20px; color: var(--text-primary); font-family: var(--font); }
+.deck-stacked { min-width: 0; }
+.deck-stacked:is([data-type='image'], [data-type='video']) { aspect-ratio: var(--ratio); }
+.deck-stacked[data-type='prototype'] { height: min(80dvh, 720px); }
+.deck-stacked[data-type='shape'] { display: none; }
+.deck-stacked .deck-text { font-size: max(16px, calc(var(--size) * 0.4)); }
+.deck-stacked .deck-slot { padding: 16px; font-size: 16px; line-height: 24px; }
+.deck-stacked .deck-grid { grid-template-columns: minmax(0, 1fr) !important; gap: 20px !important; }
 
 .deck-problems { max-width: 65ch; margin: 0 auto; padding: 64px 24px; color: var(--text-primary); }
 .deck-problems h1 { font-size: 24px; line-height: 32px; font-weight: 600; }

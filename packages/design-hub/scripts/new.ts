@@ -8,6 +8,7 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import type { Kind } from '../core/catalog.ts';
+import { DECK_FORMATS } from '../core/deck.ts';
 import { featureTitle, guideHref, SLUG } from '../core/feature.ts';
 import { TRACKS, type Track, trackFor } from '../core/project.ts';
 import { isPrototypeSlug, RESERVED } from '../core/prototype.ts';
@@ -42,7 +43,14 @@ export const spec = {
       type: 'string',
       choices: DECKS,
       description:
-        'A presentation of 16:9 slides (miles-deck), on any track. client: the client presentation template. blank: one empty slide.',
+        'A presentation (miles-deck), on any track. client: the client presentation template. blank: one empty slide.',
+    },
+    format: {
+      type: 'string',
+      choices: DECK_FORMATS,
+      default: 'slide',
+      description:
+        'With --deck: slide (16:9), letter (US Paper, blank only) or rich (one page of sections that scrolls, stacks on a phone and can hold live prototypes).',
     },
     sprint: { type: 'boolean', description: "The feature's one primary prototype. Needs --feature." },
     alternate: {
@@ -151,11 +159,22 @@ export function kindFor(
   return kind;
 }
 
+/** The folder in templates/decks/ a deck starts from. Paper has its own blank one: its page is another size. */
+function deckFolder({ deck, format, app, tool }: Args<typeof spec>['flags']): string {
+  if (app || tool) throw new CliError('A deck stands on its own: --deck takes neither --app nor --tool.');
+  if (format !== 'letter') return deck ?? '';
+  if (deck === 'client')
+    throw new CliError('The client presentation is drawn for a screen, not for paper.', {
+      fix: 'Use --deck blank --format letter, or leave --format out.',
+    });
+  return 'letter';
+}
+
 /** What a prototype starts as: its README's `context`, and the template folders it is copied from, in order. */
-function startOf({ deck, app, tool }: Args<typeof spec>['flags'], track: ReturnType<typeof resolveTrack>) {
-  if (deck && (app || tool))
-    throw new CliError('A deck stands on its own: --deck takes neither --app nor --tool.');
-  if (deck) return { context: 'deck', from: ['deck', join('decks', deck)] };
+function startOf(flags: Args<typeof spec>['flags'], track: ReturnType<typeof resolveTrack>) {
+  const { deck, app } = flags;
+  if (deck) return { context: 'deck', from: ['deck', join('decks', deckFolder(flags))] };
+  if (flags.format !== 'slide') throw new CliError('--format is a deck’s: add --deck.');
   const context = track === 'brand' ? 'board' : app ? 'app' : 'space';
   return { context, from: [templateFor(track, app)] };
 }
@@ -183,6 +202,7 @@ function prototype(slug: string, { flags }: Args<typeof spec>) {
       status: kind === 'tool' ? 'in-progress' : 'exploring',
       feature,
       track,
+      format: flags.format,
     },
   );
   return {

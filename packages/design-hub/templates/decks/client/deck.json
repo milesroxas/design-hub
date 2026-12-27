@@ -1,5 +1,5 @@
 {
-  "format": "slide",
+  "format": "{{format}}",
   "slides": [
     {
       "id": "cover",
