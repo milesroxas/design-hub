@@ -257,7 +257,7 @@ Only for a project made before studios. It has `proxy.ts`, `api/review.ts` and `
 ## Security, never weakened for a prototype
 
 - Every path of every client's address sits behind the gate. A Client's session works only on their own client's address. Another client's project, a project with no build and an internal prototype all answer the same 404 as a path that is not there.
-- The studio site sends `noindex`, `X-Frame-Options: DENY`, `nosniff`, HSTS and a same-origin referrer on every path. The gate pages add a hash CSP, run no script and send no referrer.
+- The studio site sends `noindex`, `X-Frame-Options: SAMEORIGIN` (a presentation shows its own project's prototypes in a frame), `nosniff`, HSTS and a same-origin referrer on every path. The gate pages add a hash CSP, run no script and send no referrer.
 - A link is 32 random bytes, and the store keeps only its hash. Of two requests with the same link, only one signs in.
 - The session cookie carries when the store last said yes. After five minutes the gate asks the store again on the next request, so a revoke, a sign out everywhere or a changed access length reaches every device within five minutes. A store that does not answer gives 503 and signs nobody out.
 - The studio folder's `.env` holds the studio's secrets: the gate's signing secret, the database, the file store and, with email on, the Resend keys. The site holds only a key that can send, from the sender's domain. Never send it, never commit it, never copy it into a project.

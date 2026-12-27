@@ -983,6 +983,35 @@ test('studio: the gate and the functions name the client from the forwarded host
   assert.equal((await site.api.fetch(elsewhere('/api/review?op=me&project=launch'))).status, 401);
 });
 
+test('studio: a request for a part of a file gets that part, so a video plays on an iPhone', async () => {
+  const site = studioSite();
+  await twoClients(site);
+  const { cookie } = await signInAt(site, ACME, 'acme');
+  const ask = async (range: string, more: Record<string, string> = {}) => {
+    const r = await site.through(at(ACME, '/rebrand/assets/app.js', { cookie, range, ...more }));
+    return [
+      r.status,
+      r.headers.get('content-range'),
+      r.headers.get('content-length'),
+      r.headers.get('accept-ranges'),
+      await r.text(),
+    ];
+  };
+  // What Safari asks before it plays anything, then the rest of the file.
+  assert.deepEqual(await ask('bytes=0-1'), [206, 'bytes 0-1/8', '2', 'bytes', 'ac']);
+  assert.deepEqual(await ask('bytes=2-'), [206, 'bytes 2-7/8', '6', 'bytes', 'me app']);
+  assert.deepEqual(await ask('bytes=-3'), [206, 'bytes 5-7/8', '3', 'bytes', 'app']);
+  // Several parts, nonsense, and a part that is not there: the whole file.
+  for (const range of ['bytes=0-1,3-4', 'lines=1-2', 'bytes=90-'])
+    assert.deepEqual(await ask(range), [200, null, '8', 'bytes', 'acme app'], range);
+  // A part of a file is held to the same rules as the whole of it.
+  assert.equal(
+    (await site.through(at(ACME, '/rebrand/_p/secret-plan/entry.js', { cookie, range: 'bytes=0-1' }))).status,
+    404,
+  );
+  assert.equal((await site.through(at(ACME, '/rebrand/assets/app.js', { range: 'bytes=0-1' }))).status, 401);
+});
+
 /** A comment command to the review function alone, in `project`, as the gate would have rewritten it. */
 const command = (host: string, project: string, headers: Record<string, string>) =>
   new Request(`https://${host}/api/review?project=${project}`, {

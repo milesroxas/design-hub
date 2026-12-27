@@ -45,10 +45,24 @@ export function blobFiles(token?: string, sdk: BlobSdk = { put, get, list, del }
       // A build's paths are new: without allowOverwrite the store refuses one that exists, and that is a bug.
       await sdk.put(path, new Blob([body]), { access: 'private', contentType: type, ...auth });
     },
-    async get(path) {
+    async get(path, range) {
       if (!unchanged(path)) return null;
-      const found = await sdk.get(path, { access: 'private', ...auth });
-      return found?.statusCode === 200 ? { body: found.stream, type: found.blob.contentType } : null;
+      const whole = { access: 'private', ...auth } as const;
+      const found = range
+        ? // A part the file does not have is refused: then it is the whole file, as with no range.
+          await sdk.get(path, { ...whole, headers: { range } }).catch(() => sdk.get(path, whole))
+        : await sdk.get(path, whole);
+      if (found?.statusCode !== 200) return null;
+      const { headers, stream, blob } = found;
+      return {
+        body: stream,
+        type: blob.contentType,
+        // The length of a compressed answer is not the length of what comes out of it.
+        size: headers.has('content-encoding')
+          ? undefined
+          : Number(headers.get('content-length')) || undefined,
+        part: headers.get('content-range') ?? undefined,
+      };
     },
     list: async (prefix) => [...(await sizes(prefix)).keys()],
     sizes,

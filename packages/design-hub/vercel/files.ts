@@ -6,8 +6,10 @@
 // answers a refused request exactly as the gate would. A file whose name
 // carries a hash of its content goes out `private, immutable`, so a browser
 // keeps it and a second visit asks only for the page and what changed; every
-// other file goes out `private, no-store`. Nothing has an ETag: no 304.
-import { type Files, filePath, type StoredFile } from '../core/files.ts';
+// other file goes out `private, no-store`. Nothing has an ETag: no 304. A
+// request for a part of a file (`Range`) gets that part, which is what an
+// iPhone asks for before it plays a video.
+import { type Files, filePath, rangeOf, type StoredFile } from '../core/files.ts';
 import { isFingerprinted } from '../core/prototype.ts';
 import type { Scope } from '../core/review/model.ts';
 import { blobFiles } from '../server/blob.ts';
@@ -42,8 +44,14 @@ const isFileName = (file: string[]) => (file.at(-1) ?? '').includes('.');
  * anything. A file that is not in this build is not there, whichever build
  * once held it.
  */
-function read(files: Files, scope: Scope, build: string, file: string[]): Promise<StoredFile | null> {
-  return files.get(filePath(scope, build, file.length && isFileName(file) ? file : ['index.html']));
+function read(
+  files: Files,
+  scope: Scope,
+  build: string,
+  file: string[],
+  range: string | null,
+): Promise<StoredFile | null> {
+  return files.get(filePath(scope, build, file.length && isFileName(file) ? file : ['index.html']), range);
 }
 
 async function serve(files: Files, hosts: HostLookup, ctx: Ctx): Promise<Response> {
@@ -58,7 +66,13 @@ async function serve(files: Files, hosts: HostLookup, ctx: Ctx): Promise<Respons
   if (route.kind !== 'file' || !project?.build) return notFound(request);
   let file: StoredFile | null;
   try {
-    file = await read(files, { client: project.client, project: project.slug }, project.build, route.file);
+    file = await read(
+      files,
+      { client: project.client, project: project.slug },
+      project.build,
+      route.file,
+      rangeOf(request.headers),
+    );
   } catch (error) {
     console.error('[files]', error);
     return storeDown(request);
@@ -69,11 +83,15 @@ async function serve(files: Files, hosts: HostLookup, ctx: Ctx): Promise<Respons
 /** How long a browser keeps a fingerprinted file: a year, the longest a cache honours. */
 const KEPT = 'private, max-age=31536000, immutable';
 
-function sent(request: Request, { body, type }: StoredFile, kept: boolean): Response {
+function sent(request: Request, { body, type, size, part }: StoredFile, kept: boolean): Response {
   if (request.method === 'HEAD' && body instanceof ReadableStream) void body.cancel();
   return new Response(request.method === 'HEAD' ? null : body, {
+    status: part ? 206 : 200,
     headers: {
       'content-type': type,
+      'accept-ranges': 'bytes',
+      ...(size === undefined ? {} : { 'content-length': String(size) }),
+      ...(part ? { 'content-range': part } : {}),
       'cache-control': kept ? KEPT : 'private, no-store',
       'x-content-type-options': 'nosniff',
       'x-robots-tag': 'noindex, nofollow',

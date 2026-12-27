@@ -535,6 +535,23 @@ test('studio deploy brings an older Mac door entry in vercel.json up to the temp
   assert.deepEqual(written.functions, template.functions);
 });
 
+test('studio deploy lets a presentation frame its own project, and gives a video time to send, on a folder from before', async () => {
+  const f = await created();
+  const file = join(f.dir, 'vercel.json');
+  const config = JSON.parse(readFileSync(file, 'utf8'));
+  const frames = (c: typeof config) =>
+    c.headers[0].headers.find((h: { key: string }) => h.key === 'X-Frame-Options');
+  frames(config).value = 'DENY';
+  config.functions['api/files.ts'] = { maxDuration: 10 };
+  config.headers.push({ source: '/x', headers: [{ key: 'X-Own', value: 'kept' }] });
+  writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`);
+  await run({ positionals: ['deploy'], flags: flags({ studio: 'north' }) }, f.deps);
+  const written = JSON.parse(readFileSync(file, 'utf8'));
+  assert.equal(frames(written).value, 'SAMEORIGIN');
+  assert.deepEqual(written.functions['api/files.ts'], { maxDuration: 60 });
+  assert.deepEqual(written.headers[1], config.headers[1]);
+});
+
 test('studio deploy installs what package.json names, and --package swaps in a pack, even one at the same version', async () => {
   const pack = (version: string, body: string) => {
     const file = join(tmp('pack'), `milesroxas-design-hub-${version}.tgz`);

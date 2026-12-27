@@ -396,10 +396,33 @@ function macDoorFor(dir: string, slug: string) {
   };
 }
 
+type SiteConfig = {
+  functions?: Record<string, { maxDuration?: number }>;
+  headers?: { source: string; headers: { key: string; value: string }[] }[];
+};
+
+/** The functions an older folder's vercel.json has another entry for: the Mac door, and the files function, whose video takes longer to send than a page. */
+const BROUGHT_UP = [MAC_FILE, 'api/files.ts'];
+
+/**
+ * Brings a folder's vercel.json up to what this version's site needs, and says
+ * whether anything changed: the template's functions entries, and frames from
+ * the same host, since a presentation shows its project's prototypes in one.
+ */
+function broughtUp(config: SiteConfig, template: SiteConfig): boolean {
+  const before = JSON.stringify(config);
+  for (const name of BROUGHT_UP)
+    config.functions = { ...config.functions, [name]: { ...template.functions?.[name] } };
+  for (const { headers } of config.headers ?? [])
+    for (const header of headers)
+      if (header.key.toLowerCase() === 'x-frame-options' && header.value.toUpperCase() === 'DENY')
+        header.value = 'SAMEORIGIN';
+  return JSON.stringify(config) !== before;
+}
+
 /**
  * Gives a studio folder the Mac door (`/api/mac`) when it lacks it: the
- * template's `api/mac.ts` and its `functions` entry in vercel.json, an
- * older entry brought up to the template's. The
+ * template's `api/mac.ts`, and a vercel.json brought up to it (`broughtUp`). The
  * template reaches only a new folder (scaffold keeps one that exists), so
  * without this `join` would meet a 404 on every studio made before. Safe to
  * run again: `kept` when both are there as the template has them.
@@ -417,7 +440,7 @@ export function macDoor(dir: string): 'added' | 'kept' {
   const configFile = join(dir, 'vercel.json');
   // A folder with no vercel.json is not one Vercel can serve; the link check stops its deploy, not this.
   if (!existsSync(configFile)) return added ? 'added' : 'kept';
-  let config: { functions?: Record<string, unknown> };
+  let config: SiteConfig;
   try {
     config = JSON.parse(readFileSync(configFile, 'utf8'));
   } catch {
@@ -425,10 +448,7 @@ export function macDoor(dir: string): 'added' | 'kept' {
       fix: `Copy vercel.json from a new studio folder (${join(template, 'vercel.json')}), then run this again.`,
     });
   }
-  // The template's entry, brought up when a folder has an older one: a share's finish lists, claims and prunes in one call.
-  const entry = JSON.parse(readFileSync(join(template, 'vercel.json'), 'utf8')).functions[MAC_FILE];
-  if (JSON.stringify(config.functions?.[MAC_FILE]) !== JSON.stringify(entry)) {
-    config.functions = { ...config.functions, [MAC_FILE]: entry };
+  if (broughtUp(config, JSON.parse(readFileSync(join(template, 'vercel.json'), 'utf8')))) {
     writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`);
     added = true;
   }
