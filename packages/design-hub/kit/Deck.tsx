@@ -1,28 +1,13 @@
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type DeckData, mediaOf, readDeck, sizeOf, slideAt, slideHash } from '../core/deck.ts';
 import { Artboard, Board, exporting } from './Artboard';
 import { useHashRoute } from './hooks';
 import { pinAppearance, urlAppearance } from './prefs';
-import { type Materials, materialsOf, SlideView } from './Slide';
+import { type Materials, materialsOf, SlideView, useFit } from './Slide';
 import { Button } from './ui/Button';
 import './deck.css';
 
 type Shown = { deck: DeckData; materials: Materials };
-
-/** How far something `width` by `height` scales to fit the space it has. */
-function useFit(ref: RefObject<HTMLElement | null>, width: number, height: number): number {
-  const [fit, setFit] = useState(0);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const measure = () => setFit(Math.min(el.clientWidth / width, el.clientHeight / height));
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [ref, width, height]);
-  return fit;
-}
 
 /** How far each key moves. Page Up and Page Down are what a presenter's clicker sends. */
 const STEPS: Record<string, number> = {

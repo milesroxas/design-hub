@@ -4,11 +4,12 @@ import './system.css';
 import { attachLapse, isClientView, setClientView } from '@kit/prefs';
 import { lazy, type ReactNode, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import { HARNESS } from '../core/desktop';
+import { EDITOR_PARAM, HARNESS } from '../core/desktop';
 import { guideHref } from '../core/feature';
 import { hiddenFor } from './audience';
 import { ClientViewNote, PrototypeClientView } from './ClientViewNote';
 import { exportControls, loadControls } from './controls';
+import { appOrigin } from './desktop/frame';
 import { readHub } from './hub';
 import { Index } from './Index';
 import { Notice } from './Notice';
@@ -103,6 +104,10 @@ if (slug === 'guide') {
       <Guide feature={sub} />
     </Suspense>
   );
+} else if (slug && import.meta.env.DEV && params.has(EDITOR_PARAM) && appOrigin()) {
+  // A deck's editor, in the desktop app's window alone (shell/desktop/deck). No build has it.
+  const { Editor } = await import('./desktop/deck/Editor');
+  page = <Editor prototype={slug} />;
 } else if (slug) {
   // The controls' audience is read beside the entry, so the first render already has it.
   // The dials load here, beside the entry: the index shows none and never asks for them.

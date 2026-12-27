@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Comment } from '../core/review/model.ts';
-import { renderComments } from './comments.ts';
+import { list, renderComments } from './comments.ts';
 
 const author = { id: 'a', name: 'Rae', team: 'Acme' };
 const base = { author, createdAt: '', editedAt: null, status: 'open', resolvedBy: null } as const;
@@ -97,4 +97,18 @@ test('summary counts open and resolved, internal and client-facing threads per p
       other: { open: 1, resolved: 0, internal: 0, client: 1 },
     },
   });
+});
+
+test('a list holds one prototype’s threads, each with where it is and its replies', () => {
+  const reply: Comment = { ...root('9', 'Done', null), thread: '1', anchor: null };
+  const other = { ...root('5', 'Elsewhere', null), anchor: { ...anchor, prototype: 'other' } };
+  const all = [root('1', 'Too small', null), reply, other];
+  const { threads } = list({ store: 'local', all, roots: [all[0], other] }, 'sample-list');
+  assert.equal(threads.length, 1);
+  assert.deepEqual([threads[0].url, threads[0].target], ['/sample-list/', 'main']);
+  assert.deepEqual(
+    threads[0].replies.map((r) => r.body),
+    ['Done'],
+  );
+  assert.throws(() => list({ store: 'local', all, roots: all }, undefined), /Name the prototype/);
 });

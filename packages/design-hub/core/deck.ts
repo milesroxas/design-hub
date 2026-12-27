@@ -7,7 +7,7 @@ import { SLUG } from './feature.ts';
 import { FORMATS } from './formats.ts';
 import { isPrototypeSlug } from './prototype.ts';
 
-/** How one kind of text looks, in the slide's own pixels. Colours and fonts are tokens. */
+/** How one kind of text looks, in the slide's own pixels. Colors and fonts are tokens. */
 export type TextStyle = {
   size: number;
   line: number;

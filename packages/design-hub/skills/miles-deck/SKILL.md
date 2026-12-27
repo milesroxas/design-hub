@@ -63,7 +63,7 @@ pnpm new <slug> --deck client --title "Title"   # or --deck blank; --format lett
 
 - **Ids** are kebab-case, start with a letter and are used once in the deck. Never change one that exists: comments and links hold it.
 - **Text styles:** `title` 128px, `heading` 72, `subheading` 44, `body` 32, `label` 24, `caption` 24, `quote` 64, `number` 160. On paper each is half that. To change one for the whole deck, or add one, put it in a top-level `styles`: `{ "body": { "size": 36, "line": 52, "weight": 400, "color": "--text-secondary" } }`. Never restyle one element.
-- **Colours and fonts** are token names from `kit/tokens.css`, never raw values.
+- **Colors and fonts** are token names from `kit/tokens.css`, never raw values.
 - **Text does not shrink to fit.** Give it the height its lines need; when it runs over, cut words or split the slide.
 
 ## Rich decks

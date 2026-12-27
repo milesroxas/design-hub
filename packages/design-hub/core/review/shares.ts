@@ -44,7 +44,7 @@ export const KEEP_BUILDS = 3;
  * before it, UTC days, since Vercel's free Blob plan allows 2,000 uploads a
  * month and stops every read for 30 days past it.
  */
-const SHARE = {
+export const SHARE = {
   files: 2_000,
   fileBytes: 100 * 1024 * 1024,
   bytes: 1024 * 1024 * 1024,

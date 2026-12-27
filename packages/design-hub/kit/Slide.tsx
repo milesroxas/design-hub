@@ -1,7 +1,7 @@
 // One slide of a deck, drawn from its data at its real size. What a deck's
 // page, its PDF (Deck.tsx) and the editor's canvas (shell/desktop/deck) all
 // draw with, so a slide looks the same in each.
-import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from 'react';
 import {
   type DeckData,
   embedUrl,
@@ -23,7 +23,12 @@ import { Button } from './ui/Button';
 import './deck.css';
 
 /** Where a deck's elements find what they are drawn with: its text styles, and each media file's address. */
-export type Materials = { styles: Record<string, TextStyle>; media: Record<string, string> };
+export type Materials = {
+  styles: Record<string, TextStyle>;
+  media: Record<string, string>;
+  /** Nothing plays and no prototype runs: a small picture of the slide, as in the editor's strip. */
+  still?: boolean;
+};
 
 /** `import.meta.glob`'s keys are paths (`./media/tour.mp4`); a deck names the file alone. */
 export const materialsOf = (
@@ -155,9 +160,10 @@ function VideoFace({ part, media }: { part: VideoPart; media: Materials['media']
   return <video className="deck-media" src={`${media[part.src]}#t=1`} muted playsInline preload="metadata" />;
 }
 
-function Video({ part, media }: { part: VideoPart; media: Materials['media'] }) {
+function Video({ part, materials: { media, still } }: { part: VideoPart; materials: Materials }) {
   const [open, setOpen] = useState(false);
   if (!part.src) return <Slot id={part.id} words={part.title} />;
+  if (still) return <VideoFace part={part} media={media} />;
   if (exporting || part.play !== 'modal')
     return (
       <div id={domId(part.id)} className="deck-video">
@@ -225,11 +231,11 @@ function Drawn({ part, materials }: { part: Part | GridPart; materials: Material
     case 'image':
       return <Picture part={part} media={materials.media} />;
     case 'video':
-      return <Video part={part} media={materials.media} />;
+      return <Video part={part} materials={materials} />;
     case 'shape':
       return <Shape part={part} />;
     case 'prototype':
-      return <Embed part={part} />;
+      return materials.still ? <Slot id={part.id} words={part.title} /> : <Embed part={part} />;
     case 'grid':
       return <Grid part={part} materials={materials} />;
   }
@@ -281,4 +287,19 @@ export function SlideView({
       ))}
     </div>
   );
+}
+
+/** How far something `width` by `height` scales to fit the space it has. */
+export function useFit(ref: RefObject<HTMLElement | null>, width: number, height: number): number {
+  const [fit, setFit] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setFit(Math.min(el.clientWidth / width, el.clientHeight / height));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref, width, height]);
+  return fit;
 }

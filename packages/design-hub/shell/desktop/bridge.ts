@@ -141,6 +141,11 @@ const answers: { [K in Ask['ask']]: (ask: Extract<Ask, { ask: K }>) => void } = 
     setDials();
     tellState();
   },
+  // The deck editor hears its own (deck/app.ts).
+  deck: () => {},
+  'deck-added': () => {},
+  'deck-refused': () => {},
+  'deck-unpick': () => {},
 };
 
 /** After the source changed: what is selected is read again, and what changed is pointed at. */

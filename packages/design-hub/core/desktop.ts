@@ -11,9 +11,10 @@ import type { Row } from './cascade.ts';
  * The project's desktop API number: which of the things the desktop app talks
  * to this project's `design-hub dev` serves. It goes up only when one of them
  * changes shape or a new one arrives. 1: this answer, and nothing else. 2: the
- * source stamp, the bridge, the sheet and words reads, and the edit endpoint.
+ * source stamp, the bridge, the sheet and words reads, and the edit endpoint. 3: the
+ * deck editor, and the endpoint it reads and writes a deck through.
  */
-export const DESKTOP_API = 2;
+export const DESKTOP_API = 3;
 
 /** Where `design-hub dev` answers it. `_dh` is never a prototype: a slug has no underscore. */
 export const DESKTOP_PATH = '/_dh/desktop';
@@ -23,6 +24,56 @@ export const SHEET_PATH = '/_dh/sheet';
 export const WORDS_PATH = '/_dh/words';
 /** Hand edits, written to source. Takes the app's token and never a web page's request. */
 export const EDIT_PATH = '/_dh/edit';
+
+/** A deck for its editor: `?prototype=` reads one. A POST does something to it, and takes the app's token. */
+export const DECK_PATH = '/_dh/deck';
+/** What the dev server tells its pages when a deck's files change: `{ prototype }`. */
+export const DECK_CHANGED = 'design-hub:deck';
+/** What opens a deck's page as its editor, in the app's window alone. */
+export const EDITOR_PARAM = 'edit';
+
+/** A deck as its files hold it. `hash` names what they said, so a write over anything newer is refused. */
+export type DeckFiles = { deck: unknown; notes: Record<string, string>; hash: string };
+export type DeckRead = DeckFiles & {
+  title: string;
+  /** The names in `media/`, and the address of that folder on this server. */
+  media: string[];
+  mediaAt: string;
+  /** The project's other prototypes, which a slide can show. */
+  prototypes: { slug: string; title: string }[];
+};
+/** A kept version of a deck: when it was, as ms. */
+export type DeckVersion = { id: string; at: number };
+
+/** What the editor asks to have done to its deck. The app adds its token and passes it on. */
+export type DeckDo = { prototype: string } & (
+  | { do: 'save'; from: string; deck: unknown; notes: Record<string, string> }
+  /** Copy files of this Mac into `media/`. The app alone names them, from its own file picker. */
+  | { do: 'media'; files: string[] }
+  | { do: 'rename'; title: string }
+  | { do: 'duplicate' }
+  | { do: 'remove' }
+  | { do: 'versions' }
+  | { do: 'version'; id: string }
+  /** Keep the deck as it is now as a version. */
+  | { do: 'keep' }
+  | { do: 'comments' }
+  | { do: 'resolve'; id: string; resolved: boolean }
+  | { do: 'export' }
+);
+/** What the editor asks its app's window: something for its deck, or for the window itself. */
+export type EditorAsk =
+  | DeckDo
+  /** Let the person choose files of this Mac, and copy them into the deck's `media/`. */
+  | { do: 'pick'; prototype: string }
+  /** Send words to the chat, as the person's own. */
+  | { do: 'say'; text: string }
+  /** Open another prototype, or with null the hub. */
+  | { do: 'open'; prototype: string | null }
+  /** Open a file the last `export` wrote in the Mac's own app for it. */
+  | { do: 'show'; file: string };
+/** What came of it: an `error` in words, or what the doing answers. */
+export type DeckDone = { ok: true; [field: string]: unknown } | { ok: false; error: string; fix?: string };
 
 /** The answer: the number, the Design Hub version that serves, and the project's folder, so the app knows the server on the port is this project's. */
 export type DesktopAnswer = { api: number; version: string; root: string };
@@ -175,7 +226,14 @@ export type Ask =
   | { ask: 'dial'; panel: string; path: string; value: unknown }
   /** Press a dial that is a button. */
   | { ask: 'press'; panel: string; path: string }
-  | { ask: 'reset-dials' };
+  | { ask: 'reset-dials' }
+  /** What came of something the deck editor asked, by its number. */
+  | { ask: 'deck'; id: number; done: DeckDone }
+  /** Files the person dropped on the window, now in the deck's `media/`. */
+  | { ask: 'deck-added'; names: string[] }
+  | { ask: 'deck-refused'; why: string }
+  /** Take one thing out of the selection, by its place in it. */
+  | { ask: 'deck-unpick'; at: number };
 
 /** What a page tells the app's window. */
 export type Tell =
@@ -191,6 +249,9 @@ export type Tell =
   | { tell: 'typed'; ref: number; from: string; to: string | null }
   /** A key of the app's that was pressed in the page, where the app cannot hear it. */
   | { tell: 'key'; key: string; meta: boolean }
+  | { tell: 'deck'; id: number; ask: EditorAsk }
+  /** What is selected on a slide, for the chat: each thing's name, and the note that says where it is. */
+  | { tell: 'deck-selected'; selection: { labels: string[]; note: string } | null }
   /** Source files that just changed, and where the page draws them. */
   | { tell: 'touched'; files: string[]; boxes: Box[] };
 
