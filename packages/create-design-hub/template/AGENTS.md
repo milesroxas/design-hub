@@ -43,7 +43,7 @@ pnpm new <slug> --app --sprint --feature <feature>   # the feature's one primary
 pnpm new <slug> --app --alternate --feature <feature>   # another take on the primary
 pnpm new <slug> --app --track website ... # with several tracks, name the one it belongs to
 pnpm new <slug> --track brand --feature <feature>   # brand collateral: a Board of artboards
-pnpm new <slug> --deck client             # a 16:9 presentation from the client template, or --deck blank (miles-deck)
+pnpm new <slug> --deck client             # a presentation from the client template, or --deck blank; --format slide, letter or rich (miles-deck)
 pnpm rename <slug> --title "New title"   # a prototype's title; its folder and address stay
 pnpm guide <feature>                      # the feature's walkthrough, docs/sprints/<feature>/guide.md
 pnpm export <slug>                        # brand artboards to exports/<slug>/: PNG for posts, PDF for slides and print (miles-brand); a deck to one PDF (miles-deck)
@@ -117,7 +117,7 @@ One slug in two places: `docs/sprints/<feature>/` and the `feature:` line of eve
 | `@kit/AppShell`, `@kit/SiteShell` | The disposable shells. Mount the dialog, sheet and toast hosts and the View dials (theme, reduce motion, speed). A prototype never mounts `ViewTools` itself. `PageHead({ title, desc, back, actions })`. |
 | `@kit/Space` | `<Space title lede width tools?>`: the low-gravity canvas. `tools` narrows the View panel to what changes something here: `['theme']` when nothing moves, `['motion']` when there is one theme, `false` for neither. |
 | `@kit/Artboard` | `<Board title lede>` holding `<Artboard format name>`s: collateral at real pixel size, scaled to fit on screen, written to files by `pnpm export`. `FORMATS` lists the sizes. A board has no View panel and is held to the light look it exports in: no motion, no theme styles, no `ViewTools`; a dark version is a `tone` dial. |
-| `@kit/Deck` | `<Deck deck media>`: a presentation from the prototype's `deck.json`, one 16:9 slide at a time, written to one PDF by `pnpm export`. Its speaker notes, `notes.json`, are never imported: the build refuses it. No View panel; it is held to the light look. |
+| `@kit/Deck` | `<Deck deck media>`: a presentation from the prototype's `deck.json`, one slide at a time, written to one PDF by `pnpm export`, or a rich one as a page of sections. Its speaker notes, `notes.json`, are never imported: the build refuses it. No View panel; it is held to the light look. |
 | `@kit/ui` | `Button`, `Chevron`, `Segmented`, `Badge`, `Checkbox`, `useMenu`, `Select`, `openDialog`, `confirmDialog`, `openSheet`, `toast()`, `notInPrototype(what)`. Card, table and empty-state classes in `ui.css`. |
 | `@kit/fixtures` | `fixtureSets({ real, missing }, { max, text })` returns `{ real, longest, empty, max, missing }`; `SET_NAMES` for the dial. |
 | `@kit/Variants` | `<Variants options={{ Quiet, Editorial }}>`: the picker. Keys 1-N, arrows, R; `?v=N`. On a phone it folds to one pill that opens a list, and drags to the top or bottom edge. A client gets only the variants Studio marks with the picker's eye, the first when none is marked, and no picker when there is one. |
