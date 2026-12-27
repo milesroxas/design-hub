@@ -4,8 +4,8 @@
 // project in it, not even their names. `share` builds it into the project's
 // build, in a folder the gate opens to whoever has the link. A file in the
 // deck's `media/` that no slide shows stays out.
-import { existsSync, readFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { build, type InlineConfig, type Plugin } from 'vite';
 import { readMeta } from '../core/catalog.ts';
@@ -40,17 +40,53 @@ function linkSource({ slug, title, pages }: Linked): string {
   return `export const deck = ${JSON.stringify({ slug, title })};\nexport const pages = {\n${loads.join('\n')}\n};\n`;
 }
 
+/** Where a file really is, in the letter case it has on disk (`real` in boundary.ts says why), or the path itself for none. */
+function real(path: string): string {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return path;
+  }
+}
+
+/** The pattern a deck's page reads its media with (templates/deck/index.tsx). */
+const EVERY_MEDIA = /(['"`])\.\/media\/\*\1/;
+
+/** That pattern for these files alone, so the page does not even name the others. */
+const onlyMedia = (names: string[]) =>
+  JSON.stringify(names.map((name) => `./media/${name.replace(/[\\()[\]{}!*?+@]/g, '\\$&')}`));
+
+/**
+ * The files in the deck's `media/` that no slide shows, each where it really
+ * is: the project, the folder or the file may be a symlink, and the build
+ * names every file by its real path. A file a slide shows too, by another
+ * name, is not one.
+ */
+function unusedMedia(root: string, { slug, media }: Linked): Set<string> {
+  const dir = join(root, 'prototypes', slug, 'media');
+  if (!existsSync(dir)) return new Set();
+  const shown = new Set(media.map((name) => real(join(dir, name))));
+  const all = readdirSync(dir, { recursive: true, encoding: 'utf8' }).map((name) => real(join(dir, name)));
+  return new Set(all.filter((file) => !shown.has(file)));
+}
+
 function deckLink(root: string, linked: Linked): Plugin {
-  const media = join(root, 'prototypes', linked.slug, 'media');
+  const page = real(linked.pages[linked.slug]);
+  const unused = unusedMedia(root, linked);
   return {
     name: 'design-hub-deck-link',
+    enforce: 'pre',
     resolveId: (id) => (id === LINK_ID ? `\0${LINK_ID}` : null),
     load: (id) => (id === `\0${LINK_ID}` ? linkSource(linked) : null),
+    transform: (code, id) =>
+      real(id) === page
+        ? { code: code.replace(EVERY_MEDIA, () => onlyMedia(linked.media)), map: null }
+        : null,
+    // A page that reads its media another way still sends none that no slide shows.
     generateBundle(_, bundle) {
-      const unused = (file: string) =>
-        dirname(join(SHELL, 'link', file)) === media && !linked.media.includes(basename(file));
+      const left = (file: string) => unused.has(real(join(SHELL, 'link', file)));
       for (const [name, file] of Object.entries(bundle))
-        if (file.type === 'asset' && file.originalFileNames.length && file.originalFileNames.every(unused))
+        if (file.type === 'asset' && file.originalFileNames.length && file.originalFileNames.every(left))
           delete bundle[name];
     },
   };

@@ -2,7 +2,16 @@
 // A real build of one presentation for its own link, read file by file: it
 // holds the deck and the prototypes on its slides, and nothing else.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
@@ -47,20 +56,53 @@ for (const [path, text] of Object.entries(FILES)) {
   writeFileSync(join(root, path), text);
 }
 
+/** Builds the pitch's link from the project at `from`, and reads every file of it as one text. */
+async function builtFrom(from: string) {
+  const outDir = mkdtempSync(join(root, 'out-'));
+  assert.equal(await buildDeckLink({ root: from, slug: 'pitch', token: TOKEN, outDir }), true);
+  const files = readdirSync(outDir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile());
+  return { outDir, all: files.map((f) => readFileSync(join(f.parentPath, f.name), 'utf8')).join('\n') };
+}
+
+const TOKEN = 'a'.repeat(22);
+
 test('a presentation’s link holds its slides, their media and their prototypes, and nothing else of the project', async () => {
-  const outDir = join(root, 'out');
-  const token = 'a'.repeat(22);
-  assert.equal(await buildDeckLink({ root, slug: 'pitch', token, outDir }), true);
-  const built = readdirSync(outDir, { recursive: true, withFileTypes: true })
-    .filter((f) => f.isFile())
-    .map((f) => readFileSync(join(f.parentPath, f.name), 'utf8'));
-  const all = built.join('\n');
+  const { outDir, all } = await builtFrom(root);
   for (const words of ['SHOWN-WORDS', 'SHOWN-PICTURE', 'SHOWN-PROTO-WORDS', 'The pitch'])
     assert.ok(all.includes(words), words);
-  for (const words of ['NOTE-WORDS', 'SPARE-PICTURE', 'SECRET-PROTO-WORDS', 'secret-proto', root])
+  for (const words of [
+    'NOTE-WORDS',
+    'SPARE-PICTURE',
+    'spare.png',
+    'SECRET-PROTO-WORDS',
+    'secret-proto',
+    root,
+  ])
     assert.ok(!all.includes(words), words);
   // Every file it asks for is below the link, where the gate asks for no sign-in.
-  assert.match(readFileSync(join(outDir, 'index.html'), 'utf8'), new RegExp(`src="/_deck/${token}/assets/`));
+  assert.match(readFileSync(join(outDir, 'index.html'), 'utf8'), new RegExp(`src="/_deck/${TOKEN}/assets/`));
+});
+
+test('media no slide shows stays out when the project, the folder or a file is a symlink', async () => {
+  const media = join(root, 'prototypes', 'pitch', 'media');
+  const holds = async (from: string, how: string) => {
+    const { all } = await builtFrom(from);
+    assert.ok(all.includes('SHOWN-PICTURE'), how);
+    assert.ok(!all.includes('SPARE-PICTURE'), how);
+  };
+  const linked = `${root}-linked`;
+  symlinkSync(root, linked);
+  after(() => rmSync(linked, { force: true }));
+  await holds(linked, 'the project');
+  // A page with a pattern of its own is not narrowed: the file itself is left out.
+  const page = join(root, 'prototypes', 'pitch', 'index.tsx');
+  writeFileSync(page, FILES['prototypes/pitch/index.tsx'].replace('./media/*', './media/*.png'));
+  renameSync(join(media, 'spare.png'), join(root, 'spare-elsewhere.png'));
+  symlinkSync(join(root, 'spare-elsewhere.png'), join(media, 'spare.png'));
+  await holds(root, 'a file');
+  renameSync(media, join(root, 'media-elsewhere'));
+  symlinkSync(join(root, 'media-elsewhere'), media);
+  await holds(root, 'the folder');
 });
 
 test('a presentation the project no longer has, or cannot read, is not built', async () => {
