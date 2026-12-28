@@ -25,7 +25,7 @@ import { fakeMac } from './lib/fake-host.ts';
 import type { Gh, GhRan } from './lib/gh.ts';
 import { type ProjectDeps, recordedFolder, writeLink } from './lib/linked.ts';
 import { run as project } from './project.ts';
-import { type WorkDeps, run as work } from './work.ts';
+import { APP, type WorkDeps, run as work } from './work.ts';
 
 const tmp = (name: string) => realpathSync(mkdtempSync(join(tmpdir(), `${name}-`)));
 
@@ -372,6 +372,12 @@ test('the work goes on in a session started in the project’s folder, opened by
   assert.deepEqual([t3.session.how, t3.session.url], ['t3', undefined]);
   assert.match(t3.next, /t3_project_create \(workspaceRoot .*rebrand, title rebrand\)/);
   assert.match(t3.next, /t3_thread_launch/);
+
+  // The desktop app opens a project from its own list: nothing is started or linked.
+  const app = await session(APP);
+  assert.deepEqual([app.session.how, app.session.url], ['app', undefined]);
+  assert.match(app.next, /pick it in the list at the left/);
+  assert.doesNotMatch(app.next, /pnpm|open '/);
 
   // An app with no link: started here, and the user opens the folder.
   assert.equal((await session('claude-vscode')).session.how, 'by_hand');

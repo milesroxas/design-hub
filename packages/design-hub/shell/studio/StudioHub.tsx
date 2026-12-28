@@ -13,10 +13,12 @@ import {
   useRef,
   useState,
 } from 'react';
+import type { Ask } from '../../core/asks';
 import { featureTitle } from '../../core/feature';
 import { HANDOFF_START, type Listed } from '../../core/prototype';
 import { INTERNAL_SPACE, LIMITS, type Role } from '../../core/review/model';
-import { AgentPrompt, ByHand, usePromptCopy } from '../AgentPrompt';
+import { AgentPrompt, ByHand } from '../AgentPrompt';
+import { useAsk } from '../ask';
 import { Chips, type Facet, type Filters, filtering, matches, useFilterMenu } from '../filters';
 import { statusLabel } from '../milestones';
 import { CenterPeek, HomeLink, useBehind, useHome } from '../Peek';
@@ -27,14 +29,6 @@ import { Sidebar } from '../Sidebar';
 import '../index.css';
 import type { Brand } from '../../core/review/brand';
 import { type HubLoaded, HubPage, hit, NoMatch, useHubData } from './page';
-import {
-  CLAUDE_CODE,
-  createProjectPrompt,
-  githubPrompt,
-  internalPrompt,
-  newProjectPrompt,
-  workPrompt,
-} from './prompts';
 import { Settings } from './Settings';
 import { StudioGuide } from './StudioGuide';
 import { FirstTour } from './Tour';
@@ -452,7 +446,7 @@ function InternalBody({
   );
 }
 
-/** Internal before its address is proven: the owner gets the prompt that sets it up, a member is told who does. */
+/** Internal before its address is proven: the owner asks Claude to set it up, a member is told who does. */
 function InternalSetup({ waiting, owner }: { waiting: boolean; owner: boolean }) {
   return (
     <section className="hub-empty">
@@ -469,9 +463,9 @@ function InternalSetup({ waiting, owner }: { waiting: boolean; owner: boolean })
       </p>
       {owner ? (
         <AgentPrompt
-          prompt={internalPrompt(location.host, waiting)}
+          ask={{ do: waiting ? 'finish-internal' : 'internal', studio: location.host }}
           kind="primary"
-          label={waiting ? 'Copy a prompt to finish it' : 'Copy a prompt to set it up'}
+          label={waiting ? 'Finish it with Claude' : 'Set it up with Claude'}
         />
       ) : null}
     </section>
@@ -492,6 +486,9 @@ function usePeopleLoad(store: PeopleStore) {
   }, [store]);
   return { busy, failed, load };
 }
+
+/** Where a person without Claude Code gets it: the studio page says it is needed (M8). */
+const CLAUDE_CODE = 'https://claude.com/claude-code';
 
 type PeopleStore = ReturnType<typeof createReviewStore>;
 
@@ -576,7 +573,7 @@ function StudioPeople({ store, me, role }: { store: PeopleStore; me: Me | null; 
       devices: owner && waiting === null ? null : devices,
       remove: store.removeDevice,
       waiting: owner ? (p: Me) => waiting?.[p.id] ?? 0 : undefined,
-      githubPrompt: owner ? githubPrompt(location.host) : undefined,
+      githubAsk: owner ? { do: 'github', studio: location.host } : undefined,
       githubChanges: owner ? githubChanges : undefined,
       given: owner ? (p: Me) => githubGiven.includes(p.id) : undefined,
       org: owner ? githubOrg : undefined,
@@ -654,16 +651,15 @@ function Opener({
   );
 }
 
-/** Work on this (M8), the primary of a project with a repo: copies the prompt that gets the project onto this Mac, or back to it. */
+/** Work on this (M8), the primary of a project with a repo: asks Claude to get the project onto this Mac, or back to it. */
 function WorkOn({ client, project, name }: { client: string; project: string; name: string }) {
   return (
     <AgentPrompt
-      prompt={workPrompt(location.host, client, project)}
+      ask={{ do: 'work', studio: location.host, client, project }}
       kind="primary"
       label="Work on this"
-      copiedLabel="Copied"
+      short
       about={name}
-      hint="Copies a prompt to paste into Claude Code"
       buttonClassName="studio-work"
     />
   );
@@ -671,7 +667,6 @@ function WorkOn({ client, project, name }: { client: string; project: string; na
 
 /** How long a tile says Copied before it can be pressed again. */
 const COPIED_MS = 1600;
-const PROMPT_HINT = 'Copies a prompt to paste into a new Claude session';
 
 /** A tile's two lines: the name, then one quiet detail and what a press does (the arrow, unless the tile says). */
 function TileBody({ name, detail, action }: { name: string; detail: string; action?: ReactNode }) {
@@ -686,32 +681,28 @@ function TileBody({ name, detail, action }: { name: string; detail: string; acti
   );
 }
 
-/** The owner's answer to a project someone asked for: the whole tile copies the prompt that makes it, by the request's id. */
+/** The owner's answer to a project someone asked for: the whole tile asks Claude to make it, by the request's id. */
 function AskedTile({ client, request }: { client: string; request: Request }) {
-  const [copied, copy] = usePromptCopy(createProjectPrompt(location.host, client, request.id), COPIED_MS);
-  if (copied === 'by hand')
-    return (
-      <li className="hub-tile-by-hand agent-prompt">
-        <ByHand prompt={createProjectPrompt(location.host, client, request.id)} />
-      </li>
-    );
+  const ask: Ask = { do: 'create-project', studio: location.host, client, request: request.id };
+  const { asked, press, prompt, hint } = useAsk(ask, COPIED_MS);
+  if (asked === 'by hand') return <TileByHand prompt={prompt} />;
   return (
     <li>
       <button
         type="button"
         className="hub-card hub-tile is-button"
-        title={PROMPT_HINT}
+        title={hint}
         aria-label={`Start ${request.name}, asked for by ${request.by}`}
-        aria-description={PROMPT_HINT}
-        onClick={copy}
+        aria-description={hint}
+        onClick={press}
       >
         <TileBody
           name={request.name}
           detail={`Asked by ${request.by}`}
           action={
             <span className="hub-tile-act" aria-live="polite">
-              {copied === 'yes' ? 'Copied' : 'Start'}
-              <Icon name={copied === 'yes' ? 'check' : 'arrow-right'} size={16} className="hub-tile-arrow" />
+              {{ no: 'Start', opening: 'Opening', copied: 'Copied' }[asked]}
+              <Icon name={asked === 'no' ? 'arrow-right' : 'check'} size={16} className="hub-tile-arrow" />
             </span>
           }
         />
@@ -720,30 +711,37 @@ function AskedTile({ client, request }: { client: string; request: Request }) {
   );
 }
 
-/** New project, the last tile, for a client the studio already has (M1, M5): the prompt that makes it, or asks the owner for it. */
+/** New project, the last tile, for a client the studio already has (M1, M5): Claude makes it, or asks the owner for it. */
 function NewTile({ client }: { client: string }) {
-  const [copied, copy] = usePromptCopy(newProjectPrompt(location.host, client), COPIED_MS);
-  if (copied === 'by hand')
-    return (
-      <li className="hub-tile-by-hand agent-prompt">
-        <ByHand prompt={newProjectPrompt(location.host, client)} />
-      </li>
-    );
+  const { asked, press, prompt, hint } = useAsk(
+    { do: 'new-project', studio: location.host, client },
+    COPIED_MS,
+  );
+  if (asked === 'by hand') return <TileByHand prompt={prompt} />;
   return (
     <li>
       <button
         type="button"
         className="hub-card hub-tile-new"
-        title={PROMPT_HINT}
-        aria-description={PROMPT_HINT}
-        onClick={copy}
+        title={hint}
+        aria-description={hint}
+        onClick={press}
       >
-        <Icon name={copied === 'yes' ? 'check' : 'plus'} size={20} />
-        <span aria-live="polite">{copied === 'yes' ? 'Prompt copied' : 'New project'}</span>
+        <Icon name={asked === 'no' ? 'plus' : 'check'} size={20} />
+        <span aria-live="polite">
+          {{ no: 'New project', opening: 'Opening the app', copied: 'Prompt copied' }[asked]}
+        </span>
       </button>
     </li>
   );
 }
+
+/** A tile's prompt, to copy by hand. */
+const TileByHand = ({ prompt }: { prompt: string }) => (
+  <li className="hub-tile-by-hand agent-prompt">
+    <ByHand prompt={prompt} />
+  </li>
+);
 
 /** What a row's press does, said in the note's place under the pointer and on focus. */
 const CUE = (
@@ -867,19 +865,6 @@ function ClientState({ client }: { client: Client }) {
   );
 }
 
-/**
- * What Studio pastes into a new Claude session, in any folder, to start a
- * new client: its project, the client on the studio, the link and the first
- * share. It names the studio by this host, so Claude finds the studio's
- * folder by its apex; every answer is asked with the question tool.
- */
-const newClientPrompt = (host: string) =>
-  [
-    `Set up a new client in my Design Hub studio at ${host}: a new project for them, the client added to the studio, the project linked to the client and shared.`,
-    'Use the miles-design-hub skill. If it is not installed globally, install it first: npx skills add milesroxas/design-hub --skill miles-design-hub -g -y',
-    'Ask me every question with the question tool, with choices wherever there are any, before you create anything.',
-  ].join('\n\n');
-
 /** The page's head action (headActionOf): the owner's, so a member sees none. */
 const headAction = (view: View, loaded: Loaded, mail: MailState | null) => {
   if (view === 'guide' || view === 'settings' || view === 'internal') return undefined;
@@ -894,37 +879,23 @@ const headAction = (view: View, loaded: Loaded, mail: MailState | null) => {
   return action === 'newClient' ? <NewClientPrompt /> : undefined;
 };
 
-/** What Studio pastes to Claude to turn email sign-in on (the miles-deploy skill runs `design-hub studio email`). */
-const MAIL_PROMPT =
-  'Turn on email sign-in for my Design Hub studio, so people with an email can sign in with a code. Use the miles-deploy skill. Ask me first for the sender’s name and address, a file holding a full-access Resend API key, and an address for the test mail.';
-
-/** Team's action while email sign-in is off: the prompt that turns it on, as New client hands over its own. */
+/** Team's action while email sign-in is off: asks Claude to turn it on. */
 function MailPrompt() {
   return (
-    <AgentPrompt
-      prompt={MAIL_PROMPT}
-      kind="primary"
-      label="Turn on email sign-in"
-      hint="Copies a prompt to paste into a new Claude session"
-    />
+    <AgentPrompt ask={{ do: 'email', studio: location.host }} kind="primary" label="Turn on email sign-in" />
   );
 }
 
 function NewClientPrompt() {
   return (
     <AgentPrompt
-      prompt={newClientPrompt(location.host)}
+      ask={{ do: 'new-client', studio: location.host }}
       kind="primary"
       icon="plus"
       label="New client"
-      hint="Copies a prompt to paste into a new Claude session"
     />
   );
 }
-
-/** What Studio pastes to Claude to finish a client whose address is not proven yet (DNS record, then `client add` again). */
-const finishClientPrompt = (client: Client) =>
-  `Finish adding the client ${client.slug} to my Design Hub studio: its address, ${client.host}, is not proven yet. Use the miles-deploy skill, and tell me if a DNS record is mine to add.`;
 
 /**
  * A client's home, over the list: its projects, its people and its address.
@@ -942,7 +913,7 @@ function ClientHome({ client, me, requests }: { client: Client; me: Me | null; r
           {client.waiting ? (
             <>
               <p className="ix-read-summary">Its address is not proven yet. Claude can finish adding it.</p>
-              <AgentPrompt prompt={finishClientPrompt(client)} />
+              <AgentPrompt ask={{ do: 'finish-client', studio: location.host, client: client.slug }} />
             </>
           ) : null}
           <section className="ix-home-group" aria-labelledby="studio-home-projects">
@@ -1435,7 +1406,7 @@ function NoRepo() {
 function FirstVisit() {
   return (
     <p className="ix-read-summary">
-      Work on this copies a prompt. Paste it into Claude Code.{' '}
+      Work on this needs Claude Code on your Mac.{' '}
       <a href={CLAUDE_CODE} target="_blank" rel="noopener">
         Get Claude Code
         <Icon name="arrow-up-right" size={14} />

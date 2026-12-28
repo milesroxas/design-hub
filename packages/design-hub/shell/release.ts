@@ -6,13 +6,6 @@ import { useEffect, useState } from 'react';
 
 const LATEST = 'https://registry.npmjs.org/@milesroxas/design-hub/latest';
 
-/** What the owner says to Claude to move the studio to the newest release, from the Guide. */
-export const UPDATE_PROMPT = 'Update my studio to the newest Design Hub.';
-
-/** The same, from a page on one of the studio's sites: it names the site, so Claude finds the studio from it. */
-export const updatePromptFor = (host: string, latest: string): string =>
-  `Update the studio behind ${host} to Design Hub ${latest}.`;
-
 const parts = (version: string) =>
   version
     .split('-')[0]

@@ -1004,12 +1004,6 @@ function IndexNotes({
   );
 }
 
-/** What Studio pastes to Claude to start the first milestone or tool (the miles-new-feature skill runs `pnpm new`). */
-const NEW_MILESTONE_PROMPT =
-  'Start the first milestone in this Design Hub project. Use the miles-new-feature skill. Ask me first for the problem and the one question it answers.';
-const NEW_TOOL_PROMPT =
-  'Start the first tool in this Design Hub project. Use the miles-new-feature skill. Ask me first for the problem and the one question it answers.';
-
 /** The empty view: Studio's says how to start one; a Client's, or Client view's, that nothing is shared yet. */
 function EmptyIndex({ kind, tab }: { kind: 'studio' | 'client'; tab: View }) {
   const tools = tab === 'tools';
@@ -1019,7 +1013,7 @@ function EmptyIndex({ kind, tab }: { kind: 'studio' | 'client'; tab: View }) {
         <>
           <h2>No {tools ? 'tools' : 'milestones'} yet</h2>
           <p>Claude starts one from the problem and the one question it answers.</p>
-          <AgentPrompt prompt={tools ? NEW_TOOL_PROMPT : NEW_MILESTONE_PROMPT} />
+          <AgentPrompt ask={{ do: 'first', kind: tools ? 'tool' : 'milestone' }} />
         </>
       ) : (
         <>

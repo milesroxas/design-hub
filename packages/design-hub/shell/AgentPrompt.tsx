@@ -1,94 +1,73 @@
 import type { IconName } from '@kit/Icon';
 import { Button } from '@kit/ui';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
+import type { Ask } from '../core/asks';
+import { type Asked, useAsk } from './ask';
+
+/** What the button says once pressed. */
+const SAID: Partial<Record<Asked, string>> = {
+  opening: 'Opening the app',
+  copied: 'Copied. Paste it to Claude.',
+};
 
 /**
- * Copying a prompt: not yet, copied, or by hand where the clipboard is out of reach. With `revert`, copied goes
- * back to not yet after that many ms, for a control that can be pressed again.
- */
-export function usePromptCopy(prompt: string, revert?: number): ['no' | 'yes' | 'by hand', () => void] {
-  const [copied, setCopied] = useState<'no' | 'yes' | 'by hand'>('no');
-  useEffect(() => {
-    if (copied !== 'yes' || !revert) return;
-    const t = setTimeout(() => setCopied('no'), revert);
-    return () => clearTimeout(t);
-  }, [copied, revert]);
-  // Through a promise, so a missing clipboard API lands in the same fallback as a refusal.
-  const copy = () =>
-    Promise.resolve()
-      .then(() => navigator.clipboard.writeText(prompt))
-      .then(
-        () => setCopied('yes'),
-        () => setCopied('by hand'),
-      );
-  return [copied, copy];
-}
-
-/**
- * A setup step the hub cannot take itself, as a prompt Studio copies and
- * pastes to Claude: one button copies it, and says so. Where the clipboard
- * is out of reach (no secure context, or the browser refuses), the prompt
- * shows whole in a field, focused and selected, to copy by hand.
+ * A step the hub cannot take itself, as one button that asks Claude for it:
+ * in the desktop app, or by a prompt it copies (ask.ts), and says which.
+ * Where the clipboard is out of reach (no secure context, or the browser
+ * refuses), the prompt shows whole in a field, focused and selected, to copy
+ * by hand.
  */
 export function AgentPrompt({
-  prompt,
-  label = 'Copy a prompt for Claude',
-  copiedLabel = 'Copied. Paste it to Claude.',
+  ask,
+  label = 'Ask Claude',
+  short,
   kind = 'secondary',
   size = 'sm',
   icon,
   iconSize,
-  hint,
   about,
   buttonClassName,
   fieldClassName,
 }: {
-  prompt: string;
+  ask: Ask;
   label?: string;
-  /** What the button says once copied: shorter where the button must keep its width, as in a row. */
-  copiedLabel?: string;
+  /** Say it in one word once pressed, where the button must keep its width, as in a row. */
+  short?: boolean;
   kind?: 'primary' | 'secondary' | 'tertiary';
   size?: 'sm' | null;
-  /** Leads the label; a check replaces it once copied. */
+  /** Leads the label; a check replaces it once pressed. */
   icon?: IconName;
   iconSize?: number;
-  /** What pressing does, read after the label, for a label that names the goal rather than the copy. */
-  hint?: string;
   /** What a label shared by many buttons is about, for its accessible name: a project's name on its Work on this. */
   about?: string;
   buttonClassName?: string;
   fieldClassName?: string;
 }) {
-  const [copied, copy] = usePromptCopy(prompt);
-  const done = copied === 'yes';
-  if (copied === 'by hand')
+  const { asked, press, prompt, hint } = useAsk(ask);
+  if (asked === 'by hand')
     return (
       <div className="agent-prompt" aria-live="polite">
         <ByHand prompt={prompt} className={fieldClassName} />
       </div>
     );
-  const said = done ? { label: copiedLabel, icon: icon && ('check' as const) } : { label, icon };
+  const said = SAID[asked];
   return (
     <div className="agent-prompt" aria-live="polite">
       <Button
         kind={kind}
         size={size}
-        icon={said.icon}
+        icon={said ? icon && 'check' : icon}
         iconSize={iconSize}
         title={hint}
-        aria-label={nameOf(label, about, done)}
+        aria-label={about && !said ? `${label}: ${about}` : undefined}
         aria-description={hint}
         className={buttonClassName}
-        label={said.label}
-        onClick={copy}
+        label={(short ? said?.split(/[ .]/)[0] : said) ?? label}
+        onClick={press}
       />
     </div>
   );
 }
-
-/** The button's accessible name where its label is shared by many: the label and what it is about, until it says Copied. */
-const nameOf = (label: string, about: string | undefined, done: boolean) =>
-  about && !done ? `${label}: ${about}` : undefined;
 
 /** The prompt whole, in a field that takes focus with its text selected, to copy by hand. */
 export function ByHand({ prompt, className }: { prompt: string; className?: string }) {

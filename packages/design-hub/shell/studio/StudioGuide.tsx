@@ -9,7 +9,8 @@
 // the theme like the rest of the page. Every prompt is a card that copies it.
 import { Icon, type IconName } from '@kit/Icon';
 import type { MouseEvent, ReactNode } from 'react';
-import { ByHand, usePromptCopy } from '../AgentPrompt';
+import { AgentPrompt, ByHand } from '../AgentPrompt';
+import { usePromptCopy } from '../ask';
 import { useCurrentHeading } from '../heading';
 import {
   type Can,
@@ -27,7 +28,6 @@ import {
   STARTS,
   slotsOf,
   UPDATE_LANES,
-  UPDATE_PROMPT,
   UPDATE_RULES,
 } from './guide';
 import '../guide.css';
@@ -124,7 +124,7 @@ export function StudioGuide({ host }: { host: string }) {
 
         <Section
           id="start"
-          lede="New project, New client and Work on this each copy a prompt. Paste it into Claude."
+          lede="New project, New client and Work on this each ask Claude: in the Mac app, or by a prompt you paste."
         >
           <More label="See the steps">
             <ul className="sg-cards">
@@ -181,8 +181,8 @@ export function StudioGuide({ host }: { host: string }) {
               ))}
             </div>
             <div className="sg-lane">
-              <h4>The owner updates the studio with</h4>
-              <PromptCard prompt={UPDATE_PROMPT} />
+              <h4>The owner updates the studio</h4>
+              <AgentPrompt ask={{ do: 'update', studio: location.host }} label="Update with Claude" />
             </div>
           </More>
         </Section>

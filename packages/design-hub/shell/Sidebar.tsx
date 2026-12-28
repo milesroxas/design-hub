@@ -6,12 +6,13 @@
 // lands; the sidebar only draws them. Its look is sidebar.css.
 import { Icon, type IconName } from '@kit/Icon';
 import { setAppearance, useAppearance } from '@kit/prefs';
-import { Button, useMenu } from '@kit/ui';
+import { Button, OverlayHost, useMenu } from '@kit/ui';
 import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import type { Brand } from '../core/review/brand';
-import { ByHand, usePromptCopy } from './AgentPrompt';
-import { isBehind, updatePromptFor, useLatestRelease } from './release.ts';
+import { ByHand } from './AgentPrompt';
+import { setAskWith, useAsk, useAskWith } from './ask';
+import { isBehind, useLatestRelease } from './release.ts';
 import './sidebar.css';
 
 /** A jump under a view: to a group on that view's page. Without hits while searching, it dims. */
@@ -129,6 +130,8 @@ export function Sidebar({
         ))}
       </nav>
       <RailFoot who={who} build={build} settings={settings} />
+      {/* The question a first ask puts (ask.ts). */}
+      <OverlayHost />
     </aside>
   );
 }
@@ -259,35 +262,37 @@ function BuildLine({ build }: { build: Build }) {
   );
 }
 
-/** A newer release is ready: a small card, the version at the left and Copy at the right, which copies the update prompt; a refused clipboard shows it to copy by hand. */
+/** A newer release is ready: a small card, the version at the left and Update at the right, which asks Claude for it. */
 function UpdatePrompt({ latest }: { latest: string }) {
-  const prompt = updatePromptFor(location.host, latest);
-  const [copied, copy] = usePromptCopy(prompt, COPIED_MS);
-  const done = copied === 'yes';
+  const { asked, press, prompt, hint } = useAsk(
+    { do: 'update', studio: location.host, version: latest },
+    COPIED_MS,
+  );
+  const said = { no: 'Update', opening: 'Opening', copied: 'Copied', 'by hand': '' }[asked];
   return (
-    <div className="index-rail-update" data-by-hand={copied === 'by hand' || undefined}>
+    <div className="index-rail-update" data-by-hand={asked === 'by hand' || undefined}>
       <p>{latest} is ready.</p>
-      {copied === 'by hand' ? (
+      {asked === 'by hand' ? (
         <ByHand prompt={prompt} />
       ) : (
         <Button
           kind="tertiary"
           size="sm"
-          icon={done ? 'check' : 'copy-01'}
-          iconSize={14}
-          label={done ? 'Copied' : 'Copy'}
-          aria-label={done ? 'Copied' : 'Copy update prompt'}
-          aria-description="Copies a prompt to paste into Claude"
-          onClick={copy}
+          label={said}
+          aria-label={asked === 'no' ? 'Update with Claude' : said}
+          title={hint}
+          aria-description={hint}
+          onClick={press}
         />
       )}
     </div>
   );
 }
 
-/** Settings: the theme for now, remembered per browser (kit/prefs.ts). In the top bar the name steps out of the row, so the sheet carries it. */
+/** Settings: the theme and, once picked, where the buttons that ask Claude send it (ask.ts), remembered per browser. In the top bar the name steps out of the row, so the sheet carries it. */
 function useSettingsMenu(who?: { name: string; team: string } | null) {
   const appearance = useAppearance();
+  const askWith = useAskWith();
   const topBar = useSyncExternalStore(onTopBar, isTopBar);
   return useMenu({
     header: topBar && who ? `${who.name} · ${who.team}` : undefined,
@@ -300,6 +305,13 @@ function useSettingsMenu(who?: { name: string; team: string } | null) {
       { label: 'System', checked: appearance === 'system', onClick: () => setAppearance('system') },
       { label: 'Light', checked: appearance === 'light', onClick: () => setAppearance('light') },
       { label: 'Dark', checked: appearance === 'dark', onClick: () => setAppearance('dark') },
+      ...(askWith
+        ? [
+            { heading: 'Claude requests' },
+            { label: 'Mac app', checked: askWith === 'app', onClick: () => setAskWith('app') },
+            { label: 'Copy a prompt', checked: askWith === 'copy', onClick: () => setAskWith('copy') },
+          ]
+        : []),
     ],
   });
 }

@@ -244,6 +244,8 @@ export const INTERNAL_SPACE = 'internal';
 
 /** A slug a studio's client can have: a client slug, and never the local store's. */
 export const isStudioClient = (slug: unknown): slug is string => isClientSlug(slug) && slug !== LOCAL_CLIENT;
+/** A project request's id (requests.ts), as newId makes them: base 36 time, then hex. */
+export const isRequestId = (v: unknown): v is string => typeof v === 'string' && /^[a-z\d]{10,40}$/.test(v);
 /** What a slug that cannot be a studio's client is told. */
 export const STUDIO_CLIENT_SLUG = 'slug: kebab-case, and not studio, www, api or site';
 
