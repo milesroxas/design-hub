@@ -205,6 +205,8 @@ test('a sized element snaps the sides its handle holds, and a held shape keeps i
     place: { ...place, width: 400, height: 200 },
     guides: [{ axis: 'x', at: 940 }],
   });
+  // No reach is no snapping, not even where it lands on a line.
+  assert.deepEqual(to('e', 200, 0, false, 0).guides, []);
   assert.deepEqual(to('e', 197, 0, false, 0), { place: { ...place, width: 397 }, guides: [] });
 });
 

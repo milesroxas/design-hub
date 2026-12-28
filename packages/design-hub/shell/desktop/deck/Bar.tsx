@@ -1,6 +1,6 @@
 // The editor's two bars. The top one is the deck: its title and what can be
 // done with the whole of it. The one under it is what goes on the slide.
-import { Button, type MenuEntry, useMenu } from '@kit/ui';
+import { Button, Chevron, type MenuEntry, useMenu } from '@kit/ui';
 import { useState } from 'react';
 import { type DeckData, stylesOf } from '../../../core/deck';
 import { align, type Edge } from '../../../core/deck-edit';
@@ -41,7 +41,7 @@ function SavedState({ editor }: { editor: Editor }) {
 /** Renaming and deleting ask first, in a dialog of their own. */
 type Asking = 'rename' | 'remove' | null;
 
-function TitleMenu({ editor }: { editor: Editor }) {
+function TitleMenu({ editor, onSettings }: { editor: Editor; onSettings: () => void }) {
   const { prototype, title } = editor;
   const [asking, setAsking] = useState<Asking>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -51,6 +51,8 @@ function TitleMenu({ editor }: { editor: Editor }) {
     else setFailed(done.error);
   };
   const items: MenuEntry[] = [
+    { label: 'Presentation settings', icon: 'settings-02', onClick: onSettings },
+    '-',
     { label: 'Rename', icon: 'edit-02', onClick: () => setAsking('rename') },
     { label: 'Duplicate', icon: 'copy-01', onClick: () => void duplicate() },
     '-',
@@ -62,6 +64,7 @@ function TitleMenu({ editor }: { editor: Editor }) {
     <>
       <button type="button" className="ed-title" {...menu.triggerProps}>
         <h1>{title}</h1>
+        <Chevron />
       </button>
       {menu.menu}
       {failed ? <p className="ed-saved">{failed}</p> : null}
@@ -92,7 +95,7 @@ function TitleMenu({ editor }: { editor: Editor }) {
   );
 }
 
-export type Beside = 'panel' | 'comments';
+export type Beside = 'panel' | 'comments' | 'settings';
 
 export function TopBar({
   editor,
@@ -115,7 +118,7 @@ export function TopBar({
 }) {
   return (
     <header className="ed-bar sys">
-      <TitleMenu editor={editor} />
+      <TitleMenu editor={editor} onSettings={() => onBeside('settings')} />
       <div className="ed-bar-end">
         <SavedState editor={editor} />
         <Versions editor={editor} />

@@ -1,6 +1,5 @@
 // The right panel: how the selected element looks, what it holds and where it
-// is, and the project's design system. With nothing selected the first two are
-// about the slide.
+// is. With nothing selected they are about the slide.
 import { Button } from '@kit/ui';
 import { type ReactNode, useId, useState } from 'react';
 import {
@@ -17,7 +16,6 @@ import {
 import { findPart, type Layer, layer, patchPart, patchSlide, removeParts } from '../../../core/deck-edit';
 import { copySelected } from './Canvas';
 import { Choice, ColorField, Group, NumberField, styleLabel, TextField } from './Fields';
-import { System } from './System';
 import type { Tokens } from './tokens';
 import type { Editor } from './useEditor';
 
@@ -318,11 +316,10 @@ const Elements = ({ editor }: { editor: Editor }) => (
   </Group>
 );
 
-type Tab = 'style' | 'element' | 'system';
+type Tab = 'style' | 'element';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'style', label: 'Style' },
   { id: 'element', label: 'Element' },
-  { id: 'system', label: 'Design system' },
 ];
 
 function Selected({ editor, tokens, tab }: { editor: Editor; tokens: Tokens; tab: Tab }) {
@@ -384,7 +381,6 @@ export function Panel({ editor, tokens }: { editor: Editor; tokens: Tokens }) {
   const base = useId();
   const { selected } = editor;
   const body = () => {
-    if (tab === 'system') return <System editor={editor} tokens={tokens} />;
     if (selected.length > 1) return <Several editor={editor} />;
     if (selected.length === 1)
       return <Selected key={selected[0]} editor={editor} tokens={tokens} tab={tab} />;

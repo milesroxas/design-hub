@@ -2,6 +2,7 @@
 // the slides, the slide being edited, and its properties. The app has the chat
 // beside it. Everything the person sees of the editor is here, so the window
 // around it can change without it.
+import { useStoredState } from '@kit/hooks';
 import { pinAppearance } from '@kit/prefs';
 import { Button } from '@kit/ui';
 import { useEffect, useState } from 'react';
@@ -15,6 +16,7 @@ import { Docs } from './Docs';
 import { addMedia } from './make';
 import { Panel } from './Panel';
 import { onPresenting } from './present';
+import { Settings } from './Settings';
 import { Share } from './Share';
 import { Strip } from './Strip';
 import { useTokens } from './tokens';
@@ -100,9 +102,15 @@ function Fold({ open, onOpen }: { open: boolean; onOpen: (open: boolean) => void
   );
 }
 
-type CenterProps = { editor: Edited; view: View; placing: string | null; onPlaced: () => void };
+type CenterProps = {
+  editor: Edited;
+  view: View;
+  grid: boolean;
+  placing: string | null;
+  onPlaced: () => void;
+};
 
-function Center({ editor, view, placing, onPlaced }: CenterProps) {
+function Center({ editor, view, grid, placing, onPlaced }: CenterProps) {
   const [typing, setTyping] = useState<string | null>(null);
   return (
     <main className="ed-center">
@@ -110,7 +118,14 @@ function Center({ editor, view, placing, onPlaced }: CenterProps) {
         <Docs editor={editor} />
       ) : (
         <>
-          <Canvas editor={editor} placing={placing} onPlaced={onPlaced} typing={typing} onType={setTyping} />
+          <Canvas
+            editor={editor}
+            grid={grid}
+            placing={placing}
+            onPlaced={onPlaced}
+            typing={typing}
+            onType={setTyping}
+          />
           <Notes editor={editor} />
         </>
       )}
@@ -134,6 +149,9 @@ function Workspace({ prototype, loaded, read }: WorkspaceProps) {
   const [view, setView] = useState<View>('canvas');
   const [beside, setBeside] = useState<Beside>('panel');
   const [strip, setStrip] = useState(true);
+  // How the person works, not part of the deck: kept in the browser, for every deck of the project.
+  const [grid, setGrid] = useStoredState('deck-editor:grid', true);
+  const toggleGrid = () => setGrid(!grid);
   const [over, setOver] = useState<Over>(null);
   const [placing, setPlacing] = useState<string | null>(null);
   useEditorKeys(editor, {
@@ -141,6 +159,7 @@ function Workspace({ prototype, loaded, read }: WorkspaceProps) {
     escape: () => (placing ? setPlacing(null) : editor.select([])),
     remove: () => editor.selected.length && editor.change((doc) => removeParts(doc, editor.selected)),
     copy: () => copySelected(editor),
+    grid: toggleGrid,
   });
   const { refused, setRefused } = useHeard(editor);
   const present = usePresent(editor);
@@ -168,8 +187,18 @@ function Workspace({ prototype, loaded, read }: WorkspaceProps) {
       <div className="ed-main">
         {strip ? <Strip editor={editor} /> : null}
         <Fold open={strip} onOpen={setStrip} />
-        <Center editor={editor} view={view} placing={placing} onPlaced={() => setPlacing(null)} />
-        {beside === 'comments' ? <Comments editor={editor} /> : <Panel editor={editor} tokens={tokens} />}
+        <Center editor={editor} view={view} grid={grid} placing={placing} onPlaced={() => setPlacing(null)} />
+        {beside === 'comments' ? <Comments editor={editor} /> : null}
+        {beside === 'panel' ? <Panel editor={editor} tokens={tokens} /> : null}
+        {beside === 'settings' ? (
+          <Settings
+            editor={editor}
+            tokens={tokens}
+            grid={grid}
+            onGrid={toggleGrid}
+            onClose={() => setBeside('panel')}
+          />
+        ) : null}
       </div>
       <OverAll editor={editor} over={over} onClose={() => setOver(null)} />
     </div>

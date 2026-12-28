@@ -1,7 +1,7 @@
-// The design system as this deck uses it: its text styles, margins and grid,
-// which can be changed for the whole deck, and the project's colors and fonts, which are
-// every prototype's and are changed with Claude.
-import { Button } from '@kit/ui';
+// What belongs to the whole presentation and to no one slide: its margins and
+// grid, its text styles, and the project's colors and fonts, which are every
+// prototype's and are changed with Claude.
+import { Button, Checkbox } from '@kit/ui';
 import { useState } from 'react';
 import { type Layout, layoutOf, stylesOf, type TextStyle } from '../../../core/deck';
 import { patchLayout, patchStyle } from '../../../core/deck-edit';
@@ -88,7 +88,7 @@ const LAYOUT: { field: keyof Layout; label: string; min: number }[] = [
 ];
 
 /** The margins and grid. While one of them has the focus, the slide shows them (editor.css). */
-function LayoutFields({ editor }: { editor: Editor }) {
+function LayoutFields({ editor, grid, onGrid }: Pick<Props, 'editor' | 'grid' | 'onGrid'>) {
   const layout = layoutOf(editor.deck);
   return (
     <div className="ed-layout">
@@ -106,44 +106,67 @@ function LayoutFields({ editor }: { editor: Editor }) {
             />
           ))}
         </div>
-        <p className="ed-none">What you move or size snaps to these. Hold Option to place it freely.</p>
+        <label className="ed-check">
+          <Checkbox checked={grid} onChange={onGrid} />
+          Grid, guide lines and snapping
+          <kbd className="kbd">G</kbd>
+        </label>
+        <p className="ed-none">
+          The same on every slide of this presentation. While you move or size something the slide shows them,
+          and it snaps. Hold Option to place it freely.
+        </p>
       </Group>
     </div>
   );
 }
 
-export function System({ editor, tokens }: { editor: Editor; tokens: Tokens }) {
+type Props = { editor: Editor; tokens: Tokens; grid: boolean; onGrid: () => void; onClose: () => void };
+
+export function Settings({ editor, tokens, grid, onGrid, onClose }: Props) {
   const styles = stylesOf(editor.deck);
   const [name, setName] = useState(Object.keys(styles)[0]);
   const style = styles[name] ?? Object.values(styles)[0];
   return (
-    <>
-      <Group title="Text styles">
-        <Choice
-          label="Style"
-          value={name}
-          options={Object.keys(styles).map((one) => ({ value: one, label: styleLabel(one) }))}
-          onChange={setName}
+    <aside className="ed-panel sys" aria-label="Presentation settings">
+      <div className="ed-comments-head">
+        <h2>Presentation settings</h2>
+        <Button
+          kind="tertiary"
+          size="sm"
+          icon="x-close"
+          iconSize={16}
+          aria-label="Close the settings"
+          onClick={onClose}
         />
-        <StyleFields key={name} name={name} style={style} editor={editor} tokens={tokens} />
-      </Group>
-      <LayoutFields editor={editor} />
-      <Group title="Colors">
-        <ul className="ed-colors">
-          {tokens.colors.map((t) => (
-            <li key={t.name}>
-              <span className="ed-swatch" style={{ background: t.resolved }} />
-              {t.name.replace(/^--/, '')}
-            </li>
+      </div>
+      <div className="ed-fields">
+        <LayoutFields editor={editor} grid={grid} onGrid={onGrid} />
+        <Group title="Text styles">
+          <Choice
+            label="Style"
+            value={name}
+            options={Object.keys(styles).map((one) => ({ value: one, label: styleLabel(one) }))}
+            onChange={setName}
+          />
+          <StyleFields key={name} name={name} style={style} editor={editor} tokens={tokens} />
+        </Group>
+        <Group title="Colors">
+          <ul className="ed-colors">
+            {tokens.colors.map((t) => (
+              <li key={t.name}>
+                <span className="ed-swatch" style={{ background: t.resolved }} />
+                {t.name.replace(/^--/, '')}
+              </li>
+            ))}
+          </ul>
+        </Group>
+        <Group title="The project’s design system">
+          <p className="ed-none">Colors and fonts belong to every prototype in this project.</p>
+          {ASKS.map(({ label, text }) => (
+            <Button key={label} size="sm" label={label} onClick={() => void askApp({ do: 'say', text })} />
           ))}
-        </ul>
-      </Group>
-      <Group title="The project’s design system">
-        <p className="ed-none">Colors and fonts belong to every prototype in this project.</p>
-        {ASKS.map(({ label, text }) => (
-          <Button key={label} size="sm" label={label} onClick={() => void askApp({ do: 'say', text })} />
-        ))}
-      </Group>
-    </>
+        </Group>
+      </div>
+    </aside>
   );
 }

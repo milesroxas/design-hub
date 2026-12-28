@@ -63,7 +63,7 @@ pnpm new <slug> --deck client --title "Title"   # or --deck blank; --format lett
 
 - **Ids** are kebab-case, start with a letter and are used once in the deck. Never change one that exists: comments and links hold it.
 - **Text styles:** `title` 128px, `heading` 72, `subheading` 44, `body` 32, `label` 24, `caption` 24, `quote` 64, `number` 160. On paper each is half that. To change one for the whole deck, or add one, put it in a top-level `styles`: `{ "body": { "size": 36, "line": 52, "weight": 400, "color": "--text-secondary" } }`. Never restyle one element.
-- **Margins and grid:** a margin of 128 on every side, then 12 columns and 6 rows with a gutter of 32 between them; on paper 72, 6, 6 and 16. To change one for the whole deck, put it in a top-level `layout`: `{ "margin": 96, "columns": 12, "rows": 6, "gutter": 24 }`. The editor snaps what the person moves or sizes to them.
+- **Margins and grid:** a margin of 128 on every side, then 12 columns and 6 rows with a gutter of 32 between them; on paper 72, 6, 6 and 16. To change one for the whole deck, put it in a top-level `layout`: `{ "margin": 96, "columns": 12, "rows": 6, "gutter": 24 }`. The editor snaps what the person moves or sizes to them, and they set them under **Presentation settings** in its title menu.
 - **Colors and fonts** are token names from `kit/tokens.css`, never raw values.
 - **Text does not shrink to fit.** Give it the height its lines need; when it runs over, cut words or split the slide.
 

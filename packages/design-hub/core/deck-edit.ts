@@ -359,12 +359,12 @@ type SnapLines = ReturnType<typeof snapLines>;
 /** How far to the line it sits on, and where that is. */
 type Snap = { by: number; at: number };
 
-/** The nearest line within `reach` of `edge`. */
+/** The nearest line within `reach` of `edge`. With no reach there is none, even where the edge is on one. */
 function nearest(edge: number, lines: readonly number[], reach: number): Snap | null {
   let best: Snap | null = null;
   for (const at of lines) {
     const by = at - edge;
-    if (Math.abs(by) <= reach && Math.abs(by) < Math.abs(best?.by ?? Infinity)) best = { by, at };
+    if (Math.abs(by) < reach && Math.abs(by) < Math.abs(best?.by ?? Infinity)) best = { by, at };
   }
   return best;
 }

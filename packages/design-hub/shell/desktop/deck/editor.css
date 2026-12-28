@@ -5,7 +5,7 @@
 .ed-bar { height: 48px; justify-content: space-between; gap: 16px; }
 .ed-bar-end { display: flex; align-items: center; gap: 4px; flex: none; }
 .ed-bar .btn[aria-pressed='true'], .ed-tools .btn[aria-pressed='true'] { background: var(--bg-active); }
-.ed-title { min-width: 0; padding: 6px 8px; border: 0; border-radius: var(--radius-sm); background: none; text-align: left; cursor: pointer; }
+.ed-title { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 6px 8px; border: 0; border-radius: var(--radius-sm); background: none; text-align: left; cursor: pointer; }
 .ed-title:hover { background: var(--bg-active); }
 .ed-title h1 { overflow: hidden; font: var(--type-bar); text-overflow: ellipsis; white-space: nowrap; }
 .ed-saved { display: flex; gap: 8px; margin-right: 8px; font: var(--type-support); color: var(--text-tertiary); white-space: nowrap; }
@@ -57,7 +57,7 @@
 .ed-handle:is([data-handle='ne'], [data-handle='sw']) { cursor: nesw-resize; }
 /* The margins and grid: there while something is dragged, and while they are being set. */
 .ed-grid { position: absolute; display: none; box-shadow: 0 0 0 1px rgb(255 61 139 / 0.35); pointer-events: none; }
-.ed-layer[data-dragging] .ed-grid, .ed:has(.ed-layout :focus) .ed-grid { display: block; }
+.ed-layer[data-grid] .ed-grid, .ed:has(.ed-layout .input:focus) .ed-grid { display: block; }
 .ed-grid i { position: absolute; background: rgb(255 61 139 / 0.05); }
 .ed-grid i[data-axis='x'] { top: 0; bottom: 0; }
 .ed-grid i[data-axis='y'] { left: 0; right: 0; }
@@ -87,6 +87,8 @@
 .ed-pairs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .ed-color { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 8px; align-items: end; }
 .ed-swatch { display: block; width: 32px; height: 32px; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px var(--border-primary); }
+.ed-check { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
+.ed-check .kbd { margin-left: auto; }
 .ed-none { padding: 0; font: var(--type-support); color: var(--text-tertiary); }
 .ed-fields > .ed-none, .ed-fields > .ed-failed, .ed-fields > .btn { margin: 16px; }
 .ed-failed { font: var(--type-support); color: var(--text-error-primary); }

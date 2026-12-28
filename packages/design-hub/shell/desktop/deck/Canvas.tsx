@@ -122,7 +122,13 @@ type Drag = {
 let drags = 0;
 
 /** The pointer on the slide: a press selects, a drag moves or resizes what is selected. */
-function useDrag(editor: Editor, fit: number, layer: RefObject<HTMLElement | null>, frame: typeof layer) {
+function useDrag(
+  editor: Editor,
+  fit: number,
+  grid: boolean,
+  layer: RefObject<HTMLElement | null>,
+  frame: typeof layer,
+) {
   // Null when nothing is dragged.
   const [guides, setGuides] = useState<Guide[] | null>(null);
   const drag = useRef<Drag | null>(null);
@@ -162,8 +168,8 @@ function useDrag(editor: Editor, fit: number, layer: RefObject<HTMLElement | nul
     const [dx, dy] = [by.x / fit, by.y / fit];
     const others = slide.elements.filter((one) => !now.elements.some((m) => m.id === one.id));
     const lines = snapLines(deck, slide, others);
-    // Option lets it go anywhere.
-    const reach = e.altKey ? 0 : REACH / fit;
+    // Option lets it go anywhere, as the Grid button does for good.
+    const reach = e.altKey || !grid ? 0 : REACH / fit;
     if (now.handle) {
       const [one] = now.elements;
       // A picture keeps its shape by a corner; Shift does the other of the two.
@@ -236,6 +242,8 @@ function TypeOver({ editor, id, onDone }: { editor: Editor; id: string; onDone: 
 
 type Props = {
   editor: Editor;
+  /** Whether a drag shows the margins and grid, and snaps. */
+  grid: boolean;
   /** A text style waiting for a place on the slide: the next press puts it there. */
   placing: string | null;
   onPlaced: () => void;
@@ -243,14 +251,14 @@ type Props = {
   onType: (id: string | null) => void;
 };
 
-export function Canvas({ editor, placing, onPlaced, typing, onType }: Props) {
+export function Canvas({ editor, grid, placing, onPlaced, typing, onType }: Props) {
   const { deck, slide, materials, selected, elements } = editor;
   const stage = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const { width, height } = sizeOf(deck.format, slide);
   const fit = useFit(stage, width, height);
-  const { guides, press, move, end, begin } = useDrag(editor, fit, layer, frame);
+  const { guides, press, move, end, begin } = useDrag(editor, fit, grid, layer, frame);
   const cells = selected.filter((id) => !elements.some((e) => e.id === id));
   const drawn = typing ? { ...slide, elements: slide.elements.filter((e) => e.id !== typing) } : slide;
 
@@ -289,7 +297,7 @@ export function Canvas({ editor, placing, onPlaced, typing, onType }: Props) {
             ref={layer}
             className="ed-layer"
             data-placing={placing ? '' : undefined}
-            data-dragging={guides ? '' : undefined}
+            data-grid={grid && guides ? '' : undefined}
             onPointerDown={onPress}
             onPointerMove={move}
             onPointerUp={end}
