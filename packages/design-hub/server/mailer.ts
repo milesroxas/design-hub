@@ -41,6 +41,15 @@ export const STUDIO_SEES = 'You will see every client’s projects.';
 export const inviteHeadline = (person: Pick<Person, 'kind' | 'team'>) =>
   person.kind === 'studio' ? 'Join the studio' : `Review prototypes for ${person.team}`;
 
+/** Surface's look (shell/surface.css) as a mail can carry it: hex, since mail clients drop oklch and variables. Yellow is the one button. */
+const LOOK = {
+  page: '#f9f8f5',
+  ink: '#0a1020',
+  quiet: '#5b605a',
+  next: '#f0f059',
+  font: 'font-family:Geist,-apple-system,BlinkMacSystemFont,&quot;Segoe UI&quot;,Helvetica,Arial,sans-serif',
+};
+
 /** A code as it is read aloud: two groups of four. */
 const spacedCode = (code: string) => `${code.slice(0, 4)} ${code.slice(4)}`;
 
@@ -57,16 +66,15 @@ export function codeMail(studio: string, to: string, code: string, key: string):
   const lasts = `It works once and lasts ${CODE.minutes} minutes.`;
   const ignore = 'If you did not ask for it, ignore this email.';
   const text = `Your sign-in code for ${studio}:\n\n${spaced}\n\n${lasts}\n\n${ignore}\n`;
-  const font = 'font-family:-apple-system,BlinkMacSystemFont,&quot;Segoe UI&quot;,Helvetica,Arial,sans-serif';
   const html = `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(subject)}</title></head>
-<body style="margin:0;padding:32px 16px;background:#ffffff;color:#171717;${font};font-size:14px;line-height:20px">
+<body style="margin:0;padding:32px 16px;background:${LOOK.page};color:${LOOK.ink};${LOOK.font};font-size:14px;line-height:20px">
 <div style="max-width:360px;margin:0 auto">
 <p style="margin:0 0 16px">Your sign-in code for ${escapeHtml(studio)}:</p>
 <p style="margin:0 0 16px;font-size:28px;line-height:36px;font-weight:600;letter-spacing:.08em;font-variant-numeric:tabular-nums">${spaced}</p>
-<p style="margin:0 0 8px;color:#585858">${lasts}</p>
-<p style="margin:0;color:#585858">${ignore}</p>
+<p style="margin:0 0 8px;color:${LOOK.quiet}">${lasts}</p>
+<p style="margin:0;color:${LOOK.quiet}">${ignore}</p>
 </div>
 </body>
 </html>
@@ -97,20 +105,18 @@ export function inviteMail(
   const lead = `${studio} invited you as ${person.name}.${sees} This link works once, on one device.`;
   const home = `https://${address}`;
   const text = `${title}\n\n${lead}\n\n${link}\n\nNext time, sign in with your email at ${home}\n`;
-  const font = 'font-family:-apple-system,BlinkMacSystemFont,&quot;Segoe UI&quot;,Helvetica,Arial,sans-serif';
-  const muted = 'color:#585858';
   const html = `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(subject)}</title></head>
-<body style="margin:0;padding:32px 16px;background:#ffffff;color:#171717;${font};font-size:14px;line-height:20px">
+<body style="margin:0;padding:32px 16px;background:${LOOK.page};color:${LOOK.ink};${LOOK.font};font-size:14px;line-height:20px">
 <div style="max-width:360px;margin:0 auto">
-<p style="margin:0 0 12px;${muted}">${escapeHtml(studio)}</p>
-<p style="margin:0 0 8px;font-size:20px;line-height:28px;font-weight:600;overflow-wrap:anywhere">${escapeHtml(title)}</p>
+<p style="margin:0 0 12px;color:${LOOK.quiet}">${escapeHtml(studio)}</p>
+<p style="margin:0 0 8px;font-size:22px;line-height:30px;font-weight:600;overflow-wrap:anywhere">${escapeHtml(title)}</p>
 <p style="margin:0 0 20px">${escapeHtml(lead)}</p>
-<p style="margin:0 0 20px"><a href="${escapeHtml(link)}" style="display:inline-block;padding:12px 20px;line-height:20px;border-radius:8px;background:#171717;color:#ffffff;font-weight:600;text-decoration:none">Sign in</a></p>
-<p style="margin:0 0 20px">Next time, sign in with your email at <a href="${escapeHtml(home)}" style="color:#171717">${escapeHtml(address)}</a>.</p>
-<p style="margin:0 0 4px;font-size:12px;line-height:16px;${muted}">If the button does not open, paste this link into your browser:</p>
-<p style="margin:0;font-size:12px;line-height:16px;${muted};word-break:break-all">${escapeHtml(link)}</p>
+<p style="margin:0 0 20px"><a href="${escapeHtml(link)}" style="display:inline-block;padding:12px 20px;line-height:20px;border-radius:4px;background:${LOOK.next};color:${LOOK.ink};font-weight:500;text-decoration:none">Sign in</a></p>
+<p style="margin:0 0 20px">Next time, sign in with your email at <a href="${escapeHtml(home)}" style="color:${LOOK.ink}">${escapeHtml(address)}</a>.</p>
+<p style="margin:0 0 4px;font-size:13px;line-height:20px;color:${LOOK.quiet}">If the button does not open, paste this link into your browser:</p>
+<p style="margin:0;font-size:13px;line-height:20px;color:${LOOK.quiet};word-break:break-all">${escapeHtml(link)}</p>
 </div>
 </body>
 </html>
