@@ -7,6 +7,12 @@
 .deck[data-presenting] .deck-stage { margin: 0; }
 .deck-bar[hidden] { display: none; }
 .deck-frame { position: relative; flex: none; overflow: hidden; }
+/* On an iPhone, base.css's text-size-adjust: 100% makes Safari draw text without
+   the slide's zoom. auto brings the zoom back, and Safari enlarges no text in a
+   box with a fixed height and hidden overflow. The stacked layout is neither
+   scaled nor fixed, so it keeps 100%. */
+.deck-frame, .deck-section { -webkit-text-size-adjust: auto; }
+.deck-stack { -webkit-text-size-adjust: 100%; }
 .deck-bar { flex: none; height: 56px; display: flex; align-items: center; justify-content: center; gap: 8px; }
 .deck-count { min-width: 64px; text-align: center; font-size: 14px; line-height: 20px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
 

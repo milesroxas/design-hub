@@ -8,6 +8,8 @@
 .board-grid { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 40px; min-width: 0; }
 .artboard-slot { display: flex; flex-direction: column; gap: 10px; margin: 0; min-width: 0; }
 .artboard { position: relative; flex: none; overflow: hidden; background: var(--bg-primary); box-shadow: 0 0 0 1px rgb(16 24 40 / 0.08), 0 12px 32px -12px rgb(16 24 40 / 0.18); }
+/* Text keeps the artboard's zoom in Safari on an iPhone, as .deck-frame in deck.css. */
+.artboard { -webkit-text-size-adjust: auto; }
 .artboard-label { display: flex; justify-content: space-between; gap: 16px; font-size: 12px; line-height: 18px; color: var(--text-tertiary); }
 .artboard-label > span:first-child { color: var(--text-secondary); font-weight: 500; }
 .artboard-safe { position: absolute; inset-inline: 0; pointer-events: none; background: repeating-linear-gradient(-45deg, rgb(240 68 56 / 0.14) 0 12px, rgb(240 68 56 / 0.06) 12px 24px); outline: 1px dashed rgb(240 68 56 / 0.5); outline-offset: -1px; }
