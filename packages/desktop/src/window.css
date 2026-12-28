@@ -413,16 +413,22 @@ kbd {
   box-shadow: 0 0 0 1px var(--next-ring);
 }
 
-/* Done is the one to go and look at. */
-.stands {
+.standing {
+  position: relative;
+  display: inline-flex;
   flex: none;
-  color: var(--ink);
-  font: var(--type-support);
-  white-space: nowrap;
+  vertical-align: -3.5px;
 }
 
-.stands[data-state='working'] {
-  color: var(--quiet);
+/* Every sign is centred on one line down the list. The circles end where the times do. */
+.stands {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-right: -1px;
+  color: var(--ok);
 }
 
 .stands[data-state='waiting'] {

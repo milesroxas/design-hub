@@ -33,7 +33,7 @@ import {
   type State,
   UNNAMED,
 } from './library.ts';
-import { Face } from './Marks.tsx';
+import { Face, Sign } from './Marks.tsx';
 import type { Act } from './Menu.tsx';
 import { News } from './News.tsx';
 import { Pictures } from './Pictures.tsx';
@@ -219,8 +219,7 @@ function ShowChat({ state }: { state: State | undefined }) {
     >
       <Bubble />
       Show chat
-      {state === 'waiting' && <i className="needs" />}
-      {state === 'working' && <i className="live" />}
+      {state && state !== 'quiet' && <Sign state={state} />}
     </button>
   );
 }

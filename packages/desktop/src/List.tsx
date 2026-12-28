@@ -190,8 +190,7 @@ export const List = memo(function List({
                         .join(' · ')}
                 </span>
                 <span className="row__when">
-                  {/* The heading over it says that a chat needs the person. */}
-                  {c.state === 'working' || c.state === 'done' ? <Stands state={c.state} /> : ago(c.at)}
+                  {c.state === 'quiet' ? ago(c.at) : <Stands state={c.state} />}
                 </span>
               </button>
             ))}
