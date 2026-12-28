@@ -100,9 +100,90 @@ pub struct Chat {
     pub model: Option<String>,
     #[serde(default)]
     pub effort: Option<String>,
+    /// The prototype the window shows beside it, once the person or the agent chose one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
+}
+
+/// A chat in one line, for a list of chats.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Line {
+    pub title: String,
+    /// When something was last said in it, in ms since the epoch.
+    pub at: i64,
+    pub stands: Stands,
+    /// The prototype it is about, by slug.
+    pub about: Option<String>,
+    /// How the last answer in it begins.
+    pub gist: String,
+}
+
+/// The most of an answer a line carries.
+const GIST_MOST: usize = 240;
+
+/// The prototype whose folder a path is in: `/p/prototypes/list/index.tsx` is `list`.
+fn slug_in(path: &str) -> Option<&str> {
+    let (_, inside) = path.rsplit_once("prototypes/")?;
+    inside.split_once('/').map(|(slug, _)| slug)
 }
 
 impl Chat {
+    /// The prototype the chat is about: the one that was chosen, else the one the agent changed
+    /// last, else the one it read or showed last.
+    pub fn about(&self) -> Option<String> {
+        if self.about.is_some() {
+            return self.about.clone();
+        }
+        let of = |wrote: bool| {
+            self.items.iter().rev().find_map(|i| {
+                let ItemKind::Tool { name, input, .. } = &i.kind else {
+                    return None;
+                };
+                let writes = matches!(name.as_str(), "Edit" | "Write" | "MultiEdit");
+                let slug = match input["file_path"].as_str() {
+                    Some(path) if writes || !wrote => slug_in(path),
+                    None if !wrote && name.starts_with("mcp__") => input["prototype"].as_str(),
+                    _ => None,
+                };
+                slug.filter(|s| !s.is_empty()).map(str::to_string)
+            })
+        };
+        of(true).or_else(|| of(false))
+    }
+
+    /// The chat in a line; `None` before anything is said in it.
+    pub fn line(&self, running: bool) -> Option<Line> {
+        let gist = self.items.iter().rev().find_map(|i| match &i.kind {
+            ItemKind::Text { text } => Some(text.chars().take(GIST_MOST).collect()),
+            _ => None,
+        });
+        Some(Line {
+            title: self.title(),
+            at: self.items.last()?.at,
+            stands: match running {
+                true if self.waits() => Stands::Waiting,
+                true => Stands::Working,
+                false => Stands::Idle,
+            },
+            about: self.about(),
+            gist: gist.unwrap_or_default(),
+        })
+    }
+
+    /// The chat as the window shows it.
+    pub fn view(&self, running: bool) -> View {
+        View {
+            title: self.title(),
+            items: self.items.clone(),
+            running,
+            checkpoints: self.checkpoints.iter().copied().collect(),
+            session: self.session.is_some(),
+            model: self.model.clone(),
+            effort: self.effort.clone(),
+            about: self.about(),
+        }
+    }
+
     /// A chat read from its file's text, with nothing left half-done by an app that quit
     /// mid-turn: nothing streams, and a step that waited was never answered.
     pub fn read(text: &str) -> Option<Chat> {
@@ -476,6 +557,8 @@ pub struct View {
     pub session: bool,
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// The prototype it is about, by slug.
+    pub about: Option<String>,
 }
 
 /// What a room tells the window.
@@ -687,16 +770,17 @@ impl Room {
 
     pub fn view(&self) -> View {
         let running = self.running();
-        let chat = self.chat();
-        View {
-            title: chat.title(),
-            items: chat.items.clone(),
-            running,
-            checkpoints: chat.checkpoints.iter().copied().collect(),
-            session: chat.session.is_some(),
-            model: chat.model.clone(),
-            effort: chat.effort.clone(),
+        self.chat().view(running)
+    }
+
+    /// The window shows the prototype `slug` beside the chat from now on.
+    pub fn turn_to(&self, slug: Option<String>) {
+        self.chat().about = slug;
+        // One with nothing in it has no file yet, and may never get one.
+        if !self.empty() {
+            self.save();
         }
+        self.tell_view();
     }
 
     fn tell_view(&self) {
@@ -1027,17 +1111,15 @@ impl Room {
         self.chat().items.is_empty()
     }
 
-    /// Where the chat stands, for a list of chats; `None` before anything is said in it.
-    pub fn stands(&self) -> Option<(String, i64, Stands)> {
+    /// Whether a turn runs and waits for the person's yes or no.
+    pub fn waits(&self) -> bool {
+        self.running() && self.chat().waits()
+    }
+
+    /// The chat in a line, for a list of chats; `None` before anything is said in it.
+    pub fn line(&self) -> Option<Line> {
         let running = self.running();
-        let chat = self.chat();
-        let at = chat.items.last()?.at;
-        let stands = match running {
-            true if chat.waits() => Stands::Waiting,
-            true => Stands::Working,
-            false => Stands::Idle,
-        };
-        Some((chat.title(), at, stands))
+        self.chat().line(running)
     }
 
     /// Let go of the checkpoints: what they would bring back is no longer this chat's alone.
@@ -1225,6 +1307,41 @@ pub(crate) mod tests {
             kinds(&chat),
             ["tool:Ran git push:Some(Approved):Some(true)"]
         );
+    }
+
+    #[test]
+    fn a_chat_is_about_what_was_chosen_else_what_changed_last_else_what_was_read() {
+        let tool = |n: i64, name: &str, input: serde_json::Value| Item {
+            id: format!("t{n}"),
+            turn: 1,
+            at: n,
+            streaming: false,
+            local: false,
+            kind: ItemKind::Tool {
+                name: name.into(),
+                summary: String::new(),
+                input,
+                result: None,
+                ask: None,
+            },
+        };
+        let at = |path: &str| serde_json::json!({"file_path": path});
+        let mut chat = Chat::default();
+        assert_eq!((chat.about(), chat.line(false)), (None, None));
+        chat.items = vec![
+            tool(1, "Read", at("/p/AGENTS.md")),
+            tool(2, "Read", at("/p/prototypes/list/README.md")),
+        ];
+        assert_eq!(chat.about().as_deref(), Some("list"));
+        chat.items
+            .push(tool(3, "Edit", at("prototypes/card/parts/a.css")));
+        chat.items
+            .push(tool(4, "Read", at("/p/prototypes/list/index.tsx")));
+        assert_eq!(chat.about().as_deref(), Some("card"));
+        chat.about = Some("page".into());
+        assert_eq!(chat.line(false).unwrap().about.as_deref(), Some("page"));
+        // A chat kept by an older app has no such field, and an older app reads one that has.
+        assert_eq!(Chat::read(r#"{"items":[]}"#).unwrap().about, None);
     }
 
     #[test]

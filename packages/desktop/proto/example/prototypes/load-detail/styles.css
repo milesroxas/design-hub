@@ -1,6 +1,0 @@
-.line { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--steel); margin-bottom: 24px; }
-.line li { padding: 24px 20px 40px; border-top: 14px solid var(--on); }
-.line li:last-child { border-top-style: dotted; }
-.line [data-now] { background: var(--on); color: #fff; }
-.line h2 { font-size: 40px; line-height: 44px; margin-top: 56px; }
-@media (max-width: 720px) { .line { grid-template-columns: 1fr; } .line li { border-top: 0; border-left: 14px solid var(--on); padding: 16px; } .line h2 { margin-top: 0; } }

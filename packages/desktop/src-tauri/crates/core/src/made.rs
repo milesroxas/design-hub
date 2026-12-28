@@ -82,7 +82,11 @@ fn made(line: Line, faces: &Path, n: usize) -> Option<MadeFile> {
     if !line.file.is_absolute() || !opens(&file) {
         return None;
     }
-    let face = face(&file, &faces.join(format!("face-{}-{n}.png", now_ms())));
+    let face = small(
+        &file,
+        &faces.join(format!("face-{}-{n}.png", now_ms())),
+        FACE,
+    );
     Some(MadeFile {
         name: file.file_name()?.to_string_lossy().into_owned(),
         file: file.to_string_lossy().into_owned(),
@@ -93,12 +97,12 @@ fn made(line: Line, faces: &Path, n: usize) -> Option<MadeFile> {
     })
 }
 
-/// The file's small picture written to `out`, a document's of its first page, by the Mac's own
-/// `sips`. None when it could not be drawn: the card shows without it.
-fn face(file: &Path, out: &Path) -> Option<PathBuf> {
+/// The file's small picture written to `out`, `side` pixels on its longer side, a document's of
+/// its first page, by the Mac's own `sips`. None when it could not be drawn.
+pub fn small(file: &Path, out: &Path, side: &str) -> Option<PathBuf> {
     std::fs::create_dir_all(out.parent()?).ok()?;
     Command::new("/usr/bin/sips")
-        .args(["-s", "format", "png", "-Z", FACE])
+        .args(["-s", "format", "png", "-Z", side])
         .arg(file)
         .arg("--out")
         .arg(out)

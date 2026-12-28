@@ -59,6 +59,10 @@ pub struct Known {
     pub id: String,
     pub name: String,
     pub folder: String,
+    /// The client it is for, in words, or none for a project of the person's own.
+    pub client: Option<String>,
+    /// What it is called beside its client's name.
+    pub label: String,
     /// When the app last opened it, in ms since the epoch; 0 for one it never opened.
     pub opened: i64,
 }
@@ -94,6 +98,51 @@ fn name_of(folder: &Path) -> String {
         .unwrap_or_else(|| folder.to_string_lossy().into_owned())
 }
 
+/// A slug as words: `north-pier` is North Pier.
+fn words(slug: &str) -> String {
+    let word = |w: &str| {
+        let mut chars = w.chars();
+        let first = chars.next().map(|c| c.to_uppercase().to_string());
+        first.unwrap_or_default() + chars.as_str()
+    };
+    let all = slug.split(['-', '_', ' ']).filter(|w| !w.is_empty());
+    all.map(word).collect::<Vec<_>>().join(" ")
+}
+
+/// The client a project is for, and what the project is called beside that name. Its link to a
+/// studio says both (`.design-hub/studio.json`, which `design-hub project link` writes); without
+/// one, a folder kept under `clients/<client>/` says the first.
+fn client_of(folder: &Path) -> (Option<String>, String) {
+    let name = name_of(folder);
+    let link = std::fs::read_to_string(folder.join(".design-hub/studio.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .unwrap_or_default();
+    let said = |key: &str| link[key].as_str().filter(|s| !s.is_empty());
+    if let (Some(client), Some(project)) = (said("client"), said("project")) {
+        return (Some(words(client)), words(project));
+    }
+    let parts: Vec<_> = folder
+        .iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+    // The folder after `clients` is a client only when the project is somewhere below it.
+    let client = parts
+        .iter()
+        .rposition(|p| p == "clients")
+        .filter(|at| at + 2 < parts.len())
+        .map(|at| parts[at + 1].clone());
+    let Some(client) = client else {
+        return (None, name);
+    };
+    let label = name
+        .strip_prefix(&client)
+        .map(|rest| rest.trim_start_matches(['-', '_']))
+        .filter(|rest| !rest.is_empty())
+        .unwrap_or(&name);
+    (Some(words(&client)), words(label))
+}
+
 /// The projects on this Mac: those the app opened, newest first, then those the CLI recorded
 /// in `~/.design-hub/projects.json` (`design-hub work` and `project link`). A folder that is
 /// gone is left out.
@@ -123,9 +172,12 @@ pub fn known(home: &Path) -> Vec<Known> {
         if !folder.is_dir() || out.iter().any(|k| k.folder == r.folder) {
             continue;
         }
+        let (client, label) = client_of(&folder);
         out.push(Known {
             id: project_id(&folder),
             name: name_of(&folder),
+            client,
+            label,
             folder: r.folder,
             opened: r.opened,
         });
@@ -1008,6 +1060,31 @@ mod tests {
             project_id(Path::new("/Users/ana/My App")),
             "-Users-ana-My-App"
         );
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn a_project_is_its_clients_by_its_link_or_by_its_folder() {
+        let home = temp("clients");
+        let of = |path: &str, link: Option<&str>| {
+            let folder = home.join(path);
+            std::fs::create_dir_all(folder.join(".design-hub")).unwrap();
+            if let Some(link) = link {
+                std::fs::write(folder.join(".design-hub/studio.json"), link).unwrap();
+            }
+            let (client, label) = client_of(&folder);
+            (client.unwrap_or_default(), label)
+        };
+        let said = |client: &str, label: &str| (client.to_string(), label.to_string());
+        let link = r#"{"client": "harbor-lane", "project": "spring-site"}"#;
+        assert_eq!(of("any", Some(link)), said("Harbor Lane", "Spring Site"));
+        assert_eq!(of("clients/harbor/harbor-app", None), said("Harbor", "App"));
+        assert_eq!(
+            of("clients/harbor/tickets", None),
+            said("Harbor", "Tickets")
+        );
+        assert_eq!(of("clients/harbor", None), said("", "harbor"));
+        assert_eq!(of("my-thing", Some("not json")), said("", "my-thing"));
         let _ = std::fs::remove_dir_all(home);
     }
 

@@ -1,4 +1,0 @@
-.crate { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
-.crate li { display: grid; grid-template-columns: 1fr auto; align-items: end; padding: 16px; border-radius: 12px; background: #fff; }
-.crate i { grid-column: 1 / -1; width: 92px; height: 92px; margin: 8px auto 20px; border-radius: 48% 52% 55% 45%; }
-.crate h2 { grid-column: 1 / -1; font-size: 22px; line-height: 28px; }

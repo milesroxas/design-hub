@@ -16,7 +16,8 @@
       "assetProtocol": {
         "enable": true,
         "scope": [
-          "$HOME/.design-hub/desktop/chats/**"
+          "$HOME/.design-hub/desktop/chats/**",
+          "$HOME/.design-hub/desktop/faces/**"
         ]
       },
       "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline'; frame-src http://localhost:*; img-src 'self' asset: http://asset.localhost data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost ws://localhost:3099 http://localhost:3099"

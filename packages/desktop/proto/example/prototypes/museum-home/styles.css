@@ -1,3 +1,0 @@
-.client .onair { font-size: clamp(52px, 11vw, 144px); line-height: 0.95; }
-.wave { display: flex; align-items: center; gap: 1%; height: 220px; margin-bottom: 24px; }
-.wave i { flex: 1; background: var(--signal); }

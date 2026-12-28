@@ -1,5 +1,0 @@
-.times { border: 0; padding: 0; margin: 0 0 32px; display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
-.client .times button { min-height: 88px; font-size: 24px; background: #6a45e6; color: #fff; }
-.client .times button[aria-pressed="true"] { background: var(--signal); color: #1b0a5c; }
-.people { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; font-size: 22px; }
-.people button:last-child { margin-left: auto; font-size: 20px; min-height: 60px; }

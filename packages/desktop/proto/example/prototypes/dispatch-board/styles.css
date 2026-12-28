@@ -1,7 +1,0 @@
-.loads { background: var(--steel); }
-.loads li { display: grid; grid-template-columns: 90px 1.6fr 1fr 80px 110px; align-items: center; gap: 16px; padding: 14px 20px; border-bottom: 2px solid #fff; }
-.loads h2 { font-size: 30px; line-height: 32px; }
-.loads strong { font-size: 20px; }
-.loads [data-late] { background: var(--on); color: #fff; }
-.loads [data-late] > :last-child { color: #ff8a45; }
-@media (max-width: 720px) { .loads li { grid-template-columns: 1fr auto; gap: 0 16px; } .loads h2 { grid-column: 1 / -1; } .loads__id { order: 3; } }
