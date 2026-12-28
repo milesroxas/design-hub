@@ -1,5 +1,6 @@
 // The editor's own few glyphs, for what the kit's icon set has none of: lining
-// things up. Drawn on the same 24px grid and stroke.
+// things up, undo and redo, and play. Drawn on the same 24px grid and stroke.
+import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import type { Edge } from '../../../core/deck-edit';
 
 const LINES: Record<Edge, string> = {
@@ -15,4 +16,38 @@ export const AlignGlyph = ({ edge }: { edge: Edge }) => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
     <path d={LINES[edge]} stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
   </svg>
+);
+
+const TURNS = {
+  back: 'M4 9h10a6 6 0 0 1 0 12h-4M4 9l5-5M4 9l5 5',
+  on: 'M20 9H10a6 6 0 0 0 0 12h4M20 9l-5-5M20 9l-5 5',
+};
+
+export const TurnGlyph = ({ to }: { to: keyof typeof TURNS }) => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d={TURNS[to]} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+export const PlayGlyph = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M7 4.5v15a1 1 0 0 0 1.53.85l12-7.5a1 1 0 0 0 0-1.7l-12-7.5A1 1 0 0 0 7 4.5Z" />
+  </svg>
+);
+
+type GlyphButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  label: string;
+  kind?: 'primary' | 'tertiary';
+  children: ReactNode;
+};
+
+/** The kit's icon button, for a glyph of the editor's own. */
+export const GlyphButton = ({ label, kind = 'tertiary', ...rest }: GlyphButtonProps) => (
+  <button
+    type="button"
+    className={`btn btn-${kind} btn-sm btn-icon`}
+    aria-label={label}
+    title={label}
+    {...rest}
+  />
 );

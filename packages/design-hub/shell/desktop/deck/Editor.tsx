@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react';
 import { slideHash } from '../../../core/deck';
 import { removeParts } from '../../../core/deck-edit';
 import { askApp, onHeard } from './app';
-import { type Beside, Toolbar, TopBar } from './Bar';
+import { Bar, type Beside } from './Bar';
 import { Canvas, copySelected } from './Canvas';
 import { Comments } from './Comments';
 import { Docs } from './Docs';
@@ -21,6 +21,7 @@ import { Strip } from './Strip';
 import { useTokens } from './tokens';
 import { type Editor as Edited, type Loaded, useEditor, useLoaded, type View } from './useEditor';
 import { useEditorKeys } from './useEditorKeys';
+import { Versions } from './Versions';
 import './editor.css';
 
 function Notes({ editor }: { editor: Edited }) {
@@ -85,6 +86,23 @@ function useHeard(editor: Edited) {
   return { refused, setRefused };
 }
 
+/** Under this width the slides down the side leave the canvas too little: beside the chat, or in a small window. */
+const small = matchMedia('(max-width: 1100px)');
+
+/** Whether the slides show. In a small editor they are away until asked for, and go again once one is opened. */
+function useStrip(slide: string) {
+  const [size, setSize] = useState<'small' | 'large'>(small.matches ? 'small' : 'large');
+  const [open, setOpen] = useState({ small: false, large: true });
+  useEffect(() => {
+    const sized = () => setSize(small.matches ? 'small' : 'large');
+    small.addEventListener('change', sized);
+    return () => small.removeEventListener('change', sized);
+  }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another slide is what closes it
+  useEffect(() => setOpen((had) => ({ ...had, small: false })), [slide]);
+  return [open[size], (to: boolean) => setOpen((had) => ({ ...had, [size]: to }))] as const;
+}
+
 function Fold({ open, onOpen }: { open: boolean; onOpen: (open: boolean) => void }) {
   return (
     <div className="ed-fold sys">
@@ -136,6 +154,7 @@ function Center({ editor, view, grid, placing, onPlaced }: CenterProps) {
 function Side({ beside, ...settings }: SettingsProps & { beside: Beside }) {
   const { editor, tokens } = settings;
   if (beside === 'comments') return <Comments editor={editor} />;
+  if (beside === 'versions') return <Versions editor={editor} onClose={settings.onClose} />;
   return beside === 'settings' ? <Settings {...settings} /> : <Panel editor={editor} tokens={tokens} />;
 }
 
@@ -154,7 +173,7 @@ function Workspace({ prototype, loaded, read }: WorkspaceProps) {
   const tokens = useTokens();
   const [view, setView] = useState<View>('canvas');
   const [beside, setBeside] = useState<Beside>('panel');
-  const [strip, setStrip] = useState(true);
+  const [strip, setStrip] = useStrip(editor.slide.id);
   // How the person works, not part of the deck. The app forgets what a page stores once it quits, so
   // the project's server keeps it.
   const [grid, setGrid] = useState(loaded.beside.grid);
@@ -176,8 +195,9 @@ function Workspace({ prototype, loaded, read }: WorkspaceProps) {
 
   return (
     <div className="ed" data-strip={strip || undefined}>
-      <TopBar
+      <Bar
         editor={editor}
+        tokens={tokens}
         view={view}
         onView={setView}
         beside={beside}
@@ -185,10 +205,6 @@ function Workspace({ prototype, loaded, read }: WorkspaceProps) {
         onShare={() => setOver('share')}
         onPreview={() => setOver('preview')}
         onPresent={() => void present()}
-      />
-      <Toolbar
-        editor={editor}
-        tokens={tokens}
         placing={placing}
         onPlacing={setPlacing}
         refused={refused}

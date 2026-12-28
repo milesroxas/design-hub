@@ -1,11 +1,12 @@
 // The presentation as it was: this Mac keeps a version every while as someone
 // works, one at each publish, and one whenever the person asks. Going back to
 // one is a change like any other, so Undo brings now back.
-import { Button, type MenuEntry, useMenu } from '@kit/ui';
+import { Button } from '@kit/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { readDeck } from '../../../core/deck';
 import type { DeckVersion } from '../../../core/desktop';
 import { askApp } from './app';
+import { Group } from './Fields';
 import type { Editor } from './useEditor';
 
 const DAY: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric', month: 'short' };
@@ -16,7 +17,7 @@ function when(at: number): string {
   return `${today ? 'Today' : date.toLocaleDateString(undefined, DAY)}, ${date.toLocaleTimeString(undefined, TIME)}`;
 }
 
-export function Versions({ editor }: { editor: Editor }) {
+export function Versions({ editor, onClose }: { editor: Editor; onClose: () => void }) {
   const { prototype, save, change } = editor;
   const [versions, setVersions] = useState<DeckVersion[]>([]);
   const [said, setSaid] = useState<string | null>(null);
@@ -49,32 +50,40 @@ export function Versions({ editor }: { editor: Editor }) {
     } else setSaid('That version can no longer be opened.');
     void read();
   };
-  const items: MenuEntry[] = [
-    { label: 'Keep this version', icon: 'plus', onClick: () => void keep() },
-    ...(versions.length ? [{ heading: 'Go back to' }] : []),
-    ...versions.map((v) => ({ label: when(v.at), onClick: () => void back(v) })),
-  ];
-  const menu = useMenu({ items, className: 'sys ed-versions', label: 'Versions', align: 'end' });
-  // One kept as the person worked is in the list by the time it opens.
-  const { onClick, ...trigger } = menu.triggerProps;
   return (
-    <>
-      {said ? (
-        <p className="ed-saved" role="status">
-          {said}
-        </p>
-      ) : null}
-      <Button
-        kind="tertiary"
-        size="sm"
-        label="Versions"
-        {...trigger}
-        onClick={(e) => {
-          void read();
-          onClick?.(e);
-        }}
-      />
-      {menu.menu}
-    </>
+    <aside className="ed-panel sys" aria-label="Versions">
+      <div className="ed-comments-head">
+        <h2>Versions</h2>
+        <Button
+          kind="tertiary"
+          size="sm"
+          icon="x-close"
+          iconSize={16}
+          aria-label="Close the versions"
+          onClick={onClose}
+        />
+      </div>
+      <div className="ed-fields">
+        <Group title="Now">
+          <Button size="sm" label="Keep this version" onClick={() => void keep()} />
+          <p className="ed-none" role="status">
+            {said ?? 'One is also kept every ten minutes while you work.'}
+          </p>
+        </Group>
+        {versions.length ? (
+          <Group title="Go back to">
+            <ul className="ed-list">
+              {versions.map((v) => (
+                <li key={v.id}>
+                  <button type="button" onClick={() => void back(v)}>
+                    {when(v.at)}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </Group>
+        ) : null}
+      </div>
+    </aside>
   );
 }

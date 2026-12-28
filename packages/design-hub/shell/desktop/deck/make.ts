@@ -1,4 +1,4 @@
-// What the toolbar puts on a slide: each new element at a size that suits it,
+// What the bar puts on a slide: each new element at a size that suits it,
 // in the middle of the slide.
 import { layoutOf, type PrototypePart, sizeOf, stylesOf } from '../../../core/deck';
 import { addElements, type NewElement } from '../../../core/deck-edit';

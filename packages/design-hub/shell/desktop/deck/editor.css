@@ -1,22 +1,22 @@
 /* The deck editor. Its bars and panels wear the hub's own look (`.sys`); the
    slides and their strip stand outside it, on the project's tokens. */
-.ed { position: fixed; inset: 0; display: grid; grid-template-rows: auto auto minmax(0, 1fr); background: #ecebe8; font-size: 14px; line-height: 20px; }
-.ed-bar, .ed-tools { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 0 12px; background: var(--bg-primary); color: var(--text-primary); border-bottom: 1px solid var(--border-secondary); }
-.ed-bar { height: 48px; justify-content: space-between; gap: 16px; }
+.ed { position: fixed; inset: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); background: #ecebe8; font-size: 14px; line-height: 20px; }
+.ed-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; height: 48px; padding: 0 12px; background: var(--bg-primary); color: var(--text-primary); border-bottom: 1px solid var(--border-secondary); }
+.ed-bar-start { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.ed-bar-start .btn { flex: none; }
 .ed-bar-end { display: flex; align-items: center; gap: 4px; flex: none; }
-.ed-bar .btn[aria-pressed='true'], .ed-tools .btn[aria-pressed='true'] { background: var(--bg-active); }
-.ed-title { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 6px 8px; border: 0; border-radius: var(--radius-sm); background: none; text-align: left; cursor: pointer; }
-.ed-title:hover { background: var(--bg-active); }
-.ed-title h1 { overflow: hidden; font: var(--type-bar); text-overflow: ellipsis; white-space: nowrap; }
+.ed-bar .btn[aria-pressed='true'] { background: var(--bg-active); }
 .ed-saved { display: flex; gap: 8px; margin-right: 8px; font: var(--type-support); color: var(--text-tertiary); white-space: nowrap; }
 .ed-saved[data-state='failed'] { color: var(--text-error-primary); }
 .ed-saved button, .ed-where button { padding: 0; border: 0; background: none; font: inherit; color: var(--text-primary); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-.ed-tools { height: 44px; overflow-x: auto; scrollbar-width: none; }
-.ed-tools .btn { flex: none; }
 .ed-line { flex: none; width: 1px; height: 20px; margin: 0 6px; background: var(--border-secondary); }
-.ed-hint { margin-left: 8px; font: var(--type-support); color: var(--text-tertiary); white-space: nowrap; }
+.ed-align { display: flex; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid var(--border-secondary); }
+.ed-hint { position: fixed; z-index: 2; top: 60px; left: 50%; padding: 6px 12px; border-radius: var(--radius-md); background: var(--text-primary); color: var(--bg-primary); font: var(--type-support); white-space: nowrap; transform: translateX(-50%); }
+.ed-hint:empty { display: none; }
+/* Beside the chat, only what needs the person is said. */
+@media (max-width: 740px) { .ed-saved[data-state='saved'] { display: none; } }
 
-.ed-main { position: relative; display: flex; min-height: 0; }
+.ed-main { position: relative; display: flex; min-height: 0; overflow: hidden; }
 .ed-center { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .ed-fold { position: absolute; z-index: 1; bottom: 8px; left: 8px; background: none; }
 
@@ -28,6 +28,8 @@
 .ed-slides li[data-drop]::before { content: ''; position: absolute; z-index: 1; left: 24px; right: 0; height: 2px; border-radius: 1px; background: #1f6fff; }
 .ed-slides li[data-drop='before']::before { top: -1px; }
 .ed-slides li[data-drop='after']::before { bottom: -1px; }
+/* In a small editor the slides lie over the canvas, which keeps its size (useStrip). */
+@media (max-width: 1100px) { .ed-strip { position: absolute; z-index: 1; inset: 0 auto 0 0; background: #ecebe8; box-shadow: 8px 0 24px rgb(0 0 0 / 0.12); } }
 /* Over the whole row: the slide under it is a picture of itself. */
 .ed-open { position: absolute; z-index: 1; inset: 0; padding: 6px 0; border: 0; background: none; text-align: left; cursor: pointer; touch-action: none; }
 .ed-number { position: absolute; top: 6px; left: 0; width: 16px; background: none; font: var(--type-heading); color: var(--text-tertiary); text-align: right; font-variant-numeric: tabular-nums; }
@@ -143,7 +145,6 @@
 .ed-ask p { color: var(--text-tertiary); }
 .ed-ask p.ed-failed { color: var(--text-error-primary); }
 .ed-ask-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
-.ed-versions { max-height: min(420px, 60vh); overflow-y: auto; overscroll-behavior: contain; }
 .ed-share { width: min(480px, calc(100vw - 32px)); }
 .ed-share header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .ed-share p { font: var(--type-support); }

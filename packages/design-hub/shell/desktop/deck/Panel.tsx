@@ -13,9 +13,19 @@ import {
   type TextPart,
   type VideoPart,
 } from '../../../core/deck';
-import { findPart, type Layer, layer, patchPart, patchSlide, removeParts } from '../../../core/deck-edit';
+import {
+  align,
+  type Edge,
+  findPart,
+  type Layer,
+  layer,
+  patchPart,
+  patchSlide,
+  removeParts,
+} from '../../../core/deck-edit';
 import { copySelected } from './Canvas';
 import { Choice, ColorField, Group, NumberField, styleLabel, TextField } from './Fields';
+import { AlignGlyph, GlyphButton } from './glyphs';
 import type { Tokens } from './tokens';
 import type { Editor } from './useEditor';
 
@@ -385,10 +395,38 @@ function CopyDelete({ editor, copies }: { editor: Editor; copies: boolean }) {
   );
 }
 
+const EDGES: { edge: Edge; label: string }[] = [
+  { edge: 'left', label: 'Align left' },
+  { edge: 'center', label: 'Align centre' },
+  { edge: 'right', label: 'Align right' },
+  { edge: 'top', label: 'Align top' },
+  { edge: 'middle', label: 'Align middle' },
+  { edge: 'bottom', label: 'Align bottom' },
+];
+
+/** One element lines up with the slide, several with each other. */
+function Align({ editor }: { editor: Editor }) {
+  const { slide, elements } = editor;
+  if (!elements.length) return null;
+  const ids = elements.map((e) => e.id);
+  return (
+    <div className="ed-align" role="toolbar" aria-label="Align">
+      {EDGES.map(({ edge, label }) => (
+        <GlyphButton
+          key={edge}
+          label={label}
+          onClick={() => editor.change((doc) => align(doc, slide.id, ids, edge))}
+        >
+          <AlignGlyph edge={edge} />
+        </GlyphButton>
+      ))}
+    </div>
+  );
+}
+
 function Several({ editor }: { editor: Editor }) {
   return (
     <Group title={`${editor.selected.length} selected`}>
-      <p className="ed-none">Drag them together, or line them up from the toolbar.</p>
       <CopyDelete editor={editor} copies />
     </Group>
   );
@@ -422,6 +460,7 @@ export function Panel({ editor, tokens }: { editor: Editor; tokens: Tokens }) {
         ))}
       </div>
       <div className="ed-fields" role="tabpanel" id={`${base}-panel`} aria-labelledby={`${base}-${tab}`}>
+        <Align editor={editor} />
         {body()}
       </div>
     </aside>
