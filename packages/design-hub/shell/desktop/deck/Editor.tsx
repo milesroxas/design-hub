@@ -4,7 +4,7 @@
 // around it can change without it.
 import { pinAppearance } from '@kit/prefs';
 import { Button } from '@kit/ui';
-import { useEffect, useState } from 'react';
+import { type CSSProperties, useEffect, useState } from 'react';
 import { slideHash } from '../../../core/deck';
 import { removeParts } from '../../../core/deck-edit';
 import { askApp, onHeard } from './app';
@@ -12,6 +12,7 @@ import { Bar, type Beside } from './Bar';
 import { Canvas, copySelected } from './Canvas';
 import { Comments } from './Comments';
 import { Docs } from './Docs';
+import { Edge } from './Edge';
 import { addMedia } from './make';
 import { Panel } from './Panel';
 import { onPresenting } from './present';
@@ -19,10 +20,11 @@ import { Settings, type SettingsProps } from './Settings';
 import { Share } from './Share';
 import { Strip } from './Strip';
 import { useTokens } from './tokens';
-import { useAtMost } from './useAtMost';
+import { useAtMost, useWhole } from './useAtMost';
 import { type Editor as Edited, type Loaded, useEditor, useLoaded, type View } from './useEditor';
 import { useEditorKeys } from './useEditorKeys';
 import { Versions } from './Versions';
+import { fitted, SIZES, type Side as Sided, type Widths } from './widths';
 import './editor.css';
 
 function Notes({ editor }: { editor: Edited }) {
@@ -99,6 +101,39 @@ function useStrip(slide: string) {
   return [open[size], (to: boolean) => setOpen((had) => ({ ...had, [size]: to }))] as const;
 }
 
+/**
+ * How the person has the editor, which is no part of the deck. The app forgets what a page stores once it
+ * quits, so the project's server keeps it.
+ */
+function useView(prototype: string, { beside: { view } }: Loaded, strip: boolean) {
+  const [grid, setGrid] = useState(view.grid ?? true);
+  const [kept, setKept] = useState<Widths>({
+    slides: view.slides ?? SIZES.slides.first,
+    panel: view.panel ?? SIZES.panel.first,
+  });
+  const over = useAtMost(SMALL);
+  const { at, most } = fitted(kept, useWhole(), strip && !over);
+  return {
+    grid,
+    toggleGrid: () => {
+      setGrid(!grid);
+      void askApp({ do: 'view', prototype, grid: !grid });
+    },
+    widths: {
+      at,
+      of: (side: Sided) => ({
+        side,
+        width: at[side],
+        room: most[side],
+        onWidth: (width: number) => {
+          setKept((had) => ({ ...had, [side]: width }));
+          void askApp({ do: 'view', prototype, [side]: width });
+        },
+      }),
+    },
+  };
+}
+
 function Fold({ open, onOpen }: { open: boolean; onOpen: (open: boolean) => void }) {
   return (
     <div className="ed-fold sys">
@@ -170,13 +205,7 @@ function Workspace({ prototype, loaded, read }: WorkspaceProps) {
   const [view, setView] = useState<View>('canvas');
   const [beside, setBeside] = useState<Beside>('panel');
   const [strip, setStrip] = useStrip(editor.slide.id);
-  // How the person works, not part of the deck. The app forgets what a page stores once it quits, so
-  // the project's server keeps it.
-  const [grid, setGrid] = useState(loaded.beside.grid);
-  const toggleGrid = () => {
-    setGrid(!grid);
-    void askApp({ do: 'grid', prototype, on: !grid });
-  };
+  const { grid, toggleGrid, widths } = useView(prototype, loaded, strip);
   const [over, setOver] = useState<Over>(null);
   const [placing, setPlacing] = useState<string | null>(null);
   useEditorKeys(editor, {
@@ -190,7 +219,7 @@ function Workspace({ prototype, loaded, read }: WorkspaceProps) {
   const present = usePresent(editor);
 
   return (
-    <div className="ed" data-strip={strip || undefined}>
+    <div className="ed" style={{ '--slides': widths.at.slides, '--panel': widths.at.panel } as CSSProperties}>
       <Bar
         editor={editor}
         tokens={tokens}
@@ -218,6 +247,10 @@ function Workspace({ prototype, loaded, read }: WorkspaceProps) {
           onGrid={toggleGrid}
           onClose={() => setBeside('panel')}
         />
+        {strip ? (
+          <Edge {...widths.of('slides')} label="Resize the slides" onClose={() => setStrip(false)} />
+        ) : null}
+        <Edge {...widths.of('panel')} label="Resize the panel" />
       </div>
       <OverAll editor={editor} over={over} onClose={() => setOver(null)} />
     </div>

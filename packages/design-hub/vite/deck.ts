@@ -23,7 +23,15 @@ import { basename, extname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { readMeta, retitled, titleProblem } from '../core/catalog.ts';
 import { readDeck } from '../core/deck.ts';
-import type { DeckAudience, DeckDo, DeckDone, DeckFiles, DeckRead, DeckVersion } from '../core/desktop.ts';
+import type {
+  DeckAudience,
+  DeckDo,
+  DeckDone,
+  DeckFiles,
+  DeckRead,
+  DeckVersion,
+  EditorView,
+} from '../core/desktop.ts';
 import { isPrototypeSlug } from '../core/prototype.ts';
 import { DECK_FOR } from '../core/review/decks.ts';
 import { SHARE } from '../core/review/shares.ts';
@@ -38,7 +46,7 @@ class DeckRefused extends Error {
   }
 }
 
-/** The project a deck is in, and where this Mac keeps what is not the project's: versions, removed decks, and how the person works. */
+/** The project a deck is in, and where this Mac keeps what is not the project's: versions, and removed decks. */
 export type DeckPlace = {
   root: string;
   state: string;
@@ -99,7 +107,9 @@ const mediaIn = (dir: string) =>
 
 const titleIn = (dir: string) => readMeta(basename(dir), read(join(dir, 'README.md'))).title;
 
-const gridFile = (place: DeckPlace) => join(place.state, 'grid.json');
+/** Beside `decks/`: every project's editor is had the same way. */
+const viewFile = (place: DeckPlace) => join(place.state, '..', '..', 'editor.json');
+const viewOf = (place: DeckPlace): EditorView => (json(read(viewFile(place))) as EditorView | null) ?? {};
 
 /** The deck and what its editor offers beside it, or null when there is none. */
 export function deckRead(place: DeckPlace, slug: string): DeckRead | null {
@@ -115,7 +125,7 @@ export function deckRead(place: DeckPlace, slug: string): DeckRead | null {
       .map((name) => ({ slug: name, dir: join(place.root, 'prototypes', name) }))
       .filter((p) => existsSync(join(p.dir, 'index.tsx')) && !existsSync(join(p.dir, 'deck.json')))
       .map((p) => ({ slug: p.slug, title: titleIn(p.dir) })),
-    grid: json(read(gridFile(place))) !== false,
+    view: viewOf(place),
   };
 }
 
@@ -313,9 +323,9 @@ const DOES: Doing = {
     keepVersion(place, prototype);
     return { ok: true };
   },
-  grid: (place, { on }) => {
-    mkdirSync(place.state, { recursive: true });
-    writeFileSync(gridFile(place), written(on));
+  view: (place, { do: _, prototype: __, ...view }) => {
+    mkdirSync(join(viewFile(place), '..'), { recursive: true });
+    writeFileSync(viewFile(place), written({ ...viewOf(place), ...view }));
     return { ok: true };
   },
   comments: ({ root }, { prototype }) => command(root, ['comments', 'list', prototype]),
@@ -327,6 +337,7 @@ const DOES: Doing = {
 
 const isText = (v: unknown): v is string => typeof v === 'string';
 const isWho = (v: unknown) => (DECK_FOR as readonly unknown[]).includes(v);
+const isWidth = (v: unknown) => v === undefined || Number.isFinite(v);
 const isPassword = (v: unknown) => v === undefined || isText(v);
 /** The fields each doing needs, beside the deck's name. */
 const NEEDS: Record<DeckDo['do'], Record<string, (v: unknown) => boolean>> = {
@@ -338,7 +349,7 @@ const NEEDS: Record<DeckDo['do'], Record<string, (v: unknown) => boolean>> = {
   versions: {},
   version: { id: isText },
   keep: {},
-  grid: { on: (v) => typeof v === 'boolean' },
+  view: { grid: (v) => v === undefined || typeof v === 'boolean', slides: isWidth, panel: isWidth },
   comments: {},
   resolve: { id: (v) => isText(v) && /^\w[\w-]*$/.test(v), resolved: (v) => typeof v === 'boolean' },
   audience: { for: (v) => v === undefined || isWho(v), password: isPassword },

@@ -1,5 +1,5 @@
-// Whether the editor is this narrow now: it has the whole window, or what the
-// app's own panels leave of it.
+// How wide the editor is now: it has the whole window, or what the app's own
+// panels leave of it.
 import { useCallback, useSyncExternalStore } from 'react';
 
 export function useAtMost(width: number): boolean {
@@ -14,3 +14,9 @@ export function useAtMost(width: number): boolean {
   );
   return useSyncExternalStore(listen, () => matchMedia(query).matches);
 }
+
+const resized = (tell: () => void) => {
+  addEventListener('resize', tell);
+  return () => removeEventListener('resize', tell);
+};
+export const useWhole = () => useSyncExternalStore(resized, () => innerWidth);

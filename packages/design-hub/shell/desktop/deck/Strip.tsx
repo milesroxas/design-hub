@@ -7,7 +7,8 @@ import { type Slide, sizeOf } from '../../../core/deck';
 import { addSlide, duplicateSlide, moveSlide, removeSlide } from '../../../core/deck-edit';
 import type { Editor } from './useEditor';
 
-const THUMB = 152;
+/** A slide's picture fills its row: what the strip's own width leaves beside the number and the scrollbar. */
+const THUMB = '(var(--slides) - 56)';
 
 function useSlideActions(editor: Editor) {
   const { slide, deck } = editor;
@@ -31,16 +32,15 @@ function useSlideActions(editor: Editor) {
 
 function Thumb({ editor, slide }: { editor: Editor; slide: Slide }) {
   const { width, height } = sizeOf(editor.deck.format, slide);
-  const zoom = THUMB / width;
   const materials = useMemo(() => ({ ...editor.materials, still: true }), [editor.materials]);
   return (
     <span
       className="ed-thumb"
-      style={{ width: THUMB, height: Math.round(height * zoom) }}
+      style={{ width: `calc(${THUMB} * 1px)`, aspectRatio: `${width} / ${height}` }}
       aria-hidden="true"
       inert
     >
-      <span className="ed-zoom" style={{ width, height, zoom }}>
+      <span className="ed-zoom" style={{ width, height, zoom: `calc(${THUMB} / ${width})` }}>
         <SlideView slide={slide} materials={materials} />
       </span>
     </span>
