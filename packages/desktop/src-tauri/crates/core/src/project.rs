@@ -59,6 +59,10 @@ pub struct Known {
     pub id: String,
     pub name: String,
     pub folder: String,
+    /// The client it is for, in words, or none for a project of the person's own.
+    pub client: Option<String>,
+    /// What it is called beside its client's name.
+    pub label: String,
     /// When the app last opened it, in ms since the epoch; 0 for one it never opened.
     pub opened: i64,
 }
@@ -94,6 +98,51 @@ fn name_of(folder: &Path) -> String {
         .unwrap_or_else(|| folder.to_string_lossy().into_owned())
 }
 
+/// A slug as words: `north-pier` is North Pier.
+fn words(slug: &str) -> String {
+    let word = |w: &str| {
+        let mut chars = w.chars();
+        let first = chars.next().map(|c| c.to_uppercase().to_string());
+        first.unwrap_or_default() + chars.as_str()
+    };
+    let all = slug.split(['-', '_', ' ']).filter(|w| !w.is_empty());
+    all.map(word).collect::<Vec<_>>().join(" ")
+}
+
+/// The client a project is for, and what the project is called beside that name. Its link to a
+/// studio says both (`.design-hub/studio.json`, which `design-hub project link` writes); without
+/// one, a folder kept under `clients/<client>/` says the first.
+fn client_of(folder: &Path) -> (Option<String>, String) {
+    let name = name_of(folder);
+    let link = std::fs::read_to_string(folder.join(".design-hub/studio.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .unwrap_or_default();
+    let said = |key: &str| link[key].as_str().filter(|s| !s.is_empty());
+    if let (Some(client), Some(project)) = (said("client"), said("project")) {
+        return (Some(words(client)), words(project));
+    }
+    let parts: Vec<_> = folder
+        .iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+    // The folder after `clients` is a client only when the project is somewhere below it.
+    let client = parts
+        .iter()
+        .rposition(|p| p == "clients")
+        .filter(|at| at + 2 < parts.len())
+        .map(|at| parts[at + 1].clone());
+    let Some(client) = client else {
+        return (None, name);
+    };
+    let label = name
+        .strip_prefix(&client)
+        .map(|rest| rest.trim_start_matches(['-', '_']))
+        .filter(|rest| !rest.is_empty())
+        .unwrap_or(&name);
+    (Some(words(&client)), words(label))
+}
+
 /// The projects on this Mac: those the app opened, newest first, then those the CLI recorded
 /// in `~/.design-hub/projects.json` (`design-hub work` and `project link`). A folder that is
 /// gone is left out.
@@ -123,9 +172,12 @@ pub fn known(home: &Path) -> Vec<Known> {
         if !folder.is_dir() || out.iter().any(|k| k.folder == r.folder) {
             continue;
         }
+        let (client, label) = client_of(&folder);
         out.push(Known {
             id: project_id(&folder),
             name: name_of(&folder),
+            client,
+            label,
             folder: r.folder,
             opened: r.opened,
         });
@@ -758,7 +810,10 @@ pub fn open(env: &Env, folder: &Path, say: Progress) -> Result<Hub, OpenError> {
     let out = child.stdout.take().map(tail);
     let err = child.stderr.take().map(tail);
     let started = Instant::now();
+    let mut port = port;
     let answer = loop {
+        // A folder copied from another project gets a port of its own as its server starts.
+        port = port_of(folder).unwrap_or(port);
         if let Ok(Some(status)) = child.try_wait() {
             let lines = |h: Option<std::thread::JoinHandle<Vec<String>>>| {
                 h.and_then(|h| h.join().ok()).unwrap_or_default().join("\n")
@@ -831,7 +886,30 @@ pub fn upgrade(env: &Env, folder: &Path) -> Result<(), OpenError> {
     }
     let mut cmd = env.command(cli(folder));
     cmd.arg("upgrade").current_dir(folder);
-    step(cmd, "design-hub upgrade").map(|_| ())
+    step(cmd, "design-hub upgrade")
+        .map(|_| ())
+        .map_err(|e| match e {
+            OpenError::Failed { message } => failed(upgrade_words(&message)),
+            other => other,
+        })
+}
+
+/// Why an update did not finish, as a person reads it. The command answers in JSON, for an agent.
+fn upgrade_words(said: &str) -> String {
+    let answer = said
+        .find('{')
+        .and_then(|at| serde_json::from_str::<Value>(&said[at..]).ok())
+        .unwrap_or_default();
+    let Some(error) = answer["outcome"]["error"].as_str() else {
+        return said.to_string();
+    };
+    let version = answer["latest"].as_str().unwrap_or("the newest version");
+    if error.contains("404") {
+        return format!(
+            "Design Hub {version} is so new that it cannot be downloaded yet. Try again in a few minutes."
+        );
+    }
+    format!("The update to Design Hub {version} did not finish.\n{error}")
 }
 
 #[cfg(test)]
@@ -1012,6 +1090,31 @@ mod tests {
     }
 
     #[test]
+    fn a_project_is_its_clients_by_its_link_or_by_its_folder() {
+        let home = temp("clients");
+        let of = |path: &str, link: Option<&str>| {
+            let folder = home.join(path);
+            std::fs::create_dir_all(folder.join(".design-hub")).unwrap();
+            if let Some(link) = link {
+                std::fs::write(folder.join(".design-hub/studio.json"), link).unwrap();
+            }
+            let (client, label) = client_of(&folder);
+            (client.unwrap_or_default(), label)
+        };
+        let said = |client: &str, label: &str| (client.to_string(), label.to_string());
+        let link = r#"{"client": "harbor-lane", "project": "spring-site"}"#;
+        assert_eq!(of("any", Some(link)), said("Harbor Lane", "Spring Site"));
+        assert_eq!(of("clients/harbor/harbor-app", None), said("Harbor", "App"));
+        assert_eq!(
+            of("clients/harbor/tickets", None),
+            said("Harbor", "Tickets")
+        );
+        assert_eq!(of("clients/harbor", None), said("", "harbor"));
+        assert_eq!(of("my-thing", Some("not json")), said("", "my-thing"));
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
     fn an_answer_is_read_and_one_that_is_no_answer_is_an_old_design_hub() {
         assert_eq!(
             read_answer(r#"{"api": 1, "version": "0.19.0", "root": "/w/app"}"#),
@@ -1022,6 +1125,21 @@ mod tests {
             })
         );
         assert_eq!(read_answer("<!doctype html><html>"), Asked::Old);
+    }
+
+    #[test]
+    fn an_update_that_failed_is_said_in_words() {
+        let said = |error: &str| {
+            let answer =
+                serde_json::json!({"ok": false, "latest": "0.20.5", "outcome": {"error": error}});
+            upgrade_words(&format!("design-hub upgrade failed.\n{answer:#}"))
+        };
+        assert!(said("Tarball server returned HTTP 404").contains("Try again in a few minutes"));
+        assert_eq!(
+            said("no network"),
+            "The update to Design Hub 0.20.5 did not finish.\nno network"
+        );
+        assert_eq!(upgrade_words("it did not start"), "it did not start");
     }
 
     #[test]

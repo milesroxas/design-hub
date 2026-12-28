@@ -1,0 +1,93 @@
+/* A panel at the window's side (panels.tsx). Its width and how much of it shows are set on every frame, so
+   neither has a transition here. */
+
+.side-panel {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.side-panel[data-folds] {
+  flex: none;
+}
+
+.side-panel__inside {
+  position: absolute;
+  inset: 0;
+}
+
+.side-panel__inside[data-cut] {
+  overflow: clip;
+  border-radius: var(--corner-page);
+}
+
+.side-panel__inside > * {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 100%;
+}
+
+/* Glass while the panel passes under it, and what stands in it comes once the panel is gone. */
+.side-panel__strip {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  border-radius: var(--corner-page);
+  -webkit-backdrop-filter: blur(10px) saturate(1.2);
+  backdrop-filter: blur(10px) saturate(1.2);
+  cursor: pointer;
+}
+
+.side-panel__strip > * > * {
+  opacity: var(--inside, 1);
+}
+
+.side-panel:not([data-folds]) > :is(.side-panel__strip, .side-panel__edge) {
+  display: none;
+}
+
+/* 8px to take hold of, in the gap after the panel. Its line waits a moment, so a pointer on its way past
+   never lights it. */
+.side-panel__edge {
+  position: absolute;
+  inset-block: 0;
+  right: var(--edge-at, -4px);
+  z-index: 3;
+  width: 8px;
+  outline: 0;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.side-panel__edge::after {
+  content: '';
+  position: absolute;
+  inset: var(--corner-page) 3px;
+  border-radius: 1px;
+  background: var(--quiet);
+  opacity: 0;
+  transition: opacity 150ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .side-panel__edge:hover::after {
+    opacity: 0.3;
+    transition-delay: 120ms;
+  }
+}
+
+.side-panel__edge:is([data-held], :focus-visible)::after {
+  opacity: 0.75;
+  transition-delay: 0s;
+}
+
+:root[data-resizing] * {
+  user-select: none !important;
+  cursor: col-resize !important;
+}
+
+/* A page in a frame would take the drag for itself. */
+:root[data-resizing] iframe {
+  pointer-events: none !important;
+}

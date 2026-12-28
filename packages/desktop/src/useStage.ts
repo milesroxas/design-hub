@@ -9,10 +9,11 @@ import type { Box, PageState, Picked, Tell, Token } from './contract.ts';
 import { type Draft, keepPlan, previewsFor, withDraft, wordsDraft } from './inspect/drafts.ts';
 import type { Selected } from './screen.ts';
 import type { Bridge } from './useBridge.ts';
-import type { OpenChat } from './useChats.ts';
+import type { Asked } from './useChats.ts';
 
-/** The hub's frame, beside the artboards' ids. */
+/** The hub's frame, and the frame of the prototype's own page, beside the artboards' ids. */
 export const HUB = 'hub';
+export const PAGE = 'page';
 /** How long the page has to show a kept change before its preview goes anyway. */
 const SHOWN_MS = 1500;
 /** How long what Claude just changed stays outlined. */
@@ -22,7 +23,7 @@ export type Tool = 'select' | 'use';
 const NO_DRAFTS: Draft[] = [];
 type Seek = { id: string; source: string };
 
-export function useStage(boards: Boards, bridge: Bridge, chat: OpenChat) {
+export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
   const { canvas } = boards;
   const [tool, setTool] = useState<Tool>('select');
   const [pages, setPages] = useState<Record<string, PageState>>({});
@@ -121,11 +122,11 @@ export function useStage(boards: Boards, bridge: Bridge, chat: OpenChat) {
         case 'state': {
           const had = now.current.pages[id];
           // The person changed the variant in the page itself: its artboard is that variant's now.
-          if (had && had.variants.length > 0 && had.variant !== said.state.variant)
+          if (id !== PAGE && had && had.variants.length > 0 && had.variant !== said.state.variant)
             shows(id, said.state.variant);
           setPages((had) => ({ ...had, [id]: said.state }));
           // The page draws its picker a moment after it loads; one with none says so by then.
-          if (id !== HUB && said.state.variants.length > 1) sized(said.state.variants.length);
+          if (id !== HUB && id !== PAGE && said.state.variants.length > 1) sized(said.state.variants.length);
           return;
         }
         case 'tokens':

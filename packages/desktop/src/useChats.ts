@@ -1,11 +1,11 @@
-// The open project's chats: the ones in tabs, as the core tells them (whole when one changes
-// shape, else row by row), and the one that shows. One of them runs a turn at a time.
+// The chats the window has read, of every project: as the core tells them (whole when one changes
+// shape, else row by row). One of a project's chats runs a turn at a time.
 
-import { useCallback, useEffect, useMemo, useReducer, useState } from 'react';
-import { type ChatTold, call, type Item, on, type Past, type Tabs, type Told, type View } from './api.ts';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { call, type Item, on, type Tabs, type Told, type View } from './api.ts';
 
-/** The chat that shows, by its id. */
-export type OpenChat = View & { id: string };
+/** What something sent to Claude from beside the chat goes with. */
+export type Asked = Pick<View, 'running' | 'model' | 'effort'> & { id: string };
 
 function changed(view: View, told: Told): View {
   if (told.told === 'view') return told.view;
@@ -25,43 +25,41 @@ function changed(view: View, told: Told): View {
   return { ...view, items };
 }
 
-const apply = (tabs: Tabs, said: Tabs | ChatTold): Tabs =>
-  'chat' in said
-    ? {
-        ...tabs,
-        open: tabs.open.map((t) => (t.id === said.chat ? { ...t, view: changed(t.view, said) } : t)),
-      }
-    : said;
+type Views = Readonly<Record<string, View>>;
 
-export function useChats(start: Tabs) {
-  const [tabs, tell] = useReducer(apply, start);
-  const [past, setPast] = useState<Past[]>([]);
-  useEffect(() => on('chat://told', tell), []);
-
-  // The history is every chat in no tab, so it changes as the tabs do.
-  const ids = tabs.open.map((t) => t.id).join();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: read again when the tabs change
-  useEffect(() => {
-    call('chat_history').then(setPast);
-  }, [ids]);
-
-  const shown = tabs.open.find((t) => t.id === tabs.active) ?? tabs.open[0];
-  const chat = useMemo((): OpenChat => ({ ...shown.view, id: shown.id }), [shown]);
+export function useChats() {
+  const [views, setViews] = useState<Views>({});
+  const known = useRef(views);
+  known.current = views;
+  useEffect(
+    () =>
+      on('chat://told', (said) =>
+        setViews((had) => {
+          const view = had[said.chat];
+          if (view) return { ...had, [said.chat]: changed(view, said) };
+          return said.told === 'view' ? { ...had, [said.chat]: said.view } : had;
+        }),
+      ),
+    [],
+  );
   return {
-    open: tabs.open,
-    /** The chats in no tab, newest first. */
-    past,
-    chat,
-    /** Whether Claude works in any of them. */
-    running: tabs.open.some((t) => t.view.running),
-    /** Show one, from its tab or from the history. */
-    show: useCallback(async (id: string) => tell(await call('chat_show', { chat: id })), []),
-    close: useCallback(async (id: string) => tell(await call('chat_close', { chat: id })), []),
-    /** A new chat; answers its id. */
-    start: useCallback(async () => {
-      const next = await call('chat_new');
-      tell(next);
-      return next.active;
+    views,
+    /** Have a chat be about this prototype from now on, or about none. */
+    turnTo: useCallback(async (chat: string, slug: string | null) => {
+      setViews((had) => (had[chat] ? { ...had, [chat]: { ...had[chat], about: slug } } : had));
+      await call('chat_about', { chat, slug });
+    }, []),
+    /** What a project answered: its open chats, whole. */
+    take: useCallback(
+      (tabs: Tabs) =>
+        setViews((had) => ({ ...had, ...Object.fromEntries(tabs.open.map((t) => [t.id, t.view])) })),
+      [],
+    ),
+    /** Read a chat as it is kept, unless it is here already. */
+    peek: useCallback(async (folder: string, chat: string) => {
+      if (known.current[chat]) return;
+      const view = await call('chat_peek', { folder, chat }).catch(() => null);
+      if (view) setViews((had) => (had[chat] ? had : { ...had, [chat]: view }));
     }, []),
   };
 }

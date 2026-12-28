@@ -1,18 +1,15 @@
 // A chat's rows: one per item, updated in place while a turn streams.
 
 import { type MouseEvent, memo, useMemo, useState } from 'react';
-import { call, fileSrc, type Item, type View } from './api.ts';
+import { call, fileSrc, type Item } from './api.ts';
 import { FileCards, PictureCard } from './Cards.tsx';
 import { diffOf, type FileDiff, tally } from './diff.ts';
 import { Alert, Chevron, Undo } from './icons.tsx';
+import { SCREENSHOT, type ToolItem, took } from './library.ts';
 import { render } from './markdown.ts';
 
-type Tool = Extract<Item, { kind: 'tool' }>;
-
-/** The app's own tool, whose picture is a card (`SCREENSHOT` in `agent/rules.rs`). */
-const SCREENSHOT = 'mcp__design-hub__screenshot';
 /** Whether a step is a picture that is here, or on its way. */
-const pictured = (item: Tool, cut: boolean) =>
+const pictured = (item: ToolItem, cut: boolean) =>
   item.name === SCREENSHOT && (item.result ? Boolean(item.result.picture) : !item.ask && !cut);
 
 /** A link in an answer opens in a window of its own, never in the app's. */
@@ -31,7 +28,7 @@ const Prose = memo(function Prose({ text }: { text: string }) {
   return <div className="prose" onClick={openLink} dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
-function Diff({ diff }: { diff: FileDiff }) {
+export function Diff({ diff }: { diff: FileDiff }) {
   return (
     <div className="diff">
       <pre>
@@ -52,7 +49,7 @@ function Diff({ diff }: { diff: FileDiff }) {
   );
 }
 
-const pretty = (input: unknown) => {
+export const pretty = (input: unknown) => {
   if (
     typeof input === 'object' &&
     input !== null &&
@@ -67,29 +64,19 @@ const pretty = (input: unknown) => {
 function ToolRow({
   item,
   cut,
-  onAnswer,
 }: {
-  item: Tool;
+  item: ToolItem;
   /** The person stopped the turn while this ran: it did not fail. */
   cut: boolean;
-  onAnswer: (id: string, allow: boolean) => void;
 }) {
-  const waiting = item.ask === 'waiting';
   const [open, setOpen] = useState(false);
-  // Answered here, and the row has not changed yet: a second click must not answer again.
-  const [answered, setAnswered] = useState(false);
-  const answer = (allow: boolean) => {
-    setAnswered(true);
-    onAnswer(item.id, allow);
-  };
   const diff = useMemo(() => diffOf(item.name, item.input), [item.name, item.input]);
   const count = diff && tally(diff.lines);
   const failed = !cut && item.result && !item.result.ok;
-  const shown = open || waiting;
-  const state = waiting ? 'waiting' : failed ? 'failed' : item.result ? 'done' : 'running';
+  const state = failed ? 'failed' : item.result ? 'done' : 'running';
   return (
     <div className="tool" data-state={state}>
-      <button type="button" className="tool__head" onClick={() => setOpen((o) => !o)} aria-expanded={shown}>
+      <button type="button" className="tool__head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         <span className="tool__chevron">
           <Chevron />
         </span>
@@ -105,7 +92,7 @@ function ToolRow({
         {cut && <span className="tool__flag tool__flag--quiet">Stopped</span>}
         {item.ask === 'declined' && <span className="tool__flag">Declined</span>}
       </button>
-      {shown && (
+      {open && (
         <div className="tool__body">
           {diff ? <Diff diff={diff} /> : <pre className="tool__input">{pretty(item.input)}</pre>}
           {item.result && item.result.output !== '' && (
@@ -113,24 +100,6 @@ function ToolRow({
               {item.result.output}
             </pre>
           )}
-        </div>
-      )}
-      {waiting && (
-        <div className="tool__ask" role="status">
-          <p>Claude asks before it does this.</p>
-          <div className="tool__answers">
-            <button type="button" className="button" onClick={() => answer(false)} disabled={answered}>
-              Decline
-            </button>
-            <button
-              type="button"
-              className="button button--primary"
-              onClick={() => answer(true)}
-              disabled={answered}
-            >
-              Approve
-            </button>
-          </div>
         </div>
       )}
     </div>
@@ -209,25 +178,16 @@ function EditedRow({ item, canRevert, onRevert }: Said & { item: Extract<Item, {
   );
 }
 
-const took = (ms: number) =>
-  ms < 60_000
-    ? `${Math.max(1, Math.round(ms / 1000))}s`
-    : `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`;
-
 const Row = memo(function Row({
   item,
   canRevert,
-  showCost,
   cut,
-  onAnswer,
   onRevert,
   onOpen,
 }: {
   item: Item;
   canRevert: boolean;
-  showCost: boolean;
   cut: boolean;
-  onAnswer: (id: string, allow: boolean) => void;
   onRevert: (turn: number) => void;
   onOpen: (id: string, n: number, reveal: boolean) => void;
 }) {
@@ -252,7 +212,7 @@ const Row = memo(function Row({
       return pictured(item, cut) ? (
         <PictureCard shown={item.result?.picture} onOpen={(reveal) => onOpen(item.id, 0, reveal)} />
       ) : (
-        <ToolRow item={item} cut={cut} onAnswer={onAnswer} />
+        <ToolRow item={item} cut={cut} />
       );
     case 'files':
       return <FileCards files={item.files} onOpen={(n, reveal) => onOpen(item.id, n, reveal)} />;
@@ -260,7 +220,6 @@ const Row = memo(function Row({
       return (
         <p className={item.ok ? 'note' : 'note note--failed'}>
           {item.ok ? 'Done' : 'Ended with an error'} in {took(item.duration_ms)}
-          {showCost && item.cost_usd_micros != null && ` · $${(item.cost_usd_micros / 1_000_000).toFixed(2)}`}
         </p>
       );
     case 'stopped':
@@ -279,55 +238,47 @@ const Row = memo(function Row({
   }
 });
 
-export function Rows({
-  view,
-  showCost,
-  onAnswer,
-  onRevert,
-  onOpen,
-}: {
-  view: View;
-  /** A turn's cost is shown to a person who pays by use; on a plan it is not their bill. */
-  showCost: boolean;
-  onAnswer: (id: string, allow: boolean) => void;
+/** The steps a stop cut short: what a stopped step had written comes between it and the stop. */
+export const cutOf = (items: readonly Item[]): ReadonlySet<string> =>
+  new Set(
+    items
+      .filter(
+        (item, n) =>
+          item.kind === 'tool' && items.slice(n + 1).find((i) => i.kind !== 'files')?.kind === 'stopped',
+      )
+      .map((i) => i.id),
+  );
+
+export type RowsDo = {
   onRevert: (turn: number) => void;
   /** Open the file on a row's card, or show it in the Finder. */
   onOpen: (id: string, n: number, reveal: boolean) => void;
+};
+
+export function Rows({
+  items,
+  cut,
+  reverts,
+  onRevert,
+  onOpen,
+}: RowsDo & {
+  items: readonly Item[];
+  cut: ReadonlySet<string>;
+  /** The turns whose files can be put back now. */
+  reverts: readonly number[];
 }) {
-  const last = view.items.at(-1);
-  // The turn is running and nothing streams: Claude is working on its next step.
-  const waiting =
-    view.running &&
-    last &&
-    !last.streaming &&
-    !(last.kind === 'tool' && (!last.result || last.ask === 'waiting'));
-  // What a stopped step had written comes between it and the stop.
-  const cut = (n: number) =>
-    view.items[n].kind === 'tool' &&
-    view.items.slice(n + 1).find((i) => i.kind !== 'files')?.kind === 'stopped';
   return (
     <div className="rows">
-      {view.items.map((item, n) => (
+      {items.map((item) => (
         <Row
           key={item.id}
           item={item}
-          showCost={showCost}
-          cut={cut(n)}
-          canRevert={
-            !view.running &&
-            (item.kind === 'user' || item.kind === 'edited') &&
-            view.checkpoints.includes(item.turn)
-          }
-          onAnswer={onAnswer}
+          cut={cut.has(item.id)}
+          canRevert={(item.kind === 'user' || item.kind === 'edited') && reverts.includes(item.turn)}
           onRevert={onRevert}
           onOpen={onOpen}
         />
       ))}
-      {waiting && (
-        <p className="note note--working" role="status">
-          Working…
-        </p>
-      )}
     </div>
   );
 }

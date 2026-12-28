@@ -1,13 +1,14 @@
 //! The window around the core: the app's commands, the events it sends its window, and the
-//! project that is open. Everything that decides something is in `design-hub-desktop-core`.
+//! projects that are open. Everything that decides something is in `design-hub-desktop-core`.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use design_hub_desktop_core::agent::claude::{self, ClaudeState, Offers};
-use design_hub_desktop_core::chat::{self, Image, Place, Room, Selection};
-use design_hub_desktop_core::chats::{Chats, Past, Tabs, TellChat};
+use design_hub_desktop_core::chat::{self, Image, Place, Room, Selection, View};
+use design_hub_desktop_core::chats::{self, Chats, Listed, Tabs, TellChat};
 use design_hub_desktop_core::env::Env;
+use design_hub_desktop_core::faces;
 use design_hub_desktop_core::items::{Picture, now_ms};
 use design_hub_desktop_core::keychain;
 use design_hub_desktop_core::mcp::{Focus, Screen, Server, shot_of};
@@ -29,7 +30,11 @@ struct Window {
     /// The stage as the window last reported it (`src/screen.ts`): its mode, its artboards and
     /// the elements the person selected.
     screen: Mutex<Value>,
+    front: Front,
 }
+
+/// The folder of the project the window shows.
+type Front = Arc<Mutex<Option<PathBuf>>>;
 
 impl Window {
     fn screen(&self) -> Value {
@@ -46,7 +51,7 @@ impl Screen for Window {
             "mode": screen["mode"],
             "artboards": screen["artboards"],
             "prototypes": self.prototypes(),
-            "note": "In `hub` mode the one artboard is the hub's own page, full size. `moved` holds the dials the person set away from what the prototype opens with.",
+            "note": "In `hub` mode the one artboard is the hub's own page, and in `page` mode the prototype's own page beside the chat, both full size. `moved` holds the dials the person set away from what the prototype opens with.",
         })
     }
 
@@ -74,6 +79,17 @@ impl Screen for Window {
     }
 
     fn show(&self, focus: Focus) -> Result<String, String> {
+        // A turn can go on in a project the person left: it never moves the one they look at.
+        if self
+            .front
+            .lock()
+            .map_or(true, |f| *f != Some(self.folder.clone()))
+        {
+            return Err(
+                "The person is not looking at this project now, so nothing was shown. Say in the chat what to look at."
+                    .into(),
+            );
+        }
         self.app
             .emit("hub://show", &focus)
             .map_err(|e| format!("The app's window did not take it: {e}"))?;
@@ -81,7 +97,7 @@ impl Screen for Window {
     }
 }
 
-/// The project that is open: its hub, its chats, and the MCP server its turns read the window
+/// A project that is open: its hub, its chats, and the MCP server its turns read the window
 /// through.
 struct Open {
     folder: PathBuf,
@@ -105,30 +121,55 @@ impl Open {
             url: self.hub.url(),
             version: self.hub.version.clone(),
             adopted: self.hub.adopted,
-            prototypes: project::prototypes(&self.folder),
             chats: self.chats.tabs(),
         }
     }
 }
 
+/// How many projects stay open with nothing running in them, so going back to one is at once.
+/// Each has a dev server of its own.
+const KEPT: usize = 3;
+
+/// The projects that are open, the one shown last at the end: those the person was in last, and
+/// each one they left while Claude worked in it.
 struct Desk {
     env: Env,
-    open: Mutex<Option<Open>>,
+    open: Mutex<Vec<Open>>,
+    front: Front,
     /// Held while a project opens: two opens at once would each start a dev server on the
     /// same port, and the one that lost the port would be the one kept.
     opening: Mutex<()>,
+    /// Held while prototypes are drawn: one browser at a time.
+    drawing: Mutex<()>,
 }
 
 impl Desk {
-    /// What `read` takes from the open project.
+    /// What `read` takes from the project the window shows.
     fn of<T>(&self, read: impl FnOnce(&Open) -> T) -> Result<T, String> {
+        let front = self.front().ok_or("No project is open.")?;
+        self.at(&front, read)
+    }
+
+    /// The open project in `folder`, whether or not the window shows it.
+    fn at<T>(&self, folder: &Path, read: impl FnOnce(&Open) -> T) -> Result<T, String> {
         let open = self
             .open
             .lock()
             .map_err(|_| "The app lost track of the project.")?;
-        open.as_ref()
+        open.iter()
+            .find(|o| o.folder == folder)
             .map(read)
-            .ok_or_else(|| "No project is open.".into())
+            .ok_or_else(|| "That project is not open.".into())
+    }
+
+    fn front(&self) -> Option<PathBuf> {
+        self.front.lock().ok()?.clone()
+    }
+
+    fn show(&self, folder: Option<PathBuf>) {
+        if let Ok(mut front) = self.front.lock() {
+            *front = folder;
+        }
     }
 
     fn chats(&self) -> Result<Arc<Chats>, String> {
@@ -139,13 +180,37 @@ impl Desk {
         self.chats()?.room(chat)
     }
 
-    /// Close the project: stop its turn, and the dev server the app started.
-    fn close(&self) {
-        let taken = self.open.lock().ok().and_then(|mut o| o.take());
-        if let Some(open) = taken {
-            open.chats.stop();
-            open.hub.stop();
-        }
+    /// Close every project `ends` picks: stop its turn, and the dev server the app started.
+    fn close(&self, ends: impl Fn(&Open) -> bool) {
+        let taken: Vec<Open> = match self.open.lock() {
+            Ok(mut open) => open.extract_if(.., |o| ends(o)).collect(),
+            Err(_) => return,
+        };
+        // Each server has a moment to end, so they end side by side.
+        std::thread::scope(|all| {
+            for open in &taken {
+                all.spawn(|| {
+                    open.chats.stop();
+                    open.hub.stop();
+                });
+            }
+        });
+    }
+
+    /// Close the projects shown longest ago, past those that stay open. One Claude works in is
+    /// never closed.
+    fn trim(&self, most: usize) {
+        let idle: Vec<PathBuf> = match self.open.lock() {
+            Ok(open) => open
+                .iter()
+                .rev()
+                .filter(|o| !o.chats.running())
+                .map(|o| o.folder.clone())
+                .collect(),
+            Err(_) => return,
+        };
+        let ends = idle.get(most..).unwrap_or_default();
+        self.close(|o| ends.contains(&o.folder) && !o.chats.running());
     }
 }
 
@@ -167,7 +232,7 @@ fn claude_state(desk: State<'_, Desk>) -> Claude {
 
 #[tauri::command(async)]
 fn claude_offers(desk: State<'_, Desk>) -> Option<Offers> {
-    let folder = desk.open.lock().ok()?.as_ref().map(|o| o.folder.clone())?;
+    let folder = desk.of(|o| o.folder.clone()).ok()?;
     claude::offers(&desk.env, &folder)
 }
 
@@ -183,9 +248,80 @@ fn projects(desk: State<'_, Desk>) -> Vec<Known> {
     project::known(&desk.env.home)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn forget_project(desk: State<'_, Desk>, folder: String) -> Result<(), String> {
+    let _one = desk.opening.lock().unwrap_or_else(|p| p.into_inner());
+    let at = PathBuf::from(&folder);
+    let works = desk
+        .open
+        .lock()
+        .is_ok_and(|open| open.iter().any(|o| o.folder == at && o.chats.running()));
+    if works {
+        return Err("Claude is working in this project. Stop it first.".into());
+    }
+    desk.close(|o| o.folder == at);
+    faces::forget(&desk.env.home, &at);
     project::forget(&desk.env.home, &folder)
+}
+
+/// A project's prototypes, each with its last picture.
+#[derive(Serialize)]
+struct Shelf {
+    folder: String,
+    prototypes: Vec<Framed>,
+}
+
+#[derive(Serialize)]
+struct Framed {
+    #[serde(flatten)]
+    prototype: Prototype,
+    face: Option<String>,
+    /// When the picture was drawn: a new one has the same name.
+    drawn: i64,
+}
+
+/// The prototypes of every project this Mac knows, open or not.
+#[tauri::command(async)]
+fn prototypes_everywhere(desk: State<'_, Desk>) -> Vec<Shelf> {
+    let home = &desk.env.home;
+    let framed = |folder: &Path, prototype: Prototype| {
+        let face = faces::of(home, folder, &prototype.slug);
+        let (face, drawn) = face.map_or((None, 0), |(file, at)| (Some(file), at));
+        Framed {
+            prototype,
+            face,
+            drawn,
+        }
+    };
+    project::known(home)
+        .into_iter()
+        .map(|known| {
+            let folder = Path::new(&known.folder);
+            let all = project::prototypes(folder).into_iter();
+            Shelf {
+                prototypes: all.map(|p| framed(folder, p)).collect(),
+                folder: known.folder,
+            }
+        })
+        .collect()
+}
+
+/// Draw the open project's prototypes that changed since their last picture, one at a time, and
+/// tell the window of each. It ends once the person is in another project.
+#[tauri::command(async)]
+fn draw_faces(app: AppHandle, desk: State<'_, Desk>) {
+    let Ok((folder, port)) = desk.of(|o| (o.folder.clone(), o.hub.port)) else {
+        return;
+    };
+    let _one = desk.drawing.lock().unwrap_or_else(|p| p.into_inner());
+    for slug in faces::stale(&desk.env.home, &folder) {
+        if desk.front().as_ref() != Some(&folder) {
+            return;
+        }
+        if faces::draw(&desk.env, &folder, port, &slug).is_ok() {
+            let _ = app.emit("faces://drawn", &slug);
+        }
+    }
 }
 
 /// The open project, as the window shows it.
@@ -198,7 +334,6 @@ struct Opened {
     version: String,
     /// The dev server was already running, so the app leaves it running when it closes.
     adopted: bool,
-    prototypes: Vec<Prototype>,
     chats: Tabs,
 }
 
@@ -216,13 +351,22 @@ fn open_project(
 ) -> Result<Opened, OpenError> {
     let _one = desk.opening.lock().unwrap_or_else(|p| p.into_inner());
     let folder = project::real(Path::new(&folder));
-    // Asked for the project that is already open: it is the answer.
-    if let Ok(open) = desk.open.lock()
-        && let Some(o) = open.as_ref().filter(|o| o.folder == folder)
-    {
-        return Ok(o.opened());
+    // Asked for a project that is already open: it is the answer.
+    let front = |folder: &PathBuf| {
+        desk.show(Some(folder.clone()));
+        desk.of(Open::opened)
+    };
+    if let Ok(opened) = front(&folder) {
+        if let Ok(mut open) = desk.open.lock()
+            && let Some(at) = open.iter().position(|o| o.folder == folder)
+        {
+            let shown = open.remove(at);
+            open.push(shown);
+        }
+        return Ok(opened);
     }
-    desk.close();
+    desk.show(None);
+    desk.trim(KEPT - 1);
     // The project's dev server reads the token when an edit comes.
     project::edit_token(&desk.env.home).map_err(failed)?;
     let progress = app.clone();
@@ -235,6 +379,7 @@ fn open_project(
         folder: folder.clone(),
         hub: hub.url(),
         screen: Mutex::new(json!({"mode": "hub", "artboards": [], "selection": []})),
+        front: desk.front.clone(),
     });
     let mcp = Server::start(window.clone()).map_err(failed)?;
     let config = mcp
@@ -250,23 +395,26 @@ fn open_project(
     let place = Place::new(desk.env.clone(), &folder, Some(config));
     let chats = Arc::new(Chats::open(place, tell));
     let _ = project::remember(&desk.env.home, &folder, now_ms());
-    let open = Open {
-        folder,
-        hub,
-        chats,
-        window,
-        _mcp: mcp,
-    };
-    let opened = open.opened();
-    if let Ok(mut kept) = desk.open.lock() {
-        *kept = Some(open);
+    if let Ok(mut open) = desk.open.lock() {
+        open.push(Open {
+            folder: folder.clone(),
+            hub,
+            chats,
+            window,
+            _mcp: mcp,
+        });
     }
-    Ok(opened)
+    front(&folder).map_err(failed)
 }
 
+/// The chats of every project this Mac knows, newest first.
 #[tauri::command(async)]
-fn close_project(desk: State<'_, Desk>) {
-    desk.close();
+fn chats_everywhere(desk: State<'_, Desk>) -> Vec<Listed> {
+    let open: Vec<Arc<Chats>> = match desk.open.lock() {
+        Ok(open) => open.iter().map(|o| o.chats.clone()).collect(),
+        Err(_) => vec![],
+    };
+    chats::everywhere(&desk.env.home, &project::known(&desk.env.home), &open)
 }
 
 /// Whether the open project's dev server still runs: the app's own can crash, and one started
@@ -298,7 +446,7 @@ fn restart_hub(desk: State<'_, Desk>) -> Result<(), String> {
         .lock()
         .map_err(|_| "The app lost track of the project.")?;
     // One closed meanwhile takes its new server with it.
-    if let Some(o) = open.as_mut().filter(|o| o.folder == folder) {
+    if let Some(o) = open.iter_mut().find(|o| o.folder == folder) {
         o.hub = hub;
     }
     Ok(())
@@ -306,17 +454,8 @@ fn restart_hub(desk: State<'_, Desk>) -> Result<(), String> {
 
 #[tauri::command(async)]
 fn upgrade_project(desk: State<'_, Desk>, folder: String) -> Result<(), OpenError> {
+    let _one = desk.opening.lock().unwrap_or_else(|p| p.into_inner());
     project::upgrade(&desk.env, Path::new(&folder))
-}
-
-#[tauri::command]
-fn prototypes(desk: State<'_, Desk>) -> Vec<Prototype> {
-    let folder = desk
-        .open
-        .lock()
-        .ok()
-        .and_then(|o| o.as_ref().map(|o| o.folder.clone()));
-    folder.map(|f| project::prototypes(&f)).unwrap_or_default()
 }
 
 /// The window says what its stage shows now.
@@ -361,20 +500,18 @@ fn open_file(
     .map_err(|e| format!("The file did not open: {e}"))
 }
 
-/// The project's canvas as the person left it.
+/// The canvas of the open project in `folder`, as the person left it.
 #[tauri::command]
-fn canvas_read(desk: State<'_, Desk>) -> Result<Value, String> {
-    Ok(project::read_canvas(&desk.of(|o| o.folder.clone())?))
+fn canvas_read(desk: State<'_, Desk>, folder: String) -> Result<Value, String> {
+    let open = desk.at(Path::new(&folder), |o| o.folder.clone())?;
+    Ok(project::read_canvas(&open))
 }
 
 /// Keep the canvas of the project at `folder`. The window names it, because a write can arrive
 /// after the person moved to another project.
 #[tauri::command(async)]
 fn canvas_write(desk: State<'_, Desk>, folder: String, canvas: Value) -> Result<(), String> {
-    let open = desk.of(|o| o.folder.clone())?;
-    if open != Path::new(&folder) {
-        return Ok(());
-    }
+    let open = desk.at(Path::new(&folder), |o| o.folder.clone())?;
     project::write_canvas(&open, &canvas)
 }
 
@@ -391,11 +528,12 @@ fn keep_edits(
     chats.keep_edits(&chat, said, || project::edit(&desk.env.home, port, &edits))
 }
 
-/// Have the open project's dev server do what the presentation's editor asks. The window passes
-/// on what the editor's frame said, after checking that it is about the open presentation.
+/// Have a project's dev server do what the presentation's editor asks. The window passes on what
+/// the editor's frame said, after checking that it is about the open presentation. The editor
+/// saves a moment after a change, when the person may be in another project.
 #[tauri::command(async)]
-fn deck_do(desk: State<'_, Desk>, ask: Value) -> Result<Value, String> {
-    let port = desk.of(|o| o.hub.port)?;
+fn deck_do(desk: State<'_, Desk>, folder: String, ask: Value) -> Result<Value, String> {
+    let port = desk.at(Path::new(&folder), |o| o.hub.port)?;
     project::deck(&desk.env.home, port, &ask)
 }
 
@@ -407,21 +545,23 @@ fn open_export(desk: State<'_, Desk>, file: String) -> Result<(), String> {
         .map_err(|e| format!("The file did not open: {e}"))
 }
 
-/// The project's chats that are in no tab.
-#[tauri::command(async)]
-fn chat_history(desk: State<'_, Desk>) -> Result<Vec<Past>, String> {
-    Ok(desk.chats()?.history())
-}
-
-/// Show a chat: its tab, or a new tab for one from the history.
+/// Show a chat of the open project.
 #[tauri::command(async)]
 fn chat_show(desk: State<'_, Desk>, chat: String) -> Result<Tabs, String> {
     desk.chats()?.show(&chat)
 }
 
+/// A chat of the project in `folder` as it is kept, while that project is still starting.
 #[tauri::command(async)]
-fn chat_close(desk: State<'_, Desk>, chat: String) -> Result<Tabs, String> {
-    desk.chats()?.close(&chat)
+fn chat_peek(desk: State<'_, Desk>, folder: String, chat: String) -> Option<View> {
+    chats::peek(&desk.env.home, Path::new(&folder), &chat)
+}
+
+/// The window shows the prototype `slug` beside a chat from now on.
+#[tauri::command(async)]
+fn chat_about(desk: State<'_, Desk>, chat: String, slug: Option<String>) -> Result<(), String> {
+    desk.room(&chat)?.turn_to(slug);
+    Ok(())
 }
 
 #[tauri::command(async)]
@@ -460,7 +600,7 @@ fn chat_terminal(desk: State<'_, Desk>, chat: String) -> Result<(), String> {
     desk.room(&chat)?.open_in_terminal()
 }
 
-/// A new chat, in a tab of its own.
+/// A new chat.
 #[tauri::command(async)]
 fn chat_new(desk: State<'_, Desk>) -> Result<Tabs, String> {
     Ok(desk.chats()?.new_chat())
@@ -569,8 +709,10 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Desk {
             env: Env::read(),
-            open: Mutex::new(None),
+            open: Mutex::default(),
+            front: Front::default(),
             opening: Mutex::new(()),
+            drawing: Mutex::new(()),
         })
         .setup(|app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
@@ -580,7 +722,7 @@ pub fn run() {
                 // No title bar of the system's: the window's own headers sit under its buttons.
                 .title_bar_style(tauri::TitleBarStyle::Overlay)
                 .hidden_title(true)
-                .traffic_light_position(tauri::LogicalPosition::new(18.0, 24.0))
+                .traffic_light_position(tauri::LogicalPosition::new(16.0, 37.0))
                 // In the hub's frame only: it says where the frame is (frame.js).
                 .initialization_script_for_all_frames(include_str!("frame.js"))
                 .build()?;
@@ -593,11 +735,12 @@ pub fn run() {
             projects,
             forget_project,
             open_project,
-            close_project,
+            chats_everywhere,
+            prototypes_everywhere,
+            draw_faces,
             hub_lives,
             restart_hub,
             upgrade_project,
-            prototypes,
             set_screen,
             page_picture,
             open_file,
@@ -608,9 +751,9 @@ pub fn run() {
             open_export,
             present,
             present_end,
-            chat_history,
             chat_show,
-            chat_close,
+            chat_peek,
+            chat_about,
             chat_send,
             chat_stop,
             chat_answer,
@@ -624,9 +767,9 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("the Design Hub app starts");
     app.run(|handle, event| {
-        // Closing the app stops the dev server it started and any running turn.
+        // Closing the app stops the dev servers it started and any running turn.
         if matches!(event, RunEvent::Exit) {
-            handle.state::<Desk>().close();
+            handle.state::<Desk>().close(|_| true);
         }
     });
 }

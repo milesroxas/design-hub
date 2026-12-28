@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Item, Known } from './api.ts';
+import {
+  ago,
+  askWords,
+  type Chat,
+  clientsOf,
+  grouped,
+  matching,
+  OTHERS,
+  ofClient,
+  placeOf,
+  SCREENSHOT,
+  stepsWords,
+  type ToolItem,
+  turnsOf,
+} from './library.ts';
+
+const HOUR = 3_600_000;
+const NOON = new Date(2026, 5, 10, 12).getTime();
+const known = (folder: string, client: string | null, label: string): Known => ({
+  id: folder,
+  name: folder,
+  folder,
+  opened: 0,
+  client,
+  label,
+});
+const chat = (id: string, folder: string, at: number, state: Chat['state'] = 'quiet'): Chat => ({
+  id,
+  folder,
+  at,
+  state,
+  title: id,
+  about: null,
+  gist: '',
+});
+const all = [known('/a', 'Harbor', 'App'), known('/b', 'Fennel', 'Site'), known('/c', null, 'my-thing')];
+
+test('clients stand by their newest chat, and projects that are no client’s come last', () => {
+  const chats = [chat('1', '/a', 10), chat('2', '/b', 20), chat('3', '/c', 90)];
+  assert.deepEqual(
+    clientsOf(all, chats).map((c) => c.name),
+    ['Fennel', 'Harbor', OTHERS.name],
+  );
+  assert.deepEqual(clientsOf([all[2]], chats), [], 'with no client there is nothing to narrow to');
+  assert.deepEqual(
+    ofClient(chats, all, OTHERS.id).map((c) => c.id),
+    ['3'],
+  );
+  assert.equal(placeOf(all, '/a'), 'Harbor · App');
+  assert.equal(placeOf(all, '/new/folder'), 'folder');
+});
+
+test('what needs the person leads the list, and the rest goes by day', () => {
+  const groups = grouped(
+    [
+      chat('old', '/a', NOON - 400 * HOUR),
+      chat('yesterday', '/a', NOON - 13 * HOUR),
+      chat('now', '/a', NOON),
+      chat('asks', '/a', NOON - 300 * HOUR, 'waiting'),
+    ],
+    NOON,
+  );
+  assert.deepEqual(
+    groups.map((g) => [g.name, g.chats.map((c) => c.id).join()]),
+    [
+      ['Needs you', 'asks'],
+      ['Today', 'now'],
+      ['This week', 'yesterday'],
+      ['Earlier', 'old'],
+    ],
+  );
+  assert.equal(ago(NOON - 90_000, NOON), '1m');
+  assert.equal(ago(NOON - 50 * HOUR, NOON), '2d');
+});
+
+test('the search wants every word, wherever each one is', () => {
+  const one = (label: string, note: string, words = '') => ({
+    id: label,
+    group: '',
+    label,
+    note,
+    words,
+    does: () => {},
+  });
+  const found = matching('home HARBOR', [
+    one('Home page', 'Harbor · Site'),
+    one('Home page', 'Fennel'),
+    one('Tickets', 'Harbor', 'the home of'),
+  ]);
+  assert.deepEqual(
+    found.map((f) => f.label),
+    ['Home page', 'Tickets'],
+  );
+});
+
+const item = (n: number, turn: number, kind: object) => ({ id: `i${n}`, turn, at: n, ...kind }) as Item;
+const tool = (n: number, name: string, input: object, more = {}) =>
+  item(n, 1, {
+    kind: 'tool',
+    name,
+    summary: `${name} ${n}`,
+    input,
+    result: { ok: true, output: '' },
+    ...more,
+  });
+
+test('a turn is what was asked, its steps in one line, and the answer', () => {
+  const picture = { file: '/x.png', title: 'x', width: 1, height: 1, full: false };
+  const items = [
+    item(1, 1, { kind: 'user', text: 'Do it' }),
+    item(2, 1, { kind: 'text', text: 'I will look first.' }),
+    tool(3, 'Edit', { file_path: 'a.css' }),
+    tool(4, 'Edit', { file_path: 'a.css' }),
+    tool(5, 'Edit', { file_path: 'b.css' }, { result: { ok: false, output: '' } }),
+    tool(6, SCREENSHOT, {}, { result: { ok: true, output: '', picture } }),
+    tool(7, 'Bash', { command: 'git push' }, { ask: 'waiting', result: undefined }),
+    item(8, 1, { kind: 'text', text: 'Done.' }),
+    item(9, 1, { kind: 'result', ok: true, duration_ms: 1500 }),
+    item(10, 2, { kind: 'user', text: 'Thanks' }),
+    item(11, 2, { kind: 'text', text: 'Sure.' }),
+    item(12, 2, { kind: 'result', ok: false, duration_ms: 10 }),
+  ];
+  const [first, second] = turnsOf(items);
+  const ids = (some: Item[]) => some.map((i) => i.id).join();
+  assert.deepEqual([ids(first.said), ids(first.steps), ids(first.end)], ['i1', 'i2,i3,i4,i5', 'i6,i8']);
+  assert.equal(first.ms, 1500);
+  assert.equal(stepsWords(first.steps), 'Changed 1 file');
+  assert.deepEqual([ids(second.steps), ids(second.end)], ['', 'i11,i12'], 'one that failed says so');
+  assert.equal(stepsWords([first.steps[1]]).startsWith('Changed'), true);
+});
+
+test('an answer is named for what it does, and never for half of it', () => {
+  const asks = (command: string) => askWords(tool(1, 'Bash', { command }) as ToolItem).asks;
+  assert.equal(asks('git push origin main'), 'Push to GitHub?');
+  assert.equal(asks('pnpm share home --with a@b.co'), 'Share with the client?');
+  assert.equal(asks('rm -rf dist'), 'Delete this?');
+  assert.equal(asks('rm -rf dist && git push'), 'Go ahead?');
+  assert.equal(asks('make thing'), 'Go ahead?');
+});

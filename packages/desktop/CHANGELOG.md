@@ -4,6 +4,17 @@ One entry per version, newest first, in plain words for the people who use the a
 is what the app shows under "What's new" when an update is ready, and what the release on
 GitHub says. A release without an entry does not build.
 
+## 0.3.0
+
+The window is new. Your projects and chats are all here, and a chat you had open is where you left it.
+
+- Every chat of every project is in one list on the left. What needs you is at the top, then today, this week and earlier.
+- Move between projects without waiting. A chat opens at once, its project starts behind it, and you can write meanwhile: your message goes when the project is ready. Claude keeps working in the project you left.
+- Clients: pick one above the list to see only its projects and chats, with a picture of each prototype.
+- Search, or ⌘K, finds any chat, prototype, project or client.
+- The prototype a chat is about is beside it, ready to use. The arrow above it opens the canvas, to pick a part and change it.
+- Drag the edge of the list or the chat to make it wider. Drag it far enough in and it folds to a strip.
+
 ## 0.2.1
 
 - Titles in the window are a little smaller, the same as in the hub.

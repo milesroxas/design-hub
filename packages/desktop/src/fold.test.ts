@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { advance, edge, FEEL, land, SIZES, shows, speedOf } from './fold.ts';
+
+const size = SIZES.list;
+const room = size.max;
+
+test('an edge follows the hand inside its limits, and gives less and less past them', () => {
+  assert.equal(edge(size, 250, room), 250);
+  const [near, far] = [edge(size, size.min - 20, room), edge(size, size.min - 60, room)];
+  assert.ok(near < size.min && near > size.min - 20 && far < near && far > size.min - 60);
+  assert.ok(edge(size, 900, room) < room + 80);
+  assert.ok(edge(size, -900, room) >= size.strip);
+});
+
+test('a release lands where the hand was going', () => {
+  const from = (at: number, speed = 0, open = true) => land(size, { at, speed, open, room });
+  assert.equal(from(230), 230);
+  assert.equal(from(size.first + 12), size.first, 'near its first width it lands on it');
+  assert.equal(from(size.min - 40), size.min, 'a small pull past the limit comes back');
+  assert.equal(from(size.min - 80), null, 'a long one folds');
+  assert.equal(from(230, -1), null, 'and so does a throw');
+  assert.equal(from(700), room);
+  assert.equal(from(100, 0, false), null, 'barely pulled out of its strip it goes back');
+  assert.equal(from(100, 1, false), 250);
+});
+
+test('a hand that rested before it let go throws nothing', () => {
+  assert.equal(speedOf([{ time: 0, at: 0 }], 0), 0);
+  assert.equal(
+    speedOf(
+      [
+        { time: 0, at: 0 },
+        { time: 40, at: 40 },
+      ],
+      200,
+    ),
+    0,
+  );
+  assert.equal(
+    speedOf(
+      [
+        { time: 0, at: 0 },
+        { time: 40, at: 40 },
+      ],
+      45,
+    ),
+    1,
+  );
+});
+
+test('every feel comes to rest on its target, and a press never goes past it', () => {
+  for (const [name, feel] of Object.entries(FEEL)) {
+    const m = { at: 92, speed: 0, to: 272 };
+    let [frames, most] = [0, 0];
+    while (!advance(m, feel, 1 / 60) && frames < 120) {
+      frames++;
+      most = Math.max(most, m.at);
+    }
+    assert.equal(m.at, 272);
+    assert.ok(frames < 60, `${name} rests within a second`);
+    if (name === 'press') assert.ok(most <= 272);
+  }
+});
+
+test('the panel and its strip change places between the strip and the narrowest width', () => {
+  assert.deepEqual(shows(size, size.strip), { panel: 0, strip: 1, inside: 1 });
+  assert.deepEqual(shows(size, size.min), { panel: 1, strip: 0, inside: 0 });
+  assert.deepEqual(shows(size, size.max), { panel: 1, strip: 0, inside: 0 });
+});
