@@ -2,7 +2,7 @@
 // page, its PDF (Deck.tsx) and the editor's canvas (shell/desktop/deck) all
 // draw with, so a slide looks the same in each.
 import { type CSSProperties, type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import {
   type DeckData,
   embedUrl,
@@ -100,16 +100,9 @@ function Picture({ part, media }: { part: ImagePart; media: Materials['media'] }
   );
 }
 
-function Player({
-  part,
-  media,
-  ...rest
-}: {
-  part: VideoPart;
-  media: Materials['media'];
-  autoPlay?: boolean;
-}) {
+function Player({ part, media }: { part: VideoPart; media: Materials['media'] }) {
   return (
+    // biome-ignore lint/a11y/useMediaCaption: a deck's video has no captions file to name
     <video
       className="deck-media"
       src={media[part.src]}
@@ -118,12 +111,11 @@ function Player({
       controls={!exporting}
       playsInline
       preload="metadata"
-      {...rest}
     />
   );
 }
 
-/** The video large over the page. The browser's own dialog holds the focus, and Esc closes it. It is outside the slide, whose zoom would shrink it and its close button. */
+/** The video large over the page. The browser's own dialog holds the focus, and Esc closes it. It is outside the slide, whose scale would shrink it and its close button. */
 function VideoDialog({
   part,
   media,
@@ -134,7 +126,14 @@ function VideoDialog({
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => dialog.current?.showModal(), []);
+  useLayoutEffect(() => {
+    dialog.current?.showModal();
+    // Refused, or closed before it starts: the video's own controls still play it.
+    dialog.current
+      ?.querySelector('video')
+      ?.play()
+      .catch(() => {});
+  }, []);
   return createPortal(
     // biome-ignore lint/a11y/useKeyWithClickEvents: a click beside the video closes it; Esc is the dialog's own
     <dialog
@@ -144,7 +143,7 @@ function VideoDialog({
       onClose={onClose}
       onClick={(e) => e.target === dialog.current && dialog.current.close()}
     >
-      <Player part={part} media={media} autoPlay />
+      <Player part={part} media={media} />
       <Button
         className="deck-dialog-close"
         icon="x-close"
@@ -178,7 +177,8 @@ function Video({ part, materials: { media, still } }: { part: VideoPart; materia
         type="button"
         className="deck-play"
         aria-label={`Play ${part.title}`}
-        onClick={() => setOpen(true)}
+        // At once, so play() runs inside the tap: Safari refuses sound after it.
+        onClick={() => flushSync(() => setOpen(true))}
       >
         <VideoFace part={part} media={media} />
         <span className="deck-play-mark" aria-hidden="true" />

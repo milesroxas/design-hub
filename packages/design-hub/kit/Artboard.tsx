@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { FORMATS, type Format, type FormatName, sizeLabel, zoomFor } from '../core/formats.ts';
+import { FORMATS, type Format, type FormatName, scaledTo, sizeLabel, zoomFor } from '../core/formats.ts';
 import { client, restoreDials, useDials } from './dials';
 import { pinAppearance, urlAppearance } from './prefs';
 import { drawImages, frames, loadFrames, stillVideos } from './settle';
@@ -152,7 +152,7 @@ export function Artboard({ format, name, children }: ArtboardProps) {
       data-format={format}
       data-name={name ?? ''}
       data-output={f.output}
-      style={{ width: f.width, height: f.height, zoom: scale }}
+      style={scaledTo(f, scale)}
     >
       {children}
       {guides ? <SafeBands format={format} /> : null}

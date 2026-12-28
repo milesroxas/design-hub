@@ -11,7 +11,7 @@ import {
   readDevtools,
   shotUrl,
 } from './export.ts';
-import { fitZoom, pageSize, sizeLabel, zoomFor } from './formats.ts';
+import { fitZoom, pageSize, scaledTo, sizeLabel, zoomFor } from './formats.ts';
 
 const board = (name: string, format: string, output: 'png' | 'pdf'): Board => ({
   index: 0,
@@ -34,6 +34,18 @@ test('formats know their size, page and screen zoom', () => {
   assert.equal(zoomFor('fit', 'post-square', { width: 540, height: 2000 }), 0.5);
   assert.equal(zoomFor('25%', 'slide', { width: 1, height: 1 }), 0.25);
   assert.equal(zoomFor('odd', 'slide', { width: 1, height: 1 }), 1);
+});
+
+test('a scaled box keeps its real size and takes the room it is drawn in', () => {
+  const box = { width: 1000, height: 600 };
+  assert.deepEqual(scaledTo(box, 1), { ...box, '--scale': 1 });
+  for (const scale of [0.25, 1.5]) {
+    const css = scaledTo(box, scale);
+    assert.equal(css.width, 1000);
+    assert.equal('transform' in css && css.transform, `scale(${scale})`);
+    assert.equal('marginRight' in css && css.width + css.marginRight, 1000 * scale);
+    assert.equal('marginBottom' in css && css.height + css.marginBottom, 600 * scale);
+  }
 });
 
 test('Chrome is looked for where each system keeps it, $CHROME_PATH first', () => {

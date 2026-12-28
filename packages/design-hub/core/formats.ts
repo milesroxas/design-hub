@@ -58,3 +58,21 @@ export function fitZoom(name: FormatName, room: { width: number; height: number 
   const { width, height } = FORMATS[name];
   return Math.min(1, room.width / width, room.height / height);
 }
+
+/**
+ * A box laid out at its real size and drawn at `scale`, as inline styles. Not
+ * CSS zoom: Safari on an iPhone resizes zoomed text by its own rules and lays
+ * it out again. A transform leaves the box's room as it was, so the margins
+ * take back what the scale took off. `--scale` is for what must not scale.
+ */
+export function scaledTo({ width, height }: { width: number; height: number }, scale: number) {
+  const box = { width, height, '--scale': scale };
+  if (scale === 1) return box;
+  return {
+    ...box,
+    transform: `scale(${scale})`,
+    transformOrigin: '0 0',
+    marginRight: width * (scale - 1),
+    marginBottom: height * (scale - 1),
+  };
+}
