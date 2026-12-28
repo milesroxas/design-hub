@@ -1,0 +1,209 @@
+// What the list, the pictures and the search are drawn from: every project this Mac knows, whose
+// it is, its prototypes and its chats. Words and order only; useLibrary.ts reads it all.
+
+import type { Framed, Item, Known, Listed, Shelf } from './api.ts';
+
+/** How a chat stands. `done` is one Claude finished while the person was elsewhere. */
+export type State = 'waiting' | 'working' | 'done' | 'quiet';
+export type Chat = Omit<Listed, 'stands' | 'about'> & { about: string | null; state: State };
+
+/** The client a list can be narrowed to. */
+export type Client = { id: string; name: string };
+/** The projects that are no client's, beside those that are. */
+export const OTHERS: Client = { id: ' ', name: 'Other projects' };
+export const ALL = '';
+
+export const clientId = (known: Known | undefined) => known?.client ?? OTHERS.id;
+
+/** The clients, the one with the newest chat first. Projects that are no client's come last. */
+export function clientsOf(known: readonly Known[], chats: readonly Chat[]): Client[] {
+  const names = [...new Set(known.flatMap((k) => k.client ?? []))];
+  const last = (name: string) => newest(ofClient(chats, known, name));
+  const clients = names.sort((a, b) => last(b) - last(a)).map((name) => ({ id: name, name }));
+  if (clients.length === 0) return [];
+  return known.some((k) => k.client === null) ? [...clients, OTHERS] : clients;
+}
+
+export const newest = (chats: readonly Chat[]) => chats.reduce((most, c) => Math.max(most, c.at), 0);
+
+export function ofClient(chats: readonly Chat[], known: readonly Known[], client: string): Chat[] {
+  if (client === ALL) return [...chats];
+  const mine = new Set(known.filter((k) => clientId(k) === client).map((k) => k.folder));
+  return chats.filter((c) => mine.has(c.folder));
+}
+
+/** A folder's own name, for a project that is not in the list yet. */
+const nameOf = (folder: string) => folder.split('/').filter(Boolean).at(-1) ?? folder;
+
+/** Where a chat is, in words. */
+export function placeOf(known: readonly Known[], folder: string): string {
+  const project = known.find((k) => k.folder === folder);
+  if (!project) return nameOf(folder);
+  return project.client ? `${project.client} · ${project.label}` : project.label;
+}
+
+export const prototypesOf = (shelves: readonly Shelf[], folder: string): Framed[] =>
+  shelves.find((s) => s.folder === folder)?.prototypes ?? [];
+export const prototypeOf = (shelves: readonly Shelf[], folder: string, slug: string | null) =>
+  slug === null ? undefined : prototypesOf(shelves, folder).find((p) => p.slug === slug);
+
+/** A milestone's slug as words: `sample-site` is Sample site. */
+const inWords = (slug: string) => {
+  const said = slug.replace(/[-_]+/g, ' ').trim();
+  return said.charAt(0).toUpperCase() + said.slice(1);
+};
+
+/** Prototypes under their milestones, in the order the project lists them; tools last. */
+export function byFeature(prototypes: readonly Framed[]): { name: string; prototypes: Framed[] }[] {
+  const by = new Map<string, Framed[]>();
+  for (const p of prototypes) {
+    const name = p.feature ? inWords(p.feature) : p.kind === 'tool' ? 'Tools' : 'Other';
+    by.set(name, [...(by.get(name) ?? []), p]);
+  }
+  const all = [...by].map(([name, prototypes]) => ({ name, prototypes }));
+  return [...all.filter((g) => g.name !== 'Tools'), ...all.filter((g) => g.name === 'Tools')];
+}
+
+const RANK: Record<State, number> = { waiting: 0, done: 1, working: 2, quiet: 3 };
+/** What needs the person first, and then what is newest. */
+export const byNeed = (a: Chat, b: Chat) => RANK[a.state] - RANK[b.state] || b.at - a.at;
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+export function ago(then: number, now = Date.now()): string {
+  const past = now - then;
+  if (past < MIN) return 'now';
+  if (past < HOUR) return `${Math.floor(past / MIN)}m`;
+  if (past < DAY) return `${Math.floor(past / HOUR)}h`;
+  if (past < 7 * DAY) return `${Math.floor(past / DAY)}d`;
+  const year = new Date(then).getFullYear() === new Date(now).getFullYear() ? undefined : 'numeric';
+  return new Date(then).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year });
+}
+
+/** The list's headings, in their order, each with its chats, newest first. */
+export function grouped(chats: readonly Chat[], now = Date.now()): { name: string; chats: Chat[] }[] {
+  const today = new Date(now).setHours(0, 0, 0, 0);
+  const of = (c: Chat) => {
+    if (c.state === 'waiting') return 'Needs you';
+    if (c.at >= today) return 'Today';
+    return c.at >= today - 6 * DAY ? 'This week' : 'Earlier';
+  };
+  const sorted = [...chats].sort((a, b) => b.at - a.at);
+  return ['Needs you', 'Today', 'This week', 'Earlier']
+    .map((name) => ({ name, chats: sorted.filter((c) => of(c) === name) }))
+    .filter((g) => g.chats.length > 0);
+}
+
+/** One thing the search finds. */
+export type Found = {
+  id: string;
+  group: string;
+  label: string;
+  note: string;
+  /** More words it is found by. */
+  words?: string;
+  when?: string;
+  state?: State;
+  does: () => void;
+};
+
+/** Those that have every word typed. */
+export function matching(query: string, all: readonly Found[]): Found[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return all.filter((one) => {
+    const text = `${one.label} ${one.note} ${one.words ?? ''}`.toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
+}
+
+export type ToolItem = Extract<Item, { kind: 'tool' }>;
+/** The step that waits for the person's yes or no. */
+export const askOf = (items: readonly Item[]) =>
+  items.find((i): i is ToolItem => i.kind === 'tool' && i.ask === 'waiting') ?? null;
+
+/** What a step that waits asks, and each answer in its own words. The first that matches says it. */
+const ASKS: [RegExp, { asks: string; yes: string; no: string }][] = [
+  [/\bshare\b/, { asks: 'Share with the client?', yes: 'Share it', no: 'Don’t share' }],
+  [/\bstudio\b|\bdeploy\b|--prod\b|\bpublish\b/, { asks: 'Put it online?', yes: 'Go ahead', no: 'Don’t' }],
+  [/\bpr merge\b/, { asks: 'Merge the pull request?', yes: 'Merge it', no: 'Don’t merge' }],
+  [
+    /\brm\b|\bbranch -D\b|\breset --hard\b|\bgit clean\b/,
+    { asks: 'Delete this?', yes: 'Delete', no: 'Don’t delete' },
+  ],
+  [/\bgit\b.*\bpush\b/, { asks: 'Push to GitHub?', yes: 'Push it', no: 'Don’t push' }],
+];
+export const commandOf = (ask: ToolItem) =>
+  String((ask.input as { command?: unknown } | null)?.command ?? '');
+export function askWords(ask: ToolItem) {
+  const command = commandOf(ask);
+  const found = ASKS.filter(([has]) => has.test(command));
+  // A line that does two of them is asked as neither.
+  return found.length === 1 ? found[0][1] : { asks: 'Go ahead?', yes: 'Go ahead', no: 'Don’t' };
+}
+
+/** The app's own tool, whose picture is a card (`SCREENSHOT` in `agent/rules.rs`). */
+export const SCREENSHOT = 'mcp__design-hub__screenshot';
+
+export type Turn = {
+  n: number;
+  /** What the person said, or changed by hand. */
+  said: Item[];
+  /** Claude's steps, which one line stands for. */
+  steps: Item[];
+  /** The answer, the pictures and the files. */
+  end: Item[];
+  ms: number | null;
+  cost: number | null;
+};
+
+/** A chat's items as turns: what was asked, the work, and the answer. */
+export function turnsOf(items: readonly Item[]): Turn[] {
+  const by = new Map<number, Item[]>();
+  for (const i of items) by.set(i.turn, [...(by.get(i.turn) ?? []), i]);
+  return [...by].map(([n, all]) => {
+    const last = all.findLast((i) => i.kind === 'text');
+    const works = all.some((i) => i.kind === 'tool');
+    const isStep = (i: Item) =>
+      i.kind === 'thinking' ||
+      (i.kind === 'tool' && !(i.name === SCREENSHOT && i.result?.picture)) ||
+      (i.kind === 'text' && i !== last && works);
+    const result = all.findLast((i) => i.kind === 'result');
+    const shown = (i: Item) => {
+      if (i.kind === 'user' || i.kind === 'edited') return false;
+      // One that went well is said in the line for the steps.
+      if (i.kind === 'result') return !i.ok;
+      return !(i.kind === 'tool' && i.ask === 'waiting') && !isStep(i);
+    };
+    return {
+      n,
+      said: all.filter((i) => i.kind === 'user' || i.kind === 'edited'),
+      steps: all.filter((i) => isStep(i) && !(i.kind === 'tool' && i.ask === 'waiting')),
+      end: all.filter(shown),
+      ms: result?.duration_ms ?? null,
+      cost: result?.cost_usd_micros ?? null,
+    };
+  });
+}
+
+const WRITES = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'];
+/** What a turn's steps came to, in a few words. */
+export function stepsWords(steps: readonly Item[]): string {
+  const tools = steps.filter((i) => i.kind === 'tool');
+  const wrote = tools.filter((t) => WRITES.includes(t.name) && t.result?.ok !== false);
+  const files = new Set(
+    wrote.map((t) => {
+      const input = t.input as { file_path?: string; notebook_path?: string } | null;
+      return input?.file_path ?? input?.notebook_path;
+    }),
+  ).size;
+  if (files > 0) return `Changed ${files} ${files === 1 ? 'file' : 'files'}`;
+  if (tools.length === 0) return 'Thought';
+  return tools.length === 1 ? tools[0].summary : `${tools.length} steps`;
+}
+
+export const took = (ms: number) => {
+  const s = Math.max(1, Math.round(ms / 1000));
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
+};

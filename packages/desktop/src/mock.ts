@@ -3,10 +3,24 @@
 // (Claude Code signed out), `missing` (not installed), `empty` (no projects), `old` (a project
 // on an older Design Hub), `fresh` (a chat with no rows), `stopped` (its dev server ended),
 // `unseen` (no picture of a whole page can be taken), `lost` (a picture Claude took was
-// deleted), `long` (one of a page too tall for it), `many` (an export of many files). A
+// deleted), `long` (one of a page too tall for it), `many` (an export of many files), `flat` (no project is a client's). A
 // message with "screenshot" in it is answered with one. A build never carries this file.
 
-import type { Backend, Claude, Item, MadeFile, Newer, Opened, Past, Shown, Tabs, Told, View } from './api.ts';
+import type {
+  Backend,
+  Claude,
+  Framed,
+  Item,
+  Known,
+  Listed,
+  MadeFile,
+  Newer,
+  Opened,
+  Shown,
+  Tabs,
+  Told,
+  View,
+} from './api.ts';
 import { DECK_PATH } from './contract.ts';
 
 const state = new URLSearchParams(location.search).get('state') ?? '';
@@ -148,51 +162,128 @@ const items: Item[] = [
   },
 ];
 
-// A canvas lives as long as the page.
-let canvas: unknown = null;
-
-let view: View = {
-  title: state === 'fresh' ? 'New chat' : 'Tighten the cards',
-  items: state === 'fresh' ? [] : items,
-  running: state !== 'fresh',
-  checkpoints: [1, 2],
-  session: state !== 'fresh',
-  model: null,
-  effort: null,
-};
-
+// The canvases live as long as the page, by project.
+const canvases: Record<string, unknown> = {};
 const windows: (Window | null)[] = [];
 
-// The chats beside the one that shows: every command and message here is about that one.
-let chat = 'sample';
-let others: Tabs['open'] = [];
-let past: Past[] = [{ id: 'old', title: 'Try the cards in two columns', at: Date.now() - 2 * 86_400_000 }];
+const HOUR = 3_600_000;
+const HOME = '/Users/you/Developer';
+const FIRST = `${HOME}/acme-design-hub`;
+const PORT = new URLSearchParams(location.search).get('hub') ?? 3100;
+
+const known: Known[] = [
+  { name: 'acme-design-hub', client: 'Acme', label: 'Design Hub', hours: 1 },
+  { name: 'acme-mobile', client: 'Acme', label: 'Mobile', hours: 20 },
+  { name: 'northwind-site', client: 'Northwind', label: 'Site', hours: 96 },
+  { name: 'northwind-shop', client: 'Northwind', label: 'Shop', hours: 60 },
+  { name: 'northwind-brand', client: 'Northwind', label: 'Brand', hours: 400 },
+  { name: 'new-thing', client: null, label: 'new-thing', hours: 700 },
+].map(({ name, client, label, hours }) => ({
+  id: name,
+  name,
+  folder: `${HOME}/${name}`,
+  opened: Date.now() - hours * HOUR,
+  client: state === 'flat' ? null : client,
+  label: state === 'flat' ? name : label,
+}));
+
 const blank: View = {
-  ...view,
   title: 'New chat',
   items: [],
-  checkpoints: [],
   running: false,
+  checkpoints: [],
   session: false,
+  model: null,
+  effort: null,
+  about: null,
 };
-const tabs = (): Tabs => ({
-  open: [...others, { id: chat, view }].sort((a, b) => a.id.localeCompare(b.id)),
-  active: chat,
+type Room = { id: string; folder: string; at: number; view: View };
+const said = (title: string, about: string | null, answer: string): View => ({
+  ...blank,
+  title,
+  about,
+  session: true,
+  checkpoints: [1],
+  items: [
+    { id: 'u', turn: 1, at: 1, kind: 'user', text: title },
+    { id: 'a', turn: 1, at: 2, kind: 'text', text: answer },
+    { id: 'r', turn: 1, at: 3, kind: 'result', ok: true, duration_ms: 18_000 },
+  ],
 });
-function turnTo(id: string) {
-  if (id === chat) return;
-  others.push({ id: chat, view });
-  view = others.find((t) => t.id === id)?.view ?? {
-    ...blank,
-    title: past.find((p) => p.id === id)?.title ?? blank.title,
-  };
-  others = others.filter((t) => t.id !== id);
-  past = past.filter((p) => p.id !== id);
-  chat = id;
+const room = (project: string, n: number, hours: number, view: View): Room => ({
+  id: `${project}.${n}`,
+  folder: `${HOME}/${project}`,
+  at: Date.now() - hours * HOUR,
+  view,
+});
+const rooms: Room[] =
+  state === 'empty'
+    ? []
+    : [
+        room('acme-design-hub', 1, 0, {
+          ...blank,
+          title: state === 'fresh' ? 'New chat' : 'Tighten the cards',
+          items: state === 'fresh' ? [] : items,
+          running: state !== 'fresh',
+          checkpoints: [1, 2],
+          session: state !== 'fresh',
+          about: state === 'fresh' ? null : 'sample-list',
+        }),
+        room('acme-design-hub', 2, 5, said('Try the cards in two columns', 'sample-list', 'Both are there.')),
+        room(
+          'acme-mobile',
+          1,
+          20,
+          said('Make the sign-in one step', 'sample-page', 'It asks for one thing.'),
+        ),
+        room(
+          'northwind-shop',
+          1,
+          60,
+          said('Shorten the checkout', 'checkout-flow', 'Three steps are now two.'),
+        ),
+        room('northwind-site', 1, 96, said('Set the home page in the new type', 'sample-page', 'Done.')),
+        room('new-thing', 1, 700, said('Plan the first screen', null, 'Here is a plan.')),
+      ];
+/** The project in front, and the chat that shows in each. */
+let front = FIRST;
+const active: Record<string, string> = {};
+const mine = () => rooms.filter((r) => r.folder === front);
+const now = (id?: unknown): Room => {
+  const found = rooms.find((r) => r.id === (id ?? active[front]));
+  if (!found) throw 'That chat is not open.';
+  return found;
+};
+const tabs = (): Tabs => ({ open: mine().map(({ id, view }) => ({ id, view })), active: active[front] });
+function fresh(): Tabs {
+  const empty = mine().find((r) => r.view.items.length === 0);
+  const one = empty ?? { ...room(front.split('/').at(-1) ?? '', Date.now(), 0, blank), folder: front };
+  if (!empty) rooms.push(one);
+  active[front] = one.id;
+  return tabs();
 }
-
-const tell = (told: Told) => say('chat://told', { ...told, chat });
-const show = () => tell({ told: 'view', view });
+const tell = (one: Room, told: Told) => say('chat://told', { ...told, chat: one.id });
+const show = (one: Room, change: Partial<View>) => {
+  one.view = { ...one.view, ...change };
+  one.at = Date.now();
+  tell(one, { told: 'view', view: one.view });
+};
+const listed = (): Listed[] =>
+  rooms
+    .filter((r) => r.view.items.length > 0)
+    .map(({ id, folder, at, view }) => ({
+      id,
+      folder,
+      at,
+      title: view.title,
+      about: view.about,
+      gist: view.items.findLast((i) => i.kind === 'text')?.text ?? '',
+      stands: view.items.some((i) => i.kind === 'tool' && i.ask === 'waiting')
+        ? 'waiting'
+        : view.running
+          ? 'working'
+          : 'idle',
+    }));
 
 const claude: Claude = {
   installed: state !== 'missing',
@@ -202,61 +293,63 @@ const claude: Claude = {
   has_key: false,
 };
 
-const project: Opened = {
-  id: 'sample',
-  name: 'acme-design-hub',
-  folder: '/Users/you/Developer/acme-design-hub',
-  // The sample project's hub, when `pnpm dev` runs at the repo's root: `?hub=` is its port.
-  url: `http://localhost:${new URLSearchParams(location.search).get('hub') ?? 3100}`,
-  version: '0.18.21',
-  adopted: true,
-  prototypes: [
-    {
-      slug: 'sample-list',
-      title: 'Sample list',
-      feature: 'Onboarding',
-      kind: 'prototype',
-      status: 'review',
-      context: 'app',
-    },
-    {
-      slug: 'sample-page',
-      title: 'Sample page',
-      feature: 'Onboarding',
-      kind: 'prototype',
-      status: 'draft',
-      context: 'app',
-    },
-    // `pnpm new demo-deck --deck client` in the sample project makes the one this opens.
-    {
-      slug: 'demo-deck',
-      title: 'Demo deck',
-      feature: '',
-      kind: 'exploration',
-      status: 'draft',
-      context: 'deck',
-    },
-    {
-      slug: 'checkout-flow',
-      title: 'Checkout with a long name that runs out of room',
-      feature: 'Checkout',
-      kind: 'prototype',
-      status: 'draft',
-      context: 'space',
-    },
-    { slug: 'tokens', title: 'Tokens', feature: '', kind: 'tool', status: '', context: 'app' },
-  ],
-  chats: tabs(),
+const url = `http://localhost:${PORT}`;
+/** The sample project's hub, when `pnpm dev` runs at the repo's root: `?hub=` is its port. */
+const opened = (): Opened => {
+  const name = front.split('/').at(-1) ?? '';
+  return { id: name, name, folder: front, url, version: '0.18.21', adopted: true, chats: tabs() };
 };
+let faces: string[] | null = null;
+function framed(): Framed[] {
+  faces ??= [200, 30, 280, 140].map((hue) => drawn(640, 400, hue));
+  const all = faces;
+  return PROTOTYPES.map((p, n) => ({ ...p, face: p.kind === 'tool' ? null : all[n % 4], drawn: 1 }));
+}
+const PROTOTYPES: Omit<Framed, 'face' | 'drawn'>[] = [
+  {
+    slug: 'sample-list',
+    title: 'Sample list',
+    feature: 'Onboarding',
+    kind: 'prototype',
+    status: 'review',
+    context: 'app',
+  },
+  {
+    slug: 'sample-page',
+    title: 'Sample page',
+    feature: 'Onboarding',
+    kind: 'prototype',
+    status: 'draft',
+    context: 'app',
+  },
+  // `pnpm new demo-deck --deck client` in the sample project makes the one this opens.
+  {
+    slug: 'demo-deck',
+    title: 'Demo deck',
+    feature: '',
+    kind: 'exploration',
+    status: 'draft',
+    context: 'deck',
+  },
+  {
+    slug: 'checkout-flow',
+    title: 'Checkout with a long name that runs out of room',
+    feature: 'Checkout',
+    kind: 'prototype',
+    status: 'draft',
+    context: 'space',
+  },
+  { slug: 'tokens', title: 'Tokens', feature: '', kind: 'tool', status: '', context: 'app' },
+];
 
 /** A picture of this size, in bands. */
-function drawn(width: number, height: number): string {
+function drawn(width: number, height: number, hue = 0): string {
   const page = document.createElement('canvas');
   page.width = width;
   page.height = height;
   const draw = page.getContext('2d');
   for (let y = 0; draw && y < height; y += 800) {
-    draw.fillStyle = `hsl(${(y / 800) * 40} 30% 80%)`;
+    draw.fillStyle = `hsl(${hue + (y / 800) * 40} 30% 80%)`;
     draw.fillRect(0, y, width, 800);
     draw.fillStyle = '#222';
     draw.font = '48px sans-serif';
@@ -270,7 +363,7 @@ function picture(scale = 1) {
   return { png: drawn(1280 * scale, 5213 * scale).split(',')[1], scale, page: null };
 }
 
-async function reply(turn: number, asked: string) {
+async function reply(one: Room, turn: number, asked: string) {
   const id = `m${turn}`;
   if (/screenshot/i.test(asked)) {
     const step: Item = {
@@ -283,15 +376,14 @@ async function reply(turn: number, asked: string) {
       input: { full: true },
     };
     const said = (item: Item) => {
-      view = { ...view, items: [...view.items.filter((i) => i.id !== item.id), item] };
-      show();
+      show(one, { items: [...one.view.items.filter((i) => i.id !== item.id), item] });
     };
     said(step);
     await wait(1800);
-    if (!view.running) return;
+    if (!one.view.running) return;
     said({ ...step, result: { ok: true, output: '', picture: shown() } });
   }
-  tell({
+  tell(one, {
     told: 'changes',
     changes: [
       { change: 'item', item: { id, turn, at: Date.now(), streaming: true, kind: 'text', text: '' } },
@@ -301,14 +393,13 @@ async function reply(turn: number, asked: string) {
     ' ',
   )) {
     await wait(60);
-    if (!view.running) return;
-    tell({ told: 'changes', changes: [{ change: 'delta', id, text: `${word} ` }] });
+    if (!one.view.running) return;
+    tell(one, { told: 'changes', changes: [{ change: 'delta', id, text: `${word} ` }] });
   }
-  view = {
-    ...view,
+  show(one, {
     running: false,
     items: [
-      ...view.items,
+      ...one.view.items,
       {
         id,
         turn,
@@ -318,8 +409,7 @@ async function reply(turn: number, asked: string) {
       },
       { id: `r${turn}`, turn, at: Date.now(), kind: 'result', ok: true, duration_ms: 1400 },
     ],
-  };
-  show();
+  });
 }
 
 export const mock: Backend = {
@@ -328,7 +418,7 @@ export const mock: Backend = {
     heard.set(name, set.add(one as (said: never) => void));
     return () => set.delete(one as (said: never) => void);
   },
-  pick: async () => project.folder,
+  pick: async () => FIRST,
   // A browser gives no file's path, so nothing is added to a deck here.
   pickMedia: async () => [],
   dropped: () => () => {},
@@ -364,46 +454,37 @@ export const mock: Backend = {
           ],
         };
       case 'projects':
-        return state === 'empty'
-          ? []
-          : [
-              { id: 'a', name: 'acme-design-hub', folder: project.folder, opened: Date.now() - 3_600_000 },
-              {
-                id: 'b',
-                name: 'northwind-site',
-                folder: '/Users/you/Developer/clients/northwind/northwind-site',
-                opened: Date.now() - 4 * 86_400_000,
-              },
-              { id: 'c', name: 'new-thing', folder: '/Users/you/Developer/sandbox/new-thing', opened: 0 },
-            ];
+        return state === 'empty' ? [] : known;
+      case 'forget_project':
+        if (rooms.some((r) => r.folder === args?.folder && r.view.running))
+          throw 'Claude is working in this project. Stop it first.';
+        known.splice(
+          known.findIndex((k) => k.folder === args?.folder),
+          1,
+        );
+        return null;
       case 'open_project':
         say('open://progress', 'Starting the hub');
-        await wait(700);
+        await wait(1200);
         if (state === 'old') throw { why: 'update-design-hub', version: '0.17.2' };
-        return { ...project, chats: tabs() };
+        front = String(args?.folder);
+        if (!active[front]) {
+          const last = mine().sort((a, b) => b.at - a.at)[0];
+          if (last) active[front] = last.id;
+          else fresh();
+        }
+        return opened();
       case 'chats_everywhere':
+        return listed();
+      case 'prototypes_everywhere':
         return state === 'empty'
           ? []
-          : [
-              {
-                id: chat,
-                title: view.title,
-                at: Date.now(),
-                stands: view.items.some((i) => i.kind === 'tool' && i.ask === 'waiting')
-                  ? 'waiting'
-                  : view.running
-                    ? 'working'
-                    : 'idle',
-                project: project.name,
-                folder: project.folder,
-              },
-              ...past.map((p) => ({
-                ...p,
-                stands: 'idle',
-                project: project.name,
-                folder: project.folder,
-              })),
-            ];
+          : known.map(({ folder, name }) => ({ folder, prototypes: name === 'new-thing' ? [] : framed() }));
+      case 'chat_peek':
+        return rooms.find((r) => r.id === args?.chat)?.view ?? null;
+      case 'chat_about':
+        now(args?.chat).view = { ...now(args?.chat).view, about: args?.slug as string | null };
+        return null;
       case 'hub_lives':
         return state !== 'stopped' || started;
       case 'restart_hub':
@@ -416,8 +497,6 @@ export const mock: Backend = {
           why: 'failed',
           message: 'pnpm add @milesroxas/design-hub@latest failed:\nERR_PNPM_FETCH_404',
         };
-      case 'prototypes':
-        return project.prototypes;
       case 'page_picture':
         await wait(1200);
         if (state === 'unseen') throw 'The prototype never finished loading.';
@@ -428,19 +507,20 @@ export const mock: Backend = {
           ? 'In the app, this shows the file in the Finder.'
           : 'In the app, this opens the file.';
       case 'canvas_read':
-        return canvas;
+        return canvases[String(args?.folder)] ?? null;
       case 'canvas_write':
-        canvas = args?.canvas;
+        canvases[String(args?.folder)] = args?.canvas;
         return null;
       case 'set_screen':
         // For a look from the browser's console: what the agent would read.
         Object.assign(window, { screenSaid: args?.screen });
         return null;
       case 'keep_edits': {
+        const one = now(args?.chat);
         // No file is written here: the page's preview goes, and the source shows again.
         await wait(300);
-        if (view.running) throw 'Claude is working. Keep your changes when it is done.';
-        const turn = view.items.reduce((most, i) => Math.max(most, i.turn), 0) + 1;
+        if (one.view.running) throw 'Claude is working. Keep your changes when it is done.';
+        const turn = one.view.items.reduce((most, i) => Math.max(most, i.turn), 0) + 1;
         const kept: Item = {
           id: `e${turn}`,
           turn,
@@ -449,24 +529,25 @@ export const mock: Backend = {
           changes: (args?.said as string[]) ?? [],
           files: [],
         };
-        view = { ...view, items: [...view.items, kept], checkpoints: [...view.checkpoints, turn] };
-        show();
+        show(one, { items: [...one.view.items, kept], checkpoints: [...one.view.checkpoints, turn] });
         return null;
       }
       // The dev server writes for the app alone, so from a browser it says no.
       case 'deck_do':
         return (
-          await fetch(`${project.url}${DECK_PATH}`, { method: 'POST', body: JSON.stringify(args?.ask) })
+          await fetch(`${url}${DECK_PATH}`, { method: 'POST', body: JSON.stringify(args?.ask) })
         ).json();
       case 'present':
         for (const what of ['present', 'presenter'])
-          windows.push(window.open(`${project.url}/${args?.slug}/?${what}${args?.at}`, what, 'popup'));
+          windows.push(window.open(`${url}/${args?.slug}/?${what}${args?.at}`, what, 'popup'));
         return null;
       case 'present_end':
         for (const one of windows.splice(0)) one?.close();
         return null;
       case 'chat_send': {
-        const turn = view.items.reduce((most, i) => Math.max(most, i.turn), 0) + 1;
+        const one = now(args?.chat);
+        if (mine().some((r) => r.view.running)) throw 'Claude is working. Wait for it, or stop it first.';
+        const turn = one.view.items.reduce((most, i) => Math.max(most, i.turn), 0) + 1;
         const said: Item = {
           id: `u${turn}x`,
           turn,
@@ -475,74 +556,54 @@ export const mock: Backend = {
           text: String(args?.text ?? ''),
           selected: (args?.selection as { labels: string[] } | null)?.labels ?? [],
         };
-        view = {
-          ...view,
-          title: view.items.length ? view.title : said.text,
+        show(one, {
+          title: one.view.items.length ? one.view.title : said.text,
           running: true,
           session: true,
-          items: [...view.items, said],
-          checkpoints: [...view.checkpoints, turn],
-        };
-        show();
-        reply(turn, String(args?.text ?? ''));
+          items: [...one.view.items, said],
+          checkpoints: [...one.view.checkpoints, turn],
+        });
+        reply(one, turn, String(args?.text ?? ''));
         return null;
       }
-      case 'chat_stop':
-        view = {
-          ...view,
-          running: false,
-          items: [...view.items, { id: `s${Date.now()}`, turn: 0, at: Date.now(), kind: 'stopped' }],
-        };
-        show();
+      case 'chat_stop': {
+        const one = now(args?.chat);
+        const items: Item[] = [
+          ...one.view.items.map((i) => (i.kind === 'tool' && i.ask ? { ...i, ask: 'declined' as const } : i)),
+          { id: `s${Date.now()}`, turn: 0, at: Date.now(), kind: 'stopped' },
+        ];
+        show(one, { running: false, items });
         return null;
-      case 'chat_answer':
-        view = {
-          ...view,
+      }
+      case 'chat_answer': {
+        const one = now(args?.chat);
+        const ok = Boolean(args?.allow);
+        const result = { ok, output: ok ? 'Everything up-to-date' : 'Declined.' };
+        show(one, {
           running: false,
-          items: view.items.map((i) =>
-            i.id === args?.id && i.kind === 'tool'
-              ? {
-                  ...i,
-                  ask: args.allow ? 'approved' : 'declined',
-                  result: {
-                    ok: Boolean(args.allow),
-                    output: args.allow ? 'Everything up-to-date' : 'Declined.',
-                  },
-                }
-              : i,
+          items: one.view.items.map((i) =>
+            i.id === args?.id && i.kind === 'tool' ? { ...i, ask: ok ? 'approved' : 'declined', result } : i,
           ),
-        };
-        show();
+        });
         return null;
+      }
       case 'chat_revert': {
+        const one = now(args?.chat);
         const turn = Number(args?.turn);
-        view = {
-          ...view,
+        show(one, {
           items: [
-            ...view.items.filter((i) => i.turn < turn),
+            ...one.view.items.filter((i) => i.turn < turn),
             { id: `v${Date.now()}`, turn, at: Date.now(), kind: 'reverted', before: turn },
           ],
-          checkpoints: view.checkpoints.filter((n) => n < turn),
-        };
-        show();
+          checkpoints: one.view.checkpoints.filter((n) => n < turn),
+        });
         return 1;
       }
-      case 'chat_history':
-        return past;
       case 'chat_new':
-        turnTo(`sample.${Date.now()}`);
-        return tabs();
+        return fresh();
       case 'chat_show':
-        turnTo(String(args?.chat));
+        active[front] = now(args?.chat).id;
         return tabs();
-      case 'chat_close': {
-        const gone = tabs().open.find((t) => t.id === args?.chat);
-        if (gone?.view.running) throw 'Claude is working in this chat. Stop it before you close it.';
-        if (gone && gone.id === chat) turnTo(others.at(-1)?.id ?? `sample.${Date.now()}`);
-        others = others.filter((t) => t.id !== gone?.id);
-        if (gone?.view.items.length) past.unshift({ id: gone.id, title: gone.view.title, at: Date.now() });
-        return tabs();
-      }
       case 'chat_terminal':
         throw 'In the app, this opens Terminal with the chat.';
       case 'open_web':

@@ -1,43 +1,53 @@
-// Where the person writes a turn: text, images, the project's skills behind `/`, and the model
-// and effort Claude Code offers.
+// Where the person writes a turn: text, images, the project's skills behind `/`, and behind the plus
+// the model and effort Claude Code offers.
 
 import {
   type ClipboardEvent,
   type DragEvent,
   type KeyboardEvent,
+  type ReactNode,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
-import type { Offers, Picture, View } from './api.ts';
-import { ArrowUp, Close, Image, Stop } from './icons.tsx';
-import { Pick } from './Pick.tsx';
+import type { Offers, Selection, SlashCommand, View } from './api.ts';
+import { refocus } from './focus.ts';
+import { ArrowUp, Close, Plus, Stop } from './icons.tsx';
+import { type Group, Menu } from './Menu.tsx';
+import type { Attached, Draft } from './useDrafts.ts';
 
 type Props = {
+  /** The chat it writes to: another one takes the cursor. */
+  id: string;
   offers: Offers | null;
   view: View;
-  /** Whether its chat is the one that shows. */
-  shown: boolean;
+  /** Claude waits for the person: words sent now are the answer. */
+  asked: boolean;
   disabled: boolean;
-  /** What is selected on the canvas, by name: the message is about these. */
-  selected: readonly string[];
+  /** Claude works in another chat of the project, which takes one turn at a time. */
+  elsewhere: boolean;
+  draft: Draft;
+  onDraft: (to: (had: Draft) => Partial<Draft>) => void;
+  /** What is selected on the canvas: the message is about these. */
+  selection: Selection | null;
   onUnpick: (n: number) => void;
   /** The pointer or the focus is on a chip, or on none. */
   onPoint: (n: number | null) => void;
-  onSend: (text: string, images: Picture[], model: string | null, effort: string | null) => Promise<void>;
+  onSend: (model: string | null, effort: string | null) => void;
   onStop: () => void;
-  /** The person typed: a notice about the last turn is stale. */
-  onEdit: () => void;
+  /** What stands by the plus, such as the project of a new chat. */
+  beside?: ReactNode;
 };
-
-type Attached = Picture & { id: string; name: string };
 
 // The core's limits (crates/core/src/chat.rs), said before a turn is sent.
 const IMAGES_MOST = 8;
 const IMAGE_BYTES_MOST = 8 * 1024 * 1024;
 const KINDS = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+const TALLEST = 200;
+const NONE: string[] = [];
 
 const read = (file: File) =>
   new Promise<string>((resolve, reject) => {
@@ -47,33 +57,151 @@ const read = (file: File) =>
     reader.readAsDataURL(file);
   });
 
-export function Composer({
-  offers,
-  view,
-  shown,
-  disabled,
+/** The images of `list` a message takes, and why another was left out. */
+async function taken(list: Iterable<File>) {
+  const images: Attached[] = [];
+  let why: string | null = null;
+  for (const file of list) {
+    if (!KINDS.includes(file.type)) why = 'Only PNG, JPEG, GIF and WebP images attach.';
+    else if (file.size > IMAGE_BYTES_MOST) why = `${file.name} is over 8 MB.`;
+    else
+      images.push({
+        id: crypto.randomUUID(),
+        name: file.name,
+        media_type: file.type,
+        data: await read(file),
+      });
+  }
+  return { images, why };
+}
+
+function Slash({
+  id,
+  matches,
+  active,
+  onActive,
+  onTake,
+}: {
+  id: string;
+  matches: readonly SlashCommand[];
+  active: number;
+  onActive: (n: number) => void;
+  onTake: (name: string) => void;
+}) {
+  return (
+    <div className="slash" id={id} role="listbox" aria-label="Skills and commands">
+      {matches.map((command, n) => (
+        <button
+          key={command.name}
+          type="button"
+          role="option"
+          id={`${id}-${n}`}
+          tabIndex={-1}
+          aria-selected={n === active}
+          className="slash__item"
+          ref={n === active ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
+          onMouseMove={() => onActive(n)}
+          onClick={() => onTake(command.name)}
+        >
+          <span className="slash__name">/{command.name}</span>
+          <span className="slash__what">{command.description}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function With({
   selected,
+  images,
   onUnpick,
   onPoint,
-  onSend,
-  onStop,
-  onEdit,
-}: Props) {
-  const [text, setText] = useState('');
-  const [images, setImages] = useState<Attached[]>([]);
+  onRemove,
+}: Pick<Props, 'onUnpick' | 'onPoint'> & {
+  selected: readonly string[];
+  images: readonly Attached[];
+  onRemove: (id: string) => void;
+}) {
+  if (selected.length === 0 && images.length === 0) return null;
+  return (
+    <ul className="box__with" aria-label="Goes with the message">
+      {selected.map((label, n) => (
+        <li
+          // biome-ignore lint/suspicious/noArrayIndexKey: two selected elements can have one name
+          key={n}
+          className="chip"
+          onPointerEnter={() => onPoint(n)}
+          onPointerLeave={() => onPoint(null)}
+          onFocus={() => onPoint(n)}
+          onBlur={() => onPoint(null)}
+        >
+          <span>{label}</span>
+          <button
+            type="button"
+            onClick={() => {
+              onPoint(null);
+              onUnpick(n);
+              setTimeout(refocus);
+            }}
+            aria-label={`Let go of ${label}`}
+          >
+            <Close />
+          </button>
+        </li>
+      ))}
+      {images.map((image) => (
+        <li key={image.id} className="box__image">
+          <img
+            src={`data:${image.media_type};base64,${image.data}`}
+            alt={image.name}
+            width={40}
+            height={40}
+          />
+          <button
+            type="button"
+            className="box__remove"
+            onClick={() => {
+              onRemove(image.id);
+              setTimeout(refocus);
+            }}
+            aria-label={`Remove ${image.name}`}
+          >
+            <Close />
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The model and effort a message goes to, as the draft or the chat has them. */
+function useModel(offers: Offers | null, view: View, draft: Draft) {
+  const models = offers?.models ?? [];
+  const model = draft.model === undefined ? view.model : draft.model;
+  const picked = models.find((m) => m.id === model) ?? models.find((m) => m.default) ?? models[0];
+  const efforts = picked?.efforts ?? [];
+  const wanted = draft.effort === undefined ? view.effort : draft.effort;
+  const effort = wanted && efforts.includes(wanted) ? wanted : null;
+  return { models, picked, efforts, effort };
+}
+
+const titled = (word: string) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
+
+export function Composer(props: Props) {
+  const { id, offers, view, asked, disabled, elsewhere, draft, onDraft, selection, onUnpick, onPoint } =
+    props;
+  const { onSend, onStop, beside } = props;
+  const { text, images, waits } = draft;
   const [note, setNote] = useState<string | null>(null);
-  const [model, setModel] = useState<string | null>(view.model);
-  const [effort, setEffort] = useState<string | null>(view.effort);
   const [chosen, setChosen] = useState(0);
   const [dismissed, setDismissed] = useState(false);
   const [dragging, setDragging] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const files = useRef<HTMLInputElement>(null);
   const menu = useId();
-
-  const models = offers?.models ?? [];
-  const picked = models.find((m) => m.id === model) ?? models.find((m) => m.default) ?? models[0];
-  const efforts = picked?.efforts ?? [];
+  const { models, picked, efforts, effort } = useModel(offers, view, draft);
+  const selected = selection?.labels ?? NONE;
+  const busy = view.running && !asked;
 
   // A `/` and a word with no space yet: the project's skills and commands that match.
   const typed = /^\/(\S*)$/.exec(text)?.[1];
@@ -85,312 +213,225 @@ export function Composer({
   const menuOpen = matches.length > 0 && !dismissed;
   const active = Math.min(chosen, matches.length - 1);
 
-  // The chat is where the person works: the cursor is there when a chat shows.
+  // Each chat opens ready to type in.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when another chat shows
   useEffect(() => {
-    if (shown && !disabled) area.current?.focus();
-  }, [shown, disabled]);
+    const el = area.current;
+    if (disabled || !el) return;
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(el.value.length, el.value.length);
+    setNote(null);
+  }, [id, disabled]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the height follows the text
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = area.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, TALLEST)}px`;
   }, [text]);
 
   const attach = async (list: Iterable<File>) => {
-    setNote(null);
-    const next: Attached[] = [];
-    for (const file of list) {
-      if (!KINDS.includes(file.type)) {
-        setNote('Only PNG, JPEG, GIF and WebP images attach.');
-      } else if (file.size > IMAGE_BYTES_MOST) {
-        setNote(`${file.name} is over 8 MB.`);
-      } else {
-        next.push({
-          id: crypto.randomUUID(),
-          name: file.name,
-          media_type: file.type,
-          data: await read(file),
-        });
-      }
-    }
-    setImages((had) => {
-      const all = [...had, ...next];
-      if (all.length > IMAGES_MOST) setNote(`A message takes at most ${IMAGES_MOST} images.`);
-      return all.slice(0, IMAGES_MOST);
-    });
+    const { images: next, why } = await taken(list);
+    setNote(
+      images.length + next.length > IMAGES_MOST ? `A message takes at most ${IMAGES_MOST} images.` : why,
+    );
+    onDraft((had) => ({ images: [...had.images, ...next].slice(0, IMAGES_MOST) }));
   };
-
-  const take = (name: string) => {
-    setText(`/${name} `);
+  const write = (to: string) => {
+    onDraft(() => ({ text: to }));
+    setDismissed(false);
     setChosen(0);
+  };
+  const take = (name: string) => {
+    write(`/${name} `);
     area.current?.focus();
   };
 
-  const canSend = !disabled && !view.running && (text.trim() !== '' || images.length > 0);
-
-  const send = async () => {
+  const canSend = !disabled && !busy && !elsewhere && !waits && (text.trim() !== '' || images.length > 0);
+  const send = () => {
     if (!canSend) return;
-    const sent = { text, images };
-    setText('');
-    setImages([]);
     setNote(null);
-    await onSend(
-      sent.text,
-      sent.images.map(({ media_type, data }) => ({ media_type, data })),
-      picked?.id ?? null,
-      effort && efforts.includes(effort) ? effort : null,
-    );
+    onSend(picked?.id ?? null, effort);
   };
 
+  /** Whether the open menu took the key. */
+  const inMenu = (key: string) => {
+    if (!menuOpen) return false;
+    const step = { ArrowDown: 1, ArrowUp: -1 }[key];
+    if (step) setChosen((active + step + matches.length) % matches.length);
+    else if (key === 'Enter' || key === 'Tab') take(matches[active].name);
+    else if (key === 'Escape') setDismissed(true);
+    else return false;
+    return true;
+  };
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     // Return while a word is being composed (Japanese, Chinese) picks the word.
     if (event.nativeEvent.isComposing) return;
-    if (menuOpen) {
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        event.preventDefault();
-        const step = event.key === 'ArrowDown' ? 1 : -1;
-        setChosen((active + step + matches.length) % matches.length);
-        return;
-      }
-      if (event.key === 'Enter' || event.key === 'Tab') {
-        event.preventDefault();
-        take(matches[active].name);
-        return;
-      }
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setDismissed(true);
-        return;
-      }
-    }
-    // Escape stops a running turn, as the Stop button does.
-    if (event.key === 'Escape' && view.running) {
+    if (inMenu(event.key)) event.preventDefault();
+    else if (event.key === 'Escape' && view.running) {
+      // As the Stop button does.
       event.preventDefault();
       onStop();
-      return;
-    }
-    if (event.key === 'Enter' && !event.shiftKey) {
+    } else if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       send();
     }
   };
-
   const onPaste = (event: ClipboardEvent) => {
     const pasted = [...event.clipboardData.files];
     if (pasted.length === 0) return;
     event.preventDefault();
-    attach(pasted);
+    void attach(pasted);
   };
-
   const onDrop = (event: DragEvent) => {
     event.preventDefault();
     setDragging(false);
-    attach([...event.dataTransfer.files]);
+    void attach([...event.dataTransfer.files]);
   };
+
+  const groups: Group[] = [
+    {
+      acts: [
+        { label: 'Attach images', does: () => files.current?.click() },
+        {
+          label: 'Use a skill',
+          keys: '/',
+          does: () => {
+            write('/');
+            area.current?.focus();
+          },
+        },
+      ],
+    },
+    ...(models.length > 0
+      ? [
+          {
+            name: 'Model',
+            acts: models.map((m) => ({
+              label: m.name,
+              on: m.id === picked?.id,
+              does: () => onDraft(() => ({ model: m.id })),
+            })),
+          },
+        ]
+      : []),
+    ...(efforts.length > 0
+      ? [
+          {
+            name: 'Effort',
+            acts: [null, ...efforts].map((e) => ({
+              label: e ? titled(e) : 'Default',
+              on: e === effort,
+              does: () => onDraft(() => ({ effort: e })),
+            })),
+          },
+        ]
+      : []),
+  ];
+  // Said only when it is not what Claude Code does by itself.
+  const how = [picked && !picked.default && picked.name, effort && `${titled(effort)} effort`]
+    .filter(Boolean)
+    .join(', ');
 
   return (
     <form
-      className="composer"
+      className="box"
       data-dragging={dragging || undefined}
       onSubmit={(event) => {
         event.preventDefault();
         send();
       }}
       onDragOver={(event) => {
-        if (event.dataTransfer.types.includes('Files')) {
-          event.preventDefault();
-          setDragging(true);
-        }
+        if (!event.dataTransfer.types.includes('Files')) return;
+        event.preventDefault();
+        setDragging(true);
       }}
       onDragLeave={() => setDragging(false)}
       onDrop={onDrop}
     >
-      {menuOpen && (
-        <div className="slash" id={menu} role="listbox" aria-label="Skills and commands">
-          {matches.map((command, n) => (
-            <button
-              key={command.name}
-              type="button"
-              role="option"
-              id={`${menu}-${n}`}
-              tabIndex={-1}
-              aria-selected={n === active}
-              className="slash__item"
-              ref={n === active ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
-              onMouseMove={() => setChosen(n)}
-              onClick={() => take(command.name)}
-            >
-              <span className="slash__name">/{command.name}</span>
-              <span className="slash__what">{command.description}</span>
-            </button>
-          ))}
-        </div>
-      )}
-      <div className="composer__box">
-        {selected.length > 0 && (
-          <ul className="composer__chips" aria-label="Selected on the canvas">
-            {selected.map((label, n) => (
-              <li
-                // biome-ignore lint/suspicious/noArrayIndexKey: two selected elements can have one name
-                key={n}
-                className="chip"
-                onPointerEnter={() => onPoint(n)}
-                onPointerLeave={() => onPoint(null)}
-                onFocus={() => onPoint(n)}
-                onBlur={() => onPoint(null)}
-              >
-                <span>{label}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onPoint(null);
-                    onUnpick(n);
-                  }}
-                  aria-label={`Let go of ${label}`}
-                >
-                  <Close />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {images.length > 0 && (
-          <ul className="composer__images">
-            {images.map((image) => (
-              <li key={image.id}>
-                <img
-                  src={`data:${image.media_type};base64,${image.data}`}
-                  alt={image.name}
-                  width={56}
-                  height={56}
-                />
-                <button
-                  type="button"
-                  className="composer__remove"
-                  onClick={() => setImages((had) => had.filter((i) => i.id !== image.id))}
-                  aria-label={`Remove ${image.name}`}
-                >
-                  <Close />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <textarea
-          ref={area}
-          id={shown ? 'ask' : undefined}
-          rows={1}
-          value={text}
-          onChange={(event) => {
-            setText(event.target.value);
-            onEdit();
-            setDismissed(false);
-            setChosen(0);
-          }}
-          onKeyDown={onKey}
-          onPaste={onPaste}
-          disabled={disabled}
-          aria-label="Message Claude"
-          // Text replacement would turn a command's `--` into a dash.
-          autoCorrect="off"
-          autoCapitalize="sentences"
-          placeholder={
-            disabled
-              ? 'Claude Code is not ready'
-              : view.running
-                ? 'Claude is working. Esc stops it.'
-                : selected.length > 0
-                  ? 'What should change here?'
-                  : 'Ask for a change, or type / for skills'
-          }
-          role="combobox"
-          aria-expanded={menuOpen}
-          aria-controls={menuOpen ? menu : undefined}
-          aria-activedescendant={menuOpen ? `${menu}-${active}` : undefined}
-          aria-autocomplete="list"
+      {menuOpen && <Slash id={menu} matches={matches} active={active} onActive={setChosen} onTake={take} />}
+      <With
+        selected={selected}
+        images={images}
+        onUnpick={onUnpick}
+        onPoint={onPoint}
+        onRemove={(gone) => onDraft((had) => ({ images: had.images.filter((i) => i.id !== gone) }))}
+      />
+      <textarea
+        ref={area}
+        id="ask"
+        rows={1}
+        value={text}
+        readOnly={waits}
+        onChange={(event) => write(event.target.value)}
+        onKeyDown={onKey}
+        onPaste={onPaste}
+        disabled={disabled}
+        aria-label="Message Claude"
+        // Text replacement would turn a command's `--` into a dash.
+        autoCorrect="off"
+        autoCapitalize="sentences"
+        placeholder={
+          disabled
+            ? 'Claude Code is not ready'
+            : asked
+              ? 'Or say what to do instead'
+              : selected.length > 0
+                ? 'What should change here?'
+                : 'Ask for a change'
+        }
+        role="combobox"
+        aria-expanded={menuOpen}
+        aria-controls={menuOpen ? menu : undefined}
+        aria-activedescendant={menuOpen ? `${menu}-${active}` : undefined}
+        aria-autocomplete="list"
+      />
+      <input
+        ref={files}
+        type="file"
+        accept={KINDS.join(',')}
+        multiple
+        hidden
+        onChange={(event) => {
+          void attach([...(event.target.files ?? [])]);
+          event.target.value = '';
+        }}
+      />
+      <div className="box__bar">
+        <Menu
+          label="Add, and choose the model"
+          icon={<Plus />}
+          side="over"
+          align="start"
+          groups={disabled ? [] : groups}
         />
-        <div className="composer__bar">
+        {beside}
+        <span className="box__how" role={note || waits ? 'status' : undefined}>
+          {waits
+            ? 'Goes once the project has started'
+            : (note ?? (elsewhere ? 'Claude works in another chat here' : how))}
+        </span>
+        <span className="box__space" />
+        {busy ? (
           <button
+            key="stop"
             type="button"
-            className="icon-button"
-            onClick={() => files.current?.click()}
-            disabled={disabled}
-            aria-label="Attach images"
-            data-tip="Attach images"
+            className="send send--stop"
+            onClick={onStop}
+            aria-label="Stop Claude"
+            data-tip="Stop (Esc)"
             data-tip-side="top"
-            data-tip-align="start"
+            data-tip-align="end"
           >
-            <Image />
+            <Stop />
           </button>
-          <input
-            ref={files}
-            type="file"
-            accept={KINDS.join(',')}
-            multiple
-            hidden
-            onChange={(event) => {
-              attach([...(event.target.files ?? [])]);
-              event.target.value = '';
-            }}
-          />
-          {models.length > 0 && (
-            <Pick
-              label="Model"
-              value={picked?.id ?? ''}
-              options={models.map((m) => ({ value: m.id, label: m.name, note: m.description }))}
-              disabled={view.running}
-              onPick={setModel}
-            />
-          )}
-          {efforts.length > 0 && (
-            <Pick
-              label="Effort"
-              value={effort && efforts.includes(effort) ? effort : ''}
-              options={[
-                { value: '', label: 'Default effort' },
-                ...efforts.map((e) => ({ value: e, label: `${e[0].toUpperCase()}${e.slice(1)} effort` })),
-              ]}
-              disabled={view.running}
-              onPick={(picked) => setEffort(picked || null)}
-            />
-          )}
-          <span className="composer__space" />
-          {view.running ? (
-            <button
-              key="stop"
-              type="button"
-              className="send send--stop"
-              onClick={onStop}
-              aria-label="Stop Claude"
-              data-tip="Stop (Esc)"
-              data-tip-side="top"
-              data-tip-align="end"
-            >
-              <Stop />
-            </button>
-          ) : (
-            <button
-              key="send"
-              type="submit"
-              className="send"
-              disabled={!canSend}
-              aria-label="Send message"
-              data-tip="Send"
-              data-tip-side="top"
-              data-tip-align="end"
-            >
-              <ArrowUp />
-            </button>
-          )}
-        </div>
+        ) : (
+          <button key="send" type="submit" className="send" disabled={!canSend} aria-label="Send message">
+            <ArrowUp />
+          </button>
+        )}
       </div>
-      {note && (
-        <p className="composer__note" role="status">
-          {note}
-        </p>
-      )}
     </form>
   );
 }

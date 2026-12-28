@@ -41,6 +41,20 @@ export function hubBoard(
   };
 }
 
+/** A prototype's own page beside the chat, as the one artboard. */
+export const pageBoard = (
+  slug: string,
+  variant: number,
+  size: { width: number; height: number },
+  state: PageState | undefined,
+) => ({
+  prototype: slug,
+  address: state?.url ?? `/${slug}/?v=${variant}`,
+  viewport: { width: size.width || null, height: size.height || null },
+  active: true,
+  ...pageOf(state),
+});
+
 /** A presentation in its editor, as the one artboard: its address without what opens the editor. */
 export function deckBoard(slug: string, state: PageState | undefined) {
   const url = new URL(state?.url ?? `/${slug}/`, 'http://hub');

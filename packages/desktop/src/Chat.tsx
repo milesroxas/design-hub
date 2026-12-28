@@ -1,253 +1,194 @@
-// The chat with the person's own Claude Code: its rows, and the composer under them.
+// The chat panel: its name over where it is, what was said, what Claude asks, and the message box.
 
-import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { type Claude, call, type Offers, type Opened, type Selection, words } from './api.ts';
+import { type ReactNode, useCallback } from 'react';
+import { type Claude, call, type Known, type Offers, type View } from './api.ts';
 import { ClaudeGate } from './ClaudeGate.tsx';
 import { Composer } from './Composer.tsx';
-import { Rows } from './Items.tsx';
-import { Clock, Close, Grid, Plus, Terminal } from './icons.tsx';
-import { Pick } from './Pick.tsx';
-import { Tabs } from './Tabs.tsx';
-import type { Chats } from './useChats.ts';
+import { useRefocus } from './focus.ts';
+import { Chevron, More, Panel } from './icons.tsx';
+import { askOf, clientsOf, OTHERS, placeOf } from './library.ts';
+import { type Act, type Group, Menu } from './Menu.tsx';
+import { type Refusal, Refused } from './Refused.tsx';
+import { Asks, Talk } from './Talk.tsx';
+import type { Draft } from './useDrafts.ts';
+import type { Picks } from './Work.tsx';
 
 type Props = {
-  project: Opened;
+  /** Null until its project says which chat it is. */
+  id: string | null;
+  folder: string;
+  view: View;
+  known: readonly Known[];
+  /** The name of the prototype it is about. */
+  about: string | null;
   claude: Claude | null;
-  onClaude: () => Promise<unknown>;
-  onClose: () => void;
-  /** The project's prototypes, shown in place of the chat when the person switches to them. */
-  prototypes: ReactNode;
-  chats: Chats;
-  tab: PanelTab;
-  onTab: (tab: PanelTab) => void;
-  /** Why the last thing asked was not done. */
+  offers: Offers | null;
+  fold: ReactNode;
+  /** The work beside it: its name, and whether it shows. */
+  work: { title: string; shown: boolean };
+  picks: Picks | null;
+  draft: Draft;
+  elsewhere: boolean;
   failed: string | null;
-  onFailed: (why: string | null) => void;
-  /** What is selected on the canvas, which a message is about. */
-  selection: Selection | null;
-  onUnpick: (n: number) => void;
-  onPoint: (n: number | null) => void;
+  refused: Refusal | null;
+  onClaude: () => Promise<unknown>;
+  onDraft: (to: (had: Draft) => Partial<Draft>) => void;
+  /** Do this to the chat once its project runs, and say why when it was not done. */
+  run: (does: (chat: string) => Promise<unknown>) => void;
+  onSend: (model: string | null, effort: string | null) => void;
+  onPlace: () => void;
+  onProject: (folder: string) => void;
+  onAbout: () => void;
+  onShow: () => void;
+  onAgain: () => void;
+  onUpgrade: () => void;
 };
 
-const NOTHING: string[] = [];
-
-export type PanelTab = 'chat' | 'prototypes';
-const TABS: { id: PanelTab; label: string }[] = [
-  { id: 'chat', label: 'Chat' },
-  { id: 'prototypes', label: 'Prototypes' },
-];
-
-const said = (at: number) =>
-  new Date(at).toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-
-export const Chat = memo(function Chat(props: Props) {
-  const { project, claude, onClaude, onClose, prototypes, chats, selection, onUnpick, onPoint } = props;
-  const { tab, onTab, failed, onFailed: setFailed } = props;
-  const { chat: view, open, past } = chats;
-  const { id: chat } = view;
-  const [offers, setOffers] = useState<Offers | null>(null);
-  const scroller = useRef<HTMLDivElement>(null);
-  const pinned = useRef(true);
-
-  const ready = claude?.installed && (claude.signed_in || claude.has_key);
-  useEffect(() => {
-    if (ready) call('claude_offers').then(setOffers);
-  }, [ready]);
-
-  // Another chat opens at its newest row.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when another chat shows
-  useLayoutEffect(() => {
-    pinned.current = true;
-    setFailed(null);
-  }, [chat]);
-
-  // Stay at the newest row while it streams, unless the person scrolled up to read.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the rows change
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [view.items, tab]);
-
-  // The same when the room for the rows changes: the composer grows, or a notice shows.
-  useEffect(() => {
-    const el = scroller.current;
-    if (!el) return;
-    const watch = new ResizeObserver(() => {
-      if (pinned.current) el.scrollTop = el.scrollHeight;
-    });
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, []);
-
-  const run = useCallback(
-    async (does: () => Promise<unknown>) => {
-      setFailed(null);
-      try {
-        await does();
-      } catch (why) {
-        setFailed(words(why));
-      }
+/** The project of a new chat, under its client's name. */
+function ProjectMenu({ known, folder, onProject }: Pick<Props, 'known' | 'folder' | 'onProject'>) {
+  const clients = clientsOf(known, []);
+  const act = (k: Known): Act => ({
+    label: k.label,
+    on: k.folder === folder,
+    does: () => {
+      onProject(k.folder);
+      // The next thing is the message, so the cursor goes back to it.
+      document.getElementById('ask')?.focus();
     },
-    [setFailed],
-  );
-
-  const empty = view.items.length === 0;
-
+  });
+  const groups: Group[] =
+    clients.length === 0
+      ? [{ acts: known.map(act) }]
+      : clients.map((c) => ({
+          name: c.name,
+          acts: known.filter((k) => (k.client ?? OTHERS.id) === c.id).map(act),
+        }));
   return (
-    <aside className="chat" aria-label={project.name}>
-      <header className="chat__head" data-tauri-drag-region>
+    <Menu label="Project" side="over" align="start" className="which" groups={groups}>
+      <span>{placeOf(known, folder)}</span>
+      <Chevron />
+    </Menu>
+  );
+}
+
+function terminal(view: View, run: Props['run']): Act {
+  const why = view.running ? 'After this turn' : view.session ? undefined : 'After a message';
+  return {
+    label: 'Open this chat in Terminal',
+    note: why,
+    off: why !== undefined,
+    does: () => run((chat) => call('chat_terminal', { chat })),
+  };
+}
+
+function Head({ view, known, folder, about, fold, work, run, onPlace, onAbout, onShow }: Props) {
+  useRefocus(work.shown, 'beside');
+  const place = placeOf(known, folder);
+  return (
+    <header className="bar bar--first" data-tauri-drag-region>
+      {fold}
+      <div className="named" data-tauri-drag-region>
+        <h1 data-tauri-drag-region>{view.title}</h1>
+        <button type="button" onClick={onPlace} aria-label={`Open ${place}`}>
+          {place}
+        </button>
+      </div>
+      <Menu
+        label="More"
+        icon={<More />}
+        groups={[
+          {
+            acts: [
+              ...(about ? [{ label: `New chat about ${about}`, does: onAbout }] : []),
+              terminal(view, run),
+            ],
+          },
+        ]}
+      />
+      {!work.shown && (
         <button
           type="button"
           className="icon-button"
-          onClick={onClose}
-          aria-label="All projects"
-          data-tip="All projects"
-          data-tip-align="start"
+          data-focus="beside"
+          onClick={onShow}
+          aria-label={`Show ${work.title}`}
+          data-tip={`Show ${work.title}`}
+          data-tip-align="end"
         >
-          <Grid />
+          <Panel />
         </button>
-        <Tabs label="Left panel" tabs={TABS} tab={tab} onTab={onTab} />
-        <span className="chat__space" />
-        <div className="chat__tools" hidden={tab !== 'chat'}>
-          <Pick
-            label="Earlier chats"
-            icon={<Clock />}
-            options={past.map((p) => ({ value: p.id, label: p.title, note: said(p.at) }))}
-            value=""
-            disabled={past.length === 0}
-            onPick={(id) => run(() => chats.show(id))}
-          />
-          <button
-            type="button"
-            className="icon-button"
-            onClick={() => run(() => call('chat_terminal', { chat }))}
-            disabled={!view.session || view.running}
-            aria-label="Open this chat in Terminal"
-            data-tip={
-              view.running
-                ? 'Wait for Claude to finish'
-                : view.session
-                  ? 'Open this chat in Terminal'
-                  : 'Send a message first'
-            }
-          >
-            <Terminal />
-          </button>
-          <button
-            type="button"
-            className="icon-button"
-            onClick={() => run(chats.start)}
-            disabled={empty}
-            aria-label="Start a new chat"
-            data-tip="New chat"
-            data-tip-align="end"
-          >
-            <Plus />
-          </button>
-        </div>
-      </header>
-      <div
-        className="chat__panel"
-        role="tabpanel"
-        id="panel-chat"
-        aria-labelledby="tab-chat"
-        hidden={tab !== 'chat'}
-      >
-        {open.length > 1 && (
-          <ul className="threads" aria-label="Open chats">
-            {open.map((one) => (
-              <li key={one.id} data-current={one.id === chat || undefined}>
-                <button
-                  type="button"
-                  className="threads__one"
-                  aria-current={one.id === chat || undefined}
-                  onClick={() => run(() => chats.show(one.id))}
-                >
-                  {one.view.running && <span className="threads__runs" role="img" aria-label="Working" />}
-                  <span>{one.view.title}</span>
-                </button>
-                <button
-                  type="button"
-                  className="threads__close"
-                  aria-label={`Close ${one.view.title}`}
-                  onClick={() => run(() => chats.close(one.id))}
-                >
-                  <Close />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div
-          className="chat__scroll"
-          ref={scroller}
-          onScroll={(event) => {
-            const el = event.currentTarget;
-            pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
-          }}
-        >
-          {claude && !ready ? (
+      )}
+    </header>
+  );
+}
+
+const isReady = (claude: Claude | null) => Boolean(claude?.installed && (claude.signed_in || claude.has_key));
+
+export function Chat(props: Props) {
+  const { id, folder, view, known, about, claude, offers, picks, draft, elsewhere, failed, refused } = props;
+  const { onClaude, onDraft, run, onSend, onProject, onAgain, onUpgrade } = props;
+  const empty = view.items.length === 0;
+  const ask = view.running ? askOf(view.items) : null;
+  // The same ones each time, so a long chat is not drawn again for every letter typed.
+  const onRevert = useCallback((turn: number) => run((chat) => call('chat_revert', { chat, turn })), [run]);
+  const onOpen = useCallback(
+    (row: string, n: number, reveal: boolean) =>
+      run((chat) => call('open_file', { chat, id: row, n, reveal })),
+    [run],
+  );
+  const gate = claude && !isReady(claude);
+  return (
+    <section className="panel" aria-label="Chat">
+      <Head {...props} />
+      {gate ? (
+        <div className="talk">
+          <div className="talk__in">
             <ClaudeGate claude={claude} onCheck={onClaude} />
-          ) : empty ? (
-            <div className="chat__empty">
-              <h3>Ask Claude to change this project</h3>
-              <p>
-                It is your own Claude Code, working in {project.name}’s folder with the project’s skills. It
-                asks before it pushes, shares or deletes.
-              </p>
-            </div>
-          ) : (
-            <Rows
-              view={view}
-              showCost={Boolean(
-                claude && (claude.has_key || (claude.auth !== null && claude.auth !== 'claude.ai')),
-              )}
-              onAnswer={(id, allow) => run(() => call('chat_answer', { chat, id, allow }))}
-              onRevert={(turn) => run(() => call('chat_revert', { chat, turn }))}
-              onOpen={(id, n, reveal) => run(() => call('open_file', { chat, id, n, reveal }))}
-            />
-          )}
+          </div>
         </div>
+      ) : (
+        <Talk
+          id={id ?? folder}
+          view={view}
+          showCost={Boolean(claude?.has_key || (claude?.auth && claude.auth !== 'claude.ai'))}
+          onRevert={onRevert}
+          onOpen={onOpen}
+          about={about}
+          place={placeOf(known, folder)}
+        />
+      )}
+      <div className="foot">
+        {refused && <Refused refused={refused} onAgain={onAgain} onUpgrade={onUpgrade} />}
         {failed && (
           <p className="chat__failed" role="alert">
             {failed}
           </p>
         )}
-        {open.map((one) => (
-          // Each chat keeps the message being written in it.
-          <div key={one.id} hidden={one.id !== chat}>
-            <Composer
-              onEdit={() => setFailed(null)}
-              offers={offers}
-              view={one.view}
-              shown={one.id === chat}
-              disabled={!ready}
-              selected={selection?.labels ?? NOTHING}
-              onUnpick={onUnpick}
-              onPoint={onPoint}
-              onSend={(text, images, model, effort) => {
-                pinned.current = true;
-                return run(() => call('chat_send', { chat: one.id, text, images, model, effort, selection }));
-              }}
-              onStop={() => run(() => call('chat_stop', { chat: one.id }))}
-            />
-          </div>
-        ))}
+        {/* One thing to do at a time: Claude is asked for first, or the project. */}
+        {ask && !gate && !refused && (
+          <Asks
+            key={ask.id}
+            ask={ask}
+            onAnswer={(one, allow) => run((chat) => call('chat_answer', { chat, id: one, allow }))}
+          />
+        )}
+        <Composer
+          id={id ?? folder}
+          offers={offers}
+          view={view}
+          asked={ask !== null}
+          disabled={!isReady(claude)}
+          elsewhere={elsewhere}
+          draft={draft}
+          onDraft={onDraft}
+          selection={picks?.selection ?? null}
+          onUnpick={(n) => picks?.unpick(n)}
+          onPoint={(n) => picks?.point(n)}
+          onSend={onSend}
+          onStop={() => run((chat) => call('chat_stop', { chat }))}
+          beside={empty && !about && <ProjectMenu known={known} folder={folder} onProject={onProject} />}
+        />
       </div>
-      <div
-        className="chat__panel chat__panel--list"
-        role="tabpanel"
-        id="panel-prototypes"
-        aria-labelledby="tab-prototypes"
-        hidden={tab !== 'prototypes'}
-      >
-        {prototypes}
-      </div>
-    </aside>
+    </section>
   );
-});
+}
