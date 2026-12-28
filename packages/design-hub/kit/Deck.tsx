@@ -1,5 +1,4 @@
 import {
-  type CSSProperties,
   type MouseEvent,
   type PointerEvent,
   useCallback,
@@ -10,6 +9,7 @@ import {
   useState,
 } from 'react';
 import { type DeckData, mediaOf, readDeck, sizeOf, slideAt, slideHash } from '../core/deck.ts';
+import { scaledTo } from '../core/formats.ts';
 import { Artboard, Board, exporting } from './Artboard';
 import { useHashRoute } from './hooks';
 import { pinAppearance, urlAppearance } from './prefs';
@@ -167,8 +167,8 @@ function Show({ deck, materials }: Shown) {
   useSlideKeys(move);
   useOneLook();
   const stage = useRef<HTMLDivElement>(null);
-  const { width, height } = sizeOf(deck.format);
-  const fit = useFit(stage, width, height);
+  const size = sizeOf(deck.format);
+  const fit = useFit(stage, size.width, size.height);
   const touch = useTouch(move);
   const slide = deck.slides[at];
 
@@ -178,15 +178,7 @@ function Show({ deck, materials }: Shown) {
         <section
           key={slide.id}
           className="deck-frame"
-          style={
-            {
-              width,
-              height,
-              zoom: fit || undefined,
-              '--zoom': fit || undefined,
-              visibility: fit ? undefined : 'hidden',
-            } as CSSProperties
-          }
+          style={{ ...scaledTo(size, fit || 1), visibility: fit ? undefined : 'hidden' }}
           aria-label={`Slide ${at + 1} of ${last + 1}: ${slide.name}`}
         >
           <SlideView slide={slide} materials={materials} />
@@ -285,14 +277,14 @@ function Sections({ deck, materials }: Shown) {
       {drawn
         ? deck.slides.map((slide) => {
             const size = sizeOf(deck.format, slide);
-            const zoom = width / size.width;
+            const scale = width / size.width;
             return (
               <section
                 key={slide.id}
                 id={slide.id}
                 className="deck-section"
                 aria-label={slide.name}
-                style={stacked ? undefined : ({ ...size, zoom, '--zoom': zoom } as CSSProperties)}
+                style={stacked ? undefined : scaledTo(size, scale)}
               >
                 <SlideView slide={slide} materials={materials} stacked={stacked} />
               </section>

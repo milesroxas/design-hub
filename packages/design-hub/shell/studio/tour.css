@@ -11,7 +11,7 @@ dialog.tour {
   padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px);
   border: 0; background: var(--bg-secondary_subtle); color: var(--text-primary);
   overflow: hidden auto; overscroll-behavior: contain;
-  font-size: 14px; line-height: 20px;
+  font: var(--type-body);
   opacity: 1; transition: opacity 180ms var(--ease-out);
 }
 dialog.tour::backdrop { background: var(--bg-secondary_subtle); }
@@ -41,7 +41,7 @@ dialog.tour[data-leaving] { opacity: 0; transition-duration: 180ms; }
 .tour-words-in { display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .tour-title { font: var(--type-question); letter-spacing: -0.01em; text-wrap: balance; }
 .tour-step .tour-line { min-height: 2lh; }
-.tour-line { max-width: 48ch; font-size: 15px; line-height: 1.6; color: var(--text-tertiary); text-wrap: pretty; }
+.tour-line { max-width: 48ch; font: var(--type-reading); color: var(--text-tertiary); text-wrap: pretty; }
 
 /* The welcome: the mark, then the hello, set large and tight, the one moment the hub raises its voice. Get started is
    the one button past the hub's compact sizes (system.css), 44px, for the same reason: it is the page's only act. */

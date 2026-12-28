@@ -9,7 +9,7 @@
 .doc-scroll { padding: 48px 24px 128px; }
 .doc-layout { display: grid; grid-template-columns: minmax(0, 960px) 200px; column-gap: 48px; align-items: start; max-width: 1208px; margin: 0 auto; }
 .doc-head, .doc-body { grid-column: 1; }
-.doc-trail { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 14px; line-height: 20px; }
+.doc-trail { display: flex; align-items: center; gap: 4px; min-width: 0; font: var(--type-body); }
 .doc-trail a { color: var(--text-tertiary); text-decoration: none; border-radius: var(--radius-xs); transition: color var(--dur-hover) var(--ease-hover); }
 .doc-trail a:hover { color: var(--text-primary); }
 .doc-trail > svg { flex: none; color: var(--fg-quaternary); }
@@ -19,11 +19,11 @@
 /* Head */
 .doc-head { display: flex; flex-direction: column; gap: 8px; max-width: 680px; margin-bottom: 40px; }
 /* One step per level: the title 28, a section 21, a sub-section 15 at the body's size, so each reads as its rank. */
-.doc-kicker { font-size: 13px; line-height: 20px; color: var(--text-tertiary); }
+.doc-kicker { font: var(--type-support); color: var(--text-tertiary); }
 .doc-title { font: var(--type-question); letter-spacing: -0.01em; text-wrap: balance; }
 
 /* Contents */
-.doc-toc { position: sticky; top: 32px; max-height: calc(100dvh - 64px); overflow-y: auto; overscroll-behavior: contain; font-size: 13px; line-height: 20px; }
+.doc-toc { position: sticky; top: 32px; max-height: calc(100dvh - 64px); overflow-y: auto; overscroll-behavior: contain; font: var(--type-support); }
 /* The label starts where the links' text does: past the 2px marker and its 12px. */
 .doc-toc-label { padding-inline-start: 14px; font: var(--type-heading); color: var(--text-tertiary); margin-bottom: 4px; }
 .doc-toc ol { list-style: none; padding: 0; margin: 0; }
@@ -63,7 +63,7 @@
 .doc-body .doc-path li { display: inline-flex; align-items: center; }
 .doc-body .doc-path li + li { margin-top: 0; }
 .doc-body .doc-path li + li::before { content: ""; width: 6px; height: 6px; margin-inline: 8px 6px; border-right: 1.5px solid var(--text-quaternary); border-bottom: 1.5px solid var(--text-quaternary); transform: rotate(-45deg) translateY(-1px); flex: none; }
-.doc-body .doc-path > li > span { display: inline-flex; align-items: center; min-height: 28px; padding: 4px 10px; border-radius: var(--radius-sm); background: var(--harness-bg); color: var(--harness-fg-muted); box-shadow: inset 0 0 0 1px var(--harness-border); font-size: 13px; line-height: 18px; font-weight: 500; white-space: nowrap; }
+.doc-body .doc-path > li > span { display: inline-flex; align-items: center; min-height: 28px; padding: 4px 10px; border-radius: var(--radius-sm); background: var(--harness-bg); color: var(--harness-fg-muted); box-shadow: inset 0 0 0 1px var(--harness-border); font: var(--type-heading); white-space: nowrap; }
 .doc-body .doc-path > li:first-child > span { width: 32px; height: 32px; min-height: 32px; padding: 0; border-radius: 50%; justify-content: center; color: oklch(1 0 0); }
 .doc-body .doc-path > li:last-child > span { color: var(--harness-fg); font-weight: 600; }
 .doc-path-open svg { display: block; }
@@ -76,14 +76,14 @@
 .doc-figure { margin-top: 24px; }
 .doc-figure img { display: block; width: 100%; height: auto; border-radius: var(--radius-md); outline: 1px solid oklch(0 0 0 / 0.1); outline-offset: -1px; background: var(--bg-secondary); }
 .dark-mode .doc-figure img { outline-color: oklch(1 0 0 / 0.1); }
-.doc-figure figcaption { max-width: 680px; margin-top: 8px; font-size: 13px; line-height: 20px; color: var(--text-tertiary); text-wrap: pretty; }
+.doc-figure figcaption { max-width: 680px; margin-top: 8px; font: var(--type-support); color: var(--text-tertiary); text-wrap: pretty; }
 .doc-figure figcaption a { color: inherit; margin-inline-start: 4px; white-space: nowrap; }
 
 /* Callouts: a quiet well with a labelled dot, so the kind is a word and a
    colour, never a colour alone. Note stays neutral; Iris is kept for the
    one action on the page. */
 .doc-callout { padding: 16px 20px; border-radius: var(--radius-md); background: var(--bg-secondary); box-shadow: inset 0 0 0 1px var(--border-secondary); }
-.doc-callout-kind { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--text-tertiary); }
+.doc-callout-kind { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font: var(--type-heading); color: var(--text-tertiary); }
 .doc-callout-kind::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--fg-quinary); }
 .doc-callout[data-kind="tip"] .doc-callout-kind::before { background: var(--fg-success-primary); }
 .doc-callout[data-kind="important"] .doc-callout-kind::before { background: var(--fg-warning-primary); }
@@ -92,8 +92,8 @@
 
 /* Tables: hairlines do the separating, the first column names the row. */
 .doc-table { overflow-x: auto; }
-.doc-table table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 20px; }
-.doc-table th { padding: 0 12px 8px; text-align: start; font-size: 13px; font-weight: 600; color: var(--text-tertiary); border-bottom: 1px solid var(--border-primary); white-space: nowrap; }
+.doc-table table { width: 100%; border-collapse: collapse; font: var(--type-body); }
+.doc-table th { padding: 0 12px 8px; text-align: start; font: var(--type-heading); color: var(--text-tertiary); border-bottom: 1px solid var(--border-primary); white-space: nowrap; }
 .doc-table td { padding: 10px 12px; vertical-align: top; border-bottom: 1px solid var(--border-secondary); }
 .doc-table :is(th, td):first-child { padding-inline-start: 0; }
 .doc-table :is(th, td):last-child { padding-inline-end: 0; }

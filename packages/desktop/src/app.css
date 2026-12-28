@@ -711,8 +711,8 @@ textarea {
   min-width: 200px;
   max-width: 300px;
   overflow-y: auto;
-  padding: var(--space-1);
-  border-radius: var(--radius-lg);
+  padding: 6px;
+  border-radius: var(--corner-page);
   background: var(--bg-raised);
   box-shadow: var(--shadow-menu);
   animation: rise 140ms var(--ease-out);
@@ -732,7 +732,7 @@ textarea {
   flex: none;
   min-height: 32px;
   padding: 6px var(--space-2);
-  border-radius: var(--radius-sm);
+  border-radius: var(--corner-panel);
   font-size: var(--text-sm);
 }
 

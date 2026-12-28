@@ -46,7 +46,7 @@ const LOOK = {
   page: '#f9f8f5',
   ink: '#0a1020',
   quiet: '#5b605a',
-  next: '#f0f059',
+  next: '#f1d85b',
   font: 'font-family:Geist,-apple-system,BlinkMacSystemFont,&quot;Segoe UI&quot;,Helvetica,Arial,sans-serif',
 };
 

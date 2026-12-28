@@ -1,4 +1,4 @@
-/* A deck: one slide scaled with CSS zoom to fit the window, so every value in
+/* A deck: one slide scaled to fit the window, so every value in
    deck.json stays the slide's own pixels, and a bar under it. */
 .deck { height: 100dvh; display: flex; flex-direction: column; background: var(--bg-secondary); }
 .deck-stage { flex: 1; min-height: 0; display: grid; place-items: center; margin: 24px 24px 0; overflow: hidden; }
@@ -38,7 +38,8 @@ video.deck-media { object-fit: contain; background: #000; }
 /* A rich deck: its sections one under the other. Narrow, a section's elements
    stack in reading order: text at two fifths of its size and never under 16px,
    shapes left out since they only sit behind other things. */
-.deck-page { background: var(--bg-primary); }
+/* Its own block, so the last section's margin (scaledTo) shortens the page. */
+.deck-page { display: flow-root; background: var(--bg-primary); }
 .deck-section { position: relative; overflow: hidden; }
 .deck-stack { display: grid; gap: 24px; padding: 48px 20px; color: var(--text-primary); font-family: var(--font); }
 .deck-stacked { min-width: 0; }
@@ -62,7 +63,7 @@ video.deck-media { object-fit: contain; background: #000; }
    indicator, and a video's own controls keep their real size on a scaled slide. */
 @media (pointer: coarse) {
   .deck-bar { --control-sm: 48px; box-sizing: content-box; height: 64px; padding-bottom: env(safe-area-inset-bottom, 0px); }
-  .deck-video .deck-media { zoom: calc(1 / var(--zoom, 1)); }
+  .deck-video > .deck-media { width: calc(100% * var(--scale, 1)); height: calc(100% * var(--scale, 1)); transform: scale(calc(1 / var(--scale, 1))); transform-origin: 0 0; }
   .deck-stack { padding-inline: max(20px, env(safe-area-inset-left, 0px)) max(20px, env(safe-area-inset-right, 0px)); }
 }
 

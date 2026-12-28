@@ -42,7 +42,7 @@ body { background: var(--bg-primary); }
 .hub-skeleton { height: 56px; border-radius: var(--radius-md); background: var(--bg-tertiary); }
 
 .hub-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 56px; }
-.hub-empty h2 { font-size: 14px; line-height: 20px; font-weight: 600; }
+.hub-empty h2 { font: var(--type-bar); }
 .hub-empty p { color: var(--text-tertiary); max-width: 52ch; text-wrap: pretty; }
 .hub-empty .btn { position: relative; margin-top: 12px; }
 .hub-empty .agent-prompt-note { margin-top: 12px; }
@@ -61,7 +61,7 @@ body { background: var(--bg-primary); }
 .studio-rows .ix-cue { grid-column: 2; }
 .studio-rows .ix-ms > .ix-row:focus-visible :is(.ix-note, .ix-status) { opacity: 0; }
 @media (hover: hover) and (pointer: fine) { .studio-rows .ix-ms > .ix-row:hover :is(.ix-note, .ix-status) { opacity: 0; } }
-.studio-host, .studio-slug { font-family: var(--sys-font-mono); font-size: 12px; line-height: 18px; color: var(--text-tertiary); }
+.studio-host, .studio-slug, .ix-note.studio-host, .ix-note.studio-slug { font: var(--type-mono); color: var(--text-tertiary); }
 .ix-facts .studio-host { overflow-wrap: anywhere; }
 /* A project's address breaks at its slashes (SlashBreaks) before it breaks a name. */
 .ix-facts dd.studio-host { overflow-wrap: break-word; }
@@ -86,9 +86,8 @@ body { background: var(--bg-primary); }
 @media (max-width: 640px) {
   .ix-rows.studio-rows { grid-template-columns: minmax(0, 1fr); }
   .studio-rows .ix-row { height: auto; min-height: 56px; padding-block: 8px; grid-template-rows: auto auto; align-content: center; row-gap: 1px; -webkit-touch-callout: none; }
-  .studio-rows .ix-title { font-size: 16px; line-height: 22px; }
-  .studio-rows .ix-ms .ix-title { font-size: 17px; }
-  .studio-rows :is(.ix-note, .ix-status) { grid-column: 1; grid-row: 2; justify-self: start; font-size: 13px; line-height: 18px; }
+  .studio-rows .ix-title { font-size: 16px; line-height: 24px; }
+  .studio-rows :is(.ix-note, .ix-status) { grid-column: 1; grid-row: 2; justify-self: start; }
   .studio-rows .ix-lead + .ix-note { padding-left: 24px; }
   .studio-rows .ix-ms > .ix-row:is(:hover, :focus-visible) :is(.ix-note, .ix-status) { opacity: 1; }
 }
@@ -104,9 +103,9 @@ body { background: var(--bg-primary); }
 .studio-people p { margin: 0; text-wrap: pretty; }
 .studio-people .rv-body { display: flex; flex-direction: column; gap: 16px; }
 .studio-people .rv-muted { color: var(--text-tertiary); }
-.studio-people .rv-disclosure { font-size: 13px; line-height: 18px; max-width: 60ch; }
+.studio-people .rv-disclosure { font: var(--type-support); max-width: 60ch; }
 .studio-people .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.studio-people .field-label { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--text-secondary); }
+.studio-people .field-label { font: var(--type-heading); color: var(--text-secondary); }
 /* Add person, a quiet row at the end of the list. Its fill runs the row's width and 10px past the text on both
    sides, so the icon stays on the names' left edge. */
 .studio-people .btn.rv-add-person { justify-content: flex-start; width: calc(100% + 20px); margin-inline: -10px; }
@@ -132,7 +131,7 @@ body { background: var(--bg-primary); }
 :root[data-motion="reduce"] .studio-people.rv-add-page { transition: opacity 180ms var(--ease-out); }
 @starting-style { :root[data-motion="reduce"] .studio-people.rv-add-page { transform: none; opacity: 0; } }
 .rv-add-page-bar { position: sticky; top: 0; z-index: 1; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 0 4px 0 16px; border-bottom: 1px solid var(--border-secondary); background: var(--bg-primary); }
-.rv-add-page-title { margin: 0; font-size: 16px; line-height: 24px; font-weight: 600; }
+.rv-add-page-title { margin: 0; font: var(--type-bar); }
 .rv-add-page-bar .btn.btn-icon { width: 44px; height: 44px; }
 .studio-people.rv-add-page .rv-add { max-width: none; margin: 0; padding: 16px; border: 0; border-radius: 0; background: none; transition: none; }
 body.has-page { overflow: hidden; }
@@ -193,7 +192,7 @@ body.has-page { overflow: hidden; }
 .studio-people .rv-tags { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: -2px; }
 .studio-people .badge { font-variant-numeric: tabular-nums; }
 /* A running end date is words, not a chip: the badge's line, so it sits where one would, in the quiet tone. */
-.studio-people .rv-until { font-size: 12px; line-height: 24px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.studio-people .rv-until { font: var(--type-support); line-height: 24px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .studio-people .rv-tags .badge + .rv-until { margin-inline-start: 2px; }
 /* The menu's 32px button centres on the name's 20px line, its glyph on the row's right edge; a finger gets 44px. */
 .studio-people .btn.rv-row-menu { grid-column: 3; grid-row: 1; width: 32px; height: 32px; margin: -6px -6px -6px 0; padding: 0; color: var(--text-tertiary); }
@@ -202,7 +201,7 @@ body.has-page { overflow: hidden; }
 .studio-people .btn.rv-row-act { grid-column: 3; grid-row: 1; margin: -6px -10px -6px 0; }
 /* A person's Macs, under the name and address, across the row: a quiet line each, the laptop on the name's edge,
    the Mac's name, then when it was last used. Tighter between Macs than between the Macs and the name. */
-.studio-people .rv-macs { grid-column: 1 / -1; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 13px; line-height: 18px; }
+.studio-people .rv-macs { grid-column: 1 / -1; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; min-width: 0; font: var(--type-support); }
 .studio-people .rv-mac { display: flex; flex-wrap: wrap; align-items: flex-start; column-gap: 8px; min-width: 0; }
 .studio-people .rv-mac-name { display: inline-flex; align-items: flex-start; gap: 6px; min-width: 0; color: var(--text-secondary); overflow-wrap: anywhere; }
 .studio-people .rv-mac-name .icon { flex: none; margin-top: 1px; color: var(--fg-quaternary); }
@@ -248,8 +247,8 @@ body.has-page { overflow: hidden; }
 .studio-people .rv-email-edit { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .studio-people .rv-email-edit .rv-row { gap: 8px; }
 /* A refusal, under the field it names, at the hint's size. */
-.studio-people .rv-form-error { font-size: 13px; line-height: 18px; color: var(--text-error-primary); }
-.studio-people .rv-form-hint { font-size: 13px; line-height: 18px; }
+.studio-people .rv-form-error { font: var(--type-support); color: var(--text-error-primary); }
+.studio-people .rv-form-hint { font: var(--type-support); }
 /* What Give GitHub access now will change, one line each, before the prompt. */
 .studio-people .rv-changes { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
 .studio-people .input[aria-invalid="true"] { border-color: var(--border-error); }
@@ -318,7 +317,7 @@ body.has-page { overflow: hidden; }
   .studio-name > button:not(:hover, :focus-visible) .icon { opacity: 0; }
 }
 /* Under the field, over the gap below it, so nothing moves when it shows. */
-.studio-name-error { position: absolute; top: 100%; left: 8px; margin-top: 6px; font-size: 12px; line-height: 16px; font-weight: 400; letter-spacing: 0; color: var(--text-error-primary); }
+.studio-name-error { position: absolute; top: 100%; left: 8px; margin-top: 6px; font: var(--type-support); font-weight: 400; letter-spacing: 0; color: var(--text-error-primary); }
 /* A finger gets 44px of the name's height without the row growing. */
 @media (pointer: coarse) { .studio-name > button::before { content: ""; position: absolute; inset: -4px 0; } }
 
@@ -347,7 +346,7 @@ body.has-page { overflow: hidden; }
 .hub-pile-tray { position: relative; aspect-ratio: 16 / 10; margin: 6px 6px 0; overflow: hidden; isolation: isolate; border-radius: var(--radius-xs); }
 .hub-pile-foot { display: flex; flex-direction: column; gap: 2px; padding: 18px 12px 22px; }
 .hub-pile-name {
-  font-size: 16px; line-height: 22px; font-weight: 500; letter-spacing: -0.01em; text-wrap: pretty; overflow-wrap: anywhere;
+  font: var(--type-bar); text-wrap: pretty; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 
@@ -386,7 +385,7 @@ a.hub-pile:focus-visible .hub-sheet { --edge: var(--border-primary); }
 @media (hover: hover) and (pointer: fine) { .hub-pile.is-empty:hover { outline-color: var(--border-secondary); } }
 .hub-sheet.is-empty { background: none; outline-style: dashed; outline-color: var(--border-primary); }
 .hub-pile.is-empty .hub-pile-foot { gap: 4px; }
-.hub-pile-line { margin: 0; font-size: 13px; line-height: 18px; color: var(--text-tertiary); text-wrap: pretty; }
+.hub-pile-line { margin: 0; font: var(--type-support); color: var(--text-tertiary); text-wrap: pretty; }
 /* Loading: the card's shape with nothing in it, in the skeleton's tone. */
 .hub-pile.is-loading { pointer-events: none; }
 .hub-pile.is-loading .hub-pile-tray { background: var(--bg-tertiary); }
@@ -397,16 +396,16 @@ a.hub-pile:focus-visible .hub-sheet { --edge: var(--border-primary); }
 .ix-home-group .hub-tile-grid, .studio-internal .hub-tile-grid { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 10px; }
 .hub-tile-grid > li { display: flex; min-width: 0; }
 .hub-tile { justify-content: space-between; gap: 10px; min-height: 112px; padding: 14px; }
-.hub-tile-name { font-size: 13px; line-height: 18px; font-weight: 500; text-wrap: pretty; overflow-wrap: anywhere; }
+.hub-tile-name { font: var(--type-heading); text-wrap: pretty; overflow-wrap: anywhere; }
 .hub-tile-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; }
-.hub-meta { font-size: 13px; line-height: 18px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hub-meta { font: var(--type-support); color: var(--text-tertiary); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .hub-tile-arrow { margin-inline-start: auto; color: var(--fg-quaternary); transition: translate 200ms var(--ease-out), color var(--dur-hover) var(--ease-hover); }
 @media (hover: hover) and (pointer: fine) { .hub-tile:hover .hub-tile-arrow { color: var(--fg-secondary); translate: 2px 0; } }
 .hub-tile:focus-visible .hub-tile-arrow { color: var(--fg-secondary); translate: 2px 0; }
 :root[data-motion="reduce"] .hub-tile .hub-tile-arrow { translate: none; }
 /* A project someone asked for: the whole tile is the action, Start in the arrow's place, a step brighter than an arrow. */
 .hub-tile.is-button, .hub-tile-new { width: 100%; border: 0; font: inherit; text-align: left; cursor: pointer; }
-.hub-tile-act { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: auto; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--text-secondary); white-space: nowrap; }
+.hub-tile-act { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: auto; font: var(--type-heading); color: var(--text-secondary); white-space: nowrap; }
 .hub-tile .hub-tile-act .hub-tile-arrow { color: inherit; }
 @media (hover: hover) and (pointer: fine) { .hub-tile:hover .hub-tile-act { color: var(--text-primary); } }
 .hub-tile:focus-visible .hub-tile-act { color: var(--text-primary); }
@@ -414,7 +413,7 @@ a.hub-pile:focus-visible .hub-sheet { --edge: var(--border-primary); }
 .hub-tile-new {
   align-items: center; justify-content: center; gap: 6px; min-height: 112px;
   outline-style: dashed; outline-color: var(--border-primary); background: none;
-  font-size: 13px; font-weight: 500; color: var(--text-secondary);
+  font: var(--type-heading); color: var(--text-secondary);
 }
 @media (hover: hover) and (pointer: fine) { .hub-tile-new:hover { background: var(--bg-primary_hover); color: var(--text-primary); } }
 /* Copied by hand, the prompt takes the grid's whole width. */
@@ -424,7 +423,6 @@ a.hub-pile:focus-visible .hub-sheet { --edge: var(--border-primary); }
 @media (max-width: 640px) {
   .ix-home-group .hub-tile-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .ix-home-group .hub-tile { min-height: 88px; padding: 12px; }
-  .ix-home-group .hub-tile-name { font-size: 15px; line-height: 20px; }
 }
 /* Internal (internal.md, I10): the studio's own projects as a client's home shows its own, on the page's edge. */
 .studio-internal { padding-inline: 12px; }
@@ -436,9 +434,9 @@ a.hub-pile:focus-visible .hub-sheet { --edge: var(--border-primary); }
 .ix-protos { margin-top: 28px; transition: opacity 150ms var(--ease-out); }
 @starting-style { .ix-protos { opacity: 0; } }
 .ix-protos-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; margin-right: -12px; }
-.ix-protos-title { display: flex; align-items: baseline; gap: 6px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-quaternary); }
+.ix-protos-title { display: flex; align-items: baseline; gap: 6px; font: var(--type-heading); color: var(--text-quaternary); }
 .ix-protos-count { font-variant-numeric: tabular-nums; }
-.ix-protos-note { margin-top: 8px; font-size: 13px; line-height: 20px; color: var(--text-tertiary); }
+.ix-protos-note { margin-top: 8px; font: var(--type-support); color: var(--text-tertiary); }
 .ix-protos .ix-chips { margin-top: 8px; }
 
 .ix-protos-rows { list-style: none; margin: 6px -12px 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) 136px 32px; column-gap: 16px; }
@@ -447,7 +445,7 @@ a.hub-pile:focus-visible .hub-sheet { --edge: var(--border-primary); }
 .ix-proto { margin: 0; }
 .ix-proto-row {
   height: 40px; padding: 0 16px 0 12px; border: 0; border-radius: var(--radius-md); background: none;
-  font: inherit; font-size: 14px; line-height: 20px; text-align: left; color: inherit; cursor: pointer;
+  font: var(--type-body); text-align: left; color: inherit; cursor: pointer;
   transition: background-color var(--dur-hover) var(--ease-hover);
 }
 .ix-proto-row:focus-visible { outline: 2px solid var(--fg-brand-primary); outline-offset: -2px; box-shadow: none; }
@@ -455,8 +453,8 @@ a.hub-pile:focus-visible .hub-sheet { --edge: var(--border-primary); }
 .ix-proto-lead { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
 .ix-proto-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--text-primary); }
 /* The summary takes what the title leaves and gives way first. */
-.ix-proto-summary { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text-quaternary); }
-.ix-proto-milestone { grid-column: -4; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text-tertiary); }
+.ix-proto-summary { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--type-support); color: var(--text-quaternary); }
+.ix-proto-milestone { grid-column: -4; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--type-support); color: var(--text-tertiary); }
 .ix-proto-row .ix-status { grid-column: -3; }
 .ix-proto-cue { grid-column: -2; color: var(--fg-quaternary); opacity: 0; transition: opacity var(--dur-hover) var(--ease-hover); }
 .ix-proto-row:focus-visible .ix-proto-cue { opacity: 1; }
@@ -495,14 +493,14 @@ a.hub-pile:focus-visible .hub-sheet { --edge: var(--border-primary); }
    Surface draws one, and 44px on touch; the button beside it stands on its middle. */
 .set { display: flex; flex-direction: column; gap: 40px; width: 100%; max-width: 720px; padding: 20px 12px 0; }
 .set-head { display: flex; flex-direction: column; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid var(--border-secondary); }
-.set-head h2 { font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text-primary); }
+.set-head h2 { font: var(--type-bar); color: var(--text-primary); }
 .set-head p { color: var(--text-tertiary); max-width: 60ch; text-wrap: pretty; }
 .set-rows { display: flex; flex-direction: column; }
 .set-row { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 8px 32px; align-items: start; padding: 16px 0; border-bottom: 1px solid var(--border-secondary); }
 .set-row:last-child { border-bottom: 0; }
 .set-label { display: flex; flex-direction: column; gap: 2px; padding-top: 6px; }
 .set-label > label, .set-label > p:first-child { font-weight: 500; color: var(--text-primary); }
-.set-hint { font-size: 13px; line-height: 18px; color: var(--text-tertiary); text-wrap: pretty; }
+.set-hint { font: var(--type-support); color: var(--text-tertiary); text-wrap: pretty; }
 .set-control { min-width: 0; }
 /* A value the person cannot change here reads as text on the control's line, not as a disabled field. */
 .set-value { padding-block: 6px; color: var(--text-secondary); overflow-wrap: anywhere; }
@@ -514,13 +512,13 @@ a.hub-pile:focus-visible .hub-sheet { --edge: var(--border-primary); }
 @media (prefers-contrast: more) { .set .input:focus-visible { box-shadow: var(--focus-ring), var(--shadow-xs); } }
 .set .input[aria-invalid="true"] { border-color: var(--border-error); }
 .set .btn-sm { flex: none; }
-.set-error { font-size: 13px; line-height: 18px; color: var(--text-error-primary); }
+.set-error { font: var(--type-support); color: var(--text-error-primary); }
 /* The logo: a 64px tile that shows it whole on the page's own surface, a wordmark in a wider one, and its buttons beside it. */
 .set-logo { display: flex; align-items: center; gap: 16px; }
 .set-logo-tile { flex: none; display: grid; place-items: center; width: 64px; height: 64px; padding: 8px; border-radius: var(--radius-md); background: var(--bg-primary); box-shadow: inset 0 0 0 1px var(--border-secondary); }
 .set-logo-tile[data-wide] { width: 160px; }
 .set-logo-tile img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
-.set-logo-none { font-size: 12px; line-height: 16px; color: var(--text-quaternary); text-align: center; }
+.set-logo-none { font: var(--type-support); white-space: nowrap; color: var(--text-quaternary); text-align: center; }
 .set-logo-side { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .set-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 /* Claude's way, under the logo's hint: a quiet link-weight line, its words lined up with the hint's. */

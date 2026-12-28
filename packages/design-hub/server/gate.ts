@@ -132,11 +132,11 @@ export { GATE_FONT };
 // as the masthead, the task as the title, one filled button.
 const CSS = `
 @font-face{font-family:Geist;src:url(${GATE_FONT}) format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
-:root{color-scheme:light;--bg:oklch(.98 .005 95);--surface:oklch(.995 .002 95);--ink:oklch(.177 .035 267.3);--ink-3:oklch(.483 .011 140);--brand:oklch(.928 .168 109);--brand-hover:color-mix(in oklch,var(--brand),black 6%);--on-brand:oklch(.177 .035 267.3);--ring:0 0 0 2px var(--bg),0 0 0 4px var(--line-strong);--line:oklch(.177 .035 267.3/.2);--line-strong:color-mix(in oklch,var(--ink) 60%,transparent);--danger:oklch(.52 .199 27);--ease-out:cubic-bezier(.23,1,.32,1);--ease-press:cubic-bezier(.33,1,.68,1);--ease-hover:cubic-bezier(.25,.46,.45,.94)}
-@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:oklch(.155 .004 267.3);--surface:oklch(.18 .004 267.3);--ink:oklch(.961 .01 94);--ink-3:oklch(.78 .008 267.3);--line:oklch(.31 .004 267.3);--danger:oklch(.76 .134 25)}}
+:root{color-scheme:light;--bg:oklch(.98 .005 95);--surface:oklch(.995 .002 95);--ink:oklch(.177 .035 267.3);--ink-3:oklch(.483 .011 140);--brand:oklch(.88 .145 98);--brand-hover:color-mix(in oklch,var(--brand),black 6%);--on-brand:oklch(.177 .035 267.3);--ring:0 0 0 2px var(--bg),0 0 0 4px var(--line-strong);--line:oklch(.177 .035 267.3/.2);--line-strong:color-mix(in oklch,var(--ink) 60%,transparent);--danger:oklch(.52 .199 27);--ease-out:cubic-bezier(.23,1,.32,1);--ease-press:cubic-bezier(.33,1,.68,1);--ease-hover:cubic-bezier(.25,.46,.45,.94)}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:oklch(.155 .004 267.3);--surface:oklch(.18 .004 267.3);--ink:oklch(.961 .01 94);--ink-3:oklch(.78 .008 267.3);--line:oklch(.31 .004 267.3);--brand:oklch(.928 .168 109);--danger:oklch(.76 .134 25)}}
 *{box-sizing:border-box}
 html{height:100%;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
-body{margin:0;min-height:100%;display:grid;place-items:start center;padding:max(24px,env(safe-area-inset-top),min(20vh,160px)) max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:var(--bg);color:var(--ink);font:14px/1.5 Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;font-optical-sizing:auto;font-synthesis:none;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility}
+body{margin:0;min-height:100%;display:grid;place-items:start center;padding:max(24px,env(safe-area-inset-top),min(20vh,160px)) max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:var(--bg);color:var(--ink);font:14px/20px Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;font-optical-sizing:auto;font-synthesis:none;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility}
 .gate{width:100%;max-width:360px;transition:opacity 240ms var(--ease-out),transform 240ms var(--ease-out)}
 @starting-style{.gate{opacity:0;transform:translateY(6px)}}
 .brand{margin-bottom:48px;font-weight:500;overflow-wrap:anywhere;display:flex;align-items:center;gap:10px;min-height:28px}
@@ -145,11 +145,12 @@ body{margin:0;min-height:100%;display:grid;place-items:start center;padding:max(
 h1{margin:0;font-size:22px;line-height:30px;font-weight:600;letter-spacing:-.01em;text-wrap:balance;overflow-wrap:anywhere}
 p{margin:0;text-wrap:pretty}
 .lead{margin-top:8px;font-size:15px;line-height:24px;overflow-wrap:anywhere}
+.note,.hint,.help{font-size:13px}
 .note{margin-top:8px;color:var(--ink-3)}
 strong{font-weight:500;overflow-wrap:anywhere}
 form{margin:0}
 .field{margin-top:32px}
-label{display:block;font-weight:500}
+label{display:block;font-size:13px;font-weight:500}
 input{display:block;width:100%;height:44px;margin:8px 0 0;padding:0 12px;border:1px solid var(--line);border-radius:4px;background:var(--surface);color:var(--ink);font:inherit;outline:2px solid transparent;outline-offset:2px;touch-action:manipulation;transition:border-color 120ms var(--ease-hover)}
 input:focus-visible{border-color:var(--line-strong)}
 input[aria-invalid=true]{border-color:var(--danger)}
@@ -173,6 +174,7 @@ input[inputmode=numeric]{font-variant-numeric:tabular-nums}
 @media(hover:hover) and (pointer:fine){.go:hover{background:var(--brand-hover)}.alt:hover{background:transparent;color:var(--ink-3)}}
 @media(pointer:coarse){input{font-size:16px}}
 @media(prefers-contrast:more){input:focus-visible{box-shadow:var(--ring)}}
+@media(max-width:640px){body,.lead{font-size:16px;line-height:24px}.note,.hint,.help,label{font-size:14px;line-height:20px}}
 @media(max-width:400px){.brand{margin-bottom:32px}}
 @media(prefers-reduced-motion:reduce){.gate{transition:opacity 240ms var(--ease-out)}@starting-style{.gate{transform:none}}.go:active{transform:none}}
 @media(forced-colors:active){input:focus-visible,.help a:focus-visible{outline-color:Highlight}}

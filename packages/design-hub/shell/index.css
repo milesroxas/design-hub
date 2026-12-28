@@ -4,7 +4,7 @@
    the command menu (Command.tsx). Every value comes from the tokens. */
 
 /* `.ix-scope` gives another page's list the same rows (the studio hub's clients). */
-.ix-frame, .ix-scope { --ix-line: 40px; font-size: 14px; line-height: 20px; }
+.ix-frame, .ix-scope { --ix-line: 40px; font: var(--type-body); }
 .ix-behind { display: contents; }
 .ix-toolbar { flex: none; display: flex; flex-direction: column; justify-content: center; gap: 8px; min-height: 52px; padding: 9px 16px 9px 24px; background: var(--bg-primary); }
 @media (max-width: 1023px) { .ix-toolbar { padding-left: 16px; } }
@@ -23,11 +23,11 @@
 .ix-toolbar-sep { width: 1px; height: 16px; margin: 0 4px; background: var(--border-secondary); }
 
 .ix-chips { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; align-items: center; gap: 6px; }
-.ix-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 2px 0 10px; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px var(--border-secondary); font-size: 13px; color: var(--text-primary); }
+.ix-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 2px 0 10px; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px var(--border-secondary); font: var(--type-support); color: var(--text-primary); }
 .ix-chip-facet { color: var(--text-tertiary); }
 .ix-chip-x { position: relative; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-xs); background: none; color: var(--fg-quaternary); cursor: pointer; }
 .ix-chip-x::before { content: ""; position: absolute; inset: -4px; }
-.ix-chips-clear { height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: none; font: inherit; font-size: 13px; color: var(--text-tertiary); cursor: pointer; }
+.ix-chips-clear { height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: none; font: var(--type-support); color: var(--text-tertiary); cursor: pointer; }
 @media (hover: hover) and (pointer: fine) {
   .ix-chip-x:hover { background: var(--bg-primary_hover); color: var(--fg-secondary); }
   .ix-chips-clear:hover { color: var(--text-primary); }
@@ -53,33 +53,33 @@
 @media (hover: hover) and (pointer: fine) { .ix-fold:hover { background: var(--bg-active); color: var(--fg-secondary); } }
 /* 24px to the eye, 30 by 32 to the pointer: the area grows into the gutter, never over the row. */
 @media (pointer: fine) { .ix-fold::before { content: ''; position: absolute; inset: -4px 0 -4px -6px; } }
-.ix-date { grid-column: 3; justify-self: end; font-size: 13px; color: var(--text-quaternary); white-space: nowrap; }
+.ix-date { grid-column: 3; justify-self: end; font: var(--type-support); color: var(--text-quaternary); white-space: nowrap; }
 /* What a click on a milestone does, said where the date sits: same cell, so nothing shifts. */
 .ix-ms .ix-date, .ix-cue { grid-row: 1; transition: opacity var(--dur-hover) var(--ease-hover); }
-.ix-cue { grid-column: 3; justify-self: end; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--text-secondary); white-space: nowrap; opacity: 0; pointer-events: none; }
+.ix-cue { grid-column: 3; justify-self: end; display: inline-flex; align-items: center; gap: 4px; font: var(--type-support); color: var(--text-secondary); white-space: nowrap; opacity: 0; pointer-events: none; }
 .ix-ms > .ix-row:focus-visible .ix-date { opacity: 0; }
 .ix-ms > .ix-row:focus-visible .ix-cue { opacity: 1; }
 @media (hover: hover) and (pointer: fine) {
   .ix-ms > .ix-row:hover .ix-date { opacity: 0; }
   .ix-ms > .ix-row:hover .ix-cue { opacity: 1; }
 }
-.ix-loose-head { grid-column: 1 / -1; display: flex; align-items: center; height: var(--ix-line); padding: 0 12px 0 36px; font-size: 14px; font-weight: 600; color: var(--text-tertiary); }
+.ix-loose-head { grid-column: 1 / -1; display: flex; align-items: center; height: var(--ix-line); padding: 0 12px 0 36px; font: var(--type-body); font-weight: 600; color: var(--text-tertiary); }
 
 .ix-link { height: 32px; }
 /* Quick links carry no icon: the rail, the indent and the "Explorations" label say what they are. Their text
    starts on the milestone title's edge. */
 .ix-lead { display: flex; align-items: center; min-width: 0; padding-left: 24px; }
 /* Names the rows under it. Not a control: no hover, no pointer. It starts on the titles' left edge. */
-.ix-kind { display: flex; align-items: flex-end; height: 28px; padding: 0 12px 4px 36px; font-size: 12px; font-weight: 500; color: var(--text-quaternary); }
+.ix-kind { display: flex; align-items: flex-end; height: 28px; padding: 0 12px 4px 36px; font: var(--type-heading); color: var(--text-quaternary); }
 .ix-link .ix-title { color: var(--text-secondary); }
-.ix-note { font-size: 13px; color: var(--text-quaternary); }
+.ix-note { font: var(--type-support); color: var(--text-quaternary); }
 .ix-item[data-child]::before { content: ""; position: absolute; left: 18px; top: 0; bottom: 0; width: 1px; background: var(--border-secondary); pointer-events: none; }
 /* Explorations hang one level in, on a rail of their own under the "Explorations" label: the same 18px from rail
    to text as the level above. */
 .ix-item[data-nested]::after { content: ""; position: absolute; left: 38px; top: 0; bottom: 0; width: 1px; background: var(--border-secondary); pointer-events: none; }
 .ix-item[data-nested] .ix-lead { padding-left: 44px; }
 
-.ix-status { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-tertiary); white-space: nowrap; }
+.ix-status { display: inline-flex; align-items: center; gap: 8px; font: var(--type-support); color: var(--text-tertiary); white-space: nowrap; }
 .ix-status::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--fg-quinary); }
 /* Shape before colour: open work is a ring, settled work a solid dot, and only what waits on someone
    (the client, or engineering) takes amber. */
@@ -111,9 +111,9 @@
 }
 
 .ix-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 48px 12px; }
-.ix-empty h2 { font-size: 14px; font-weight: 600; }
+.ix-empty h2 { font: var(--type-bar); }
 .ix-empty p { color: var(--text-tertiary); max-width: 52ch; }
-.ix-empty code { font: 13px/20px var(--sys-font-mono); color: var(--text-secondary); }
+.ix-empty code { font: var(--type-mono); color: var(--text-secondary); }
 .ix-empty .agent-prompt, .ix-read .agent-prompt { margin-top: 8px; }
 
 /* The peek: one bar, a reading column and a quiet column of facts, and a foot that never scrolls away.
@@ -129,7 +129,7 @@
 .ix-modal:focus-visible { outline: none; }
 
 .ix-modal-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 52px; padding: 0 10px 0 32px; border-bottom: 1px solid var(--border-secondary); }
-.ix-crumb { font-size: 13px; line-height: 20px; color: var(--text-quaternary); }
+.ix-crumb { font: var(--type-support); color: var(--text-quaternary); }
 .ix-modal-tools { flex: none; display: flex; align-items: center; gap: 2px; }
 .ix-modal-tools .btn-icon { color: var(--fg-quaternary); }
 .ix-step-up svg { transform: rotate(180deg); }
@@ -145,15 +145,15 @@
    Windows) reads as part of the panel, not a strip of system chrome across it. */
 .ix-read, .ix-facts, .ix-modal-body, .ix-cmd-list, .shell-scroll { scrollbar-width: thin; scrollbar-color: var(--border-primary) transparent; }
 .ix-read-title { font: var(--type-title); color: var(--text-primary); text-wrap: balance; overflow-wrap: anywhere; }
-.ix-read-summary { margin-top: 8px; max-width: 60ch; font-size: 14px; line-height: 22px; color: var(--text-secondary); text-wrap: pretty; }
+.ix-read-summary { margin-top: 8px; max-width: 60ch; font: var(--type-body); color: var(--text-secondary); text-wrap: pretty; }
 .ix-read-question { margin-top: 28px; }
-.ix-read-question h3 { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-quaternary); }
+.ix-read-question h3 { font: var(--type-heading); color: var(--text-quaternary); }
 /* The milestone's question is the studio's goal, not one for the reader: labelled "What we're testing" and set as
    body text, so it never reads as a prompt to answer. */
-.ix-read-question p { margin-top: 6px; max-width: 60ch; font-size: 14px; line-height: 22px; color: var(--text-secondary); text-wrap: pretty; }
+.ix-read-question p { margin-top: 6px; max-width: 60ch; font: var(--type-body); color: var(--text-secondary); text-wrap: pretty; }
 
 .ix-home-group { margin-top: 28px; }
-.ix-home-group h3 { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-quaternary); }
+.ix-home-group h3 { font: var(--type-heading); color: var(--text-quaternary); }
 .ix-home-group ul { list-style: none; margin: 6px -10px 0; padding: 0; }
 .ix-home-row { display: flex; align-items: center; gap: 4px; border-radius: var(--radius-md); transition: background-color var(--dur-hover) var(--ease-hover); }
 .ix-home-link { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; border-radius: var(--radius-md); color: var(--text-primary); text-decoration: none; }
@@ -169,7 +169,7 @@
 .ix-mp-title { font: var(--type-bar); color: var(--text-primary); }
 .ix-mp-list { list-style: none; margin: 8px -12px 0; padding: 0; display: grid; gap: 2px; }
 .ix-mp-group { margin-top: 20px; }
-.ix-mp-group-title { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-quaternary); }
+.ix-mp-group-title { font: var(--type-heading); color: var(--text-quaternary); }
 .ix-mp-group .ix-mp-list { margin-top: 6px; }
 .ix-mp-row { display: flex; align-items: center; gap: 4px; border-radius: var(--radius-md); transition: background-color var(--dur-hover) var(--ease-hover); }
 /* One width whatever its word (Internal or Client-facing), so every row's status and arrow line up. */
@@ -180,8 +180,8 @@
 /* The eyebrow labels the name, so it sits tight on it, 2px over the name. The summary
    is the name's detail, a step further off, so the three read as label, name, detail and not three equal lines. */
 .ix-mp-eyebrow { margin-bottom: 2px; font: var(--type-heading); color: var(--text-tertiary); }
-.ix-mp-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 20px; font-weight: 500; }
-.ix-mp-summary { max-width: 60ch; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 18px; color: var(--text-tertiary); }
+.ix-mp-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--type-body); font-weight: 500; }
+.ix-mp-summary { max-width: 60ch; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--type-support); color: var(--text-tertiary); }
 .ix-mp-link .ix-status { grid-column: 2; }
 .ix-mp-cue { grid-column: 3; color: var(--fg-quaternary); opacity: 0; transition: opacity var(--dur-hover) var(--ease-hover); }
 .ix-mp-link:focus-visible .ix-mp-cue { opacity: 1; }
@@ -193,15 +193,15 @@
 @media (pointer: coarse) { .ix-mp-cue { display: none; } .ix-mp-link { grid-template-columns: minmax(0, 1fr) auto; } }
 @container (max-width: 600px) { .ix-mp-cue { display: none; } .ix-mp-link { grid-template-columns: minmax(0, 1fr) auto; } }
 
-.ix-facts { display: flex; flex-direction: column; gap: 20px; min-height: 0; margin: 0; padding: 28px 20px 28px 24px; overflow-y: auto; overscroll-behavior: contain; background: var(--bg-secondary_subtle); font-size: 13px; line-height: 20px; }
-.ix-facts dt { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-quaternary); }
+.ix-facts { display: flex; flex-direction: column; gap: 20px; min-height: 0; margin: 0; padding: 28px 20px 28px 24px; overflow-y: auto; overscroll-behavior: contain; background: var(--bg-secondary_subtle); font: var(--type-support); }
+.ix-facts dt { font: var(--type-heading); color: var(--text-quaternary); }
 .ix-facts dd { margin: 6px 0 0; color: var(--text-primary); }
 .ix-facts .ix-status { color: var(--text-primary); }
 
 .ix-modal-foot { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--border-secondary); }
 .ix-modal-foot .btn-tertiary { margin-right: auto; }
 .ix-open { padding-right: 8px; }
-.ix-foot-note { font-size: 13px; color: var(--text-quaternary); }
+.ix-foot-note { font: var(--type-support); color: var(--text-quaternary); }
 .ix-kbd-on { display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-left: 4px; padding: 0 4px; border-radius: var(--radius-xs); background: oklch(0 0 0 / 0.1); font: 12px/16px var(--sys-font-mono); color: inherit; }
 
 /* Full page: the same home with the whole screen, for a milestone with a long list. */
@@ -224,7 +224,7 @@
   .ix-overlay[data-instant] .ix-modal { transition: none; }
   /* The bar: Back, named for the list, at the leading edge; the steps at the trailing one. Close is Back's job. */
   .ix-modal .ix-modal-bar { justify-content: space-between; height: 52px; padding: 0 4px; }
-  .ix-modal-back { display: inline-flex; align-items: center; gap: 0; height: 44px; min-width: 44px; padding: 0 12px 0 4px; border: 0; border-radius: var(--radius-md); background: none; font: inherit; font-size: 17px; line-height: 22px; color: var(--text-primary); cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .ix-modal-back { display: inline-flex; align-items: center; gap: 0; height: 44px; min-width: 44px; padding: 0 12px 0 4px; border: 0; border-radius: var(--radius-md); background: none; font: var(--type-body); color: var(--text-primary); cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   .ix-modal-back svg { flex: none; color: inherit; }
   .ix-modal-back:active { opacity: 0.5; }
   .ix-modal-back:focus-visible { outline: 2px solid var(--fg-brand-primary); outline-offset: -2px; }
@@ -271,7 +271,7 @@
 .ix-cmd-field input:focus-visible { outline: none; box-shadow: none; }
 .ix-cmd-field input::placeholder { color: var(--text-placeholder); }
 .ix-cmd-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px; }
-.ix-cmd-group { padding: 8px 10px 4px; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--text-quaternary); }
+.ix-cmd-group { padding: 8px 10px 4px; font: var(--type-heading); color: var(--text-quaternary); }
 .ix-cmd-item { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border-radius: var(--radius-sm); color: var(--text-primary); cursor: pointer; }
 .ix-cmd-item[aria-selected="true"] { background: var(--bg-active); }
 .ix-cmd-item svg { flex: none; color: var(--fg-quaternary); }
