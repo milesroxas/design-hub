@@ -25,7 +25,7 @@
 .index-rail-brand:focus-visible { outline: 2px solid transparent; box-shadow: var(--focus-ring); }
 .index-rail-brand img { flex: none; display: block; width: 24px; height: 24px; object-fit: contain; border-radius: var(--radius-xs); }
 .index-rail-brand img.is-wide { width: auto; max-width: 100%; border-radius: 0; }
-.index-rail-brand-name { min-width: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.index-rail-brand-name { min-width: 0; font: var(--type-body); font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The gear, as a link to the hub's Settings: pressed in while Settings is open. */
 .index-rail-settings[aria-current="page"] { background: var(--bg-active); color: var(--text-primary); }
 /* Search is a row like the views under it, so the rail reads as one column, and takes a field's edge once it is
@@ -100,17 +100,17 @@
 .index-rail-build { display: flex; flex-direction: column; gap: 8px; }
 /* The words line up with the name above; the button runs the foot's full width, as Back to studio does. */
 .index-rail-build p { padding-inline: 8px; }
-.index-rail-build > p { display: flex; flex-direction: column; gap: 2px; margin: 0; font-size: 11px; line-height: 14px; color: var(--text-quaternary); font-variant-numeric: tabular-nums; }
-/* A newer release, for the owner: one small card, the version that is ready at the left and Copy at the right. */
+.index-rail-build > p { display: flex; flex-direction: column; gap: 2px; margin: 0; font: 400 12px/16px var(--sans); color: var(--text-quaternary); font-variant-numeric: tabular-nums; }
+/* A newer release, for the owner: one small card on Claude's raised surface, as Surface's own callout is, the version that is ready at the left and Copy at the right. */
 .index-rail-update {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 4px; border-radius: var(--radius-lg); background: var(--bg-tertiary);
+  padding: 4px; border: 1px solid var(--claude-edge); border-radius: var(--corner-panel); background: var(--claude);
 }
-.index-rail-update > p { padding-inline: 4px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-/* Copy, sized to the card: 28px tall, its radius the card's less the 4px between them (10 - 4 = 6). */
-.index-rail-update .btn { flex: none; height: 28px; padding: 4px 8px; gap: 4px; border-radius: var(--radius-sm); font-size: 12px; line-height: 16px; }
+.index-rail-update > p { padding-inline: 4px; font: var(--type-heading); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+/* Copy, sized to the card: 28px tall, with a control's corners. */
+.index-rail-update .btn { flex: none; height: 28px; padding: 4px 8px; gap: 4px; border-radius: var(--radius-sm); font: var(--type-control); }
 @media (hover: hover) and (pointer: fine) {
-  .index-rail-update .btn:hover:not(:disabled) { background: color-mix(in oklch, var(--bg-tertiary), var(--text-primary) 8%); }
+  .index-rail-update .btn:hover:not(:disabled) { background: var(--claude-pick); }
 }
 /* A refused clipboard: the prompt in a field under the words, the card a column. */
 .index-rail-update[data-by-hand] { flex-direction: column; align-items: stretch; padding: 8px; }
@@ -159,7 +159,6 @@
   .index-rail { position: relative; min-height: calc(50px + env(safe-area-inset-top, 0px)); }
   .index-rail-brand, .index-rail-back { min-height: 44px; }
   .index-rail > .index-rail-brand { position: absolute; top: calc(6px + env(safe-area-inset-top, 0px)); left: 50%; translate: -50% 0; max-width: calc(100% - 216px); margin: 0; justify-content: center; }
-  .index-rail-brand-name { font-size: 17px; line-height: 22px; }
   .index-rail-foot, .index-rail:has(> .index-rail-brand) .index-rail-foot { margin-left: auto; }
   /* The way back sits beside Search as a glyph alone, so the centred brand keeps its room; its name stays for a
      screen reader. */

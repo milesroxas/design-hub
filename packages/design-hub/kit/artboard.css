@@ -1,5 +1,5 @@
-/* The board: artboards side by side on a quiet canvas, each scaled with CSS
-   zoom so its content keeps its real pixel values. Under export, only the
+/* The board: artboards side by side on a quiet canvas, each scaled
+   as a whole so its content keeps its real pixel values. Under export, only the
    artboards, stacked at 1:1, with motion off and one page per artboard. */
 .board { min-height: 100vh; display: flex; flex-direction: column; gap: 32px; padding: 64px 32px 128px; background: var(--bg-secondary); }
 .board-head { display: flex; flex-direction: column; gap: 4px; max-width: 65ch; }

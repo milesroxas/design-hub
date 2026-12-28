@@ -42,7 +42,7 @@ pnpm skill:link     # the global miles-design-hub skill becomes a link to this c
 
 A release is a `v<version>` tag. `.github/workflows/publish.yml` checks, tests and packs both packages, then publishes them at that version. There is no npm token: each package names that file as its trusted publisher on npmjs.com. The Mac app has its own tag, in `packages/desktop/AGENTS.md`.
 
-1. Set the version in both `package.json` files, on a release branch that has everything on main. Run `pnpm release-check --term <client name>`: the workflow cannot, because the names stay out of this public repo.
+1. Set the version in both `package.json` files, on a release branch that has everything on main. Run `pnpm release-check --term <client name>`: the workflow cannot, because the names stay out of this public repo. Run `pnpm surface-check --surface <folder>` too, on an up-to-date checkout of `milesroxas/surface`: it lists every colour, size, corner and motion value the hub's copy no longer shares with Surface. The workflow cannot, because that repo is private.
 2. With Miles's yes, tag the branch's last commit: `git tag v<version> && git push origin v<version>`.
 3. When both versions install from npm, merge the branch with a merge commit. Merging first would point the public template at a version npm does not have yet.
 
