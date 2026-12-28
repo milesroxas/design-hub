@@ -16,7 +16,7 @@ Prototypes are deliberately plain: real structure and real behaviour, placeholde
 
 Click **Open Design Hub** on the Design Hub page, or open the address Claude gives you. The **Milestones** page lists each piece of work, a milestone, with quick links under it: its **Main** prototype, its **Guide** and the explorations still in progress. Click a link to open it, or click the milestone to see all of its prototypes. A new prototype appears there on its own; no restart needed.
 
-In a new project with no milestones yet, the page has **Copy a prompt for Claude**: press it and paste the prompt to Claude to start the first one.
+In a new project with no milestones yet, the page has **Ask Claude**: press it to start the first one with Claude.
 
 On your own computer the sidebar also has **Clients**, with a back arrow. It opens a practice copy of the studio page, filled with made-up clients and people, so you can see how it works. Nothing there is real or shared.
 

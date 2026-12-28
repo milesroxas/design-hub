@@ -35,7 +35,7 @@ Ask me every question with the question tool, with choices wherever there are an
 
 Claude asks for the studio's name, the Vercel team and who serves the domain's DNS, then makes the studio's site and gives you your own sign-in link for `studio.<apex>`. See [Share a link](docs/guide/sharing.md) for what it needs from you.
 
-**A new client, with a studio you already have.** On `studio.<apex>`, press **New client** at the top of the Clients page. It copies a prompt. Start Claude Code anywhere, in no folder, and paste it. The prompt is this, with your studio's address:
+**A new client, with a studio you already have.** On `studio.<apex>`, press **New client** at the top of the Clients page. On a Mac it can open the Design Hub app with the request ready to send. Without the app it copies a prompt: start Claude Code anywhere, in no folder, and paste it. The prompt is this, with your studio's address:
 
 ```text
 Set up a new client in my Design Hub studio at studio.<apex>: a new project for them, the client added to the studio, the project linked to the client and shared.

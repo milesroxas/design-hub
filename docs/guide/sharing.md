@@ -34,7 +34,7 @@ When it is done, Claude gives you your own sign-in link for `studio.example.com`
 
 > Add Acme as a client. Their first person is Dana.
 
-Claude adds the client's address and gives you one link, for Dana. You need none: Acme is on your studio page, and you open it from there. If Acme's row says **Waiting for its address**, the address is not ready yet: open Acme, press **Copy a prompt for Claude** and paste it to Claude to finish. Claude asks how long access lasts for the client: three months, six months, or open-ended. You can change it for one person later.
+Claude adds the client's address and gives you one link, for Dana. You need none: Acme is on your studio page, and you open it from there. If Acme's row says **Waiting for its address**, the address is not ready yet: open Acme, press **Ask Claude** and have Claude finish it. Claude asks how long access lasts for the client: three months, six months, or open-ended. You can change it for one person later.
 
 Each project is then put under its client once:
 
@@ -44,7 +44,7 @@ Pick a project name that is fine for the client to read: it is part of the addre
 
 ### A new client and its first project, in one go
 
-On your studio page, press **New client** at the top of **Clients**. It copies a prompt. Open Claude Code without picking a folder and paste it. The prompt is this, with your studio's address:
+On your studio page, press **New client** at the top of **Clients**. On a Mac it can open the Design Hub app with the request ready to send. Without the app it copies a prompt: open Claude Code without picking a folder and paste it. The prompt is this, with your studio's address:
 
 ```text
 Set up a new client in my Design Hub studio at studio.example.com: a new project for them, the client added to the studio, the project linked to the client and shared.
@@ -122,7 +122,7 @@ They open it and press **Continue**. That signs in the device they are on, and i
 
 Email sign-in is a second way in, beside links. It is off until you turn it on, and links keep working either way. With it on, a person who has an email on their row signs in alone: they type their address on the sign-in page, get an 8-digit code by email, and type it in. They land on the page they opened, such as a prototype you sent them. A code lasts 10 minutes. Someone with no email on their row still signs in by link only. The studio's own people get their code on any client's address as well as on the studio's. Adding a person with an email also mails them their link and the address to sign in at, unless you untick **Email them the link** under **Options**.
 
-The People tab says which it is. With email off it has **Copy a prompt to turn it on**: press it and paste the prompt to Claude. Or ask Claude:
+The People tab says which it is. With email off it has **Turn on email sign-in**: press it and have Claude do it. Or ask Claude:
 
 > Turn on email sign-in for my studio.
 
