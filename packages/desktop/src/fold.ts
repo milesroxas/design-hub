@@ -92,7 +92,7 @@ export function land(size: Size, hand: { at: number; speed: number; room: number
 export const shows = (size: Size, at: number) =>
   ramp(clamp((at - size.shut) / (size.min - size.shut), 0, 1), 0.2, 0.75);
 
-/** Where the buttons beside the Mac's own end (`Lead.tsx`), with the space after them. */
-const LEAD = 188;
-/** What a bar that starts at `left` keeps clear for them. */
-export const clear = (left: number) => Math.max(0, Math.round(LEAD - left));
+/** The row of the window's own buttons, over every panel once the list is not there to hold them. */
+const ROW = 50;
+/** How far that row has pushed the panels down at a width of the list: not at all while the list is open. */
+export const pushed = (list: number) => ROW * (1 - ramp(list, 100, SIZES.list.min));

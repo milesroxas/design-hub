@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { advance, clear, edge, FEEL, land, SIZES, shows, speedOf } from './fold.ts';
+import { advance, edge, FEEL, land, pushed, SIZES, shows, speedOf } from './fold.ts';
 
 const size = SIZES.list;
 const room = size.max;
@@ -67,7 +67,8 @@ test('a panel is gone once closed, and all there from its narrowest width', () =
   assert.equal(shows(size, size.max), 1);
 });
 
-test('a bar keeps clear of the buttons beside the Mac’s own only where it runs under them', () => {
-  assert.equal(clear(SIZES.list.first), 0);
-  assert.ok(clear(SIZES.list.shut) > 0);
+test('the panels stand under the window’s buttons only once the list is closed', () => {
+  assert.equal(pushed(SIZES.list.first), 0);
+  assert.equal(pushed(SIZES.list.min), 0);
+  assert.equal(pushed(SIZES.list.shut), 50);
 });

@@ -698,7 +698,7 @@ export function App() {
   };
   return (
     <main className="window" aria-label="Design Hub">
-      <div className="frame">
+      <div className="frame" data-tauri-drag-region>
         <SidePanel id="list" name="the project list" held={held}>
           <List
             {...shared}
