@@ -23,6 +23,13 @@ test('a release lands where the hand was going', () => {
   assert.equal(from(700), room);
 });
 
+test('the properties are never narrower than their fields need', () => {
+  const { rail } = SIZES;
+  assert.equal(rail.first, rail.min);
+  assert.equal(land(rail, { at: 420, speed: 0, room: rail.max }), 420);
+  assert.equal(land(rail, { at: rail.min - 30, speed: 0, room: rail.max }), rail.min);
+});
+
 test('a hand that rested before it let go throws nothing', () => {
   assert.equal(speedOf([{ time: 0, at: 0 }], 0), 0);
   assert.equal(

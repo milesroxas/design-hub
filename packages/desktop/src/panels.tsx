@@ -1,4 +1,4 @@
-// The panels at the window's side: each is dragged by its edge, and closes completely. The window's own
+// The panels beside the page: each is dragged by its edge, and closes completely. The window's own
 // buttons (Lead.tsx) and the work's bar open them again. A drag feels as it does in Surface. A width changes
 // on every frame of a drag, so it is written to the page here and never goes through a render. The numbers
 // are in fold.ts.
@@ -45,7 +45,7 @@ function read(): All {
     const width = Number(had[id]?.width);
     return { open: had[id]?.open !== false, width: width > 0 ? clamp(width, min, max) : first };
   };
-  all = { list: of('list'), chat: of('chat') };
+  all = { list: of('list'), chat: of('chat'), rail: of('rail') };
   return all;
 }
 
@@ -78,9 +78,14 @@ function roomFor(id: PanelId) {
   return clamp(innerWidth - PAGE_MIN - others, SIZES[id].min, SIZES[id].max);
 }
 
+/** How a panel closes: it is kept closed, the page takes it away, or it never does. */
+type Closing = 'kept' | 'never' | (() => void);
+
 /** Runs one panel on the page. `held` keeps it closed whatever is kept. */
-function mount(id: PanelId, root: HTMLElement, held: boolean) {
+function mount(id: PanelId, root: HTMLElement, held: boolean, closing: Closing) {
   const size = SIZES[id];
+  /** Which way the hand goes to make it wider. */
+  const wider = size.side === 'start' ? 1 : -1;
   const [inside, handle] = ['inside', 'edge'].map((part) =>
     root.querySelector<HTMLElement>(`:scope > .side-panel__${part}`),
   );
@@ -88,7 +93,9 @@ function mount(id: PanelId, root: HTMLElement, held: boolean) {
   const body = inside.firstElementChild as HTMLElement;
   const lead = document.querySelector<HTMLElement>('.lead');
   const off = new AbortController();
-  const isOpen = () => !held && read()[id].open;
+  /** On its way out: the page takes it away once it is closed. */
+  let leaves = false;
+  const isOpen = () => !held && !leaves && read()[id].open;
   /** The width it rests at, which the other panels make room for. */
   let width = size.shut;
   const rest = () => {
@@ -113,7 +120,7 @@ function mount(id: PanelId, root: HTMLElement, held: boolean) {
     if (id === 'chat') root.style.marginRight = `${Math.min(at, GAP)}px`;
     // Under its narrowest the contents keep that width, and go with the edge.
     body.style.width = `${Math.max(at, size.min)}px`;
-    body.style.opacity = `${shows(size, at)}`;
+    body.style.opacity = closing === 'never' ? '' : `${shows(size, at)}`;
     inside.toggleAttribute('data-cut', at < size.min);
     handle.setAttribute('aria-valuenow', `${Math.round(at)}`);
     if (id !== 'list' || !root.parentElement) return;
@@ -126,21 +133,28 @@ function mount(id: PanelId, root: HTMLElement, held: boolean) {
     cancelAnimationFrame(frame);
     moving = null;
   };
+  const settle = () => {
+    moving = null;
+    if (leaves && typeof closing === 'function') closing();
+  };
   const step = (time: number) => {
     if (!moving) return;
     const done = advance(moving, moving.feel, clamp((time - moving.time) / 1000, 0.001, 0.05));
     moving.time = time;
     // A throw goes a little past its end, but never past the window's edge.
     draw(Math.max(moving.at, size.shut));
-    if (done) moving = null;
+    if (done) settle();
     else frame = requestAnimationFrame(step);
   };
   /** Goes to where the panel rests, from where it is on screen and at the speed it has. */
   const go = (feel: Feel, speed = moving?.speed ?? 0) => {
     const to = rest();
     stop();
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches || document.hidden) return draw(to);
-    if (Math.abs(to - shown) < 0.5) return draw(to);
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches || document.hidden;
+    if (still || Math.abs(to - shown) < 0.5) {
+      draw(to);
+      return settle();
+    }
     moving = { at: shown, speed, to, feel, time: performance.now() };
     frame = requestAnimationFrame(step);
   };
@@ -150,8 +164,13 @@ function mount(id: PanelId, root: HTMLElement, held: boolean) {
     go(FEEL.press);
   };
 
+  const close = () => {
+    if (closing === 'kept') keep(id, { open: false });
+    else leaves = true;
+  };
+
   const down = (event: PointerEvent) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || leaves) return;
     event.preventDefault();
     handle.setPointerCapture(event.pointerId);
     // Caught on its way, it stops under the hand.
@@ -162,7 +181,7 @@ function mount(id: PanelId, root: HTMLElement, held: boolean) {
   };
   const move = (event: PointerEvent) => {
     if (!hand) return;
-    const at = hand.from + event.clientX - hand.x;
+    const at = hand.from + (event.clientX - hand.x) * wider;
     if (!hand.moved && Math.abs(at - hand.from) < 3) return;
     hand.moved = true;
     document.documentElement.toggleAttribute('data-resizing', true);
@@ -179,14 +198,16 @@ function mount(id: PanelId, root: HTMLElement, held: boolean) {
     if (!moved) return go(FEEL.press);
     const at = samples.at(-1)?.at ?? from;
     const speed = speedOf(samples, event.timeStamp);
-    const landed = land(size, { at, speed, room });
+    const landed = land(size, { at, speed, room }) ?? (closing === 'never' ? size.min : null);
     const past = shown < size.min || shown > room;
-    keep(id, landed === null ? { open: false } : { open: true, width: Math.round(landed) });
+    if (landed === null) close();
+    else keep(id, { open: true, width: Math.round(landed) });
     // Past a limit the edge moved slower than the hand.
     go(landed !== null && past ? FEEL.back : FEEL.throw, speed * 1000 * (past ? 0.5 : 1));
   };
   const key = (event: KeyboardEvent) => {
-    const by = event.shiftKey ? 64 : 16;
+    if (leaves) return;
+    const by = (event.shiftKey ? 64 : 16) * wider;
     const [now, room] = [rest(), roomFor(id)];
     const to = {
       ArrowRight: now + by,
@@ -196,13 +217,14 @@ function mount(id: PanelId, root: HTMLElement, held: boolean) {
       Enter: null,
       ' ': null,
     }[event.key];
-    if (to === undefined) return;
+    if (to === undefined || (to === null && closing === 'never')) return;
     event.preventDefault();
-    if (to === null) keep(id, { open: false });
+    if (to === null) close();
     else keep(id, { open: true, width: Math.round(clamp(to, size.min, room)) });
     // A key moves it at once.
     stop();
     draw(rest());
+    settle();
   };
   const on = { signal: off.signal };
   if (!held) {
@@ -227,36 +249,44 @@ function mount(id: PanelId, root: HTMLElement, held: boolean) {
       off.abort();
       heard.delete(fit);
       mounted.delete(id);
+      // The others have its room now.
+      for (const other of mounted.values()) other.fit();
       document.documentElement.removeAttribute('data-resizing');
     },
   };
 }
 
 /**
- * A panel at the window's side. Without `folds` it is not a side panel for now but the page itself: it takes
+ * A panel beside the page. Without `folds` it is not a side panel for now but the page itself: it takes
  * the room there is, and has no edge to drag. `held` keeps it closed for as long as something else needs its
- * room.
+ * room. `closing` is how it closes, for one that is not only kept closed: `never`, or what takes it away.
  */
 export function SidePanel({
   id,
   name,
   folds = true,
   held = false,
+  closing = 'kept',
   children,
 }: {
   id: PanelId;
   name: string;
   folds?: boolean;
   held?: boolean;
+  closing?: Closing;
   children: ReactNode;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const last = useRef<number | null>(null);
+  const gone = useRef(closing);
+  gone.current = closing;
+  const how = typeof closing === 'function' ? 'leaves' : closing;
   const open = useOpen(id) && !held;
   useLayoutEffect(() => {
     const el = root.current;
     if (!el || !folds) return;
-    const panel = mount(id, el, held);
+    const leave = () => typeof gone.current === 'function' && gone.current();
+    const panel = mount(id, el, held, how === 'leaves' ? leave : how);
     panel?.draw(last.current);
     // The others may have less room now.
     for (const [one, other] of mounted) if (one !== id) other.fit();
@@ -264,7 +294,7 @@ export function SidePanel({
       last.current = panel?.shown() ?? null;
       panel?.end();
     };
-  }, [id, folds, held]);
+  }, [id, folds, held, how]);
   useLayoutEffect(() => {
     if (folds) return;
     last.current = null;
@@ -273,7 +303,13 @@ export function SidePanel({
     root.current?.querySelector('.side-panel__inside > *')?.removeAttribute('style');
   }, [folds]);
   return (
-    <div ref={root} className="side-panel" data-panel={id} data-folds={folds || undefined}>
+    <div
+      ref={root}
+      className="side-panel"
+      data-panel={id}
+      data-side={SIZES[id].side}
+      data-folds={folds || undefined}
+    >
       <div className="side-panel__inside" inert={folds && !open}>
         {children}
       </div>

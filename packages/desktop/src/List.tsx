@@ -144,13 +144,13 @@ export const List = memo(function List({
               {folds ? (
                 <button
                   type="button"
-                  className="fold"
+                  className="side__fold"
                   aria-expanded={!folded}
                   onClick={() => onFold(!folded)}
                 >
                   Projects
                   <Chevron />
-                  {folded && <span className="fold__count">{projects.length}</span>}
+                  {folded && <span className="side__count">{projects.length}</span>}
                 </button>
               ) : (
                 'Projects'
