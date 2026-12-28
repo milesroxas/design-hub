@@ -29,6 +29,12 @@ export const Dials = () => (
     <circle cx="6.5" cy="11" r="1.75" />
   </Svg>
 );
+/** The two arrows of a field that opens a list to pick from. */
+export const Pick = () => (
+  <Svg>
+    <path d="m5 6 3-3 3 3M5 10l3 3 3-3" />
+  </Svg>
+);
 export const Search = () => (
   <Svg>
     <circle cx="7" cy="7" r="4.25" />

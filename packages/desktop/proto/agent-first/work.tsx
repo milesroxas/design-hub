@@ -246,7 +246,7 @@ export function Variants({ work }: { work: Work }) {
 }
 
 /** What acts on the work now: at most three buttons, and the rest in the last one. */
-export function Tools({ work, more = [] }: { work: Work; more?: Group[] }) {
+export function Tools({ work, more = [], hub = true }: { work: Work; more?: Group[]; hub?: boolean }) {
   const { mode, slug, boards, size, thread } = work;
   useRefocus(work.dials, 'dials');
   const look = (to: 'page' | 'canvas' | 'hub') => acts.look(thread.id, { mode: to });
@@ -276,7 +276,7 @@ export function Tools({ work, more = [] }: { work: Work; more?: Group[] }) {
           {
             acts: [
               { label: 'Reload', does: work.reload },
-              ...(slug && mode === 'page'
+              ...(hub && slug && mode === 'page'
                 ? [{ label: 'Show the project’s hub', does: () => look('hub') }]
                 : []),
             ],

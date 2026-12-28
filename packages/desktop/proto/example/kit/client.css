@@ -1,0 +1,21 @@
+/* Three invented clients beside the lido. Each has a ground, an ink and a face no other has. */
+.client { min-height: 100dvh; background: var(--ground); color: var(--on); font-size: 16px; line-height: 24px; }
+.client__top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 24px; padding: 16px clamp(16px, 4vw, 48px); }
+.client__top strong { font-size: 24px; line-height: 32px; white-space: nowrap; }
+.client__top nav { display: flex; gap: 20px; }
+.client__top a { padding: 10px 0; text-decoration: none; white-space: nowrap; }
+.client__top a[aria-current] { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 6px; }
+.client main { padding: clamp(16px, 3vw, 36px) clamp(16px, 4vw, 48px) 72px; }
+.client h1 { font-size: clamp(40px, 7vw, 84px); line-height: 1; margin-bottom: 24px; text-wrap: balance; }
+.client ul, .client ol { list-style: none; padding: 0; }
+.client button { min-height: 44px; padding: 0 20px; border: 0; background: var(--on); color: var(--ground); cursor: pointer; }
+.client button:active { transform: scale(0.98); }
+
+.client--halden { --ground: #ff6a13; --on: #17181a; --steel: #e4e6e8; font-family: "DIN Alternate", "Arial Narrow", sans-serif; }
+.client--halden strong, .client--halden h1, .client--halden h2 { font-family: "DIN Condensed", "Arial Narrow", sans-serif; font-weight: 700; text-transform: uppercase; }
+.client--halden button { color: #fff; }
+.client--figfen { --ground: #f8c1cf; --on: #0c4630; --leaf: #0c4630; --butter: #ffe9a8; font-family: Rockwell, "Roboto Slab", serif; }
+.client--figfen button { border-radius: 8px; }
+.client--longwave { --ground: #4a1fd6; --on: #ffffff; --signal: #c8ff3d; font-family: "Andale Mono", Menlo, monospace; }
+.client--longwave h1 { letter-spacing: -0.06em; }
+.client--longwave button { background: var(--signal); color: #1b0a5c; }

@@ -12,7 +12,14 @@ import {
 } from 'react';
 import { Check } from '../../src/icons.tsx';
 
-export type Act = { label: string; note?: string; keys?: string; on?: boolean; does: () => void };
+export type Act = {
+  label: string;
+  mark?: ReactNode;
+  note?: string;
+  keys?: string;
+  on?: boolean;
+  does: () => void;
+};
 export type Group = { name?: string; acts: Act[] };
 
 export function Menu({
@@ -23,6 +30,7 @@ export function Menu({
   align = 'end',
   children,
   className = 'icon-button',
+  select = false,
 }: {
   label: string;
   icon?: ReactNode;
@@ -31,6 +39,8 @@ export function Menu({
   align?: 'start' | 'end';
   children?: ReactNode;
   className?: string;
+  /** The button is a field that shows the pick: the list is as wide, and opens on that pick. */
+  select?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [place, setPlace] = useState<CSSProperties>({});
@@ -41,7 +51,9 @@ export function Menu({
 
   useEffect(() => {
     if (!open) return;
-    list.current?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
+    const now = select && list.current?.querySelector<HTMLElement>('[aria-checked="true"]');
+    if (now) now.focus();
+    else list.current?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
     const away = (event: PointerEvent) => {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
@@ -54,7 +66,7 @@ export function Menu({
       removeEventListener('resize', off);
       removeEventListener('blur', off);
     };
-  }, [open]);
+  }, [open, select]);
 
   const show = () => {
     const at = button.current?.getBoundingClientRect();
@@ -62,6 +74,7 @@ export function Menu({
     setPlace({
       ...(side === 'under' ? { top: at.bottom + 6 } : { bottom: innerHeight - at.top + 6 }),
       ...(align === 'end' ? { right: innerWidth - at.right } : { left: at.left }),
+      ...(select ? { width: at.width } : {}),
       maxHeight: (side === 'under' ? innerHeight - at.bottom : at.top) - 24,
       transformOrigin: `${side === 'under' ? 'top' : 'bottom'} ${align === 'end' ? 'right' : 'left'}`,
     });
@@ -81,6 +94,14 @@ export function Menu({
       setOpen(false);
       button.current?.focus();
     } else if (event.key === 'Tab') setOpen(false);
+    else if (select && /^\S$/.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      // A letter goes to the next name that starts with it, and is no key of the window.
+      event.preventDefault();
+      event.stopPropagation();
+      const starts = (el: HTMLElement) =>
+        el.querySelector('.menu__label')?.textContent?.toLowerCase().startsWith(event.key.toLowerCase());
+      [...all.slice(now + 1), ...all.slice(0, now + 1)].find(starts)?.focus();
+    }
   };
 
   return (
@@ -128,6 +149,7 @@ export function Menu({
                     act.does();
                   }}
                 >
+                  {act.mark}
                   <span className="menu__label">{act.label}</span>
                   {act.note && <span className="menu__note">{act.note}</span>}
                   {act.keys && <kbd>{act.keys}</kbd>}

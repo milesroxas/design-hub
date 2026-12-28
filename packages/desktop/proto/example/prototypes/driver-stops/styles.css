@@ -1,0 +1,4 @@
+.stop { display: flex; flex-direction: column; max-width: 440px; min-height: 560px; margin: 0 auto; padding: 28px; background: var(--steel); font-size: 20px; line-height: 28px; }
+.stop h1 { font-size: 72px; margin: 8px 0 16px; }
+.stop button { min-height: 120px; margin-top: auto; font-size: 28px; }
+.stop button[aria-pressed="true"] { background: #0a6b3d; }

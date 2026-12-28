@@ -1,0 +1,6 @@
+.till { max-width: 620px; margin: 0 auto; }
+.till ul { padding: 8px 24px; margin-bottom: 16px; border-radius: 12px; background: #fff; }
+.till li { display: flex; justify-content: space-between; padding: 16px 0; font-size: 19px; font-variant-numeric: tabular-nums; }
+.till li + li { border-top: 2px dotted var(--on); }
+.till .till__sum { font-size: 28px; font-weight: 700; }
+.client .till button { width: 100%; min-height: 60px; font-size: 20px; }

@@ -1,0 +1,6 @@
+.playing { display: flex; align-items: center; gap: 16px; margin-bottom: 32px; }
+.playing progress { flex: 1; min-width: 0; height: 12px; appearance: none; border: 0; background: #6a45e6; }
+.playing progress::-webkit-progress-bar { background: #6a45e6; }
+.playing progress::-webkit-progress-value { background: var(--signal); }
+.rooms li { display: grid; grid-template-columns: 48px 1fr auto; padding: 18px 12px; border-top: 2px solid #6a45e6; font-size: 20px; }
+.rooms [data-on] { background: #fff; color: #4a1fd6; }

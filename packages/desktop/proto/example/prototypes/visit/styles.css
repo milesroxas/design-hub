@@ -1,0 +1,11 @@
+.hero { position: relative; isolation: isolate; overflow: hidden; min-height: 520px; padding: clamp(32px, 6vw, 72px) clamp(16px, 4vw, 48px); background: var(--water-pale); }
+.hero h1 { max-width: 11em; font-size: clamp(42px, 7vw, 84px); line-height: 0.98; letter-spacing: -0.03em; margin-bottom: 20px; text-wrap: balance; }
+.hero p { font-size: 18px; line-height: 26px; margin-bottom: 20px; }
+.hero__sun { position: absolute; z-index: -1; right: 6%; bottom: 24px; width: clamp(200px, 30vw, 380px); aspect-ratio: 1; border-radius: 50%; background: var(--coral); }
+.hero__water { position: absolute; z-index: -1; inset: auto 0 0; height: 116px; background: radial-gradient(ellipse 60px 28px at 50% 0, var(--water-pale) 97%, transparent) 0 0 / 120px 100% repeat-x, #29b8cc; }
+.news { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.news a { display: grid; align-content: space-between; gap: 48px; padding: 24px clamp(16px, 4vw, 48px); text-decoration: none; font-size: 15px; }
+.news h2 { font-size: 26px; line-height: 30px; text-wrap: balance; }
+.news [data-tone="sun"] { background: var(--sun); }
+.news [data-tone="coral"] { background: var(--coral-ink); color: #fff; }
+.news [data-tone="water"] { background: var(--water); }

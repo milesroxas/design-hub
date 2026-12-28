@@ -1,5 +1,5 @@
 // PROTOTYPE, thrown away after the pick: three shapes for the app with the agent first, and the
-// app as it is today. Run the two hubs and this package's dev server; see NOTES.md.
+// app as it is today. Run the example's hub and this package's dev server; see NOTES.md.
 
 import {
   type ComponentType,
@@ -18,19 +18,25 @@ import '../../src/chat.css';
 import '../../src/canvas/canvas.css';
 import '../../src/inspect/inspect.css';
 import './proto.css';
+import './combined.css';
 import './picker.css';
+import { Combined } from './Combined.tsx';
 import { Command } from './Command.tsx';
 import { Desk } from './Desk.tsx';
-import { relaunch, SAMPLE } from './data.ts';
+import { HUB_URL, PROTOS, relaunch } from './data.ts';
 import { Said } from './shared.tsx';
 import { Threads } from './Threads.tsx';
 
+const today = new URLSearchParams({
+  hub: new URL(HUB_URL).port,
+  prototypes: JSON.stringify(PROTOS.map(({ slug, title }) => ({ slug, title }))),
+});
 /** The app as it is, untouched, in a window of its own. */
 const Today = () => (
   <iframe
     className="today"
     title="Design Hub today"
-    src={`/?hub=${new URL(SAMPLE).port}`}
+    src={`/?${today}`}
     onLoad={(event) => event.currentTarget.contentDocument?.documentElement.classList.add('in-app')}
   />
 );
@@ -40,10 +46,11 @@ const VARIANTS: { name: string; Part: ComponentType }[] = [
   { name: 'Threads', Part: Threads },
   { name: 'Command', Part: Command },
   { name: 'Desk', Part: Desk },
+  { name: 'Combined', Part: Combined },
 ];
 
 const first = () => {
-  const n = Number(new URLSearchParams(location.search).get('v')) || 1;
+  const n = Number(new URLSearchParams(location.search).get('v')) || VARIANTS.length;
   return n >= 1 && n <= VARIANTS.length ? n - 1 : 0;
 };
 

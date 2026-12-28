@@ -1,1 +1,1 @@
-{ "extends": "../tsconfig.json", "include": ["**/*.ts", "**/*.tsx"] }
+{ "extends": "../tsconfig.json", "include": ["agent-first/**/*.ts", "agent-first/**/*.tsx"] }

@@ -1,0 +1,19 @@
+.brand { display: inline-flex; align-items: center; gap: 10px; font-size: 18px; line-height: 24px; font-weight: 700; white-space: nowrap; }
+.mark { width: 32px; height: 32px; flex: none; }
+.lido { min-height: 100dvh; background: var(--water); }
+.lido__top, .site__top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 16px clamp(16px, 4vw, 48px); }
+.lido__nav { display: flex; gap: 4px; margin: 0 -12px; }
+.lido__nav a { padding: 10px 12px; border-radius: 99px; font-size: 15px; font-weight: 500; text-decoration: none; }
+.lido__nav a[aria-current] { background: var(--ink); color: #fff; }
+@media (hover: hover) { .lido__nav a:not([aria-current]):hover { background: rgb(255 255 255 / 0.45); } }
+.lido__main { max-width: 1040px; margin: 0 auto; padding: clamp(20px, 4vw, 44px) clamp(16px, 4vw, 48px) 96px; }
+.lido h1 { font-size: clamp(38px, 7vw, 68px); line-height: 1; letter-spacing: -0.02em; font-weight: 700; margin-bottom: 24px; text-wrap: balance; }
+.paper { background: #fff; border-radius: 20px; padding: 8px 24px; }
+.go { border: 0; border-radius: 99px; min-height: 44px; padding: 0 20px; background: var(--ink); color: #fff; font-size: 15px; font-weight: 500; cursor: pointer; white-space: nowrap; transition: transform 160ms var(--ease-press), background-color 120ms; }
+.go:active { transform: scale(0.97); }
+.go--quiet { background: var(--water-pale); color: var(--ink); }
+.go:disabled { background: none; color: var(--ink-soft); cursor: default; padding: 0; }
+@media (hover: hover) { .go:not(:disabled, .go--quiet):hover { background: var(--water-deep); } .go--quiet:hover { background: var(--water); } }
+.site { min-height: 100dvh; background: #fff; }
+.site__foot { padding: 32px clamp(16px, 4vw, 48px); background: var(--ink); color: #fff; font-size: 15px; }
+@media (prefers-reduced-motion: reduce) { .go { transition: none; } }

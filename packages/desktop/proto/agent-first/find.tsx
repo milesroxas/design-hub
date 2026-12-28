@@ -5,6 +5,7 @@ import {
   acts,
   ago,
   byNeed,
+  clientOf,
   gistOf,
   PROTOS,
   projectOf,
@@ -27,43 +28,68 @@ export type Found = {
   does: () => void;
 };
 
-const chat = (t: Thread, group: string): Found => ({
+/** Where a chat is, as the results name it. */
+export type Where = (t: { project: string; slug: string | null }) => string;
+const byWork: Where = (t) => protoOf(t.slug)?.title ?? projectOf(t.project).name;
+
+const chat = (t: Thread, group: string, where: Where): Found => ({
   id: t.id,
   group,
   label: t.title,
-  note: protoOf(t.slug)?.title ?? projectOf(t.project).name,
+  note: where(t),
   when: ago(t.at),
   state: stateOf(t),
   does: () => acts.open(t.id),
 });
 
 /** What matches every word typed; with nothing typed, where the person was. */
-export function useFound(query: string, threads: Thread[], current: string, actions: Act[]): Found[] {
+export function useFound(
+  query: string,
+  threads: Thread[],
+  current: string,
+  actions: Act[],
+  places: Found[] = [],
+  where: Where = byWork,
+): Found[] {
   return useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const said = threads.filter((t) => t.items.length > 0);
     if (words.length === 0)
-      return said
-        .filter((t) => t.id !== current)
-        .sort(byNeed)
-        .slice(0, 7)
-        .map((t) => chat(t, 'Pick up'));
+      return [
+        ...said
+          .filter((t) => t.id !== current)
+          .sort(byNeed)
+          .slice(0, 7)
+          .map((t) => chat(t, 'Pick up', where)),
+        ...places.filter((p) => p.group === 'Clients'),
+      ];
     const has = (...texts: string[]) => {
       const all = texts.join(' ').toLowerCase();
       return words.every((w) => all.includes(w));
     };
     return [
-      ...PROTOS.filter((p) => has(p.title, p.slug, projectOf(p.project).name)).map((p) => ({
-        id: `p-${p.slug}`,
-        group: 'Prototypes',
-        label: p.title,
-        note: projectOf(p.project).name,
-        does: () => acts.goTo(p.slug),
-      })),
+      ...places.filter((p) => has(p.label, p.note)),
+      ...PROTOS.filter((p) => has(p.title, p.slug, projectOf(p.project).name, clientOf(p.project).name)).map(
+        (p) => ({
+          id: `p-${p.slug}`,
+          group: 'Prototypes',
+          label: p.title,
+          note: places.length > 0 ? where({ project: p.project, slug: null }) : projectOf(p.project).name,
+          does: () => acts.goTo(p.slug),
+        }),
+      ),
       ...said
-        .filter((t) => has(t.title, gistOf(t), protoOf(t.slug)?.title ?? '', projectOf(t.project).name))
+        .filter((t) =>
+          has(
+            t.title,
+            gistOf(t),
+            protoOf(t.slug)?.title ?? '',
+            projectOf(t.project).name,
+            clientOf(t.project).name,
+          ),
+        )
         .sort((a, b) => b.at - a.at)
-        .map((t) => chat(t, 'Chats')),
+        .map((t) => chat(t, 'Chats', where)),
       ...actions
         .filter((a) => has(a.label, a.note ?? ''))
         .map((a) => ({
@@ -74,7 +100,7 @@ export function useFound(query: string, threads: Thread[], current: string, acti
           does: a.does,
         })),
     ];
-  }, [query, threads, current, actions]);
+  }, [query, threads, current, actions, places, where]);
 }
 
 export const Dot = ({ state }: { state: State }) =>
@@ -142,18 +168,23 @@ export function FindBody({
   threads,
   current,
   actions,
+  places,
+  where,
   up,
   onClose,
 }: {
   threads: Thread[];
   current: string;
   actions: Act[];
+  /** Clients and projects, where the variant has pages for them. */
+  places?: Found[];
+  where?: Where;
   up?: boolean;
   onClose: () => void;
 }) {
   const [query, setQuery] = useState('');
   const [at, setAt] = useState(0);
-  const found = useFound(query, threads, current, actions);
+  const found = useFound(query, threads, current, actions, places, where);
   const field = useRef<HTMLInputElement>(null);
   const was = useRef<Element | null>(null);
   useEffect(() => {
@@ -195,7 +226,11 @@ export function FindBody({
           ref={field}
           type="text"
           value={query}
-          placeholder="Find a prototype, a chat or an action"
+          placeholder={
+            places
+              ? 'Find a client, a project, a prototype or a chat'
+              : 'Find a prototype, a chat or an action'
+          }
           onChange={(event) => {
             setQuery(event.target.value);
             setAt(0);
@@ -217,7 +252,14 @@ export function FindBody({
 }
 
 /** The search over the window: ⌘K opens it, and Return goes. */
-export function Find(props: { threads: Thread[]; current: string; actions: Act[]; onClose: () => void }) {
+export function Find(props: {
+  threads: Thread[];
+  current: string;
+  actions: Act[];
+  places?: Found[];
+  where?: Where;
+  onClose: () => void;
+}) {
   const { onClose } = props;
   return (
     <div className="find" onPointerDown={(event) => event.target === event.currentTarget && onClose()}>

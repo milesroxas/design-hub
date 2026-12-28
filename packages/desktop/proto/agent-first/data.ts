@@ -6,29 +6,53 @@ import type { Item, View } from '../../src/api.ts';
 
 const at = (port: number) => `http://localhost:${port}`;
 const q = new URLSearchParams(location.search);
-export const SURFACE = at(Number(q.get('surface') ?? 3196));
-export const SAMPLE = at(Number(q.get('hub') ?? 3197));
+/** The hub of the invented clients in `../example`: one server stands in for all their projects'. */
+export const HUB_URL = at(Number(q.get('hub') ?? 3196));
 
-export type Project = { id: string; name: string; url: string };
+export type Client = { id: string; name: string };
+export const CLIENTS: Client[] = [
+  { id: 'ottersea', name: 'Ottersea Lido' },
+  { id: 'halden', name: 'Halden Freight' },
+  { id: 'figfen', name: 'Fig & Fen' },
+  { id: 'longwave', name: 'Long Wave' },
+];
+
+/** `name` is the folder; `label` is what it is called beside its client's name. */
+export type Project = { id: string; client: string; name: string; label: string; url: string };
 export const PROJECTS: Project[] = [
-  { id: 'surface', name: 'surface-product-design', url: SURFACE },
-  { id: 'acme', name: 'acme-design-hub', url: SAMPLE },
-  { id: 'northwind', name: 'northwind-site', url: SAMPLE },
+  { id: 'app', client: 'ottersea', name: 'ottersea-app', label: 'App', url: HUB_URL },
+  { id: 'site', client: 'ottersea', name: 'ottersea-site', label: 'Website', url: HUB_URL },
+  { id: 'brand', client: 'ottersea', name: 'ottersea-brand', label: 'Brand', url: HUB_URL },
+  { id: 'dispatch', client: 'halden', name: 'halden-dispatch', label: 'Dispatch', url: HUB_URL },
+  { id: 'driver', client: 'halden', name: 'halden-driver', label: 'Driver app', url: HUB_URL },
+  { id: 'halden-site', client: 'halden', name: 'halden-site', label: 'Website', url: HUB_URL },
+  { id: 'shop', client: 'figfen', name: 'figfen-shop', label: 'Shop', url: HUB_URL },
+  { id: 'supper', client: 'figfen', name: 'figfen-supper', label: 'Supper club', url: HUB_URL },
+  { id: 'museum-site', client: 'longwave', name: 'longwave-site', label: 'Website', url: HUB_URL },
+  { id: 'visit-app', client: 'longwave', name: 'longwave-visit', label: 'Visitor app', url: HUB_URL },
 ];
 export const projectOf = (id: string) => PROJECTS.find((p) => p.id === id) ?? PROJECTS[0];
+export const clientOf = (project: string) =>
+  CLIENTS.find((c) => c.id === projectOf(project).client) ?? CLIENTS[0];
 
 export type Proto = { slug: string; title: string; project: string };
 export const PROTOS: Proto[] = [
-  { slug: 'home', title: 'Home', project: 'surface' },
-  { slug: 'chat', title: 'Chat with Claude', project: 'surface' },
-  { slug: 'feature-progress', title: 'See a feature’s progress', project: 'surface' },
-  { slug: 'note-editor', title: 'Write and edit a note', project: 'surface' },
-  { slug: 'phone-tabs', title: 'Phone tab bar', project: 'surface' },
-  { slug: 'web-windows', title: 'Windows in the web app', project: 'surface' },
-  { slug: 'handover', title: 'Hand over editing a note between two people', project: 'surface' },
-  { slug: 'sample-list', title: 'Item list', project: 'acme' },
-  { slug: 'sample-page', title: 'Journal', project: 'northwind' },
-  { slug: 'sample-social', title: 'Autumn posts', project: 'northwind' },
+  { slug: 'book-swim', title: 'Book a swim', project: 'app' },
+  { slug: 'my-swims', title: 'My swims', project: 'app' },
+  { slug: 'pool-now', title: 'Pool now', project: 'app' },
+  { slug: 'visit', title: 'Home page', project: 'site' },
+  { slug: 'timetable', title: 'Timetable', project: 'site' },
+  { slug: 'summer-posters', title: 'Summer posters', project: 'brand' },
+  { slug: 'dispatch-board', title: 'Dispatch board', project: 'dispatch' },
+  { slug: 'load-detail', title: 'One load', project: 'dispatch' },
+  { slug: 'driver-stops', title: 'Next stop', project: 'driver' },
+  { slug: 'halden-home', title: 'Home page', project: 'halden-site' },
+  { slug: 'weekly-box', title: 'Weekly box', project: 'shop' },
+  { slug: 'basket', title: 'Basket', project: 'shop' },
+  { slug: 'supper-menu', title: 'June menu', project: 'supper' },
+  { slug: 'museum-home', title: 'Home page', project: 'museum-site' },
+  { slug: 'museum-tickets', title: 'Tickets', project: 'visit-app' },
+  { slug: 'room-guide', title: 'Room guide', project: 'visit-app' },
 ];
 export const protoOf = (slug: string | null) => PROTOS.find((p) => p.slug === slug) ?? null;
 
@@ -183,194 +207,262 @@ const thread = (
 });
 
 const seeded = (): Thread[] => [
-  thread('home', 'surface', 'home', 'Shorten what waits on you', 3 * HOUR, [
+  thread('book', 'app', 'book-swim', 'Show this afternoon without a scroll', 3 * HOUR, [
     {
-      ask: 'The waiting list on Home runs past the fold. I want to see what is next without a scroll.',
+      ask: 'The list of swims runs past the fold. I want to see this afternoon without a scroll.',
       steps: [
-        read('prototypes/home/Waiting.tsx'),
-        read('prototypes/home/styles.css'),
+        read('prototypes/book-swim/index.tsx'),
+        read('prototypes/book-swim/styles.css'),
         edit(
-          'prototypes/home/Waiting.tsx',
-          'const SHOWN = 12;\nconst rows = items.slice(0, SHOWN);',
-          'const SHOWN = 6;\nconst rows = byPlace(items).slice(0, SHOWN);',
+          'prototypes/book-swim/index.tsx',
+          'const rows = SWIMS;',
+          'const rows = open(SWIMS);\nconst full = SWIMS.length - rows.length;',
         ),
-        edit('prototypes/home/styles.css', '.wait {\n  padding: 14px 0;\n}', '.wait {\n  padding: 9px 0;\n}'),
-        ran('pnpm check', 'home/Waiting.tsx:31 byPlace is not defined', true),
         edit(
-          'prototypes/home/Waiting.tsx',
-          "import { rows } from './model';",
-          "import { byPlace, rows } from './model';",
+          'prototypes/book-swim/styles.css',
+          '.swim {\n  padding: 22px 0;\n}',
+          '.swim {\n  padding: 14px 0;\n}',
+        ),
+        ran('pnpm check', 'book-swim/index.tsx:31 open is not defined', true),
+        edit(
+          'prototypes/book-swim/index.tsx',
+          "import { SWIMS } from './swims';",
+          "import { open, SWIMS } from './swims';",
         ),
         ran('pnpm check', 'No problems.'),
       ],
       answer:
-        'The list now stops at six rows, and things from one place share a row.\n\n- 44 things read as 6 rows, with **Show 12 more places to test** under them.\n- Next starts 212px higher, so it is on screen at 800px tall.\n\nQuestions you have to answer still come first, each on its own row.',
+        'The list now shows only the swims with space, and the full ones share a row.\n\n- Five swims with space come first, then **3 morning swims are full**.\n- Each row is 16px shorter, so Sunset swim is on screen at 800px tall.\n\nThe time still leads each row, and Book stays at its right.',
       took: 94,
     },
     {
-      ask: 'Better. The orange count is louder than the question itself. Quiet it down.',
-      picked: ['span.wait__count'],
+      ask: 'Better. The orange count is louder than the time itself. Quiet it down.',
+      picked: ['span.spaces'],
       steps: [
         edit(
-          'prototypes/home/styles.css',
-          '.wait__count {\n  font-weight: 600;\n  color: var(--orange-600);\n}',
-          '.wait__count {\n  font-weight: 450;\n  color: var(--orange-700);\n}',
+          'prototypes/book-swim/styles.css',
+          '.spaces {\n  font-weight: 700;\n  color: var(--coral);\n}',
+          '.spaces[data-few] {\n  color: var(--coral-ink);\n}',
         ),
         ran('pnpm check', 'No problems.'),
       ],
       answer:
-        'The count is now regular weight and one step darker, so it still reads on white. The question leads.',
+        'The count is now regular weight, and orange only when fewer than five spaces are left. The time leads.',
       took: 21,
     },
     {
       ask: 'Good. Push it.',
-      steps: [ran('git commit -am "home: six rows of what waits"', '2 files changed')],
+      steps: [ran('git commit -am "book-swim: this afternoon on one screen"', '2 files changed')],
       push: 'git push origin main',
     },
   ]),
   thread(
-    'chat',
-    'surface',
-    'chat',
-    'Dock a board beside the chat',
+    'swap',
+    'app',
+    'my-swims',
+    'Swap a swim without cancelling it',
     4 * MIN,
     [
       {
-        ask: 'When Claude shows a board in a message, let me dock it beside the chat and keep talking.',
-        steps: [read('prototypes/chat/index.tsx'), read('prototypes/chat/Dock.tsx')],
+        ask: 'Let me move a swim to another time without cancelling it first.',
+        steps: [read('prototypes/my-swims/index.tsx'), read('prototypes/my-swims/styles.css')],
       },
     ],
     { running: true },
   ),
   thread(
-    'note',
-    'surface',
-    'note-editor',
-    'Mark Claude’s changes on their own blocks',
+    'now',
+    'app',
+    'pool-now',
+    'Mark the hour it is now on the busy chart',
     52 * MIN,
     [
       {
-        ask: 'I can’t tell which blocks Claude changed since I last read the note.',
+        ask: 'I can’t tell which bar is now, so I don’t know whether to go.',
         steps: [
-          read('prototypes/note-editor/Block.tsx'),
-          edit(
-            'prototypes/note-editor/Block.tsx',
-            '<div className="block">',
-            '<div className="block" data-by={by}>',
-          ),
+          read('prototypes/pool-now/index.tsx'),
+          edit('prototypes/pool-now/index.tsx', '<li key={hour}>', '<li key={hour} data-now={hour === NOW}>'),
           ran('pnpm check', 'No problems.'),
         ],
-        answer:
-          'Each block Claude changed since your last read has a thin bar at its left edge. It goes when you scroll past the block.',
+        answer: 'The bar for this hour is coral and says **Now**. The title says when it gets quiet.',
         took: 63,
       },
     ],
     { unread: true },
   ),
   thread(
-    'list',
-    'acme',
-    'sample-list',
-    'Tighten the padding on the item list',
+    'week',
+    'site',
+    'timetable',
+    'Tighten the rows of the timetable',
     5 * HOUR,
     [
       {
-        ask: 'Tighten the row padding, and make the title a step smaller.',
+        ask: 'Tighten the rows, and make the day a step smaller.',
         steps: [
-          read('prototypes/sample-list/styles.css'),
-          edit('prototypes/sample-list/styles.css', 'padding: var(--space-4);', 'padding: var(--space-3);'),
+          read('prototypes/timetable/styles.css'),
+          edit('prototypes/timetable/styles.css', 'min-height: 96px;', 'min-height: 72px;'),
           ran('pnpm check', 'No problems.'),
         ],
-        answer: 'Rows use `--space-3` and the title uses `--text-sm`. Eight items now fit at 800px tall.',
+        answer: 'Rows are 72px and the day is 22px. The whole week now fits at 800px tall.',
         took: 42,
       },
     ],
-    { draft: 'The paused badge still looks like an error. Try' },
+    { draft: 'The closed day still looks like an error. Try' },
   ),
-  thread('tabs', 'surface', 'phone-tabs', 'Glass tab bar, floating or docked', 8 * HOUR, [
+  thread('lanes', 'app', 'book-swim', 'Swims as a list, or drawn on the pool', 8 * HOUR, [
     {
-      ask: 'Give me a floating bar and a docked one, with the blur and tint on controls.',
+      ask: 'Give me the list, and a second one that draws each swim on the lanes it uses.',
       steps: [
-        read('prototypes/phone-tabs/index.tsx'),
-        edit('prototypes/phone-tabs/TabBar.tsx', 'docked: false', "docked: variant === 'Docked'"),
+        read('prototypes/book-swim/index.tsx'),
+        edit('prototypes/book-swim/index.tsx', '<List />', '<Variants options={{ List, Lanes }} />'),
       ],
       answer:
-        'Two variants: **Floating** and **Docked**. Bar height, blur, tint, rim light and lift are on controls. Floating leaves the last row readable under the bar; Docked gives it 12px more room.',
+        'Two variants: **List** and **Lanes**. Lanes draws the pool from above, with the hours down the side. The height of an hour and the corners are on controls.',
       took: 188,
     },
   ]),
-  thread(
-    'windows',
-    'surface',
-    'web-windows',
-    'Notes open as windows that expand to tabs without losing their place on the board',
-    26 * HOUR,
-    [
-      {
-        ask: 'A window that expands to a tab should go back to the same spot on the board.',
-        steps: [edit('prototypes/web-windows/place.ts', 'return null;', 'return places.get(id) ?? null;')],
-        answer: 'A window remembers where it was. Collapse the tab and it lands back over the same column.',
-        took: 77,
-      },
-    ],
-  ),
-  thread(
-    'posts',
-    'northwind',
-    'sample-social',
-    'Export the autumn posts for LinkedIn and Instagram',
-    29 * HOUR,
-    [
-      {
-        ask: 'Export all three posts, square and portrait.',
-        steps: [ran('pnpm export sample-social', '6 files')],
-        answer: 'Six PNGs are in `exports/sample-social`: square at 1080 × 1080, portrait at 1080 × 1350.',
-        took: 35,
-      },
-    ],
-  ),
-  thread('longest', 'acme', 'sample-list', 'Longest names break the row', 2 * DAY, [
+  thread('posters', 'brand', 'summer-posters', 'Export the summer posters for Instagram', 29 * HOUR, [
     {
-      ask: 'With the longest fixtures the date wraps under the badge.',
-      steps: [edit('prototypes/sample-list/styles.css', '1fr auto auto', 'minmax(0, 1fr) auto auto')],
-      answer: 'The name gives way first now, with an ellipsis. The date keeps one line at 390px.',
-      took: 28,
+      ask: 'Export all three posters.',
+      steps: [ran('pnpm export summer-posters', '3 files')],
+      answer: 'Three PNGs are in `exports/summer-posters`: sunset, early and family, each 1080 × 1350.',
+      took: 35,
     },
   ]),
-  thread('journal', 'northwind', 'sample-page', 'Three columns on wide screens', 3 * DAY, [
-    {
-      ask: 'The journal looks empty on a wide monitor. Try three columns.',
-      steps: [edit('prototypes/sample-page/styles.css', 'repeat(2, 1fr)', 'repeat(3, 1fr)')],
-      answer: 'Three columns from 1200px. The first article no longer spans two, so the dates line up.',
-      took: 31,
-    },
-  ]),
-  thread('left', 'northwind', null, 'What is left before the client sees it', 4 * DAY, [
+  thread('left', 'site', null, 'What is left before the client sees it', 4 * DAY, [
     {
       ask: 'What is left before we can share this with the client?',
       steps: [ran('pnpm preflight', '2 warnings')],
       answer:
-        'Two things:\n\n1. **Autumn posts** has no guide.\n2. **Journal** has an image with no description.\n\nEverything else passes. I can do both.',
+        'Two things:\n\n1. **Timetable** has no guide.\n2. **Home page** has no phone picture.\n\nEverything else passes. I can do both.',
       took: 19,
     },
   ]),
-  thread('progress', 'surface', 'feature-progress', 'Put the next slice beside each feature', 5 * DAY, [
+  thread('late', 'dispatch', 'dispatch-board', 'Put the late loads first', 26 * MIN, [
     {
-      ask: 'Show the next slice of a feature without opening it.',
-      steps: [edit('prototypes/feature-progress/Row.tsx', '<Meta />', '<Meta />\n<Next slice={next} />')],
-      answer: 'Each feature’s second line names its next slice. A feature with no slices says so.',
-      took: 54,
+      ask: 'A dispatcher should see what is late before anything else.',
+      steps: [
+        read('prototypes/dispatch-board/index.tsx'),
+        edit('prototypes/dispatch-board/index.tsx', 'LOADS.map', 'byLate(LOADS).map'),
+        ran('pnpm check', 'No problems.'),
+      ],
+      answer:
+        'Late loads come first, on black, and the title counts them. The rest keep the order of arrival.',
+      took: 58,
+    },
+    { ask: 'Share it with Halden.', steps: [ran('pnpm preflight', 'Ready')], push: 'pnpm share' },
+  ]),
+  thread(
+    'thumb',
+    'driver',
+    'driver-stops',
+    'Confirm a delivery with one thumb',
+    2 * HOUR,
+    [
+      {
+        ask: 'Drivers wear gloves. Make the one button they need impossible to miss.',
+        steps: [
+          edit('prototypes/driver-stops/styles.css', 'min-height: 56px;', 'min-height: 120px;'),
+          ran('pnpm check', 'No problems.'),
+        ],
+        answer: '**Delivered** is 120px tall at the bottom of the screen. A second press undoes it.',
+        took: 37,
+      },
+    ],
+    { unread: true },
+  ),
+  thread('box', 'shop', 'weekly-box', 'Swap one thing without leaving the box', 1 * HOUR, [
+    {
+      ask: 'Swapping should happen in the box, not on another page.',
+      steps: [
+        read('prototypes/weekly-box/index.tsx'),
+        edit('prototypes/weekly-box/index.tsx', '<a href="#/swap">', '<button onClick={swap}>'),
+      ],
+      answer: 'Swap changes the thing in place, and **Put back** undoes it. The box never moves.',
+      took: 49,
     },
   ]),
-  thread('hand', 'surface', 'handover', 'Every state of the hand-over, side by side', 6 * DAY, [
+  thread('time', 'visit-app', 'museum-tickets', 'Pick a time before the number of people', 6 * HOUR, [
     {
-      ask: 'Lay out every state of handing a note over, as each person sees it.',
-      steps: [read('prototypes/handover/index.tsx')],
-      answer: 'Seven moments, two windows each. The buttons between them jump to the moment they lead to.',
-      took: 240,
+      ask: 'Most people come for a time. Ask for that first.',
+      steps: [edit('prototypes/museum-tickets/index.tsx', '<People />\n<Times />', '<Times />\n<People />')],
+      answer: 'The times come first, eight big buttons. The price stands beside the number of people.',
+      took: 44,
     },
   ]),
-  thread('upgrade', 'surface', null, 'Upgrade Design Hub to 0.19.9', 9 * DAY, [
+  thread('june', 'supper', 'supper-menu', 'Set the June menu on one page', 27 * HOUR, [
+    {
+      ask: 'All three courses on one page, please.',
+      steps: [edit('prototypes/supper-menu/styles.css', 'padding: 32px 0;', 'padding: 16px 0;')],
+      answer: 'The whole menu now holds on one page at 800px tall.',
+      took: 26,
+    },
+  ]),
+  thread('where', 'dispatch', 'load-detail', 'Show where a load has been on one line', 30 * HOUR, [
+    {
+      ask: 'I want where it was, where it is and where it goes in one look.',
+      steps: [read('prototypes/load-detail/index.tsx')],
+      answer: 'Four stops on one line. The one it is at now is black, and the road still to go is dotted.',
+      took: 83,
+    },
+  ]),
+  thread(
+    'day',
+    'shop',
+    'basket',
+    'Say the delivery day above the total',
+    2 * DAY,
+    [
+      {
+        ask: 'People ask when it comes more than what it costs.',
+        steps: [edit('prototypes/basket/index.tsx', '<h1>Your basket</h1>', '<h1>Comes Thursday</h1>')],
+        answer: 'The page is now called **Comes Thursday**. The total stays on the button.',
+        took: 22,
+      },
+    ],
+    { draft: 'Now show what happens after the Wednesday cut-off' },
+  ),
+  thread('carry', 'halden-site', 'halden-home', 'Say what we carry before the form', 3 * DAY, [
+    {
+      ask: 'The form comes too early. Say what we carry first.',
+      steps: [edit('prototypes/halden-home/index.tsx', '<Form />', '<Haul />\n<Form />')],
+      answer: 'The first screen is one sentence and one button. The form is a press away.',
+      took: 52,
+    },
+  ]),
+  thread(
+    'walk',
+    'visit-app',
+    'room-guide',
+    'Let a visitor listen to a recording while they walk to the next room without it stopping',
+    4 * DAY,
+    [
+      {
+        ask: 'The recording stops when someone opens the next room. It should play on.',
+        steps: [edit('prototypes/room-guide/index.tsx', 'key={room}', '')],
+        answer: 'It plays on until the visitor starts another. The room it belongs to stays marked.',
+        took: 71,
+      },
+    ],
+  ),
+  thread('hours', 'museum-site', 'museum-home', 'Make the opening hours the headline', 8 * DAY, [
+    {
+      ask: 'The hours are the only thing most visitors come for.',
+      steps: [edit('prototypes/museum-home/index.tsx', '<h1>Long Wave</h1>', '<h1>Open today 10 to 18</h1>')],
+      answer: 'The hours are the headline, with the wave under them.',
+      took: 33,
+    },
+  ]),
+  thread('colours', 'dispatch', null, 'Bring in Halden’s new orange', 12 * DAY, [
+    {
+      ask: 'The client sent a new orange, #ff6a13. Use it everywhere.',
+      steps: [edit('kit/tokens.css', '--ground: #f05a00;', '--ground: #ff6a13;')],
+      answer: 'It is one token, so both prototypes have it. Black on it still reads.',
+      took: 18,
+    },
+  ]),
+  thread('upgrade', 'app', null, 'Upgrade Design Hub to 0.19.9', 9 * DAY, [
     {
       ask: 'Upgrade Design Hub.',
       steps: [ran('pnpm exec design-hub upgrade', '0.19.8 to 0.19.9')],
@@ -387,7 +479,7 @@ type Store = {
   /** Counts every going to a chat, the same one again too. */
   went: number;
 };
-let store: Store = { threads: seeded(), current: 'home', launch: 0, went: 0 };
+let store: Store = { threads: seeded(), current: 'book', launch: 0, went: 0 };
 const heard = new Set<() => void>();
 const set = (to: Partial<Store>) => {
   store = { ...store, ...to };
@@ -501,7 +593,7 @@ export const acts = {
   /** Somewhere to write a new chat, without going to it. */
   blank() {
     if (!store.threads.some((t) => t.items.length === 0))
-      set({ threads: [...store.threads, thread(`n${Date.now()}`, 'surface', null, 'New chat', 0, [])] });
+      set({ threads: [...store.threads, thread(`n${Date.now()}`, PROJECTS[0].id, null, 'New chat', 0, [])] });
   },
   project: (key: string, project: string) => change(key, () => ({ project, slug: null })),
   /** A prototype, with the chat about it that is newest, or a new one. */
@@ -593,25 +685,25 @@ export const acts = {
 /** The one that was at work when the app opened, going on by itself. */
 function background() {
   void answerWith(
-    'chat',
+    'swap',
     1,
     [
-      edit('prototypes/chat/Dock.tsx', 'return null;', 'return <Board docked onClose={undock} />;'),
+      edit('prototypes/my-swims/index.tsx', '<Cancel swim={swim} />', '<Swap swim={swim} onSwap={setAt} />'),
       edit(
-        'prototypes/chat/styles.css',
-        '.talk {\n  max-width: 720px;\n}',
-        '.talk {\n  max-width: 560px;\n}',
+        'prototypes/my-swims/styles.css',
+        '.pass__times {\n  display: none;\n}',
+        '.pass__times {\n  display: flex;\n}',
       ),
       ran('pnpm check', 'No problems.'),
     ],
-    'A board in a message has **Dock**. It opens at the right, the chat narrows to 560px, and what you were typing stays.',
+    'Each swim has **Swap**. It shows the other times that day, and you hold your place until you pick one.',
     7000,
   );
 }
 /** The app, opened again: everything as it was at the start. */
 export function relaunch() {
   for (const t of store.threads) nextRun(t.id);
-  store = { threads: seeded(), current: 'home', launch: store.launch + 1, went: 0 };
+  store = { threads: seeded(), current: 'book', launch: store.launch + 1, went: 0 };
   set({});
   background();
 }

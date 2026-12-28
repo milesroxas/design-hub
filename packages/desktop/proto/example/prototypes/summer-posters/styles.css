@@ -1,0 +1,11 @@
+.poster { --sky: var(--sun); --disc: var(--coral); --sea: #29b8cc; position: relative; isolation: isolate; overflow: hidden; width: 100%; height: 100%; padding: 72px; background: var(--sky); color: var(--ink); }
+.poster[data-tone="water"] { --sky: var(--water-pale); --disc: var(--sun); --sea: var(--water-deep); }
+.poster[data-tone="coral"] { --sky: var(--coral); --disc: var(--sun); --sea: var(--ink); }
+.poster h2 { font-size: 156px; line-height: 0.95; letter-spacing: -0.03em; font-weight: 700; text-wrap: balance; }
+.poster__sun { position: absolute; z-index: -1; left: 50%; bottom: 190px; width: 620px; height: 620px; margin-left: -110px; border-radius: 50%; background: var(--disc); }
+.poster__sea { position: absolute; z-index: -1; inset: auto 0 0; height: 470px; background: var(--sea); }
+.poster__sea i { display: block; height: 58px; margin-bottom: 6px; background: radial-gradient(ellipse 68px 26px at 50% 0, transparent 92%, rgb(255 255 255 / 0.5) 94% 100%, transparent) 0 0 / 135px 100% repeat-x; }
+.poster__sea i:nth-child(even) { background-position-x: 67px; }
+.poster p { position: absolute; inset: auto 72px 60px; display: flex; align-items: center; gap: 20px; font-size: 38px; line-height: 48px; font-weight: 700; color: #fff; }
+.poster p span { margin-left: auto; font-weight: 500; }
+.poster .mark { width: 72px; height: 72px; }

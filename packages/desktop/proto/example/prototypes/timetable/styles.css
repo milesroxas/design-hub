@@ -1,0 +1,12 @@
+.table { padding: clamp(20px, 4vw, 44px) clamp(16px, 4vw, 48px) 64px; background: var(--sun); }
+.table h1 { font-size: clamp(38px, 6vw, 68px); line-height: 1; letter-spacing: -0.02em; margin-bottom: 28px; }
+.table ul { list-style: none; padding: 0; border-top: 3px solid var(--ink); }
+.day { display: grid; grid-template-columns: 1.1fr repeat(3, minmax(0, 1fr)); align-items: center; gap: 8px; min-height: 72px; padding: 8px 0; border-bottom: 3px solid var(--ink); }
+.day h2 { font-size: 22px; line-height: 28px; }
+.day__closed { font-size: 16px; grid-column: 2 / -1; }
+.slot { display: grid; padding: 8px 14px; border-radius: 12px; background: #fff; font-size: 15px; text-decoration: none; }
+.slot time { font-weight: 700; font-size: 17px; }
+.slot span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slot[data-kind="family"] { background: var(--water); }
+.slot[data-kind="late"] { background: var(--ink); color: #fff; }
+@media (max-width: 560px) { .day { grid-template-columns: repeat(3, minmax(0, 1fr)); } .day h2, .day__closed { grid-column: 1 / -1; } .slot { padding: 8px 10px; } }

@@ -1,0 +1,6 @@
+.env
+dist
+node_modules
+exports
+.design-hub/*
+!.design-hub/project.json

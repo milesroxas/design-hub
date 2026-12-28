@@ -1,0 +1,11 @@
+{
+  "extends": "../../../design-hub/configs/tsconfig.project.json",
+  "compilerOptions": {
+    "types": ["../../../design-hub/client.d.ts"],
+    "paths": {
+      "@kit/*": ["./kit/*", "../../../design-hub/kit/*"],
+      "@milesroxas/design-hub/kit/*": ["../../../design-hub/kit/*"]
+    }
+  },
+  "include": ["prototypes", "kit"]
+}
