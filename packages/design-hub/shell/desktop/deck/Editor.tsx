@@ -4,22 +4,27 @@
 // around it can change without it.
 import { pinAppearance } from '@kit/prefs';
 import { Button } from '@kit/ui';
-import { useEffect, useState } from 'react';
+import { type CSSProperties, useEffect, useState } from 'react';
 import { slideHash } from '../../../core/deck';
 import { removeParts } from '../../../core/deck-edit';
 import { askApp, onHeard } from './app';
-import { type Beside, Toolbar, TopBar } from './Bar';
+import { Bar, type Beside } from './Bar';
 import { Canvas, copySelected } from './Canvas';
 import { Comments } from './Comments';
 import { Docs } from './Docs';
+import { Edge } from './Edge';
 import { addMedia } from './make';
 import { Panel } from './Panel';
 import { onPresenting } from './present';
+import { Settings, type SettingsProps } from './Settings';
 import { Share } from './Share';
 import { Strip } from './Strip';
 import { useTokens } from './tokens';
+import { useAtMost, useWhole } from './useAtMost';
 import { type Editor as Edited, type Loaded, useEditor, useLoaded, type View } from './useEditor';
 import { useEditorKeys } from './useEditorKeys';
+import { Versions } from './Versions';
+import { fitted, SIZES, type Side as Sided, type Widths } from './widths';
 import './editor.css';
 
 function Notes({ editor }: { editor: Edited }) {
@@ -84,6 +89,51 @@ function useHeard(editor: Edited) {
   return { refused, setRefused };
 }
 
+/** Under this width the slides down the side leave the canvas too little: beside the chat, or in a small window. */
+const SMALL = 1100;
+
+/** Whether the slides show. In a small editor they are away until asked for, and go again once one is opened. */
+function useStrip(slide: string) {
+  const size = useAtMost(SMALL) ? 'small' : 'large';
+  const [open, setOpen] = useState({ small: false, large: true });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another slide is what closes it
+  useEffect(() => setOpen((had) => ({ ...had, small: false })), [slide]);
+  return [open[size], (to: boolean) => setOpen((had) => ({ ...had, [size]: to }))] as const;
+}
+
+/**
+ * How the person has the editor, which is no part of the deck. The app forgets what a page stores once it
+ * quits, so the project's server keeps it.
+ */
+function useView(prototype: string, { beside: { view } }: Loaded, strip: boolean) {
+  const [grid, setGrid] = useState(view.grid ?? true);
+  const [kept, setKept] = useState<Widths>({
+    slides: view.slides ?? SIZES.slides.first,
+    panel: view.panel ?? SIZES.panel.first,
+  });
+  const over = useAtMost(SMALL);
+  const { at, most } = fitted(kept, useWhole(), strip && !over);
+  return {
+    grid,
+    toggleGrid: () => {
+      setGrid(!grid);
+      void askApp({ do: 'view', prototype, grid: !grid });
+    },
+    widths: {
+      at,
+      of: (side: Sided) => ({
+        side,
+        width: at[side],
+        room: most[side],
+        onWidth: (width: number) => {
+          setKept((had) => ({ ...had, [side]: width }));
+          void askApp({ do: 'view', prototype, [side]: width });
+        },
+      }),
+    },
+  };
+}
+
 function Fold({ open, onOpen }: { open: boolean; onOpen: (open: boolean) => void }) {
   return (
     <div className="ed-fold sys">
@@ -100,9 +150,15 @@ function Fold({ open, onOpen }: { open: boolean; onOpen: (open: boolean) => void
   );
 }
 
-type CenterProps = { editor: Edited; view: View; placing: string | null; onPlaced: () => void };
+type CenterProps = {
+  editor: Edited;
+  view: View;
+  grid: boolean;
+  placing: string | null;
+  onPlaced: () => void;
+};
 
-function Center({ editor, view, placing, onPlaced }: CenterProps) {
+function Center({ editor, view, grid, placing, onPlaced }: CenterProps) {
   const [typing, setTyping] = useState<string | null>(null);
   return (
     <main className="ed-center">
@@ -110,12 +166,27 @@ function Center({ editor, view, placing, onPlaced }: CenterProps) {
         <Docs editor={editor} />
       ) : (
         <>
-          <Canvas editor={editor} placing={placing} onPlaced={onPlaced} typing={typing} onType={setTyping} />
+          <Canvas
+            editor={editor}
+            grid={grid}
+            placing={placing}
+            onPlaced={onPlaced}
+            typing={typing}
+            onType={setTyping}
+          />
           <Notes editor={editor} />
         </>
       )}
     </main>
   );
+}
+
+/** The right side, one at a time. */
+function Side({ beside, ...settings }: SettingsProps & { beside: Beside }) {
+  const { editor, tokens } = settings;
+  if (beside === 'comments') return <Comments editor={editor} />;
+  if (beside === 'versions') return <Versions editor={editor} onClose={settings.onClose} />;
+  return beside === 'settings' ? <Settings {...settings} /> : <Panel editor={editor} tokens={tokens} />;
 }
 
 /** What lies over the whole editor, one at a time. */
@@ -133,7 +204,8 @@ function Workspace({ prototype, loaded, read }: WorkspaceProps) {
   const tokens = useTokens();
   const [view, setView] = useState<View>('canvas');
   const [beside, setBeside] = useState<Beside>('panel');
-  const [strip, setStrip] = useState(true);
+  const [strip, setStrip] = useStrip(editor.slide.id);
+  const { grid, toggleGrid, widths } = useView(prototype, loaded, strip);
   const [over, setOver] = useState<Over>(null);
   const [placing, setPlacing] = useState<string | null>(null);
   useEditorKeys(editor, {
@@ -141,14 +213,16 @@ function Workspace({ prototype, loaded, read }: WorkspaceProps) {
     escape: () => (placing ? setPlacing(null) : editor.select([])),
     remove: () => editor.selected.length && editor.change((doc) => removeParts(doc, editor.selected)),
     copy: () => copySelected(editor),
+    grid: toggleGrid,
   });
   const { refused, setRefused } = useHeard(editor);
   const present = usePresent(editor);
 
   return (
-    <div className="ed" data-strip={strip || undefined}>
-      <TopBar
+    <div className="ed" style={{ '--slides': widths.at.slides, '--panel': widths.at.panel } as CSSProperties}>
+      <Bar
         editor={editor}
+        tokens={tokens}
         view={view}
         onView={setView}
         beside={beside}
@@ -156,10 +230,6 @@ function Workspace({ prototype, loaded, read }: WorkspaceProps) {
         onShare={() => setOver('share')}
         onPreview={() => setOver('preview')}
         onPresent={() => void present()}
-      />
-      <Toolbar
-        editor={editor}
-        tokens={tokens}
         placing={placing}
         onPlacing={setPlacing}
         refused={refused}
@@ -168,8 +238,19 @@ function Workspace({ prototype, loaded, read }: WorkspaceProps) {
       <div className="ed-main">
         {strip ? <Strip editor={editor} /> : null}
         <Fold open={strip} onOpen={setStrip} />
-        <Center editor={editor} view={view} placing={placing} onPlaced={() => setPlacing(null)} />
-        {beside === 'comments' ? <Comments editor={editor} /> : <Panel editor={editor} tokens={tokens} />}
+        <Center editor={editor} view={view} grid={grid} placing={placing} onPlaced={() => setPlacing(null)} />
+        <Side
+          beside={beside}
+          editor={editor}
+          tokens={tokens}
+          grid={grid}
+          onGrid={toggleGrid}
+          onClose={() => setBeside('panel')}
+        />
+        {strip ? (
+          <Edge {...widths.of('slides')} label="Resize the slides" onClose={() => setStrip(false)} />
+        ) : null}
+        <Edge {...widths.of('panel')} label="Resize the panel" />
       </div>
       <OverAll editor={editor} over={over} onClose={() => setOver(null)} />
     </div>

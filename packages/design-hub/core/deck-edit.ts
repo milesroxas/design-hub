@@ -3,8 +3,9 @@
 // undo. The editor (shell/desktop/deck) draws; this decides.
 import {
   type DeckData,
-  type DeckFormat,
   type GridPart,
+  type Layout,
+  layoutOf,
   type Part,
   type Place,
   type Slide,
@@ -99,6 +100,12 @@ export const patchStyle = (doc: DeckDoc, name: string, patch: Partial<TextStyle>
     ...doc.deck,
     styles: { ...doc.deck.styles, [name]: patched(stylesOf(doc.deck)[name], patch) },
   },
+});
+
+/** Changes the margins or grid of the whole deck. */
+export const patchLayout = (doc: DeckDoc, patch: Partial<Layout>): DeckDoc => ({
+  ...doc,
+  deck: { ...doc.deck, layout: { ...doc.deck.layout, ...patch } },
 });
 
 /** Moves elements to new places at once. */
@@ -287,52 +294,157 @@ export function align(doc: DeckDoc, slideId: string, ids: readonly string[], edg
   );
 }
 
-/** How far text stays from the sides of a slide. */
-export const marginOf = (format: DeckFormat) => (format === 'letter' ? 72 : 128);
-
-/** A line something moved snapped to, across the slide (`x`) or down it (`y`). */
+/** A line something snapped to, across the slide (`x`) or down it (`y`). */
 export type Guide = { axis: 'x' | 'y'; at: number };
+
+/** Where each column or row of the grid starts and ends. None when the slide has no room for them. */
+export function tracks(size: number, margin: number, count: number, gutter: number): [number, number][] {
+  const span = (size - 2 * margin - gutter * (count - 1)) / count;
+  if (span < 1) return [];
+  return Array.from({ length: count }, (_, i) => {
+    const from = margin + i * (span + gutter);
+    return [Math.round(from), Math.round(from + span)];
+  });
+}
+
+/** The columns and rows of a slide's grid. */
+export function gridOf(deck: DeckData, slide: Slide) {
+  const { width, height } = sizeOf(deck.format, slide);
+  const { margin, columns, rows, gutter } = layoutOf(deck);
+  return { columns: tracks(width, margin, columns, gutter), rows: tracks(height, margin, rows, gutter) };
+}
 
 const ends = (from: number, length: number) => [from, from + length / 2, from + length];
 
-/** The nearest line within `reach` that one of the three edges of what moves can sit on. */
-function nearest(from: number, length: number, lines: readonly number[], reach: number) {
-  let best: { by: number; at: number } | null = null;
-  for (const edge of ends(from, length))
-    for (const at of lines)
-      if (Math.abs(at - edge) <= reach && Math.abs(at - edge) < Math.abs(best?.by ?? Infinity))
-        best = { by: at - edge, at };
+/** The lines the start, the middle and the end of something can sit on, along one axis. */
+type Lines = { start: number[]; middle: number[]; end: number[] };
+
+function linesOf(
+  size: number,
+  margin: number,
+  grid: readonly [number, number][],
+  others: readonly number[],
+): Lines {
+  const any = [0, margin, size / 2, size - margin, size, ...others];
+  // A column is filled from its start to its end, so nothing starts where one ends.
+  return {
+    start: [...any, ...grid.map(([from]) => from)],
+    middle: any,
+    end: [...any, ...grid.map(([, to]) => to)],
+  };
+}
+
+/** Everything on a slide that something moved or sized lines up with: its edges, middle, margins and grid, and what else is on it. */
+export function snapLines(deck: DeckData, slide: Slide, others: readonly Place[]): { x: Lines; y: Lines } {
+  const { width, height } = sizeOf(deck.format, slide);
+  const { margin } = layoutOf(deck);
+  const { columns, rows } = gridOf(deck, slide);
+  return {
+    x: linesOf(
+      width,
+      margin,
+      columns,
+      others.flatMap((o) => ends(o.x, o.width)),
+    ),
+    y: linesOf(
+      height,
+      margin,
+      rows,
+      others.flatMap((o) => ends(o.y, o.height)),
+    ),
+  };
+}
+type SnapLines = ReturnType<typeof snapLines>;
+
+/** How far to the line it sits on, and where that is. */
+type Snap = { by: number; at: number };
+
+/** The nearest line within `reach` of `edge`. With no reach there is none, even where the edge is on one. */
+function nearest(edge: number, lines: readonly number[], reach: number): Snap | null {
+  let best: Snap | null = null;
+  for (const at of lines) {
+    const by = at - edge;
+    if (Math.abs(by) < reach && Math.abs(by) < Math.abs(best?.by ?? Infinity)) best = { by, at };
+  }
   return best;
 }
 
-/** Where a moved place settles: on the slide's edges, margins and middle, or in line with what is on it. */
-export function snapped(
-  place: Place,
-  others: readonly Place[],
-  format: DeckFormat,
-  slide: Slide,
-  reach: number,
-): { place: Place; guides: Guide[] } {
-  const { width, height } = sizeOf(format, slide);
-  const margin = marginOf(format);
-  const x = nearest(
-    place.x,
-    place.width,
-    [0, margin, width / 2, width - margin, width, ...others.flatMap((o) => ends(o.x, o.width))],
-    reach,
-  );
-  const y = nearest(
-    place.y,
-    place.height,
-    [0, margin, height / 2, height - margin, height, ...others.flatMap((o) => ends(o.y, o.height))],
-    reach,
-  );
+const nearer = (a: Snap | null, b: Snap | null) =>
+  a && b ? (Math.abs(b.by) < Math.abs(a.by) ? b : a) : (a ?? b);
+
+const guidesOf = (x: Snap | null, y: Snap | null): Guide[] => [
+  ...(x ? [{ axis: 'x', at: x.at } as const] : []),
+  ...(y ? [{ axis: 'y', at: y.at } as const] : []),
+];
+
+type Snapped = { place: Place; guides: Guide[] };
+
+/** Where a moved place settles, by whichever of its edges or middle is nearest a line. */
+export function snapped(place: Place, lines: SnapLines, reach: number): Snapped {
+  const along = (from: number, length: number, { start, middle, end }: Lines) =>
+    [start, middle, end].map((on, i) => nearest(ends(from, length)[i], on, reach)).reduce(nearer);
+  const x = along(place.x, place.width, lines.x);
+  const y = along(place.y, place.height, lines.y);
   return {
     place: whole({ ...placeOf(place), x: place.x + (x?.by ?? 0), y: place.y + (y?.by ?? 0) }),
-    guides: [
-      ...(x ? [{ axis: 'x', at: x.at } as const] : []),
-      ...(y ? [{ axis: 'y', at: y.at } as const] : []),
-    ],
+    guides: guidesOf(x, y),
+  };
+}
+
+/** The line the side a handle holds settles on, along one axis. Null when it holds neither side. */
+function heldSnap(
+  from: number,
+  length: number,
+  held: 'start' | 'end' | null,
+  lines: Lines,
+  reach: number,
+): Snap | null {
+  if (!held) return null;
+  const [edge, still, way] = held === 'end' ? [from + length, from, 1] : [from, from + length, -1];
+  return nearest(
+    edge,
+    // Never a line that would make it smaller than the least.
+    lines[held].filter((at) => (at - still) * way >= LEAST),
+    reach,
+  );
+}
+
+const heldBy = (handle: Handle, start: string, end: string): 'start' | 'end' | null =>
+  handle.includes(start) ? 'start' : handle.includes(end) ? 'end' : null;
+
+/** Where a sized place settles: the sides its handle holds snap, the others stay. */
+export function resizedTo(
+  place: Place,
+  handle: Handle,
+  dx: number,
+  dy: number,
+  ratio: boolean,
+  lines: SnapLines,
+  reach: number,
+): Snapped {
+  const free = resized(place, handle, dx, dy, ratio);
+  const [across, down] = [heldBy(handle, 'w', 'e'), heldBy(handle, 'n', 's')];
+  let x = heldSnap(free.x, free.width, across, lines.x, reach);
+  let y = heldSnap(free.y, free.height, down, lines.y, reach);
+  let [width, height] = [
+    free.width + (x?.by ?? 0) * (across === 'start' ? -1 : 1),
+    free.height + (y?.by ?? 0) * (down === 'start' ? -1 : 1),
+  ];
+  // With its shape kept, one side can sit on a line and the other follows.
+  if (ratio && across && down) {
+    if (nearer(x, y) === x) y = null;
+    else x = null;
+    if (x) height = (width / place.width) * place.height;
+    else if (y) width = (height / place.height) * place.width;
+  }
+  return {
+    place: whole({
+      x: across === 'start' ? free.x + free.width - width : free.x,
+      y: down === 'start' ? free.y + free.height - height : free.y,
+      width,
+      height,
+    }),
+    guides: guidesOf(x, y),
   };
 }
 

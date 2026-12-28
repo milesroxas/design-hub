@@ -46,6 +46,15 @@ export type DeckRead = DeckFiles & {
   mediaAt: string;
   /** The project's other prototypes, which a slide can show. */
   prototypes: { slug: string; title: string }[];
+  view: EditorView;
+};
+/** How the person has the editor on this Mac, for every deck: what is not here is as it is at first. */
+export type EditorView = {
+  /** Whether it shows its grid and snaps to it. */
+  grid?: boolean;
+  /** The widths of the slides down its side, and of the panel at the other. */
+  slides?: number;
+  panel?: number;
 };
 /** A kept version of a deck: when it was, as ms. */
 export type DeckVersion = { id: string; at: number };
@@ -62,6 +71,8 @@ export type DeckDo = { prototype: string } & (
   | { do: 'version'; id: string }
   /** Keep the deck as it is now as a version. */
   | { do: 'keep' }
+  /** Keep how the person has the editor: only what is given changes. */
+  | ({ do: 'view' } & EditorView)
   | { do: 'comments' }
   | { do: 'resolve'; id: string; resolved: boolean }
   /** Who can see it once it is shared, set to `for` first when that is given (design-hub audience): a `DeckAudience`. */

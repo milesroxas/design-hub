@@ -5,7 +5,7 @@ import { slideAt } from '../../../core/deck';
 import { placeAll } from '../../../core/deck-edit';
 import type { Editor } from './useEditor';
 
-const OWNS_KEYS = 'input, textarea, select, dialog, [role="menu"], [role="listbox"]';
+const OWNS_KEYS = 'input:not([type="checkbox"]), textarea, select, dialog, [role="menu"], [role="listbox"]';
 const ARROWS: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0],
   ArrowRight: [1, 0],
@@ -15,7 +15,7 @@ const ARROWS: Record<string, [number, number]> = {
 /** How far Shift with an arrow moves something. */
 const FAR = 10;
 
-type Actions = { off: boolean; escape: () => void; remove: () => void; copy: () => void };
+type Actions = { off: boolean; escape: () => void; remove: () => void; copy: () => void; grid: () => void };
 
 /** An arrow moves what is selected, or with nothing selected goes to the next slide. */
 function arrow(editor: Editor, [x, y]: [number, number], far: boolean) {
@@ -44,6 +44,7 @@ function command(editor: Editor, e: KeyboardEvent, { copy }: Actions): boolean {
 function handled(editor: Editor, e: KeyboardEvent, actions: Actions): boolean {
   if (e.metaKey || e.ctrlKey) return command(editor, e, actions);
   if (e.key in ARROWS) arrow(editor, ARROWS[e.key], e.shiftKey);
+  else if (e.key.toLowerCase() === 'g') actions.grid();
   else if (e.key === 'Escape') actions.escape();
   else if (e.key === 'Backspace' || e.key === 'Delete') actions.remove();
   else return false;

@@ -1,7 +1,7 @@
-// What the toolbar puts on a slide: each new element at a size that suits it,
+// What the bar puts on a slide: each new element at a size that suits it,
 // in the middle of the slide.
-import { type PrototypePart, sizeOf, stylesOf } from '../../../core/deck';
-import { addElements, marginOf, type NewElement } from '../../../core/deck-edit';
+import { layoutOf, type PrototypePart, sizeOf, stylesOf } from '../../../core/deck';
+import { addElements, type NewElement } from '../../../core/deck-edit';
 import type { Editor } from './useEditor';
 
 const isVideo = (name: string) => /\.(mp4|webm)$/i.test(name);
@@ -76,7 +76,7 @@ export function addText(editor: Editor, style: string, at: { x: number; y: numbe
       text: 'Text',
       x: Math.round(at.x),
       y: Math.round(at.y),
-      width: Math.round(Math.min(width * 0.45, Math.max(200, width - marginOf(editor.deck.format) - at.x))),
+      width: Math.round(Math.min(width * 0.45, Math.max(200, width - layoutOf(editor.deck).margin - at.x))),
       height: line,
     },
   ]);

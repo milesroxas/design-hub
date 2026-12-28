@@ -1,33 +1,61 @@
 /* The deck editor. Its bars and panels wear the hub's own look (`.sys`); the
    slides and their strip stand outside it, on the project's tokens. */
-.ed { position: fixed; inset: 0; display: grid; grid-template-rows: auto auto minmax(0, 1fr); background: #ecebe8; font-size: 14px; line-height: 20px; }
-.ed-bar, .ed-tools { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 0 12px; background: var(--bg-primary); color: var(--text-primary); border-bottom: 1px solid var(--border-secondary); }
-.ed-bar { height: 48px; justify-content: space-between; gap: 16px; }
+/* The column is named, or the slide's own width would hold it open when the window gets narrower. */
+.ed { position: fixed; inset: 0; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); background: #ecebe8; font-size: 14px; line-height: 20px; }
+.ed-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; height: 48px; padding: 0 12px; background: var(--bg-primary); color: var(--text-primary); border-bottom: 1px solid var(--border-secondary); }
+.ed-bar-start { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.ed-bar-start .btn { flex: none; }
 .ed-bar-end { display: flex; align-items: center; gap: 4px; flex: none; }
-.ed-bar .btn[aria-pressed='true'], .ed-tools .btn[aria-pressed='true'] { background: var(--bg-active); }
-.ed-title { min-width: 0; padding: 6px 8px; border: 0; border-radius: var(--radius-sm); background: none; text-align: left; cursor: pointer; }
-.ed-title:hover { background: var(--bg-active); }
-.ed-title h1 { overflow: hidden; font: var(--type-bar); text-overflow: ellipsis; white-space: nowrap; }
+.ed-bar .btn[aria-pressed='true'] { background: var(--bg-active); }
 .ed-saved { display: flex; gap: 8px; margin-right: 8px; font: var(--type-support); color: var(--text-tertiary); white-space: nowrap; }
 .ed-saved[data-state='failed'] { color: var(--text-error-primary); }
 .ed-saved button, .ed-where button { padding: 0; border: 0; background: none; font: inherit; color: var(--text-primary); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-.ed-tools { height: 44px; overflow-x: auto; scrollbar-width: none; }
-.ed-tools .btn { flex: none; }
 .ed-line { flex: none; width: 1px; height: 20px; margin: 0 6px; background: var(--border-secondary); }
-.ed-hint { margin-left: 8px; font: var(--type-support); color: var(--text-tertiary); white-space: nowrap; }
+.ed-align { display: flex; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid var(--border-secondary); }
+.ed-hint { position: fixed; z-index: 2; top: 60px; left: 50%; padding: 6px 12px; border-radius: var(--radius-md); background: var(--text-primary); color: var(--bg-primary); font: var(--type-support); white-space: nowrap; transform: translateX(-50%); }
+.ed-hint:empty { display: none; }
+/* Beside the chat, only what needs the person is said. */
+@media (max-width: 740px) {
+  .ed-saved:is([data-state='saved'], [data-state='saving']) { display: none; }
+  .ed-saved { position: fixed; z-index: 2; top: 60px; left: 50%; padding: 6px 12px; border-radius: var(--radius-md); background: var(--bg-primary); box-shadow: 0 0 0 1px var(--border-primary); transform: translateX(-50%); }
+}
+@media (max-width: 440px) { .ed-bar { gap: 0; padding: 0 4px; } }
+.ed-menu { max-height: calc(100dvh - 72px); overflow-y: auto; overscroll-behavior: contain; }
 
-.ed-main { position: relative; display: flex; min-height: 0; }
+.ed-main { position: relative; display: flex; min-height: 0; overflow: hidden; }
 .ed-center { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .ed-fold { position: absolute; z-index: 1; bottom: 8px; left: 8px; background: none; }
+/* Too narrow for the slide and the panel side by side: the panel goes under, and the slide has the width. */
+@media (max-width: 640px) {
+  .ed-main { flex-direction: column; }
+  .ed-main > .ed-panel { width: auto; height: 42%; border-left: 0; border-top: 1px solid var(--border-secondary); }
+  .ed-main > .ed-fold { bottom: calc(42% + 8px); }
+  .ed-edge[data-side='panel'] { display: none; }
+}
+
+/* 8px to take hold of, over a panel's edge. Its line waits a moment, so a pointer on its way past never
+   lights it. */
+.ed-edge { position: absolute; z-index: 2; inset-block: 0; width: 8px; background: none; cursor: col-resize; touch-action: none; }
+.ed-edge[data-side='slides'] { left: calc(var(--slides) * 1px - 4px); }
+.ed-edge[data-side='panel'] { right: calc(var(--panel) * 1px - 4px); }
+.ed-edge::after { content: ''; position: absolute; inset: 0 3px; background: var(--text-tertiary); opacity: 0; transition: opacity 150ms var(--ease-out); }
+@media (hover: hover) { .ed-edge:hover::after { opacity: 0.4; transition-delay: 120ms; } }
+.ed-edge:focus-visible { outline: none; box-shadow: none; }
+.ed-edge:is([data-held], :focus-visible)::after { opacity: 1; transition-delay: 0s; }
+.ed:has(.ed-edge[data-held]) { cursor: col-resize; -webkit-user-select: none; user-select: none; }
+/* A page in a frame would take the drag for itself. */
+.ed:has(.ed-edge[data-held]) iframe { pointer-events: none; }
 
 /* The slides down the side. */
-.ed-strip { flex: none; display: flex; flex-direction: column; width: 208px; border-right: 1px solid rgb(0 0 0 / 0.1); }
+.ed-strip { flex: none; display: flex; flex-direction: column; width: calc(var(--slides) * 1px); border-right: 1px solid rgb(0 0 0 / 0.1); }
 .ed-strip-bar { flex: none; display: flex; justify-content: space-between; padding: 8px 8px 4px; background: none; }
 .ed-slides { flex: 1; min-height: 0; margin: 0; padding: 4px 12px 48px; overflow-y: auto; list-style: none; }
 .ed-slides li { position: relative; padding: 6px 0 6px 24px; }
 .ed-slides li[data-drop]::before { content: ''; position: absolute; z-index: 1; left: 24px; right: 0; height: 2px; border-radius: 1px; background: #1f6fff; }
 .ed-slides li[data-drop='before']::before { top: -1px; }
 .ed-slides li[data-drop='after']::before { bottom: -1px; }
+/* In a small editor the slides lie over the canvas, which keeps its size (useStrip). */
+@media (max-width: 1100px) { .ed-strip { position: absolute; z-index: 1; inset: 0 auto 0 0; background: #ecebe8; box-shadow: 8px 0 24px rgb(0 0 0 / 0.12); } }
 /* Over the whole row: the slide under it is a picture of itself. */
 .ed-open { position: absolute; z-index: 1; inset: 0; padding: 6px 0; border: 0; background: none; text-align: left; cursor: pointer; touch-action: none; }
 .ed-number { position: absolute; top: 6px; left: 0; width: 16px; background: none; font: var(--type-heading); color: var(--text-tertiary); text-align: right; font-variant-numeric: tabular-nums; }
@@ -41,7 +69,8 @@
 .ed-stage { flex: 1; display: grid; place-items: center; min-height: 0; margin: 24px; }
 .ed-slide { position: relative; flex: none; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.1); }
 .ed-zoom { display: block; position: relative; overflow: hidden; }
-.ed-layer { position: absolute; inset: 0; touch-action: none; }
+/* A press that selected words would make the next one a drag of those words. */
+.ed-layer { position: absolute; inset: 0; touch-action: none; -webkit-user-select: none; user-select: none; }
 .ed-layer[data-placing] { cursor: text; }
 .ed-outline { position: absolute; box-shadow: 0 0 0 1.5px #1f6fff; pointer-events: none; }
 .ed-handle { position: absolute; width: 10px; height: 10px; margin: -5px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 1.5px #1f6fff; pointer-events: auto; }
@@ -54,6 +83,12 @@
 .ed-handle:is([data-handle='e'], [data-handle='w']) { top: 50%; cursor: ew-resize; }
 .ed-handle:is([data-handle='nw'], [data-handle='se']) { cursor: nwse-resize; }
 .ed-handle:is([data-handle='ne'], [data-handle='sw']) { cursor: nesw-resize; }
+/* The margins and grid: there while something is dragged, and while they are being set. */
+.ed-grid { position: absolute; display: none; box-shadow: 0 0 0 1px rgb(255 61 139 / 0.35); pointer-events: none; }
+.ed-grid[data-shown], .ed:has(.ed-layout .input:focus) .ed-grid { display: block; }
+.ed-grid i { position: absolute; background: rgb(255 61 139 / 0.05); }
+.ed-grid i[data-axis='x'] { top: 0; bottom: 0; }
+.ed-grid i[data-axis='y'] { left: 0; right: 0; }
 .ed-guide { position: absolute; background: #ff3d8b; pointer-events: none; }
 .ed-guide[data-axis='x'] { top: 0; bottom: 0; width: 1px; }
 .ed-guide[data-axis='y'] { left: 0; right: 0; height: 1px; }
@@ -67,7 +102,7 @@
 .ed-notes:focus-within { box-shadow: inset 0 2px 0 var(--border-brand); }
 
 /* The right side: properties, or the comments. */
-.ed-panel { flex: none; display: flex; flex-direction: column; width: 280px; min-height: 0; border-left: 1px solid var(--border-secondary); background: var(--bg-primary); color: var(--text-primary); }
+.ed-panel { flex: none; display: flex; flex-direction: column; width: calc(var(--panel) * 1px); min-height: 0; border-left: 1px solid var(--border-secondary); background: var(--bg-primary); color: var(--text-primary); }
 .ed-tabs { flex: none; display: flex; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--border-secondary); }
 .ed-tabs button { height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: none; font: var(--type-control); color: var(--text-tertiary); cursor: pointer; }
 .ed-tabs button[aria-selected='true'] { background: var(--bg-active); color: var(--text-primary); }
@@ -80,6 +115,8 @@
 .ed-pairs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .ed-color { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 8px; align-items: end; }
 .ed-swatch { display: block; width: 32px; height: 32px; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px var(--border-primary); }
+.ed-check { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
+.ed-check .kbd { margin-left: auto; }
 .ed-none { padding: 0; font: var(--type-support); color: var(--text-tertiary); }
 .ed-fields > .ed-none, .ed-fields > .ed-failed, .ed-fields > .btn { margin: 16px; }
 .ed-failed { font: var(--type-support); color: var(--text-error-primary); }
@@ -134,7 +171,6 @@
 .ed-ask p { color: var(--text-tertiary); }
 .ed-ask p.ed-failed { color: var(--text-error-primary); }
 .ed-ask-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
-.ed-versions { max-height: min(420px, 60vh); overflow-y: auto; overscroll-behavior: contain; }
 .ed-share { width: min(480px, calc(100vw - 32px)); }
 .ed-share header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .ed-share p { font: var(--type-support); }

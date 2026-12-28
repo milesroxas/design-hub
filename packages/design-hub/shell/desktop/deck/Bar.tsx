@@ -1,17 +1,20 @@
-// The editor's two bars. The top one is the deck: its title and what can be
-// done with the whole of it. The one under it is what goes on the slide.
-import { Button, type MenuEntry, useMenu } from '@kit/ui';
+// The editor's one bar: the file and what goes on the slide at its start, how
+// the deck is looked at and where it goes at its end. The app's own bar above it
+// has the title.
+import { Button, type MenuEntry, Segmented, useMenu } from '@kit/ui';
 import { useState } from 'react';
-import { type DeckData, stylesOf } from '../../../core/deck';
-import { align, type Edge } from '../../../core/deck-edit';
+import { stylesOf } from '../../../core/deck';
 import { Ask } from './Ask';
 import { askApp } from './app';
 import { styleLabel } from './Fields';
-import { AlignGlyph } from './glyphs';
+import { GlyphButton, PlayGlyph, TurnGlyph } from './glyphs';
 import { addGrid, addMedia, addPrototype, addShape } from './make';
 import type { Tokens } from './tokens';
+import { useAtMost } from './useAtMost';
 import type { Editor, Saved, View } from './useEditor';
-import { Versions } from './Versions';
+
+/** The widths under which the bar's parts fold: the insert menus into one, then the view into the File menu. */
+const ROOM = { insert: 640, view: 540 };
 
 const SAVED: Record<Saved['state'], string> = { saved: 'Saved', saving: 'Saving…', failed: 'Not saved' };
 
@@ -41,7 +44,15 @@ function SavedState({ editor }: { editor: Editor }) {
 /** Renaming and deleting ask first, in a dialog of their own. */
 type Asking = 'rename' | 'remove' | null;
 
-function TitleMenu({ editor }: { editor: Editor }) {
+type FileProps = {
+  editor: Editor;
+  view: View;
+  onView: (view: View) => void;
+  onBeside: (beside: Beside) => void;
+  onPreview: () => void;
+};
+
+function FileMenu({ editor, view, onView, onBeside, onPreview }: FileProps) {
   const { prototype, title } = editor;
   const [asking, setAsking] = useState<Asking>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -50,20 +61,25 @@ function TitleMenu({ editor }: { editor: Editor }) {
     if (done.ok) void askApp({ do: 'open', prototype: String(done.prototype) });
     else setFailed(done.error);
   };
+  const other = VIEWS.find((v) => v.value !== view) ?? VIEWS[0];
+  const views: MenuEntry[] = useAtMost(ROOM.view)
+    ? [{ label: `Show the ${other.label.toLowerCase()}`, onClick: () => onView(other.value) }, '-']
+    : [];
   const items: MenuEntry[] = [
+    ...views,
+    { label: 'Presentation settings', icon: 'settings-02', onClick: () => onBeside('settings') },
+    { label: 'Versions', icon: 'clock', onClick: () => onBeside('versions') },
+    { label: 'Preview', icon: 'expand-01', onClick: onPreview },
+    '-',
     { label: 'Rename', icon: 'edit-02', onClick: () => setAsking('rename') },
     { label: 'Duplicate', icon: 'copy-01', onClick: () => void duplicate() },
     '-',
     { label: 'Delete', icon: 'trash-01', danger: true, onClick: () => setAsking('remove') },
   ];
-  const menu = useMenu({ items, className: 'sys', label: 'Presentation', align: 'start' });
   const close = () => setAsking(null);
   return (
     <>
-      <button type="button" className="ed-title" {...menu.triggerProps}>
-        <h1>{title}</h1>
-      </button>
-      {menu.menu}
+      <BarMenu label="File" items={items} />
       {failed ? <p className="ed-saved">{failed}</p> : null}
       {asking === 'rename' ? (
         <Ask
@@ -92,70 +108,29 @@ function TitleMenu({ editor }: { editor: Editor }) {
   );
 }
 
-export type Beside = 'panel' | 'comments';
+export type Beside = 'panel' | 'comments' | 'settings' | 'versions';
 
-export function TopBar({
-  editor,
-  view,
-  onView,
-  beside,
-  onBeside,
-  onShare,
-  onPreview,
-  onPresent,
-}: {
-  editor: Editor;
-  view: View;
-  onView: (view: View) => void;
-  beside: Beside;
-  onBeside: (beside: Beside) => void;
-  onShare: () => void;
-  onPreview: () => void;
-  onPresent: () => void;
-}) {
-  return (
-    <header className="ed-bar sys">
-      <TitleMenu editor={editor} />
-      <div className="ed-bar-end">
-        <SavedState editor={editor} />
-        <Versions editor={editor} />
-        <Button
-          kind="tertiary"
-          size="sm"
-          label="Docs"
-          aria-pressed={view === 'docs'}
-          onClick={() => onView(view === 'docs' ? 'canvas' : 'docs')}
-        />
-        <Button
-          kind="tertiary"
-          size="sm"
-          label="Comments"
-          aria-pressed={beside === 'comments'}
-          onClick={() => onBeside(beside === 'comments' ? 'panel' : 'comments')}
-        />
-        <Button kind="tertiary" size="sm" label="Share" onClick={onShare} />
-        <Button size="sm" label="Preview" onClick={onPreview} />
-        <Button size="sm" kind="primary" label="Present" onClick={onPresent} />
-      </div>
-    </header>
-  );
-}
-
-const EDGES: { edge: Edge; label: string }[] = [
-  { edge: 'left', label: 'Align left' },
-  { edge: 'center', label: 'Align centre' },
-  { edge: 'right', label: 'Align right' },
-  { edge: 'top', label: 'Align top' },
-  { edge: 'middle', label: 'Align middle' },
-  { edge: 'bottom', label: 'Align bottom' },
+const VIEWS: { value: View; label: string }[] = [
+  { value: 'canvas', label: 'Slides' },
+  { value: 'docs', label: 'Outline' },
 ];
 
-function useMediaMenu(editor: Editor, onFailed: (why: string | null) => void) {
+type InsertProps = {
+  editor: Editor;
+  tokens: Tokens;
+  placing: string | null;
+  onPlacing: (style: string | null) => void;
+  /** Why the last file did not go on a slide. */
+  refused: string | null;
+  onRefused: (why: string | null) => void;
+};
+
+function mediaItems({ editor, onRefused }: InsertProps): MenuEntry[] {
   const { prototype } = editor;
   const pick = async () => {
-    onFailed(null);
+    onRefused(null);
     const done = await askApp({ do: 'pick', prototype });
-    if (!done.ok) onFailed([done.error, done.fix].filter(Boolean).join(' '));
+    if (!done.ok) onRefused([done.error, done.fix].filter(Boolean).join(' '));
     else if (Array.isArray(done.names)) void addMedia(editor, done.names as string[]);
   };
   const files: MenuEntry[] = editor.media.map((name) => ({
@@ -167,92 +142,124 @@ function useMediaMenu(editor: Editor, onFailed: (why: string | null) => void) {
     icon: 'cube-01',
     onClick: () => addPrototype(editor, { prototype: p.slug, title: p.title }),
   }));
-  return useMenu({
-    className: 'sys',
-    label: 'Media',
-    align: 'start',
-    items: [
-      { label: 'Picture or video from this Mac', icon: 'upload-01', onClick: () => void pick() },
-      ...(files.length ? [{ heading: 'In this presentation' }, ...files] : []),
-      ...(live.length ? [{ heading: 'Prototypes' }, ...live] : []),
-    ],
-  });
+  return [
+    { label: 'Picture or video from this Mac', icon: 'upload-01', onClick: () => void pick() },
+    ...(files.length ? [{ heading: 'In this presentation' }, ...files] : []),
+    ...(live.length ? [{ heading: 'Prototypes' }, ...live] : []),
+  ];
 }
 
-const sizeNote = (deck: DeckData, name: string) => `${stylesOf(deck)[name].size}px`;
+const textItems = ({ editor, onPlacing }: InsertProps): MenuEntry[] =>
+  Object.entries(stylesOf(editor.deck)).map(([name, { size }]) => ({
+    label: styleLabel(name),
+    desc: `${size}px`,
+    onClick: () => onPlacing(name),
+  }));
 
-type ToolsProps = {
-  editor: Editor;
-  tokens: Tokens;
-  placing: string | null;
-  onPlacing: (style: string | null) => void;
-  /** Why the last file did not go on a slide. */
-  refused: string | null;
-  onRefused: (why: string | null) => void;
-};
-
-export function Toolbar({ editor, tokens, placing, onPlacing, refused, onRefused }: ToolsProps) {
-  const { deck, slide, elements, undo, redo } = editor;
-  const media = useMediaMenu(editor, onRefused);
-  const text = useMenu({
-    className: 'sys',
-    label: 'Text',
-    align: 'start',
-    items: Object.keys(stylesOf(deck)).map((name) => ({
-      label: styleLabel(name),
-      value: name,
-      desc: sizeNote(deck, name),
-    })),
-    onSelect: (style) => onPlacing(style ?? null),
-  });
+function shapeItems({ editor, tokens }: InsertProps): MenuEntry[] {
   const fill = tokens.colors.find((t) => t.name === '--bg-tertiary')?.name ?? tokens.colors[0]?.name;
-  const shapes = useMenu({
-    className: 'sys',
-    label: 'Shapes and grids',
-    align: 'start',
-    items: [
-      { label: 'Rectangle', disabled: !fill, onClick: () => addShape(editor, 'rectangle', fill) },
-      { label: 'Ellipse', disabled: !fill, onClick: () => addShape(editor, 'ellipse', fill) },
-      { label: 'Grid of three', icon: 'grid-01', onClick: () => addGrid(editor) },
-    ],
-  });
+  return [
+    { label: 'Rectangle', disabled: !fill, onClick: () => addShape(editor, 'rectangle', fill) },
+    { label: 'Ellipse', disabled: !fill, onClick: () => addShape(editor, 'ellipse', fill) },
+    { label: 'Grid of three', icon: 'grid-01', onClick: () => addGrid(editor) },
+  ];
+}
+
+type BarMenuProps = { label: string; items: MenuEntry[]; pressed?: boolean };
+
+function BarMenu({ label, items, pressed }: BarMenuProps) {
+  const menu = useMenu({ className: 'sys ed-menu', label, align: 'start', items });
   return (
-    <div className="ed-tools sys" role="toolbar" aria-label="Add and arrange">
-      <Button kind="tertiary" size="sm" label="Undo" disabled={!undo} onClick={undo ?? undefined} />
-      <Button kind="tertiary" size="sm" label="Redo" disabled={!redo} onClick={redo ?? undefined} />
-      <i className="ed-line" />
-      <Button kind="tertiary" size="sm" label="Media" {...media.triggerProps} />
-      <Button kind="tertiary" size="sm" label="Text" aria-pressed={placing !== null} {...text.triggerProps} />
-      <Button kind="tertiary" size="sm" label="Shape" {...shapes.triggerProps} />
-      <i className="ed-line" />
-      {EDGES.map(({ edge, label }) => (
-        <button
-          key={edge}
-          type="button"
-          className="btn btn-tertiary btn-sm btn-icon"
-          aria-label={label}
-          title={label}
-          disabled={!elements.length}
-          onClick={() =>
-            editor.change((doc) =>
-              align(
-                doc,
-                slide.id,
-                elements.map((e) => e.id),
-                edge,
-              ),
-            )
-          }
-        >
-          <AlignGlyph edge={edge} />
-        </button>
-      ))}
+    <>
+      <Button kind="tertiary" size="sm" label={label} aria-pressed={pressed} {...menu.triggerProps} />
+      {menu.menu}
+    </>
+  );
+}
+
+/** Media, text and shapes, each a menu of its own, or one menu where the bar has no room for three. */
+function Insert(props: InsertProps) {
+  const { placing, refused } = props;
+  const one = useAtMost(ROOM.insert);
+  const [media, text, shapes] = [mediaItems(props), textItems(props), shapeItems(props)];
+  const all = [...media, { heading: 'Text' }, ...text, { heading: 'Shapes' }, ...shapes];
+  return (
+    <>
+      {one ? (
+        <BarMenu label="Insert" items={all} pressed={placing !== null} />
+      ) : (
+        <>
+          <BarMenu label="Media" items={media} />
+          <BarMenu label="Text" items={text} pressed={placing !== null} />
+          <BarMenu label="Shape" items={shapes} />
+        </>
+      )}
       <p className="ed-hint" role="status">
         {refused ?? (placing ? `Click the slide to place ${placing} text. Esc to stop.` : '')}
       </p>
-      {media.menu}
-      {text.menu}
-      {shapes.menu}
-    </div>
+    </>
+  );
+}
+
+function Turns({ editor }: { editor: Editor }) {
+  const { undo, redo } = editor;
+  return (
+    <>
+      <GlyphButton label="Undo" disabled={!undo} onClick={undo ?? undefined}>
+        <TurnGlyph to="back" />
+      </GlyphButton>
+      <GlyphButton label="Redo" disabled={!redo} onClick={redo ?? undefined}>
+        <TurnGlyph to="on" />
+      </GlyphButton>
+    </>
+  );
+}
+
+type BarProps = InsertProps & {
+  view: View;
+  onView: (view: View) => void;
+  beside: Beside;
+  onBeside: (beside: Beside) => void;
+  onShare: () => void;
+  onPreview: () => void;
+  onPresent: () => void;
+};
+
+export function Bar({ view, onView, beside, onBeside, onShare, onPreview, onPresent, ...insert }: BarProps) {
+  const { editor } = insert;
+  const viewShows = !useAtMost(ROOM.view);
+  return (
+    <header className="ed-bar sys">
+      <h1 className="sr-only">{editor.title}</h1>
+      <div className="ed-bar-start">
+        <FileMenu editor={editor} view={view} onView={onView} onBeside={onBeside} onPreview={onPreview} />
+        <Turns editor={editor} />
+        <i className="ed-line" />
+        <Insert {...insert} />
+      </div>
+      <div className="ed-bar-end">
+        <SavedState editor={editor} />
+        {viewShows ? (
+          <>
+            <Segmented label="Edit as" options={VIEWS} value={view} onChange={onView} />
+            <i className="ed-line" />
+          </>
+        ) : null}
+        <Button
+          kind="tertiary"
+          size="sm"
+          icon="message-text-square-01"
+          iconSize={16}
+          aria-label="Comments"
+          title="Comments"
+          aria-pressed={beside === 'comments'}
+          onClick={() => onBeside(beside === 'comments' ? 'panel' : 'comments')}
+        />
+        <Button size="sm" label="Share" onClick={onShare} />
+        <GlyphButton kind="primary" label="Present" onClick={onPresent}>
+          <PlayGlyph />
+        </GlyphButton>
+      </div>
+    </header>
   );
 }

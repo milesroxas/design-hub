@@ -91,6 +91,19 @@ test('a version is what was there before a sitting, then one every ten minutes, 
   assert.match(error(await doing({ do: 'version', id: '../../x' })), /no longer kept/);
 });
 
+test('how the person has the editor is kept for every project, and never in the deck', async () => {
+  const { hash, view } = read();
+  assert.deepEqual(view, {});
+  assert.ok((await doing({ do: 'view', grid: false })).ok);
+  assert.ok((await doing({ do: 'view', panel: 320 })).ok);
+  assert.deepEqual(read().view, { grid: false, panel: 320 });
+  assert.equal(read().hash, hash);
+  const other = placeOf(join(top, 'other'), top);
+  mkdirSync(join(other.root, 'prototypes', 'pitch'), { recursive: true });
+  writeFileSync(join(other.root, 'prototypes', 'pitch', 'deck.json'), JSON.stringify(deck('Cover')));
+  assert.deepEqual(deckRead(other, 'pitch')?.view, { grid: false, panel: 320 });
+});
+
 test('media is copied under a plain name, once for one file, and only what a slide can show', async () => {
   const file = (name: string, text: string) => {
     writeFileSync(join(top, name), text);
@@ -132,6 +145,7 @@ test('only what the editor asks is read as something to do', () => {
     { do: 'constructor', prototype: 'pitch' },
     { do: 'media', prototype: 'pitch', files: [] },
     { do: 'save', prototype: 'pitch', from: 'x', notes: { a: 1 } },
+    { do: 'view', prototype: 'pitch', panel: '320px' },
     { do: 'resolve', prototype: 'pitch', id: '--local', resolved: 'yes' },
   ])
     assert.equal(ask(body), null, JSON.stringify(body));

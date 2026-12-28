@@ -1,6 +1,5 @@
 // The right panel: how the selected element looks, what it holds and where it
-// is, and the project's design system. With nothing selected the first two are
-// about the slide.
+// is. With nothing selected they are about the slide.
 import { Button } from '@kit/ui';
 import { type ReactNode, useId, useState } from 'react';
 import {
@@ -14,10 +13,19 @@ import {
   type TextPart,
   type VideoPart,
 } from '../../../core/deck';
-import { findPart, type Layer, layer, patchPart, patchSlide, removeParts } from '../../../core/deck-edit';
+import {
+  align,
+  type Edge,
+  findPart,
+  type Layer,
+  layer,
+  patchPart,
+  patchSlide,
+  removeParts,
+} from '../../../core/deck-edit';
 import { copySelected } from './Canvas';
 import { Choice, ColorField, Group, NumberField, styleLabel, TextField } from './Fields';
-import { System } from './System';
+import { AlignGlyph, GlyphButton } from './glyphs';
 import type { Tokens } from './tokens';
 import type { Editor } from './useEditor';
 
@@ -336,11 +344,10 @@ const Elements = ({ editor }: { editor: Editor }) => (
   </Group>
 );
 
-type Tab = 'style' | 'element' | 'system';
+type Tab = 'style' | 'element';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'style', label: 'Style' },
   { id: 'element', label: 'Element' },
-  { id: 'system', label: 'Design system' },
 ];
 
 function Selected({ editor, tokens, tab }: { editor: Editor; tokens: Tokens; tab: Tab }) {
@@ -388,10 +395,38 @@ function CopyDelete({ editor, copies }: { editor: Editor; copies: boolean }) {
   );
 }
 
+const EDGES: { edge: Edge; label: string }[] = [
+  { edge: 'left', label: 'Align left' },
+  { edge: 'center', label: 'Align centre' },
+  { edge: 'right', label: 'Align right' },
+  { edge: 'top', label: 'Align top' },
+  { edge: 'middle', label: 'Align middle' },
+  { edge: 'bottom', label: 'Align bottom' },
+];
+
+/** One element lines up with the slide, several with each other. */
+function Align({ editor }: { editor: Editor }) {
+  const { slide, elements } = editor;
+  if (!elements.length) return null;
+  const ids = elements.map((e) => e.id);
+  return (
+    <div className="ed-align" role="toolbar" aria-label="Align">
+      {EDGES.map(({ edge, label }) => (
+        <GlyphButton
+          key={edge}
+          label={label}
+          onClick={() => editor.change((doc) => align(doc, slide.id, ids, edge))}
+        >
+          <AlignGlyph edge={edge} />
+        </GlyphButton>
+      ))}
+    </div>
+  );
+}
+
 function Several({ editor }: { editor: Editor }) {
   return (
     <Group title={`${editor.selected.length} selected`}>
-      <p className="ed-none">Drag them together, or line them up from the toolbar.</p>
       <CopyDelete editor={editor} copies />
     </Group>
   );
@@ -402,7 +437,6 @@ export function Panel({ editor, tokens }: { editor: Editor; tokens: Tokens }) {
   const base = useId();
   const { selected } = editor;
   const body = () => {
-    if (tab === 'system') return <System editor={editor} tokens={tokens} />;
     if (selected.length > 1) return <Several editor={editor} />;
     if (selected.length === 1)
       return <Selected key={selected[0]} editor={editor} tokens={tokens} tab={tab} />;
@@ -426,6 +460,7 @@ export function Panel({ editor, tokens }: { editor: Editor; tokens: Tokens }) {
         ))}
       </div>
       <div className="ed-fields" role="tabpanel" id={`${base}-panel`} aria-labelledby={`${base}-${tab}`}>
+        <Align editor={editor} />
         {body()}
       </div>
     </aside>

@@ -30,7 +30,7 @@ import { askApp, tellSelected } from './app';
 const SAVE_MS = 400;
 
 export type Saved = { state: 'saved' | 'saving' } | { state: 'failed'; why: string };
-type Beside = Pick<DeckRead, 'title' | 'media' | 'mediaAt' | 'prototypes'>;
+type Beside = Pick<DeckRead, 'title' | 'media' | 'mediaAt' | 'prototypes' | 'view'>;
 export type Loaded = { beside: Beside; doc: DeckDoc; hash: string };
 
 async function load(prototype: string): Promise<Loaded | { problems: string[] }> {

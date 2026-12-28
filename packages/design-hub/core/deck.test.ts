@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   embedUrl,
+  layoutOf,
   mediaOf,
   prototypesOf,
   readDeck,
@@ -82,6 +83,17 @@ test("a deck's own style is used by name", () => {
   const styles = { huge: { size: 300, line: 300, weight: 700 } };
   assert.deepEqual(problems(deck([words('a', { style: 'huge' })], { styles })), []);
   assert.match(problems(deck([], { styles: { huge: { size: 1 } } }))[0], /^styles\.huge: line must be/);
+});
+
+test("a deck's margins and grid are its format's until it sets its own", () => {
+  assert.deepEqual(layoutOf({ format: 'rich' }), { margin: 128, columns: 12, rows: 6, gutter: 32 });
+  assert.equal(layoutOf({ format: 'letter' }).margin, 72);
+  assert.equal(layoutOf({ format: 'slide', layout: { margin: 0 } }).margin, 0);
+  assert.deepEqual(problems(deck([], { layout: { columns: 8 } })), []);
+  assert.deepEqual(problems(deck([], { layout: { columns: 0 } })), [
+    'layout: columns must be a whole number over 0',
+  ]);
+  assert.match(problems(deck([], { layout: 8 }))[0], /^layout must hold/);
 });
 
 test('media is a file straight in media/, and each is listed once', () => {
