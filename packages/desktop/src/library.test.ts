@@ -149,4 +149,11 @@ test('an answer is named for what it does, and never for half of it', () => {
   assert.equal(asks('rm -rf dist'), 'Delete this?');
   assert.equal(asks('rm -rf dist && git push'), 'Go ahead?');
   assert.equal(asks('make thing'), 'Go ahead?');
+  const run = 'npx -y @milesroxas/design-hub@latest';
+  const to = '--studio studio.north.test';
+  assert.equal(asks('pnpm studio deploy'), 'Put it online?');
+  assert.equal(asks(`${run} studio email --name x`), 'Put it online?');
+  assert.equal(asks(`${run} client add acme ${to}`), 'Add it to the studio?');
+  assert.equal(asks(`${run} project new ${to} --client acme`), 'Create the project?');
+  assert.equal(asks(`${run} github run ${to}`), 'Change who has access on GitHub?');
 });

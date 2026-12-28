@@ -2,7 +2,7 @@
 //! ([`agent`]), the chat and its file ([`chat`]), checkpoints ([`checkpoint`]), the MCP server
 //! the agent reads the window through ([`mcp`]), the files its commands wrote ([`made`]), the
 //! prototypes' pictures ([`faces`]), the
-//! project's dev server ([`project`]) and the optional API key ([`keychain`]). The Tauri app in
+//! project's dev server ([`project`]), the chats of no project ([`studio`]) and the optional API key ([`keychain`]). The Tauri app in
 //! `src-tauri/src` is the window around it.
 
 pub mod agent;
@@ -17,3 +17,4 @@ pub mod keychain;
 pub mod made;
 pub mod mcp;
 pub mod project;
+pub mod studio;

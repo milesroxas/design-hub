@@ -60,6 +60,21 @@ pub const ASKED: &[&str] = &[
     "Bash(pnpm design-hub studio:*)",
     "Bash(npx design-hub studio:*)",
     "Bash(npm run studio:*)",
+    // The same by its package name, as the studio page's requests run it, and the commands that
+    // add a client, make a project or change who has access on GitHub, however they are run.
+    // Claude Code reads a `*` in the middle only in a rule that does not end in `:*`.
+    "Bash(*design-hub@* share)",
+    "Bash(*design-hub@* share *)",
+    "Bash(*@milesroxas/design-hub share)",
+    "Bash(*@milesroxas/design-hub share *)",
+    "Bash(*design-hub@* studio *)",
+    "Bash(*@milesroxas/design-hub studio *)",
+    "Bash(*design-hub@* client *)",
+    "Bash(*design-hub client *)",
+    "Bash(*design-hub@* project new *)",
+    "Bash(*design-hub project new *)",
+    "Bash(*design-hub@* github run *)",
+    "Bash(*design-hub github run *)",
     // Deleting. `git clean` deletes nothing without `-f`, so all of it asks.
     "Bash(rm -r:*)",
     "Bash(rm -rf:*)",
@@ -129,6 +144,16 @@ mod tests {
             "rm -r prototypes/old",
             "git reset --hard HEAD~1",
             "git clean -fd",
+            "npx -y @milesroxas/design-hub@latest share",
+            "npx -y @milesroxas/design-hub@latest share --milestone 2",
+            "npx @milesroxas/design-hub studio deploy",
+            "npx -y @milesroxas/design-hub@latest studio email --name x",
+            "npx -y @milesroxas/design-hub@latest client add acme --studio studio.north.test",
+            "pnpm dlx @milesroxas/design-hub@0.21.0 client add internal",
+            "pnpm exec design-hub client add acme",
+            "npx -y @milesroxas/design-hub@latest project new --studio s --client c --name x",
+            "design-hub project new --client c",
+            "npx -y @milesroxas/design-hub@latest github run --studio studio.north.test",
         ] {
             assert!(asks_command(cmd), "{cmd} asks");
         }
@@ -146,6 +171,10 @@ mod tests {
             "design-hub export sample-list",
             "rm notes.txt",
             "design-hub shared",
+            "npx -y @milesroxas/design-hub@latest work --studio studio.north.test --client acme --project site",
+            "npx -y @milesroxas/design-hub@latest join --studio studio.north.test",
+            "design-hub project link --studio studio.north.test --client acme --project site",
+            "git -C acme-design-hub commit -m site",
         ] {
             assert!(!asks_command(cmd), "{cmd} runs");
         }

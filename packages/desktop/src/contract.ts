@@ -1,6 +1,7 @@
 // The package's side of the bridge, by its source: the messages, the records and the edits
 // (`packages/design-hub/core/desktop.ts`). The app speaks the number a project answers.
 
+export { type Ask as Request, askText, checkAsk, readAskLink } from '../../design-hub/core/asks.ts';
 export type { Row } from '../../design-hub/core/cascade.ts';
 export {
   type Ask,

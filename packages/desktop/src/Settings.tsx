@@ -4,7 +4,7 @@
 import { type ReactNode, useEffect, useId, useState } from 'react';
 import { version } from '../package.json';
 import { type Appearance, type Claude, call, words } from './api.ts';
-import { ClaudeGate } from './ClaudeGate.tsx';
+import { ClaudeGate, KeyForm } from './ClaudeGate.tsx';
 import type { Updating } from './useUpdate.ts';
 
 /** One setting: what it is, and its control at the right. */
@@ -64,6 +64,58 @@ function claudeWords(claude: Claude) {
   return claude.version ? `${stands}. Version ${claude.version}` : stands;
 }
 
+/** The person's own key, in place of their sign-in: added, replaced or taken away. */
+function ApiKey({ claude, onRead }: { claude: Claude; onRead: () => Promise<unknown> }) {
+  const [adding, setAdding] = useState(false);
+  const [failed, setFailed] = useState<string>();
+  const has = claude.has_key;
+  const remove = async () => {
+    setFailed(undefined);
+    setAdding(false);
+    await call('key_clear')
+      .then(onRead)
+      .catch((why) => setFailed(words(why)));
+  };
+  const saved = async () => {
+    setAdding(false);
+    await onRead();
+  };
+  return (
+    <>
+      <Setting
+        name="API key"
+        detail={
+          failed ??
+          (has
+            ? 'In this Mac’s Keychain. Your chats are billed to it.'
+            : 'None. Your chats use your Claude sign-in.')
+        }
+      >
+        <div className="setting__acts">
+          {has && (
+            <button type="button" className="button" onClick={remove}>
+              Remove
+            </button>
+          )}
+          <button
+            type="button"
+            className="button"
+            aria-expanded={adding}
+            onClick={() => setAdding((had) => !had)}
+          >
+            {adding ? 'Cancel' : has ? 'Replace' : 'Add a key'}
+          </button>
+        </div>
+      </Setting>
+      {adding && (
+        <div className="setting__more">
+          <KeyForm onSaved={saved} />
+        </div>
+      )}
+    </>
+  );
+}
+
 function ClaudeCode({ claude, onRead }: { claude: Claude | null; onRead: () => Promise<unknown> }) {
   const [checking, setChecking] = useState(false);
   const ready = claude?.installed && (claude.signed_in || claude.has_key);
@@ -82,6 +134,7 @@ function ClaudeCode({ claude, onRead }: { claude: Claude | null; onRead: () => P
         )}
       </Setting>
       {claude && !ready && <ClaudeGate claude={claude} onCheck={onRead} />}
+      {claude && ready && <ApiKey claude={claude} onRead={onRead} />}
     </>
   );
 }

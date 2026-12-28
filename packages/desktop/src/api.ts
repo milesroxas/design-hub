@@ -146,6 +146,7 @@ export type Opened = {
   id: string;
   name: string;
   folder: string;
+  /** Its hub, or empty for the chats of no project. */
   url: string;
   version: string;
   adopted: boolean;
@@ -217,14 +218,21 @@ type Commands = {
   chat_about: { args: { chat: string; slug: string | null }; answer: null };
   appearance: { args: undefined; answer: Appearance };
   appearance_set: { args: { appearance: Appearance }; answer: null };
+  /** Keep an API key in the Keychain. No command gives it back. */
   key_set: { args: { key: string }; answer: null };
   key_clear: { args: undefined; answer: null };
+  /** The link the app was opened with, once. */
+  link_take: { args: undefined; answer: string | null };
+  /** The folder whose chats are of no project, and whether `host` is a studio of this Mac's. */
+  studio: { args: { host: string }; answer: { folder: string; known: boolean } };
   open_web: { args: { url: string }; answer: null };
 };
 
 type Events = {
   'chat://told': ChatTold;
   'open://progress': string;
+  /** The app was opened with a link, which `link_take` gives. */
+  'link://came': null;
   /** A new picture of a prototype, by slug. */
   'faces://drawn': string;
   'hub://show': { path: string; source?: string };

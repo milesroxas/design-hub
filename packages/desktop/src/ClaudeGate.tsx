@@ -1,7 +1,7 @@
 // Shown in place of the chat when Claude Code is missing or signed out. The app holds no
 // sign-in of its own: it names the command, and checks again.
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { type Claude, call, words } from './api.ts';
 import { Check, Chevron } from './icons.tsx';
 
@@ -31,9 +31,50 @@ function Command({ text }: { text: string }) {
   );
 }
 
-export function ClaudeGate({ claude, onCheck }: { claude: Claude; onCheck: () => Promise<unknown> }) {
+/** Takes an API key into the Keychain. The window never reads one back. */
+export function KeyForm({ onSaved }: { onSaved: () => Promise<unknown> }) {
   const [key, setKey] = useState('');
   const [failed, setFailed] = useState<string | null>(null);
+  const field = useId();
+  return (
+    <form
+      className="key-form"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        setFailed(null);
+        try {
+          await call('key_set', { key });
+          setKey('');
+          await onSaved();
+        } catch (why) {
+          setFailed(words(why));
+        }
+      }}
+    >
+      <label htmlFor={field}>API key</label>
+      <input
+        id={field}
+        type="password"
+        value={key}
+        onChange={(event) => setKey(event.target.value)}
+        autoComplete="off"
+        spellCheck={false}
+        aria-describedby={`${field}-note`}
+      />
+      <p id={`${field}-note`}>Kept in this Mac’s Keychain and given only to Claude Code.</p>
+      {failed && (
+        <p className="gate__failed" role="alert">
+          {failed}
+        </p>
+      )}
+      <button type="submit" className="button" disabled={key.trim() === ''}>
+        Save key
+      </button>
+    </form>
+  );
+}
+
+export function ClaudeGate({ claude, onCheck }: { claude: Claude; onCheck: () => Promise<unknown> }) {
   const [checking, setChecking] = useState(false);
   // Checked, and this gate still shows: nothing changed.
   const [same, setSame] = useState(false);
@@ -84,39 +125,7 @@ export function ClaudeGate({ claude, onCheck }: { claude: Claude; onCheck: () =>
           <Chevron />
           Use an Anthropic API key instead
         </summary>
-        <form
-          onSubmit={async (event) => {
-            event.preventDefault();
-            setFailed(null);
-            try {
-              await call('key_set', { key });
-              setKey('');
-              await onCheck();
-            } catch (why) {
-              setFailed(words(why));
-            }
-          }}
-        >
-          <label htmlFor="api-key">API key</label>
-          <input
-            id="api-key"
-            type="password"
-            value={key}
-            onChange={(event) => setKey(event.target.value)}
-            autoComplete="off"
-            spellCheck={false}
-            aria-describedby="api-key-note"
-          />
-          <p id="api-key-note">Kept in this Mac’s Keychain and given only to Claude Code.</p>
-          {failed && (
-            <p className="gate__failed" role="alert">
-              {failed}
-            </p>
-          )}
-          <button type="submit" className="button" disabled={key.trim() === ''}>
-            Save key
-          </button>
-        </form>
+        <KeyForm onSaved={onCheck} />
       </details>
     </div>
   );

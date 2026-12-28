@@ -873,8 +873,18 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
-.setting > :is(.button, .segments) {
+.setting > :is(.button, .segments, .setting__acts) {
   flex: none;
+}
+
+.setting__acts {
+  display: flex;
+  gap: 8px;
+}
+
+.setting__more {
+  padding: 12px 0 16px;
+  border-bottom: 1px solid var(--line);
 }
 
 /* --- The pictures of a client or a project --- */

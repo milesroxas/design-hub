@@ -93,7 +93,10 @@ export function useLibrary(current: string | null) {
   // One Claude just made is there when its turn ends.
   const busy = listed?.filter((c) => c.stands !== 'idle').length ?? 0;
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when a turn starts or ends
-  useEffect(() => void readShelves(), [busy, readShelves]);
+  useEffect(() => {
+    void readShelves();
+    void readKnown();
+  }, [busy, readShelves, readKnown]);
 
   const chats = useMemo(
     (): Chat[] =>

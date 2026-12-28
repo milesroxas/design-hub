@@ -4,6 +4,12 @@ One entry per version, newest first, in plain words for the people who use the a
 is what the app shows under "What's new" when an update is ready, and what the release on
 GitHub says. A release without an entry does not build.
 
+## 0.3.3
+
+- Buttons that asked you to copy a prompt can now open this app with the request ready to send: New client, Work on this, Turn on email sign-in and the rest. You read it and press Send. The first press on your studio page asks whether to use the app or copy a prompt, and you can change that in the page's Settings.
+- Chat with Claude without a project, for studio work such as setting up a new client. Those chats are under Studio in the list.
+- Use your own Claude API key instead of signing in: add, replace or remove it in Settings. It is kept in your Mac's Keychain and given only to Claude Code.
+
 ## 0.3.2
 
 - Settings, at the bottom of the list or with ⌘ and the comma key. Check for updates there, see whether Claude Code is signed in on this Mac, and choose light, dark or the same as your Mac.

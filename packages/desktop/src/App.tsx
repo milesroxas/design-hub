@@ -25,6 +25,7 @@ import {
   clientId,
   clientsOf,
   type Found,
+  isStudio,
   type Chat as Line,
   ofClient,
   placeOf,
@@ -35,10 +36,12 @@ import {
 import { Face } from './Marks.tsx';
 import type { Act } from './Menu.tsx';
 import { News } from './News.tsx';
+import { Notice } from './Notice.tsx';
 import { Pictures } from './Pictures.tsx';
 import { SidePanel, setOpen, useOpen } from './panels.tsx';
 import { Settings } from './Settings.tsx';
 import { Update } from './Update.tsx';
+import { type Asks, useAsks } from './useAsks.ts';
 import { type Chats, useChats } from './useChats.ts';
 import { useCommandKey } from './useCommandKey.ts';
 import { type Desk, useDesk } from './useDesk.ts';
@@ -81,14 +84,16 @@ function useClaude(folder: string | null) {
   return { claude, offers, read };
 }
 
-/** Opens the app where the person left it: the folder it was started with, or the newest chat. */
-function useLaunch({ readKnown, readChats }: Library, go: Desk['go']) {
+/** Opens the app at what it was asked for: a link, or the folder it was started with. Else where the
+ * person left it, at the newest chat. */
+function useLaunch({ readKnown, readChats }: Library, go: Desk['go'], { launched: open, takeLink }: Asks) {
   const launched = useRef(false);
   useEffect(() => {
     if (launched.current) return;
     launched.current = true;
-    void (async () => {
+    open.current = (async () => {
       const [folder, chats] = await Promise.all([call('launch_folder'), readChats(), readKnown()]);
+      if (await takeLink()) return;
       if (folder) return go({ folder, chat: null });
       const [last] = [...chats].sort((a, b) => b.at - a.at);
       if (last) return go({ folder: last.folder, chat: last.id });
@@ -96,7 +101,7 @@ function useLaunch({ readKnown, readChats }: Library, go: Desk['go']) {
       const [project] = [...known].sort((a, b) => b.opened - a.opened);
       if (project) await go({ folder: project.folder, chat: null });
     })();
-  }, [readKnown, readChats, go]);
+  }, [readKnown, readChats, go, open, takeLink]);
 }
 
 /** How the work of each chat was left, by chat. */
@@ -291,8 +296,7 @@ function useWindow() {
   const view = (at?.chat && chats.views[at.chat]) || (line ? { ...BLANK, ...told(line) } : BLANK);
   const working = lines.find((c) => c.folder === folder && c.id !== at?.chat && c.state === 'working');
   const busy = view.running || lines.some((c) => c.folder === folder && isBusy(c));
-  useLaunch(library, go);
-  useFaces(project && !step ? project.folder : null, busy);
+  useFaces(project?.url && !step ? project.folder : null, busy);
   useShown(folder, at?.chat ?? null, chats, looks);
 
   // A project that just opened is new in the list, or has moved in it.
@@ -366,6 +370,23 @@ function useWindow() {
     if (picked) void goTo({ folder: picked, chat: null });
   }, [goTo]);
 
+  const { change } = drafts;
+  const start = useCallback(
+    (to: string, text: string) => {
+      // Words already there are the person's: the new ones go under them.
+      change(NEW, ({ text: had }) => {
+        // The same button pressed again adds nothing.
+        if (had.includes(text)) return {};
+        return { text: had.trim() ? `${had.trimEnd()}\n\n${text}` : text };
+      });
+      setOpen('chat', true);
+      return goTo({ folder: to, chat: null, fresh: { about: null } });
+    },
+    [change, goTo],
+  );
+  const asks = useAsks(opened, start);
+  useLaunch(library, go, asks);
+
   const { ready } = desk;
   const chat = at?.chat ?? null;
   const run = useCallback(
@@ -407,6 +428,7 @@ function useWindow() {
     goClient,
     fresh,
     openFolder,
+    asks,
   };
 }
 type Window = ReturnType<typeof useWindow>;
@@ -513,6 +535,7 @@ function Works({
   return (
     <>
       {desk.opened.map((project) => {
+        if (!project.url) return null;
         const mine = project.folder === folder;
         return (
           <WorkPanel
@@ -614,7 +637,7 @@ function Talking({ w, onRail }: { w: Window; onRail: (rail: boolean) => void }) 
             about={name}
             claude={w.claude.claude}
             offers={w.claude.offers}
-            work={{ title, shown }}
+            work={{ title, shown, none: isStudio(folder) }}
             picks={mine}
             draft={drafts.of(key)}
             elsewhere={w.working}
@@ -627,7 +650,7 @@ function Talking({ w, onRail }: { w: Window; onRail: (rail: boolean) => void }) 
             onPlace={() => {
               const one = known.find((k) => k.folder === folder);
               const client = clientsOf(known, []).length > 0 && one ? clientId(one) : ALL;
-              w.goPlace({ client, project: folder });
+              w.goPlace(isStudio(folder) ? { client: ALL, project: '' } : { client, project: folder });
             }}
             onProject={(to) => void w.goTo({ folder: to, chat: null, fresh: { about: null } })}
             onAbout={() => void w.goTo({ folder, chat: null, fresh: { about: view.about } })}
@@ -716,6 +739,7 @@ export function App() {
       />
       {finding && <Search w={w} onClose={() => setFinding(false)} />}
       <Update updating={updating} />
+      {w.asks.refused && <Notice text={w.asks.refused} onClose={w.asks.dismiss} />}
     </main>
   );
 }

@@ -24,8 +24,8 @@ type Props = {
   about: string | null;
   claude: Claude | null;
   offers: Offers | null;
-  /** The work beside it: its name, and whether it shows. */
-  work: { title: string; shown: boolean };
+  /** The work beside it: its name, whether it shows, and whether there is none to show. */
+  work: { title: string; shown: boolean; none: boolean };
   picks: Picks | null;
   draft: Draft;
   elsewhere: boolean;
@@ -110,7 +110,7 @@ function Head({ view, known, folder, about, work, onPlace, onAbout, onShow }: Pr
         >
           <Close />
         </button>
-      ) : (
+      ) : work.none ? null : (
         <button
           type="button"
           className="icon-button"
@@ -130,7 +130,8 @@ function Head({ view, known, folder, about, work, onPlace, onAbout, onShow }: Pr
 const isReady = (claude: Claude | null) => Boolean(claude?.installed && (claude.signed_in || claude.has_key));
 
 export function Chat(props: Props) {
-  const { id, folder, view, known, about, claude, offers, picks, draft, elsewhere, failed, refused } = props;
+  const { id, folder, view, known, about, claude, offers, work, picks, draft, elsewhere, failed, refused } =
+    props;
   const { onClaude, onDraft, run, onSend, onProject, onAgain, onUpgrade } = props;
   const empty = view.items.length === 0;
   const ask = view.running ? askOf(view.items) : null;
@@ -159,7 +160,7 @@ export function Chat(props: Props) {
           onRevert={onRevert}
           onOpen={onOpen}
           about={about}
-          place={placeOf(known, folder)}
+          place={work.none ? 'your studio' : placeOf(known, folder)}
         />
       )}
       <div className="foot">
