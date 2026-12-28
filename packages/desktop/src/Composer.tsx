@@ -47,6 +47,12 @@ const IMAGES_MOST = 8;
 const IMAGE_BYTES_MOST = 8 * 1024 * 1024;
 const KINDS = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 const TALLEST = 200;
+
+/** The box is as tall as its text, up to a point. */
+function fit(el: HTMLTextAreaElement) {
+  el.style.height = 'auto';
+  el.style.height = `${Math.min(el.scrollHeight, TALLEST)}px`;
+}
 const NONE: string[] = [];
 
 const read = (file: File) =>
@@ -225,11 +231,23 @@ export function Composer(props: Props) {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the height follows the text
   useLayoutEffect(() => {
+    if (area.current) fit(area.current);
+  }, [text]);
+
+  // The same text takes more lines in a narrower box, and a box drawn before its panel has a
+  // width would keep the height of one word to a line.
+  useEffect(() => {
     const el = area.current;
     if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, TALLEST)}px`;
-  }, [text]);
+    let wide = 0;
+    const watch = new ResizeObserver(() => {
+      if (el.clientWidth === wide) return;
+      wide = el.clientWidth;
+      fit(el);
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
 
   const attach = async (list: Iterable<File>) => {
     const { images: next, why } = await taken(list);
