@@ -317,6 +317,14 @@ kbd {
   flex: none;
 }
 
+/* Whose project it is, where the list is of every client. The project's own name keeps its room. */
+.side__row > .side__note {
+  flex: 0 1 auto;
+  max-width: 45%;
+  color: var(--quiet);
+  font: var(--type-support);
+}
+
 .side__scroll {
   flex: 1;
   min-height: 0;
