@@ -38,6 +38,16 @@ pnpm skill:link     # the global miles-design-hub skill becomes a link to this c
 - `@milesroxas/design-hub` and `@milesroxas/create-design-hub` publish in lockstep at the same version: the scaffolder pins the hub to its own version.
 - Before publishing a copy of this repo, `pnpm release-check --term <client name>` must be clean.
 
+## Releasing to npm
+
+A release is a `v<version>` tag. `.github/workflows/publish.yml` checks, tests and packs both packages, then publishes them at that version. There is no npm token: each package names that file as its trusted publisher on npmjs.com. The Mac app has its own tag, in `packages/desktop/AGENTS.md`.
+
+1. Set the version in both `package.json` files, on a release branch that has everything on main. Run `pnpm release-check --term <client name>`: the workflow cannot, because the names stay out of this public repo.
+2. With Miles's yes, tag the branch's last commit: `git tag v<version> && git push origin v<version>`.
+3. When both versions install from npm, merge the branch with a merge commit. Merging first would point the public template at a version npm does not have yet.
+
+If a run fails between the two packages, run its failed jobs again: a version npm already has is skipped. A manual run of the workflow is a rehearsal and publishes nothing.
+
 ## Board
 
 Work on this repo is tracked in Surface, on the board `Roxas/Products/Design Hub/Toolkit` (since 2026-12-14; the Obsidian vault board is read-only history). The session hook names it; `surface where` gives it too. Before moving an item, read the board's rules, the `Toolkit board rules` item: `surface show "Design Hub/Toolkit" "Toolkit board rules"`. It says what each status means here, when a change reaches `in-qa` or `released`, the priorities and the areas.

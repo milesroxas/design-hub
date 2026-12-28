@@ -1,0 +1,95 @@
+# The npm release. A `v<version>` tag checks, tests and packs @milesroxas/design-hub and
+# @milesroxas/create-design-hub, and publishes both at that version. A manual run is a rehearsal:
+# it does the same work, keeps the packs as workflow artifacts and publishes nothing.
+#
+# There is no npm token. Each package names this file as its trusted publisher on npmjs.com, so
+# npm accepts the run's own identity (id-token). Renaming this file breaks that.
+#
+# Only the publish job can ask for that identity, and it installs nothing from the repo, so no
+# dependency's code ever runs beside it.
+name: publish
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Hold the two packages, and a tag, to one version
+        run: |
+          hub=$(jq -r .version packages/design-hub/package.json)
+          create=$(jq -r .version packages/create-design-hub/package.json)
+          if [ "$hub" != "$create" ]; then
+            echo "::error::design-hub is $hub and create-design-hub is $create. They publish at the same version."
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$hub" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $hub."
+            exit 1
+          fi
+      # No dependency cache in this workflow: what it builds is what people install.
+      - run: pnpm install --frozen-lockfile
+      - name: Check and test the packages
+        run: |
+          pnpm --filter @milesroxas/design-hub check
+          pnpm --filter @milesroxas/create-design-hub check
+          pnpm --filter design-hub-project check
+          pnpm --filter @milesroxas/create-design-hub test
+          pnpm quality
+      - name: Pack
+        run: |
+          pnpm --filter @milesroxas/design-hub pack --out "$RUNNER_TEMP/packs/design-hub.tgz"
+          pnpm --filter @milesroxas/create-design-hub pack --out "$RUNNER_TEMP/packs/create-design-hub.tgz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packs
+          path: ${{ runner.temp }}/packs/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write # prove to npm which workflow this is
+    steps:
+      # Trusted publishing needs npm 11.5.1 or later, which Node 24 brings.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packs
+          path: packs
+      # The hub first: the scaffolder's projects install it. A version npm already has is skipped,
+      # so a run that failed between the two can be run again.
+      - name: Publish
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          for name in design-hub create-design-hub; do
+            if npm view "@milesroxas/$name@$version" version > /dev/null 2>&1; then
+              echo "@milesroxas/$name@$version is already on npm."
+            else
+              npm publish "./packs/$name.tgz" --access public
+            fi
+          done
