@@ -15,7 +15,7 @@ export type Size = {
 };
 
 export const SIZES: Readonly<Record<PanelId, Size>> = {
-  list: { min: 180, max: 320, first: 272, shut: 8 },
+  list: { min: 204, max: 320, first: 272, shut: 8 },
   chat: { min: 280, max: 560, first: 400, shut: 0 },
 };
 
