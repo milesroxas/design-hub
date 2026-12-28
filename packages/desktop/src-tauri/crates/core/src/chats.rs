@@ -1,16 +1,17 @@
-//! A project's chats: the ones open in tabs, and every other one it had. Each is a file named by
+//! A project's chats: the ones that are open, and every other one it had. Each is a file named by
 //! its id in `~/.design-hub/desktop/chats/`: the project's own id for its first, and that with
-//! when it began for each after. The tabs are kept beside them, in `<project id>.tabs`.
+//! when it began for each after. Which are open is kept beside them, in `<project id>.tabs`.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
-use crate::chat::{Chat, Image, Place, Room, Selection, Told, View, chats_dir, sweep};
+use crate::chat::{Chat, Image, Line, Place, Room, Selection, Told, View, chats_dir, sweep};
 use crate::items::now_ms;
-use crate::project::project_id;
+use crate::project::{Known, project_id};
 
 /// What a chat tells the window, with which one it is.
 #[derive(Debug, Clone, Serialize)]
@@ -35,14 +36,20 @@ pub struct Tab {
     pub view: View,
 }
 
-/// A chat that is in no tab.
+/// A chat in the list of every project's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Past {
+pub struct Listed {
     pub id: String,
-    pub title: String,
-    /// When something was last said in it, in ms since the epoch.
-    pub at: i64,
+    /// The project's folder.
+    pub folder: String,
+    #[serde(flatten)]
+    pub line: Line,
 }
+
+/// How long a turn that waited on the person has to end once they said something else.
+const STOP_WAIT: Duration = Duration::from_secs(10);
+/// The most chats a project keeps open. The one that shows and one Claude works in stay.
+const OPEN_MOST: usize = 8;
 
 /// The tabs, as their file keeps them.
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -77,6 +84,62 @@ pub fn files(home: &Path, folder: &Path) -> Vec<(String, PathBuf)> {
             (id == first || id.starts_with(&later)).then_some((id, path))
         })
         .collect()
+}
+
+/// The chat kept in `file`, in a line. `None` for one with nothing in it, or a file that is no
+/// chat. The list is read often and a chat's file can be long, so a file that did not change is
+/// not read again.
+fn kept_line(file: &Path) -> Option<Line> {
+    type Read = HashMap<PathBuf, (SystemTime, Option<Line>)>;
+    static READ: Mutex<Option<Read>> = Mutex::new(None);
+    let at = std::fs::metadata(file).ok()?.modified().ok()?;
+    let mut read = READ.lock().unwrap_or_else(|p| p.into_inner());
+    let read = read.get_or_insert_default();
+    if let Some((then, line)) = read.get(file)
+        && *then == at
+    {
+        return line.clone();
+    }
+    let line = kept(file).and_then(|chat| chat.line(false));
+    read.insert(file.to_path_buf(), (at, line.clone()));
+    line
+}
+
+fn kept(file: &Path) -> Option<Chat> {
+    Chat::read(&std::fs::read_to_string(file).ok()?)
+}
+
+/// A chat of the project in `folder` as it is kept: for the window to show while that project
+/// is still starting.
+pub fn peek(home: &Path, folder: &Path, id: &str) -> Option<View> {
+    let (_, file) = files(home, folder).into_iter().find(|(one, _)| one == id)?;
+    Some(kept(&file)?.view(false))
+}
+
+/// The chats of all `projects`, newest first. `open` are the projects that are open: their
+/// chats say where they stand, and every other chat is one nothing runs in.
+pub fn everywhere(home: &Path, projects: &[Known], open: &[Arc<Chats>]) -> Vec<Listed> {
+    let live: Vec<Arc<Room>> = open.iter().flat_map(|c| c.lock().rooms.clone()).collect();
+    let mut all: Vec<Listed> = vec![];
+    for project in projects {
+        let first = project_id(Path::new(&project.folder));
+        let mine = |id: &str| id == first || id.starts_with(&format!("{first}."));
+        let listed = |id: String, line: Line| Listed {
+            id,
+            folder: project.folder.clone(),
+            line,
+        };
+        let rooms = live.iter().filter(|r| mine(&r.id));
+        all.extend(rooms.filter_map(|r| Some(listed(r.id.clone(), r.line()?))));
+        all.extend(
+            files(home, Path::new(&project.folder))
+                .into_iter()
+                .filter(|(id, _)| !live.iter().any(|r| &r.id == id))
+                .filter_map(|(id, file)| Some(listed(id, kept_line(&file)?))),
+        );
+    }
+    all.sort_by_key(|c| std::cmp::Reverse(c.line.at));
+    all
 }
 
 impl Chats {
@@ -143,6 +206,21 @@ impl Chats {
         Room::open(self.place.clone(), id, Arc::new(told))
     }
 
+    /// Close the chats shown longest ago, past the most a project keeps open. Each is still in
+    /// the list.
+    fn few(&self, open: &mut Open) {
+        while open.rooms.len() > OPEN_MOST {
+            let Some(at) = open
+                .rooms
+                .iter()
+                .position(|r| r.id != open.active && !r.running())
+            else {
+                return;
+            };
+            open.rooms.remove(at).settle_files();
+        }
+    }
+
     fn keep(&self, open: &Open) -> Tabs {
         let kept = Kept {
             open: open.rooms.iter().map(|r| r.id.clone()).collect(),
@@ -177,8 +255,16 @@ impl Chats {
         effort: Option<String>,
         selection: Selection,
     ) -> Result<(), String> {
-        self.room(id)?
-            .send(text, images, model, effort, selection)?;
+        let room = self.room(id)?;
+        // Words sent over a question are the answer to it: not that, this.
+        if room.waits() {
+            room.stop();
+            let until = Instant::now() + STOP_WAIT;
+            while room.running() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        room.send(text, images, model, effort, selection)?;
         self.settle_others(id);
         Ok(())
     }
@@ -216,6 +302,7 @@ impl Chats {
             open.rooms.push(self.room_of(&id));
             id
         });
+        self.few(&mut open);
         self.keep(&open)
     }
 
@@ -232,49 +319,19 @@ impl Chats {
             // It takes the place of a tab with nothing in it.
             open.rooms.retain(|r| !r.empty());
             open.rooms.push(room);
+        } else if let Some(at) = open.rooms.iter().position(|r| r.id == id) {
+            // The last is the one shown last.
+            let room = open.rooms.remove(at);
+            open.rooms.push(room);
         }
         open.active = id.to_string();
+        self.few(&mut open);
         Ok(self.keep(&open))
     }
 
-    /// Close a chat's tab. The chat stays in the history.
-    pub fn close(&self, id: &str) -> Result<Tabs, String> {
-        let mut open = self.lock();
-        let Some(at) = open.rooms.iter().position(|r| r.id == id) else {
-            return Ok(self.keep(&open));
-        };
-        if open.rooms[at].running() {
-            return Err("Claude is working in this chat. Stop it before you close it.".into());
-        }
-        open.rooms.remove(at).settle_files();
-        if open.rooms.is_empty() {
-            let id = format!("{}.{}", project_id(&self.place.folder), now_ms());
-            open.rooms.push(self.room_of(&id));
-        }
-        if open.active == id {
-            open.active = open.rooms[at.min(open.rooms.len() - 1)].id.clone();
-        }
-        Ok(self.keep(&open))
-    }
-
-    /// The chats in no tab, newest first.
-    pub fn history(&self) -> Vec<Past> {
-        let open: Vec<String> = self.lock().rooms.iter().map(|r| r.id.clone()).collect();
-        let mut past: Vec<Past> = files(&self.place.env.home, &self.place.folder)
-            .into_iter()
-            .filter(|(id, _)| self.owns(id) && !open.contains(id))
-            .filter_map(|(id, file)| {
-                let chat = Chat::read(&std::fs::read_to_string(file).ok()?)?;
-                let at = chat.items.last()?.at;
-                Some(Past {
-                    id,
-                    title: chat.title(),
-                    at,
-                })
-            })
-            .collect();
-        past.sort_by_key(|p| std::cmp::Reverse(p.at));
-        past
+    /// Whether Claude works in one of the chats.
+    pub fn running(&self) -> bool {
+        self.lock().rooms.iter().any(|r| r.running())
     }
 
     /// Stop whatever runs.
@@ -302,6 +359,7 @@ fn tabs(open: &Open) -> Tabs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chat::Stands;
     use crate::chat::tests::{place, wait};
 
     const TURN: &str = "read said; echo \"$said\" >> a.css; case \"$said\" in *wait*) sleep 30;; esac; echo 'result leaf'";
@@ -315,14 +373,17 @@ mod tests {
     }
 
     #[test]
-    fn chats_open_in_tabs_come_back_and_a_closed_one_is_in_the_history() {
-        let place = place("tabs", TURN);
+    fn the_chats_that_were_open_come_back_and_the_oldest_give_way() {
+        let place = place("open", TURN);
         let all = chats(&place);
         let first = all.tabs().active;
         // Nothing said yet: a new chat is the one that is there.
         assert_eq!(all.new_chat().active, first);
         say(&all, &first, "/miles-deck make a deck\nfor the client").unwrap();
         wait(&all.room(&first).unwrap());
+        all.room(&first)
+            .unwrap()
+            .turn_to(Some("client-deck".into()));
         let two = all.new_chat();
         assert_eq!(two.open.len(), 2);
         assert_eq!(two.open[0].view.title, "make a deck");
@@ -334,29 +395,88 @@ mod tests {
         let again = chats(&place);
         assert_eq!(again.tabs().active, two.active);
         assert_eq!(again.tabs().open.len(), 2);
-        assert_eq!(again.history(), []);
 
-        let left = again.close(&first).unwrap();
-        assert_eq!(left.active, two.active);
-        let past = again.history();
-        assert_eq!(past.len(), 1);
-        assert_eq!((&*past[0].id, &*past[0].title), (&*first, "make a deck"));
-        let shown = again.show(&first).unwrap();
-        assert_eq!(shown.active, first);
-        assert_eq!(shown.open.len(), 2);
+        // Past the most, the one shown longest ago closes, and is still there to show.
+        again.show(&first).unwrap();
+        for n in 2..=OPEN_MOST {
+            let id = again.new_chat().active;
+            say(&again, &id, &format!("more {n}")).unwrap();
+            wait(&again.room(&id).unwrap());
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        }
+        assert_eq!(again.tabs().open.len(), OPEN_MOST);
+        assert!(again.room(&two.active).is_err());
+        assert!(again.room(&first).is_ok());
+        let home = &place.env.home;
+        let kept = peek(home, &place.folder, &two.active).unwrap();
+        assert_eq!((&*kept.title, kept.running), ("second", false));
+        let shown = again.show(&two.active).unwrap();
+        assert_eq!((shown.active, shown.open.len()), (two.active, OPEN_MOST));
+        let kept = peek(home, &place.folder, &first).unwrap();
+        assert_eq!(kept.about.as_deref(), Some("client-deck"));
 
-        // Closing the last leaves a new one.
-        again.close(&first).unwrap();
-        let last = again.close(&two.active).unwrap();
-        assert_eq!(last.open.len(), 1);
-        assert!(last.open[0].view.items.is_empty());
-        assert_eq!(again.history().len(), 2);
         // Only this project's chats, and never another file.
         let other = format!("{}.x", project_id(&place.folder));
         for id in ["", "../x", "other", &*other] {
             assert!(again.show(id).is_err(), "{id}");
+            assert!(peek(home, &place.folder, id).is_none(), "{id}");
         }
         let _ = std::fs::remove_dir_all(place.folder.parent().unwrap());
+    }
+
+    #[test]
+    fn the_chats_of_every_project_are_one_list_that_says_which_of_them_run() {
+        let one = place("list-one", TURN);
+        let mut two = place("list-two", TURN);
+        two.env.home = one.env.home.clone();
+        let (a, b) = (Arc::new(chats(&one)), Arc::new(chats(&two)));
+        let (first, second) = (a.tabs().active, b.tabs().active);
+        let known = |p: &Place| Known {
+            id: project_id(&p.folder),
+            name: p.folder.to_string_lossy().into_owned(),
+            folder: p.folder.to_string_lossy().into_owned(),
+            client: None,
+            label: String::new(),
+            opened: 0,
+        };
+        let projects = [known(&one), known(&two)];
+        let list = |open: &[Arc<Chats>]| -> Vec<(String, Stands)> {
+            everywhere(&one.env.home, &projects, open)
+                .into_iter()
+                .map(|c| (c.line.title, c.line.stands))
+                .collect()
+        };
+        assert_eq!(list(&[a.clone(), b.clone()]), [], "nothing is said yet");
+
+        say(&a, &first, "wait here").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        // Another project's turn runs beside it: they change other files.
+        say(&b, &second, "second").unwrap();
+        wait(&b.room(&second).unwrap());
+        assert!(a.running() && !b.running());
+        let said = |t: &str, s| (t.to_string(), s);
+        assert_eq!(
+            list(&[a.clone(), b.clone()]),
+            [
+                said("second", Stands::Idle),
+                said("wait here", Stands::Working)
+            ]
+        );
+        a.stop();
+        wait(&a.room(&first).unwrap());
+        // With no project open, the list is the same, from the files.
+        let mut closed = list(&[]);
+        closed.sort_by(|x, y| x.0.cmp(&y.0));
+        assert_eq!(
+            closed,
+            [
+                said("second", Stands::Idle),
+                said("wait here", Stands::Idle)
+            ]
+        );
+        for p in [&one, &two] {
+            let _ = std::fs::remove_dir_all(p.folder.parent().unwrap());
+        }
     }
 
     #[test]
@@ -375,7 +495,6 @@ mod tests {
                 .unwrap_err()
                 .contains("another chat")
         );
-        assert!(all.close(&second).is_err());
         // Reverting the first would take the second's work with it.
         assert!(all.room(&first).unwrap().view().checkpoints.is_empty());
         assert!(all.room(&first).unwrap().revert(1).is_err());

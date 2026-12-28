@@ -72,16 +72,32 @@ export type View = {
   session: boolean;
   model: string | null;
   effort: string | null;
+  /** The prototype it is about, by slug. */
+  about: string | null;
 };
 
 export type Told = { told: 'changes'; changes: Change[] } | { told: 'view'; view: View };
 /** What one of the project's chats says, with which one it is. */
 export type ChatTold = Told & { chat: string };
 
-/** The chats in tabs, in their order, and the one that shows. */
+/** A project's chats that are open, and the one that shows. */
 export type Tabs = { open: { id: string; view: View }[]; active: string };
-/** A chat in no tab. `at` is when something was last said in it. */
-export type Past = { id: string; title: string; at: number };
+
+/** Where a chat stands: nothing runs, Claude works, or Claude waits for the person. */
+export type Stands = 'idle' | 'working' | 'waiting';
+/** A chat in the list of every project's. */
+export type Listed = {
+  id: string;
+  folder: string;
+  title: string;
+  /** When something was last said in it. */
+  at: number;
+  stands: Stands;
+  /** The prototype it is about, by slug. */
+  about?: string | null;
+  /** The start of what Claude said last. */
+  gist: string;
+};
 
 export type Claude = {
   installed: boolean;
@@ -101,7 +117,17 @@ export type Model = {
 export type SlashCommand = { name: string; description: string; hint: string };
 export type Offers = { models: Model[]; commands: SlashCommand[] };
 
-export type Known = { id: string; name: string; folder: string; opened: number };
+export type Known = {
+  id: string;
+  /** The folder's name. */
+  name: string;
+  folder: string;
+  opened: number;
+  /** Whose it is, or null: not a client's. */
+  client: string | null;
+  /** What it is called beside its client's name. */
+  label: string;
+};
 export type Prototype = {
   slug: string;
   title: string;
@@ -111,6 +137,9 @@ export type Prototype = {
   /** What it stands on: `space`, `app`, `board` or `deck`. */
   context: string;
 };
+/** A prototype with its last picture, and when that was drawn. */
+export type Framed = Prototype & { face: string | null; drawn: number };
+export type Shelf = { folder: string; prototypes: Framed[] };
 
 export type Opened = {
   id: string;
@@ -119,7 +148,6 @@ export type Opened = {
   url: string;
   version: string;
   adopted: boolean;
-  prototypes: Prototype[];
   chats: Tabs;
 };
 
@@ -142,21 +170,25 @@ type Commands = {
   projects: { args: undefined; answer: Known[] };
   forget_project: { args: { folder: string }; answer: null };
   open_project: { args: { folder: string }; answer: Opened };
-  close_project: { args: undefined; answer: null };
+  /** The chats of every project this Mac knows, newest first. */
+  chats_everywhere: { args: undefined; answer: Listed[] };
+  /** The prototypes of every project this Mac knows, open or not. */
+  prototypes_everywhere: { args: undefined; answer: Shelf[] };
+  /** Draw the open project's prototypes that changed. It answers once that is done. */
+  draw_faces: { args: undefined; answer: null };
   hub_lives: { args: undefined; answer: boolean };
   restart_hub: { args: undefined; answer: null };
   upgrade_project: { args: { folder: string }; answer: null };
-  prototypes: { args: undefined; answer: Prototype[] };
   set_screen: { args: { screen: unknown }; answer: null };
   /** The active artboard's whole page: a PNG in base64, and the height of a page too tall for it. */
   page_picture: { args: { density: number }; answer: { png: string; scale: number; page: number | null } };
   /** Open the file on card `n` of a row in the Mac's own app for it, or show it in the Finder. */
   open_file: { args: { chat: string; id: string; n: number; reveal: boolean }; answer: null };
-  canvas_read: { args: undefined; answer: unknown };
+  canvas_read: { args: { folder: string }; answer: unknown };
   canvas_write: { args: { folder: string; canvas: Kept }; answer: null };
   keep_edits: { args: { chat: string; edits: Edit[]; said: string[] }; answer: null };
   /** Have something done to the open deck by the project's dev server. */
-  deck_do: { args: { ask: DeckDo }; answer: DeckDone };
+  deck_do: { args: { folder: string; ask: DeckDo }; answer: DeckDone };
   /** Open a file the project exported in the Mac's own app for it. */
   open_export: { args: { file: string }; answer: null };
   /** Give a presentation: its slides over a whole screen, its notes in a window of their own. */
@@ -177,10 +209,12 @@ type Commands = {
   chat_answer: { args: { chat: string; id: string; allow: boolean }; answer: null };
   chat_revert: { args: { chat: string; turn: number }; answer: number };
   chat_terminal: { args: { chat: string }; answer: null };
-  chat_history: { args: undefined; answer: Past[] };
   chat_new: { args: undefined; answer: Tabs };
   chat_show: { args: { chat: string }; answer: Tabs };
-  chat_close: { args: { chat: string }; answer: Tabs };
+  /** A chat as it is kept, while its project is still starting. */
+  chat_peek: { args: { folder: string; chat: string }; answer: View | null };
+  /** The window shows this prototype beside the chat from now on. */
+  chat_about: { args: { chat: string; slug: string | null }; answer: null };
   key_set: { args: { key: string }; answer: null };
   key_clear: { args: undefined; answer: null };
   open_web: { args: { url: string }; answer: null };
@@ -189,6 +223,8 @@ type Commands = {
 type Events = {
   'chat://told': ChatTold;
   'open://progress': string;
+  /** A new picture of a prototype, by slug. */
+  'faces://drawn': string;
   'hub://show': { path: string; source?: string };
 };
 
@@ -282,8 +318,10 @@ export const onDropped = (heard: Dropped): (() => void) => {
   };
 };
 
-/** The address the window shows a kept file at (a chat's image). */
-export const fileSrc = (path: string) => (inApp ? convertFileSrc(path) : path);
+/** The address the window shows a kept file at (a chat's image). One that is drawn again under the
+ *  same name says when, so the old picture does not stay. */
+export const fileSrc = (path: string, drawn?: number) =>
+  inApp ? `${convertFileSrc(path)}${drawn ? `?${drawn}` : ''}` : path;
 
 export type Newer = { version: string; notes: string; restart: () => Promise<void> };
 
@@ -315,6 +353,12 @@ export async function update(): Promise<Newer | null> {
     return null;
   }
 }
+
+/** Why a project did not open. */
+export const refusal = (why: unknown): OpenError =>
+  typeof why === 'object' && why !== null && 'why' in why
+    ? (why as OpenError)
+    : { why: 'failed', message: words(why) };
 
 /** What a refused command said, as words. */
 export const words = (why: unknown) =>

@@ -1,5 +1,5 @@
 // The hub's own frame: where it is, where it has been, and how the app moves it. The hub
-// moves inside the frame on its own; `frame.js` (src-tauri/src/) says where it went.
+// moves inside the frame on its own. Until `on` there is no frame yet; `frame.js` (src-tauri/src/) says where it went.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { call, type Frame } from './api.ts';
@@ -7,7 +7,7 @@ import { call, type Frame } from './api.ts';
 /** How long the hub has to say where it is before the app says it is not answering. */
 const SILENT_MS = 6000;
 
-export function useHub(url: string) {
+export function useHub(url: string, on: boolean) {
   const [frame, setFrame] = useState<Frame | null>(null);
   // The frame's address as the app set it.
   const [src, setSrc] = useState(`${url}/`);
@@ -103,9 +103,10 @@ export function useHub(url: string) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new frame starts the wait again
   useEffect(() => {
     setSilent(false);
+    if (!on) return;
     const wait = setTimeout(() => setSilent(!talks.current), SILENT_MS);
     return () => clearTimeout(wait);
-  }, [loads]);
+  }, [loads, on]);
 
   return {
     element,

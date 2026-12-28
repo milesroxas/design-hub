@@ -40,9 +40,9 @@ export function useBoards(folder: string, window: Size) {
   size.current = window;
 
   const read = useCallback(() => {
-    kept.current ??= call('canvas_read').then(readKept, () => NOTHING);
+    kept.current ??= call('canvas_read', { folder }).then(readKept, () => NOTHING);
     return kept.current;
-  }, []);
+  }, [folder]);
 
   const open = useCallback(
     async (slug: string) => {

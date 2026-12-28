@@ -11,6 +11,8 @@ import type { Bridge } from './useBridge.ts';
 export const DECK = 'deck';
 
 type Moves = {
+  /** The project's folder. */
+  folder: string;
   /** The deck the stage has open. */
   slug: string | null;
   shown: boolean;
@@ -18,10 +20,11 @@ type Moves = {
   open: (slug: string | null) => Promise<void>;
 };
 
-const does = (ask: DeckDo): Promise<DeckDone> =>
-  call('deck_do', { ask }).catch((why) => ({ ok: false, error: words(why) }));
+const doesIn = (folder: string, ask: DeckDo): Promise<DeckDone> =>
+  call('deck_do', { folder, ask }).catch((why) => ({ ok: false, error: words(why) }));
 
-export function useDeck(bridge: Bridge, { slug, shown, say, open }: Moves) {
+export function useDeck(bridge: Bridge, { folder, slug, shown, say, open }: Moves) {
+  const does = useCallback((ask: DeckDo) => doesIn(folder, ask), [folder]);
   const [selection, setSelection] = useState<Selection | null>(null);
 
   const answer = useCallback(
@@ -55,7 +58,7 @@ export function useDeck(bridge: Bridge, { slug, shown, say, open }: Moves) {
           return does(ask);
       }
     },
-    [slug, say, open],
+    [slug, say, open, does],
   );
 
   const onTell = useCallback(
@@ -74,12 +77,12 @@ export function useDeck(bridge: Bridge, { slug, shown, say, open }: Moves) {
     if (!shown || !slug) return;
     return onDropped(async (files, on) => {
       // One dropped on the chat is for a message.
-      if (!on?.closest('.stage')) return;
+      if (!on?.closest('.work')) return;
       const done = await does({ do: 'media', prototype: slug, files });
       if (done.ok) bridge.tell(DECK, { ask: 'deck-added', names: done.names as string[] });
       else bridge.tell(DECK, { ask: 'deck-refused', why: done.error });
     });
-  }, [shown, slug, bridge]);
+  }, [shown, slug, bridge, does]);
 
   return {
     selection,
