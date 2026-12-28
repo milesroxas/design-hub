@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Item, Known } from './api.ts';
 import {
+  ALL,
   ago,
   askWords,
   type Chat,
@@ -11,6 +12,7 @@ import {
   OTHERS,
   ofClient,
   placeOf,
+  projectsOf,
   SCREENSHOT,
   stepsWords,
   type ToolItem,
@@ -37,6 +39,14 @@ const chat = (id: string, folder: string, at: number, state: Chat['state'] = 'qu
   gist: '',
 });
 const all = [known('/a', 'Harbor', 'App'), known('/b', 'Fennel', 'Site'), known('/c', null, 'my-thing')];
+
+test('every project is listed, one with no chat too, the last worked in first', () => {
+  const chats = [chat('1', '/b', 20)];
+  const list = (client: string) => projectsOf(all, chats, client).map((k) => k.folder);
+  assert.deepEqual(list(ALL), ['/b', '/a', '/c']);
+  assert.deepEqual(list('Harbor'), ['/a']);
+  assert.deepEqual(list(OTHERS.id), ['/c']);
+});
 
 test('clients stand by their newest chat, and projects that are no client’s come last', () => {
   const chats = [chat('1', '/a', 10), chat('2', '/b', 20), chat('3', '/c', 90)];

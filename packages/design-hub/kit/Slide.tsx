@@ -1,7 +1,15 @@
 // One slide of a deck, drawn from its data at its real size. What a deck's
 // page, its PDF (Deck.tsx) and the editor's canvas (shell/desktop/deck) all
 // draw with, so a slide looks the same in each.
-import { type CSSProperties, type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import {
   type DeckData,
@@ -20,6 +28,7 @@ import {
   type VideoPart,
 } from '../core/deck.ts';
 import { exporting } from './Artboard';
+import { useReducedMotion } from './prefs';
 import { Button } from './ui/Button';
 import './deck.css';
 
@@ -29,6 +38,8 @@ export type Materials = {
   media: Record<string, string>;
   /** Nothing plays and no prototype runs: a small picture of the slide, as in the editor's strip. */
   still?: boolean;
+  /** Videos start by themselves, as on the deck's own page. Left out where a slide is edited. */
+  plays?: boolean;
 };
 
 /** `import.meta.glob`'s keys are paths (`./media/tour.mp4`); a deck names the file alone. */
@@ -100,15 +111,55 @@ function Picture({ part, media }: { part: ImagePart; media: Materials['media'] }
   );
 }
 
-function Player({ part, media }: { part: VideoPart; media: Materials['media'] }) {
+/** Plays the video while it is on screen. One the person paused, or that is over, stays so when they come back to it. */
+function useAutoplay(on: boolean) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const video = ref.current;
+    if (!video || !on) return;
+    let shown = false;
+    let held = false;
+    const observer = new IntersectionObserver((entries) => {
+      const now = entries.at(-1)?.isIntersecting ?? false;
+      if (now && !held) {
+        // Refused, as an iPhone saving power does: it plays when pressed.
+        video.play().catch(() => {});
+      } else if (!now && shown) {
+        held = video.paused;
+        video.pause();
+      }
+      shown = now;
+    });
+    observer.observe(video);
+    return () => {
+      observer.disconnect();
+      video.pause();
+    };
+  }, [on]);
+  return ref;
+}
+
+type PlayerProps = {
+  part: VideoPart;
+  media: Materials['media'];
+  /** Starts by itself: muted, since browsers refuse sound nobody asked for. Its controls turn the sound on. */
+  auto?: boolean;
+};
+
+const loops = (part: VideoPart) => part.loop !== false;
+
+function Player({ part, media, auto = false }: PlayerProps) {
+  const ref = useAutoplay(auto);
   return (
-    // biome-ignore lint/a11y/useMediaCaption: a deck's video has no captions file to name
     <video
+      ref={ref}
       className="deck-media"
       src={media[part.src]}
       poster={part.poster && media[part.poster]}
       aria-label={part.title}
       controls={!exporting}
+      muted={auto}
+      loop={loops(part)}
       playsInline
       preload="metadata"
     />
@@ -155,20 +206,34 @@ function VideoDialog({
   );
 }
 
-/** What stands on the slide for a video that plays large: its poster, or a frame a second in, since a first frame is often black. */
-function VideoFace({ part, media }: { part: VideoPart; media: Materials['media'] }) {
-  if (part.poster) return <img className="deck-media" src={media[part.poster]} alt="" />;
-  return <video className="deck-media" src={`${media[part.src]}#t=1`} muted playsInline preload="metadata" />;
+/** What stands on the slide for a video that plays large: with `auto` the video itself, silent. Else its poster, or a frame a second in, since a first frame is often black. */
+function VideoFace({ part, media, auto = false }: PlayerProps) {
+  const ref = useAutoplay(auto);
+  if (part.poster && !auto) return <img className="deck-media" src={media[part.poster]} alt="" />;
+  return (
+    <video
+      ref={ref}
+      className="deck-media"
+      src={part.poster ? media[part.src] : `${media[part.src]}#t=1`}
+      poster={part.poster && media[part.poster]}
+      muted
+      loop={loops(part)}
+      playsInline
+      preload="metadata"
+    />
+  );
 }
 
-function Video({ part, materials: { media, still } }: { part: VideoPart; materials: Materials }) {
+function Video({ part, materials: { media, still, plays } }: { part: VideoPart; materials: Materials }) {
   const [open, setOpen] = useState(false);
+  const reduced = useReducedMotion();
+  const auto = plays === true && part.autoplay !== false && !reduced;
   if (!part.src) return <Slot id={part.id} words={part.title} />;
   if (still) return <VideoFace part={part} media={media} />;
   if (exporting || part.play !== 'modal')
     return (
       <div id={domId(part.id)} className="deck-video">
-        <Player part={part} media={media} />
+        <Player part={part} media={media} auto={auto} />
       </div>
     );
   return (
@@ -180,7 +245,7 @@ function Video({ part, materials: { media, still } }: { part: VideoPart; materia
         // At once, so play() runs inside the tap: Safari refuses sound after it.
         onClick={() => flushSync(() => setOpen(true))}
       >
-        <VideoFace part={part} media={media} />
+        <VideoFace part={part} media={media} auto={auto && !open} />
         <span className="deck-play-mark" aria-hidden="true" />
       </button>
       {open ? <VideoDialog part={part} media={media} onClose={() => setOpen(false)} /> : null}

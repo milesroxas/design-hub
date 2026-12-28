@@ -32,6 +32,13 @@ export function ofClient(chats: readonly Chat[], known: readonly Known[], client
   return chats.filter((c) => mine.has(c.folder));
 }
 
+/** A client's projects, or every one, the last worked in first. One with no chat is here all the same:
+ * nothing else in the list leads to it. */
+export function projectsOf(known: readonly Known[], chats: readonly Chat[], client: string): Known[] {
+  const last = (k: Known) => newest(chats.filter((c) => c.folder === k.folder)) || k.opened;
+  return known.filter((k) => client === ALL || clientId(k) === client).sort((a, b) => last(b) - last(a));
+}
+
 /** A folder's own name, for a project that is not in the list yet. */
 const nameOf = (folder: string) => folder.split('/').filter(Boolean).at(-1) ?? folder;
 

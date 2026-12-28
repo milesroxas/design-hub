@@ -56,7 +56,7 @@ pnpm new <slug> --deck client --title "Title"   # or --deck blank; --format lett
 | --- | --- |
 | `text` | `style`, `text` (a new line starts a line, or an item with `list`); optional `list` (`bullet`, `number`), `align` (`left`, `center`, `right`), `color` |
 | `image` | `src`, `alt`; optional `fit` (`cover`, `contain`) |
-| `video` | `src`, `title`; optional `poster`, `play` (`inline` in its place, `modal` large over the slide) |
+| `video` | `src`, `title`; optional `poster`, `play` (`inline` in its place, `modal` large over the slide), `autoplay` and `loop` (both on when left out; `false` turns one off) |
 | `prototype` | `prototype` (its folder in this project), `title`; optional `path`, what it opens at: `?v=2`, `#/items/42` |
 | `shape` | `shape` (`rectangle`, `ellipse`), `fill`; optional `radius` |
 | `grid` | `columns`, `gap`, `items` (row by row, any type but `grid`, without a place of their own); optional `ratio` for its pictures and videos, 16:9 when left out (`1.7778`) |
@@ -76,6 +76,8 @@ A `prototype` element is live and people can use it. A client can open only what
 ## Pictures and video
 
 Files go in the deck's `media/` folder, and `src` and `poster` name the file alone (`tour.mp4`). `""` leaves a labelled space to fill. A file is up to 100 MB. Use MP4 with H.264, which every browser plays. Give every video a `poster`: it is what the slide shows before it plays, and what the PDF shows in its place.
+
+A video starts by itself when its slide is on screen and plays again at its end. It starts with the sound off, because browsers refuse anything else, and its controls turn the sound on. A `modal` one plays silently on the slide and opens large with its sound. Someone who asks their device for less motion presses play instead. For a video that is there to be heard, set `"autoplay": false`, and usually `"loop": false`.
 
 ## Speaker notes
 
