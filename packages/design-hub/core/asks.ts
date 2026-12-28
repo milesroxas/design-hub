@@ -112,12 +112,16 @@ const isHost = (v: unknown) => typeof v === 'string' && v !== '' && hostName(v) 
 const isVersion = (v: unknown) =>
   v === undefined || (typeof v === 'string' && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(v));
 
+/** Longer than any client or project is named, so a link cannot fill the message with one. */
+const NAME_MOST = 100;
+const short = (is: (v: unknown) => v is string) => (v: unknown) => is(v) && v.length <= NAME_MOST;
+
 /** What each ask holds, and what each part must be. */
 type Checks = Record<string, (v: unknown) => boolean>;
 const studio: Checks = { studio: isHost };
-const client: Checks = { ...studio, client: isStudioClient };
+const client: Checks = { ...studio, client: short(isStudioClient) };
 const PARTS: Record<Ask['do'], Checks> = {
-  work: { ...client, project: isProjectSlug },
+  work: { ...client, project: short(isProjectSlug) },
   'new-project': client,
   'create-project': { ...client, request: isRequestId },
   'finish-client': client,

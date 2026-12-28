@@ -17,9 +17,11 @@ declare global {
 }
 
 const inApp = () => window.__designHubAsks === true;
+/** In another page's frame, as in an app too old to take asks, a link to the app goes nowhere. */
+const framed = window.parent !== window;
 const isMac = /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints === 0;
 /** Whether this browser has a choice to make: it is on a Mac, where the app runs, and not in the app. */
-export const canPickAsk = () => isMac && !inApp();
+export const canPickAsk = () => isMac && !framed && !inApp();
 
 const KEY = 'design-hub:ask-with';
 const listeners = new Set<() => void>();
@@ -67,9 +69,46 @@ async function pick(): Promise<AskWith | null> {
   return picked;
 }
 
+const OPENED = 'design-hub:app-opened';
+let opened = readOpened();
+
+function readOpened(): boolean {
+  try {
+    return localStorage.getItem(OPENED) === 'yes';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A page cannot see whether a link opened the app: with none on the Mac, or one too old for these links, the
+ * browser may do nothing. So until it has opened once from this browser, the person is asked. True when they
+ * want the prompt instead.
+ */
+async function wantsPrompt(): Promise<boolean> {
+  if (inApp() || opened) return false;
+  const said = await openDialog({
+    title: 'Did the app open?',
+    body: 'If nothing happened, this Mac has no Design Hub app, or one too old for this. Update the app and try again, or copy a prompt and paste it into Claude.',
+    actions: [
+      { label: 'Copy a prompt', value: 'copy' },
+      { label: 'It opened', value: 'opened', kind: 'primary' },
+    ],
+  });
+  if (said === 'opened') {
+    opened = true;
+    try {
+      localStorage.setItem(OPENED, 'yes');
+    } catch {
+      // Not kept: it holds until the page closes.
+    }
+  }
+  return said === 'copy';
+}
+
 /** Hands the ask to the app: to the window around this page, or by a link. False when neither can take it. */
 function sendToApp(ask: Ask): boolean {
-  if (inApp() && window.parent !== window && checkAsk(ask)) {
+  if (inApp() && framed && checkAsk(ask)) {
     window.parent.postMessage({ dh: 'ask', ask }, '*');
     return true;
   }
@@ -81,7 +120,7 @@ function sendToApp(ask: Ask): boolean {
 /** Where a press goes, or null while the person has not picked. */
 function wayOf(ask: Ask, picked: AskWith | null): AskWith | null {
   if (inApp()) return 'app';
-  return isMac && askLink(ask) ? picked : 'copy';
+  return isMac && !framed && askLink(ask) ? picked : 'copy';
 }
 
 const HINT: Record<AskWith | 'pick', string> = {
@@ -109,8 +148,14 @@ export function useAsk(ask: Ask, revert?: number) {
   }, [opening]);
   const press = async () => {
     const to = way ?? (await pick());
-    if (to === 'app' && sendToApp(ask)) setOpening(true);
-    else if (to) await copy();
+    if (!to) return;
+    if (to === 'app' && sendToApp(ask)) {
+      setOpening(true);
+      if (!(await wantsPrompt())) return;
+      setAskWith('copy');
+      setOpening(false);
+    }
+    await copy();
   };
   const stands = { no: 'no', yes: 'copied', 'by hand': 'by hand' } as const;
   const asked: Asked = opening ? 'opening' : stands[copied];

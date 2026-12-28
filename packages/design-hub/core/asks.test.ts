@@ -98,6 +98,8 @@ test('a link with anything it should not hold is refused whole', () => {
     `${ok}&client=other`,
     `design-hub://ask?do=update&studio=${studio}&version=1.0.0+and+more`,
     'design-hub://ask?do=first&kind=tool',
+    ok.replace('acme', 'a'.repeat(101)),
+    ok.replace('rebrand', 'a'.repeat(200_000)),
     'design-hub://ask',
     '',
   ])
