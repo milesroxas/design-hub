@@ -272,7 +272,9 @@
     .card:hover:not(:disabled) .card-go { transform: translateX(2px); color: var(--text); }
   }
 
-  .loading { display: flex; align-items: center; gap: var(--s3); color: var(--quiet); }
+  /* The dot sits under the middle of the brand's 16px icon, so both lines of text start together. */
+  .loading { display: flex; align-items: center; gap: var(--s2); color: var(--quiet); }
+  .loading .spin { margin: 0 var(--s1); }
 
   @media (prefers-reduced-motion: reduce) {
     section, .done-mark { transition: opacity 160ms ease; @starting-style { opacity: 0; transform: none; } }
