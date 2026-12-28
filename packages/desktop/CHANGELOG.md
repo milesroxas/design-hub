@@ -4,6 +4,10 @@ One entry per version, newest first, in plain words for the people who use the a
 is what the app shows under "What's new" when an update is ready, and what the release on
 GitHub says. A release without an entry does not build.
 
+## 0.2.1
+
+- Titles in the window are a little smaller, the same as in the hub.
+
 ## 0.2.0
 
 This version works with Design Hub 0.20.0, which your project gets by itself in its next new Claude session.
