@@ -1,6 +1,7 @@
 # The npm release. A `v<version>` tag checks, tests and packs @milesroxas/design-hub and
-# @milesroxas/create-design-hub, and publishes both at that version. A manual run is a rehearsal:
-# it does the same work, keeps the packs as workflow artifacts and publishes nothing.
+# @milesroxas/create-design-hub, and publishes both at that version. A manual run, or a pull
+# request that changes this file, is a rehearsal: it does the same work, keeps the packs as
+# workflow artifacts and publishes nothing. A push or merge to main starts nothing.
 #
 # There is no npm token. Each package names this file as its trusted publisher on npmjs.com, so
 # npm accepts the run's own identity (id-token). Renaming this file breaks that.
@@ -11,6 +12,8 @@ name: publish
 on:
   push:
     tags: ['v*']
+  pull_request:
+    paths: ['.github/workflows/publish.yml']
   workflow_dispatch:
 
 permissions:
@@ -65,7 +68,7 @@ jobs:
           retention-days: 7
 
   publish:
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: pack
     runs-on: ubuntu-latest
     timeout-minutes: 10
