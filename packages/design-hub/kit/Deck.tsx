@@ -20,6 +20,9 @@ import './deck.css';
 /** Being given, in a window of its own (shell/desktop/deck/present.ts): the slide alone, edge to edge. */
 const presenting = new URLSearchParams(location.search).has('present');
 
+/** Written to a file (Artboard.tsx) or a picture (shell/desktop/shot.ts): a video holds its poster. */
+const still = exporting || new URLSearchParams(location.search).has('shot');
+
 type Shown = { deck: DeckData; materials: Materials };
 
 /** How far each key moves. Page Up and Page Down are what a presenter's clicker sends. */
@@ -329,7 +332,7 @@ function readAll(source: unknown, files: Record<string, string>): Shown | { prob
   const materials = materialsOf(read.deck, files);
   const missing = mediaOf(read.deck).filter((name) => !Object.hasOwn(materials.media, name));
   if (missing.length) return { problems: missing.map((name) => `media/${name} is not in the deck's folder`) };
-  return { deck: read.deck, materials };
+  return { deck: read.deck, materials: { ...materials, plays: !still } };
 }
 
 type DeckProps = {

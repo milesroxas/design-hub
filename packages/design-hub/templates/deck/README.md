@@ -32,7 +32,7 @@ One row per slide: its id in `deck.json`, and the one idea it holds.
 | State | How to reach it |
 | --- | --- |
 | Any slide | Its address, `/{{slug}}/#/<slide id>`, or the arrow keys |
-| A video playing | Its play button |
+| A video playing | Its slide, where it starts by itself, or its play button |
 
 ## Rules
 

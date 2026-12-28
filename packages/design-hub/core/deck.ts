@@ -46,6 +46,10 @@ export type VideoPart = {
   poster?: string;
   /** Where it plays: in its place on the slide, or large over it. */
   play?: 'inline' | 'modal';
+  /** Starts by itself, muted, when its slide is on screen. On when not given. */
+  autoplay?: boolean;
+  /** Starts again at its end. On when not given. */
+  loop?: boolean;
 };
 export type ShapePart = {
   id: string;
@@ -140,6 +144,7 @@ const number: Rule = { is: isNumber, want: 'a number' };
 const positive: Rule = { is: (v) => isNumber(v) && v > 0, want: 'a number over 0' };
 const notNegative: Rule = { is: (v) => isNumber(v) && v >= 0, want: 'a number, 0 or more' };
 const count: Rule = { is: (v) => Number.isInteger(v) && Number(v) > 0, want: 'a whole number over 0' };
+const yesNo: Rule = { is: (v) => typeof v === 'boolean', want: 'true or false' };
 const list: Rule = { is: Array.isArray, want: 'a list' };
 const token: Rule = {
   is: (v) => typeof v === 'string' && /^--[\w-]+$/.test(v),
@@ -175,7 +180,14 @@ const PARTS: Record<string, Rules> = {
     color: maybe(token),
   },
   image: { src: media, alt: text, fit: maybe(oneOf('cover', 'contain')) },
-  video: { src: media, title: words, poster: maybe(media), play: maybe(oneOf('inline', 'modal')) },
+  video: {
+    src: media,
+    title: words,
+    poster: maybe(media),
+    play: maybe(oneOf('inline', 'modal')),
+    autoplay: maybe(yesNo),
+    loop: maybe(yesNo),
+  },
   prototype: { prototype, title: words, path: maybe(inside) },
   shape: { shape: oneOf('rectangle', 'ellipse'), fill: token, radius: maybe(notNegative) },
   grid: { columns: count, gap: notNegative, ratio: maybe(positive), items: list },
