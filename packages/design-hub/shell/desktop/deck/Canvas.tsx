@@ -94,11 +94,24 @@ function CellOutline({
 }
 
 /** The margins and grid, drawn while something is dragged and while they are being set (editor.css). */
-function LayoutGrid({ editor: { deck, slide }, fit }: { editor: Editor; fit: number }) {
+function LayoutGrid({
+  editor: { deck, slide },
+  fit,
+  shown,
+}: {
+  editor: Editor;
+  fit: number;
+  shown: boolean;
+}) {
   const { columns, rows } = gridOf(deck, slide);
   const { margin } = layoutOf(deck);
   return (
-    <div className="ed-grid" aria-hidden="true" style={{ inset: margin * fit }}>
+    <div
+      className="ed-grid"
+      data-shown={shown || undefined}
+      aria-hidden="true"
+      style={{ inset: margin * fit }}
+    >
       {columns.map(([from, to]) => (
         <i key={`x${from}`} data-axis="x" style={{ left: (from - margin) * fit, width: (to - from) * fit }} />
       ))}
@@ -108,6 +121,17 @@ function LayoutGrid({ editor: { deck, slide }, fit }: { editor: Editor; fit: num
     </div>
   );
 }
+
+/** A line across the slide where what is dragged snapped. */
+const Guides = ({ guides, fit }: { guides: readonly Guide[]; fit: number }) =>
+  guides.map(({ axis, at }) => (
+    <i
+      key={axis}
+      className="ed-guide"
+      data-axis={axis}
+      style={{ [axis === 'x' ? 'left' : 'top']: at * fit }}
+    />
+  ));
 
 /** The outline of each selected element, and on one alone the handles that size it. */
 function Outlines({
@@ -223,7 +247,7 @@ function useDrag(
     setGuides(null);
   };
 
-  return { guides: grid ? guides : null, press, move, end, begin };
+  return { guides: guides ?? [], gridShown: grid && guides !== null, press, move, end, begin };
 }
 
 function nextSelection(had: readonly string[], id: string | null, more: boolean): readonly string[] {
@@ -286,7 +310,7 @@ export function Canvas({ editor, grid, placing, onPlaced, typing, onType }: Prop
   const layer = useRef<HTMLDivElement>(null);
   const { width, height } = sizeOf(deck.format, slide);
   const fit = useFit(stage, width, height);
-  const { guides, press, move, end, begin } = useDrag(editor, fit, grid, layer, frame);
+  const { guides, gridShown, press, move, end, begin } = useDrag(editor, fit, grid, layer, frame);
   const cells = selected.filter((id) => !elements.some((e) => e.id === id));
   const drawn = typing ? { ...slide, elements: slide.elements.filter((e) => e.id !== typing) } : slide;
 
@@ -325,22 +349,14 @@ export function Canvas({ editor, grid, placing, onPlaced, typing, onType }: Prop
             ref={layer}
             className="ed-layer"
             data-placing={placing ? '' : undefined}
-            data-grid={guides ? '' : undefined}
             onPointerDown={onPress}
             onPointerMove={move}
             onPointerUp={end}
             onPointerCancel={end}
             onDoubleClick={onOpen}
           >
-            <LayoutGrid editor={editor} fit={fit} />
-            {guides?.map(({ axis, at }) => (
-              <i
-                key={axis}
-                className="ed-guide"
-                data-axis={axis}
-                style={{ [axis === 'x' ? 'left' : 'top']: at * fit }}
-              />
-            ))}
+            <LayoutGrid editor={editor} fit={fit} shown={gridShown} />
+            <Guides guides={guides} fit={fit} />
             <Outlines
               elements={elements}
               fit={fit}

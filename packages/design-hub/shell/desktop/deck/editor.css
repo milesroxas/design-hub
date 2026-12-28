@@ -57,7 +57,7 @@
 .ed-handle:is([data-handle='ne'], [data-handle='sw']) { cursor: nesw-resize; }
 /* The margins and grid: there while something is dragged, and while they are being set. */
 .ed-grid { position: absolute; display: none; box-shadow: 0 0 0 1px rgb(255 61 139 / 0.35); pointer-events: none; }
-.ed-layer[data-grid] .ed-grid, .ed:has(.ed-layout .input:focus) .ed-grid { display: block; }
+.ed-grid[data-shown], .ed:has(.ed-layout .input:focus) .ed-grid { display: block; }
 .ed-grid i { position: absolute; background: rgb(255 61 139 / 0.05); }
 .ed-grid i[data-axis='x'] { top: 0; bottom: 0; }
 .ed-grid i[data-axis='y'] { left: 0; right: 0; }
