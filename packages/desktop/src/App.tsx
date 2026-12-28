@@ -34,7 +34,7 @@ import {
   type State,
   UNNAMED,
 } from './library.ts';
-import { Face } from './Marks.tsx';
+import { Face, Sign } from './Marks.tsx';
 import type { Act } from './Menu.tsx';
 import { News } from './News.tsx';
 import { Notice } from './Notice.tsx';
@@ -224,8 +224,7 @@ function ShowChat({ state }: { state: State | undefined }) {
     >
       <Bubble />
       Show chat
-      {state === 'waiting' && <i className="needs" />}
-      {state === 'working' && <i className="live" />}
+      {state && state !== 'quiet' && <Sign state={state} />}
     </button>
   );
 }
@@ -512,12 +511,16 @@ function Works({
   );
   const { look, show } = looks;
   const { turnTo } = w.chats;
+  const { readShelves } = w.library;
   const onLook = useCallback((change: Partial<Look>) => chat && look(chat, change), [chat, look]);
   const onSlug = useCallback(
     async (slug: string | null) => {
-      if (chat) await turnTo(chat, slug);
+      if (!chat) return;
+      // A copy the editor just made is not in the list yet, and one the list lacks shows the hub.
+      await readShelves().catch(() => null);
+      await turnTo(chat, slug);
     },
-    [chat, turnTo],
+    [chat, turnTo, readShelves],
   );
   const onClose = useCallback(() => chat && show(chat, false), [chat, show]);
   const { setFailed } = w;

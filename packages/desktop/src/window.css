@@ -347,15 +347,15 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
-/* A chat: its name over where it is, beside a small picture of the work. */
+/* A chat: its name over where it is. */
 .row {
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   column-gap: 10px;
   width: 100%;
   margin-bottom: 2px;
-  /* The picture is as far from the fill's top as from its side. */
+  /* The words are as far from the fill's top as from its side. */
   padding: 4px 8px;
   border: 0;
   border-radius: var(--corner-panel);
@@ -365,7 +365,7 @@ kbd {
 }
 
 .row__title {
-  grid-column: 2 / -1;
+  grid-column: 1 / -1;
 }
 
 .row__note,
@@ -374,16 +374,11 @@ kbd {
   font: var(--type-support);
 }
 
-.row__note {
-  grid-column: 2;
-}
-
 .row__when {
   display: flex;
   align-items: center;
   justify-content: end;
   gap: 8px;
-  grid-column: 3;
   font-variant-numeric: tabular-nums;
 }
 
@@ -397,19 +392,7 @@ kbd {
   font-weight: 500;
 }
 
-.thumb {
-  display: grid;
-  place-items: center;
-  grid-row: 1 / 3;
-  overflow: hidden;
-  width: 40px;
-  height: 32px;
-  border-radius: var(--corner);
-  background: var(--sidebar-pick);
-  color: var(--quiet);
-}
-
-:is(.thumb, .client__mark) img {
+.client__mark img {
   width: 100%;
   height: 100%;
   border-radius: inherit;
@@ -430,16 +413,22 @@ kbd {
   box-shadow: 0 0 0 1px var(--next-ring);
 }
 
-/* Done is the one to go and look at. */
-.stands {
+.standing {
+  position: relative;
+  display: inline-flex;
   flex: none;
-  color: var(--ink);
-  font: var(--type-support);
-  white-space: nowrap;
+  vertical-align: -3.5px;
 }
 
-.stands[data-state='working'] {
-  color: var(--quiet);
+/* Every sign is centred on one line down the list. The circles end where the times do. */
+.stands {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-right: -1px;
+  color: var(--ok);
 }
 
 .stands[data-state='waiting'] {

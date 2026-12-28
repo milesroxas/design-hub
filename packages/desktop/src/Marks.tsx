@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { type Framed, fileSrc } from './api.ts';
+import { Question, Settled } from './icons.tsx';
 import type { State } from './library.ts';
 
 /** Its last picture, or `none` until there is one. */
@@ -17,12 +18,27 @@ export const Face = ({
 
 const SAYS = { waiting: 'Needs you', working: 'Working', done: 'Done' };
 
-/** How a chat stands, in a word and with no dot. It stands where the chat's time does, in its place. */
-export const Stands = ({ state }: { state: State }) => {
-  if (state === 'quiet') return null;
-  return (
-    <span className="stands" data-state={state}>
-      {SAYS[state]}
+type Standing = Exclude<State, 'quiet'>;
+
+/** Surface's own sign for how a chat stands: the dot of a run, the check of what is settled, and the question mark. */
+export const Sign = ({ state }: { state: Standing }) => (
+  <span className="stands" data-state={state} aria-hidden="true">
+    {state === 'waiting' && <Question />}
+    {state === 'working' && <i className="live" />}
+    {state === 'done' && <Settled />}
+  </span>
+);
+
+/** The sign with its name, in the place of the chat's time. A quiet chat has no sign, only its time. */
+export const Stands = ({ state }: { state: State }) =>
+  state === 'quiet' ? null : (
+    <span
+      className="standing"
+      role="img"
+      aria-label={SAYS[state]}
+      data-tip={SAYS[state]}
+      data-tip-side="left"
+    >
+      <Sign state={state} />
     </span>
   );
-};
