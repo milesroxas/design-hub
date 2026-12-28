@@ -182,15 +182,15 @@ export const List = memo(function List({
                 onClick={() => onChat(c)}
               >
                 <span className="row__title">{c.title}</span>
+                <span className="row__when">
+                  {c.state === 'quiet' ? ago(c.at) : <Stands state={c.state} />}
+                </span>
                 <span className="row__note">
                   {client === ALL
                     ? placeOf(known, c.folder)
                     : [labelOf(c.folder), prototypeOf(shelves, c.folder, c.about)?.title]
                         .filter(Boolean)
                         .join(' · ')}
-                </span>
-                <span className="row__when">
-                  {c.state === 'quiet' ? ago(c.at) : <Stands state={c.state} />}
                 </span>
               </button>
             ))}
