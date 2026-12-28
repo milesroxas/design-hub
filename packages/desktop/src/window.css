@@ -276,17 +276,12 @@ kbd {
   border: 0;
   border-radius: var(--corner-panel);
   background: none;
-  color: var(--quiet);
   font: var(--type-body);
   text-align: left;
 }
 
 .side__row > span {
   flex: 1;
-}
-
-.side__row > svg {
-  flex: none;
 }
 
 /* Whose project it is, where the list is of every client. The project's own name keeps its room. */
@@ -360,7 +355,8 @@ kbd {
   column-gap: 10px;
   width: 100%;
   margin-bottom: 2px;
-  padding: 6px 8px;
+  /* The picture is as far from the fill's top as from its side. */
+  padding: 4px 8px;
   border: 0;
   border-radius: var(--corner-panel);
   background: none;
@@ -434,26 +430,20 @@ kbd {
   box-shadow: 0 0 0 1px var(--next-ring);
 }
 
+/* Done is the one to go and look at. */
 .stands {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
   flex: none;
-  color: var(--ok);
+  color: var(--ink);
   font: var(--type-support);
   white-space: nowrap;
 }
 
-.stands[data-state='waiting'] {
-  color: var(--warn);
+.stands[data-state='working'] {
+  color: var(--quiet);
 }
 
-.stands::before {
-  content: '';
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: currentColor;
+.stands[data-state='waiting'] {
+  color: var(--warn);
 }
 
 /* --- The chat --- */
@@ -992,10 +982,6 @@ kbd {
   gap: 12px;
   grid-column: 1 / -1;
   min-width: 0;
-}
-
-.card__line .live {
-  margin-right: 1px;
 }
 
 /* --- Menus --- */
