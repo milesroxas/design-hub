@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { type DeckData, mediaOf, readDeck, sizeOf, slideAt, slideHash } from '../core/deck.ts';
 import { Artboard, Board, exporting } from './Artboard';
 import { useHashRoute } from './hooks';
@@ -73,6 +81,24 @@ function useOneLook() {
   }, []);
 }
 
+/**
+ * Asks for a phone held upright to be turned, since a 16:9 slide is too small
+ * to read there. deck.css shows it on such a phone alone. A phone with its
+ * rotation locked can't turn, so the slides can still be seen upright.
+ */
+function TurnPhone() {
+  const [upright, setUpright] = useState(false);
+  if (upright) return null;
+  return (
+    <div className="deck-turn">
+      <span className="deck-turn-phone" aria-hidden="true" />
+      <h1>Rotate your phone</h1>
+      <p>This presentation is made for a wide screen.</p>
+      <Button label="View it upright" onClick={() => setUpright(true)} />
+    </div>
+  );
+}
+
 function Show({ deck, materials }: Shown) {
   const { at, last, move } = useSlide(deck);
   useSlideKeys(move);
@@ -88,12 +114,15 @@ function Show({ deck, materials }: Shown) {
         <section
           key={slide.id}
           className="deck-frame"
-          style={{
-            width,
-            height,
-            zoom: fit || undefined,
-            visibility: fit ? undefined : 'hidden',
-          }}
+          style={
+            {
+              width,
+              height,
+              zoom: fit || undefined,
+              '--zoom': fit || undefined,
+              visibility: fit ? undefined : 'hidden',
+            } as CSSProperties
+          }
           aria-label={`Slide ${at + 1} of ${last + 1}: ${slide.name}`}
         >
           <SlideView slide={slide} materials={materials} />
@@ -120,6 +149,7 @@ function Show({ deck, materials }: Shown) {
           onClick={() => move(1)}
         />
       </nav>
+      {deck.format === 'slide' && !presenting ? <TurnPhone /> : null}
     </main>
   );
 }
@@ -185,13 +215,14 @@ function Sections({ deck, materials }: Shown) {
       {drawn
         ? deck.slides.map((slide) => {
             const size = sizeOf(deck.format, slide);
+            const zoom = width / size.width;
             return (
               <section
                 key={slide.id}
                 id={slide.id}
                 className="deck-section"
                 aria-label={slide.name}
-                style={stacked ? undefined : { ...size, zoom: width / size.width }}
+                style={stacked ? undefined : ({ ...size, zoom, '--zoom': zoom } as CSSProperties)}
               >
                 <SlideView slide={slide} materials={materials} stacked={stacked} />
               </section>
