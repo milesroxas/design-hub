@@ -27,6 +27,7 @@ Combined takes the list from Threads (chats lead), the field from Command (the w
 - With a client picked, its projects stand above the chats. More than two can be folded away, and stay folded from client to client.
 - A client or a project opens as pictures of its prototypes.
 - A new chat starts in the current project. The message box changes it, with projects grouped by client.
+- The list and the chat are dragged by their edge and fold to a strip, as Surface's panels do: the same limits, throw, double-click, keys and remembered widths. The part is the app's own (`src/panels.tsx`, `src/fold.ts`), because Surface's package is private and cannot be installed here.
 - ⌘K finds clients, projects, prototypes and chats.
 - A project that is not running yet shows the prototype's last picture, and its chat takes a message at once.
 
@@ -43,4 +44,4 @@ Surface has no part for these, so the prototype draws them from Surface's values
 
 ## Next
 
-The app has one chat per project today, so several chats per project comes first. Then build the window in `src/` and delete `proto/`.
+The app's core keeps several projects open and lists every project's chats (`chats_everywhere`). What is left is to build the window in `src/` and delete `proto/`.

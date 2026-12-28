@@ -82,29 +82,90 @@ kbd {
 /* --- The frame --- */
 
 .frame {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
+  display: flex;
   height: 100%;
-  padding: 8px;
+  padding: 8px 8px 8px 0;
 }
 
-.frame[data-beside] {
-  grid-template-columns: clamp(340px, 34%, 480px) minmax(0, 1fr);
+.frame > .panel {
+  flex: 1;
 }
 
-.frame[data-list] {
-  grid-template-columns: 272px minmax(0, 1fr);
-  padding-left: 0;
-  column-gap: 0;
+.side-panel[data-panel='chat'][data-folds] {
+  --edge-at: -8px;
+  margin-right: 8px;
 }
 
-.frame[data-list][data-beside] {
-  grid-template-columns: 272px clamp(320px, 29%, 440px) minmax(0, 1fr);
+/* A folded panel: what opens it again, and the little of it that helps meanwhile. */
+.strip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-sizing: border-box;
+  gap: 4px;
+  height: 100%;
+  /* Under the Mac's window buttons. */
+  padding-top: 53px;
+  background: color-mix(in oklch, var(--sidebar) calc(70% + 30% * var(--inside, 1)), transparent);
 }
 
-.frame[data-list] > .panel + .panel {
-  margin-left: 8px;
+.strip--chat {
+  gap: 12px;
+  padding-top: 9px;
+  background: color-mix(in oklch, var(--page) calc(70% + 30% * var(--inside, 1)), transparent);
+}
+
+.strip--chat > span {
+  overflow: hidden;
+  color: var(--quiet);
+  font: var(--type-control);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  writing-mode: vertical-rl;
+}
+
+.strip__chats {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  width: 100%;
+  margin-top: 8px;
+}
+
+.strip__chat {
+  position: relative;
+  flex: none;
+  padding: 6px;
+  border: 0;
+  border-radius: var(--corner-panel);
+  background: none;
+}
+
+.strip__chat[aria-current] {
+  background: var(--sidebar-pick);
+}
+
+.strip__chat i {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--sidebar);
+  border-radius: 50%;
+  background: var(--next);
+}
+
+.strip__chat i[data-state='waiting'] {
+  background: var(--warn);
+}
+
+.strip__chat i[data-state='done'] {
+  background: var(--ok);
 }
 
 .panel {
@@ -130,11 +191,6 @@ kbd {
 
 .bar--first {
   padding-left: 10px;
-}
-
-/* With no list, the Mac's buttons sit over the first bar. */
-.frame:not([data-list]) .bar--first {
-  padding-left: 80px;
 }
 
 .bar__title {
@@ -1099,7 +1155,8 @@ kbd {
   .client:hover,
   .side__row:hover,
   .row:hover,
-  .fold:hover {
+  .fold:hover,
+  .strip__chat:hover {
     background: var(--sidebar-pick);
   }
 

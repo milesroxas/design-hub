@@ -3,8 +3,9 @@
 // client's or a project's own page; the search holds all of it. It is laid out as Surface lays out a
 // window: the list is the window's own paper, and the chat and the work are panels set into it.
 
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Chevron, Close, Folder, Grid } from '../../src/icons.tsx';
+import { SidePanel, setOpen, useOpen } from '../../src/panels.tsx';
 import {
   acts,
   ago,
@@ -228,6 +229,49 @@ function List({
   );
 }
 
+/** What is left of the list once it is folded: its two buttons, and the chats as their pictures. */
+function ListStrip({
+  threads,
+  current,
+  client,
+  onFind,
+  onNew,
+}: {
+  threads: Thread[];
+  current: string;
+  client: string;
+  onFind: () => void;
+  onNew: () => void;
+}) {
+  const here = ofClient(threads, client).sort((a, b) => b.at - a.at);
+  const waits = here.filter((t) => stateOf(t) === 'waiting');
+  return (
+    <nav className="strip" aria-label="Chats">
+      <button type="button" className="icon-button" onClick={onNew} aria-label="New chat">
+        <NewChat />
+      </button>
+      <button type="button" className="icon-button" onClick={onFind} aria-label="Search">
+        <Search />
+      </button>
+      <div className="strip__chats">
+        {[...waits, ...here.filter((t) => !waits.includes(t))].map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            className="strip__chat"
+            aria-label={`${t.title}, ${placeOf(t)}`}
+            aria-current={t.id === current ? 'page' : undefined}
+            onClick={() => acts.open(t.id)}
+          >
+            <Thumb slug={t.slug} />
+            {stateOf(t) !== 'quiet' && <i data-state={stateOf(t)} />}
+          </button>
+        ))}
+      </div>
+    </nav>
+  );
+}
+
 function Card({ proto, threads }: { proto: Proto; threads: Thread[] }) {
   const [one] = threads.filter((t) => t.slug === proto.slug && said(t)).sort(byNeed);
   return (
@@ -388,6 +432,17 @@ const Starting = ({ slug }: { slug: string | null }) => (
   </div>
 );
 
+/** Under this width the list and the properties do not both fit beside the work. */
+const NARROW = matchMedia('(max-width: 1279px)');
+const useNarrow = () =>
+  useSyncExternalStore(
+    (tell) => {
+      NARROW.addEventListener('change', tell);
+      return () => NARROW.removeEventListener('change', tell);
+    },
+    () => NARROW.matches,
+  );
+
 export function Combined() {
   const { threads, current, went } = useStore();
   const thread = threads.find((t) => t.id === current) ?? threads[0];
@@ -395,7 +450,8 @@ export function Combined() {
   const started = useStarted(thread.project);
   const { beside: open, setBeside } = useBeside(thread);
   const beside = open && thread.slug !== null;
-  const [list, setList] = useState(true);
+  const listKept = useOpen('list');
+  const chatOpen = useOpen('chat');
   const [client, setClient] = useState('');
   const [place, setPlace] = useState<Place | null>(null);
   const [folded, setFolded] = useState(false);
@@ -412,31 +468,21 @@ export function Combined() {
     if (client !== '' && client !== projectOf(thread.project).client) setClient('');
   }
 
-  // In a narrow window the properties take the list's place, and give it back.
-  const rail = work.rail && place === null;
-  const gave = useRef(false);
-  useEffect(() => {
-    if (rail && innerWidth < 1280) {
-      setList((had) => {
-        gave.current ||= had;
-        return false;
-      });
-    } else if (!rail && gave.current) {
-      gave.current = false;
-      setList(true);
-    }
-  }, [rail]);
+  // In a narrow window the properties need the list's room, and give it back.
+  const narrow = useNarrow();
+  const held = work.rail && place === null && narrow;
+  const list = listKept && !held;
 
   useFindKey(() => setFinding((f) => !f));
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.key !== 'b' || !(event.metaKey || event.ctrlKey)) return;
       event.preventDefault();
-      setList((l) => !l);
+      setOpen('list', !list);
     };
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);
-  }, []);
+  }, [list]);
 
   const go = useCallback((to: Place) => {
     setPlace(to);
@@ -483,10 +529,24 @@ export function Combined() {
     [go],
   );
 
-  const fold = <Fold list={list} onList={setList} />;
+  const fold = <Fold list={list} onList={(to) => setOpen('list', to)} />;
+  const chatFolds = beside && !place;
   return (
-    <div className="frame" data-list={list || undefined} data-beside={(beside && !place) || undefined}>
-      {list && (
+    <div className="frame">
+      <SidePanel
+        id="list"
+        name="the list"
+        held={held}
+        strip={
+          <ListStrip
+            threads={threads}
+            current={place ? '' : thread.id}
+            client={client}
+            onFind={() => setFinding(true)}
+            onNew={fresh}
+          />
+        }
+      >
         <List
           threads={threads}
           current={place ? '' : thread.id}
@@ -499,84 +559,104 @@ export function Combined() {
           onFind={() => setFinding(true)}
           onNew={fresh}
         />
-      )}
+      </SidePanel>
       {place ? (
         <Pictures place={place} threads={threads} fold={fold} onPlace={go} onNew={fresh} />
       ) : (
         <>
-          <section className="panel" aria-label="Chat">
-            <header className="bar bar--first">
-              {fold}
-              <div className="named">
-                <h1>{thread.title}</h1>
-                <button
-                  type="button"
-                  onClick={() => go({ client: projectOf(thread.project).client, project: thread.project })}
-                  aria-label={`Open ${placeOf(thread)}`}
-                >
-                  {placeOf(thread)}
-                </button>
-              </div>
-              <Menu
-                label="More"
-                icon={<More />}
-                groups={[
-                  {
-                    acts: [
-                      ...(thread.slug
-                        ? [
-                            {
-                              label: `New chat about ${protoOf(thread.slug)?.title}`,
-                              does: () => void acts.fresh(thread.project, thread.slug),
-                            },
-                          ]
-                        : []),
-                      inTerminal,
-                    ],
-                  },
-                ]}
-              />
-              {!beside && thread.slug && (
+          <SidePanel
+            id="chat"
+            name="the chat"
+            folds={chatFolds}
+            strip={
+              <div className="panel strip strip--chat">
                 <button
                   type="button"
                   className="icon-button"
-                  data-focus="beside"
-                  onClick={() => setBeside(true)}
-                  aria-label={`Show ${work.title}`}
-                  data-tip={`Show ${work.title}`}
-                  data-tip-align="end"
+                  onClick={() => setOpen('chat', true)}
+                  aria-label="Show the chat"
                 >
-                  <Panel />
+                  <Side list={false} />
                 </button>
-              )}
-            </header>
-            <Talk
-              thread={thread}
-              empty={
-                <div className="start">
-                  <h2>
-                    {thread.slug
-                      ? `A new chat about ${protoOf(thread.slug)?.title}`
-                      : 'What do you want to make?'}
-                  </h2>
-                  <p>For {placeOf(thread)}. Claude asks before it pushes, shares or deletes.</p>
+                <span aria-hidden="true">{thread.title}</span>
+              </div>
+            }
+          >
+            <section className="panel" aria-label="Chat">
+              <header className="bar bar--first">
+                {fold}
+                <div className="named">
+                  <h1>{thread.title}</h1>
+                  <button
+                    type="button"
+                    onClick={() => go({ client: projectOf(thread.project).client, project: thread.project })}
+                    aria-label={`Open ${placeOf(thread)}`}
+                  >
+                    {placeOf(thread)}
+                  </button>
                 </div>
-              }
-            />
-            <div className="foot">
-              <Asks thread={thread} />
-              <Box
+                <Menu
+                  label="More"
+                  icon={<More />}
+                  groups={[
+                    {
+                      acts: [
+                        ...(thread.slug
+                          ? [
+                              {
+                                label: `New chat about ${protoOf(thread.slug)?.title}`,
+                                does: () => void acts.fresh(thread.project, thread.slug),
+                              },
+                            ]
+                          : []),
+                        inTerminal,
+                      ],
+                    },
+                  ]}
+                />
+                {!beside && thread.slug && (
+                  <button
+                    type="button"
+                    className="icon-button"
+                    data-focus="beside"
+                    onClick={() => setBeside(true)}
+                    aria-label={`Show ${work.title}`}
+                    data-tip={`Show ${work.title}`}
+                    data-tip-align="end"
+                  >
+                    <Panel />
+                  </button>
+                )}
+              </header>
+              <Talk
                 thread={thread}
-                selected={work.labels}
-                onUnpick={work.stage.unpick}
-                onPoint={work.stage.setPointed}
-                beside={<ProjectMenu thread={thread} />}
+                empty={
+                  <div className="start">
+                    <h2>
+                      {thread.slug
+                        ? `A new chat about ${protoOf(thread.slug)?.title}`
+                        : 'What do you want to make?'}
+                    </h2>
+                    <p>For {placeOf(thread)}. Claude asks before it pushes, shares or deletes.</p>
+                  </div>
+                }
               />
-            </div>
-          </section>
+              <div className="foot">
+                <Asks thread={thread} />
+                <Box
+                  thread={thread}
+                  selected={work.labels}
+                  onUnpick={work.stage.unpick}
+                  onPoint={work.stage.setPointed}
+                  beside={<ProjectMenu thread={thread} />}
+                />
+              </div>
+            </section>
+          </SidePanel>
           {beside && (
             <section className="panel" aria-label={work.title}>
-              <header className="bar">
+              <header className={chatOpen ? 'bar' : 'bar bar--first'}>
+                {!chatOpen && fold}
                 <h2 className="bar__title">{work.title}</h2>
                 {started && <Variants work={work} />}
                 {started && <Tools work={work} />}

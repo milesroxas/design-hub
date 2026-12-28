@@ -8,6 +8,7 @@ import '../../src/app.css';
 import '../../src/chat.css';
 import '../../src/canvas/canvas.css';
 import '../../src/inspect/inspect.css';
+import '../../src/panels.css';
 import './window.css';
 import { call } from '../../src/api.ts';
 import { Combined } from './Combined.tsx';
