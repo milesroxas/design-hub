@@ -1,6 +1,7 @@
 /* The deck editor. Its bars and panels wear the hub's own look (`.sys`); the
    slides and their strip stand outside it, on the project's tokens. */
-.ed { position: fixed; inset: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); background: #ecebe8; font-size: 14px; line-height: 20px; }
+/* The column is named, or the slide's own width would hold it open when the window gets narrower. */
+.ed { position: fixed; inset: 0; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); background: #ecebe8; font-size: 14px; line-height: 20px; }
 .ed-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; height: 48px; padding: 0 12px; background: var(--bg-primary); color: var(--text-primary); border-bottom: 1px solid var(--border-secondary); }
 .ed-bar-start { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .ed-bar-start .btn { flex: none; }
