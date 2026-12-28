@@ -41,7 +41,8 @@
 .ed-stage { flex: 1; display: grid; place-items: center; min-height: 0; margin: 24px; }
 .ed-slide { position: relative; flex: none; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.1); }
 .ed-zoom { display: block; position: relative; overflow: hidden; }
-.ed-layer { position: absolute; inset: 0; touch-action: none; }
+/* A press that selected words would make the next one a drag of those words. */
+.ed-layer { position: absolute; inset: 0; touch-action: none; -webkit-user-select: none; user-select: none; }
 .ed-layer[data-placing] { cursor: text; }
 .ed-outline { position: absolute; box-shadow: 0 0 0 1.5px #1f6fff; pointer-events: none; }
 .ed-handle { position: absolute; width: 10px; height: 10px; margin: -5px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 1.5px #1f6fff; pointer-events: auto; }
@@ -54,6 +55,12 @@
 .ed-handle:is([data-handle='e'], [data-handle='w']) { top: 50%; cursor: ew-resize; }
 .ed-handle:is([data-handle='nw'], [data-handle='se']) { cursor: nwse-resize; }
 .ed-handle:is([data-handle='ne'], [data-handle='sw']) { cursor: nesw-resize; }
+/* The margins and grid: there while something is dragged, and while they are being set. */
+.ed-grid { position: absolute; display: none; box-shadow: 0 0 0 1px rgb(255 61 139 / 0.35); pointer-events: none; }
+.ed-layer[data-dragging] .ed-grid, .ed:has(.ed-layout :focus) .ed-grid { display: block; }
+.ed-grid i { position: absolute; background: rgb(255 61 139 / 0.05); }
+.ed-grid i[data-axis='x'] { top: 0; bottom: 0; }
+.ed-grid i[data-axis='y'] { left: 0; right: 0; }
 .ed-guide { position: absolute; background: #ff3d8b; pointer-events: none; }
 .ed-guide[data-axis='x'] { top: 0; bottom: 0; width: 1px; }
 .ed-guide[data-axis='y'] { left: 0; right: 0; height: 1px; }

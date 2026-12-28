@@ -10,8 +10,10 @@ import {
   type DeckDoc,
   duplicateSlide,
   findPart,
+  type Handle,
   layer,
   moveSlide,
+  patchLayout,
   patchPart,
   patchSlide,
   patchStyle,
@@ -20,9 +22,12 @@ import {
   removeParts,
   removeSlide,
   resized,
+  resizedTo,
   setNote,
+  snapLines,
   snapped,
   started,
+  tracks,
   undone,
 } from './deck-edit.ts';
 
@@ -145,7 +150,7 @@ test('one element lines up with its slide, several with each other', () => {
 test('a moved element snaps to the nearest line in reach, and to none out of it', () => {
   const [slide] = doc.deck.slides;
   const at = (x: number, y: number) =>
-    snapped({ x, y, width: 100, height: 50 }, [text('b', 300, 200)], 'slide', slide, 8);
+    snapped({ x, y, width: 100, height: 50 }, snapLines(doc.deck, slide, [text('b', 300, 200)]), 8);
   assert.deepEqual(at(125, 206), {
     place: { x: 128, y: 200, width: 100, height: 50 },
     guides: [
@@ -153,7 +158,54 @@ test('a moved element snaps to the nearest line in reach, and to none out of it'
       { axis: 'y', at: 200 },
     ],
   });
-  assert.deepEqual(at(600.4, 700), { place: { x: 600, y: 700, width: 100, height: 50 }, guides: [] });
+  assert.deepEqual(at(590.4, 600), { place: { x: 590, y: 600, width: 100, height: 50 }, guides: [] });
+});
+
+test('the grid fills the slide between its margins, and is none where there is no room', () => {
+  assert.deepEqual(tracks(1000, 100, 3, 40), [
+    [100, 340],
+    [380, 620],
+    [660, 900],
+  ]);
+  assert.deepEqual(tracks(200, 100, 3, 40), []);
+});
+
+test("the deck's own margins and grid are what things snap to", () => {
+  const own = patchLayout(doc, { margin: 100, columns: 4, rows: 1, gutter: 40 });
+  good(own);
+  const lines = snapLines(own.deck, own.deck.slides[0], []);
+  // Columns of 400: the second starts at 540 and ends at 940.
+  const x = (from: number) => snapped({ x: from, y: 300, width: 200, height: 50 }, lines, 6);
+  assert.deepEqual(x(543).guides, [{ axis: 'x', at: 540 }]);
+  assert.equal(x(737).place.x, 740);
+  // Nothing starts where a column ends.
+  assert.deepEqual(x(500).guides, []);
+  assert.deepEqual(x(537 - 200).guides, []);
+});
+
+test('a sized element snaps the sides its handle holds, and a held shape keeps its ratio', () => {
+  const lines = snapLines(
+    patchLayout(doc, { margin: 100, columns: 4, rows: 1, gutter: 40 }).deck,
+    doc.deck.slides[0],
+    [],
+  );
+  const place = { x: 540, y: 200, width: 200, height: 100 };
+  const to = (handle: Handle, dx: number, dy: number, ratio = false, reach = 6) =>
+    resizedTo(place, handle, dx, dy, ratio, lines, reach);
+  assert.deepEqual(to('e', 197, 0), { place: { ...place, width: 400 }, guides: [{ axis: 'x', at: 940 }] });
+  assert.deepEqual(to('w', -437, 0), {
+    place: { ...place, x: 100, width: 640 },
+    guides: [{ axis: 'x', at: 100 }],
+  });
+  assert.deepEqual(to('n', 0, -103), {
+    place: { ...place, y: 100, height: 200 },
+    guides: [{ axis: 'y', at: 100 }],
+  });
+  assert.deepEqual(to('se', 197, 0, true), {
+    place: { ...place, width: 400, height: 200 },
+    guides: [{ axis: 'x', at: 940 }],
+  });
+  assert.deepEqual(to('e', 197, 0, false, 0), { place: { ...place, width: 397 }, guides: [] });
 });
 
 test('edits with one key are one step to undo, and a new edit ends what could be redone', () => {

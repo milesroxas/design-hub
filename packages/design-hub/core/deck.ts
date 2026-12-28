@@ -95,7 +95,15 @@ export type Slide = {
  */
 export const DECK_FORMATS = ['slide', 'letter', 'rich'] as const;
 export type DeckFormat = (typeof DECK_FORMATS)[number];
-export type DeckData = { format: DeckFormat; styles?: Record<string, TextStyle>; slides: Slide[] };
+/** What a slide's elements line up with, in the slide's own pixels: a margin on every side, and columns and rows inside it. */
+export type Layout = { margin: number; columns: number; rows: number; gutter: number };
+export type DeckData = {
+  format: DeckFormat;
+  styles?: Record<string, TextStyle>;
+  /** What is not given is the format's own. */
+  layout?: Partial<Layout>;
+  slides: Slide[];
+};
 
 /** A slide's own size in px. */
 export function sizeOf(format: DeckFormat, slide?: Slide): { width: number; height: number } {
@@ -125,6 +133,14 @@ export function stylesOf({ format, styles }: Pick<DeckData, 'format' | 'styles'>
   ]);
   return { ...Object.fromEntries(paper), ...styles };
 }
+
+/** The margins and grid of a deck: its format's, and what the deck sets of its own. */
+export const layoutOf = ({ format, layout }: Pick<DeckData, 'format' | 'layout'>): Layout => ({
+  ...(format === 'letter'
+    ? { margin: 72, columns: 6, rows: 6, gutter: 16 }
+    : { margin: 128, columns: 12, rows: 6, gutter: 32 }),
+  ...layout,
+});
 
 type Rec = Record<string, unknown>;
 /** What a value must be, in words, and whether it is. */
@@ -187,6 +203,12 @@ const STYLE: Rules = {
   tracking: maybe(number),
   color: maybe(token),
   font: maybe(token),
+};
+const LAYOUT: Rules = {
+  margin: maybe(notNegative),
+  columns: maybe(count),
+  rows: maybe(count),
+  gutter: maybe(notNegative),
 };
 const SLIDE: Rules = { name: words, background: maybe(token), elements: list };
 const DECK: Rules = { format: oneOf(...DECK_FORMATS), slides: list };
@@ -260,6 +282,12 @@ function styles(check: Check, value: unknown): void {
   }
 }
 
+function layout(check: Check, value: unknown): void {
+  if (value === undefined) return;
+  if (isRecord(value)) fields(check, 'layout', value, LAYOUT);
+  else check.problems.push('layout must hold the margin, columns, rows and gutter');
+}
+
 /** The deck a `deck.json` holds, or everything wrong with it, each problem named by the id it is at. */
 export function readDeck(value: unknown): { deck: DeckData } | { problems: string[] } {
   if (!isRecord(value)) return { problems: ['deck.json must hold a deck: { format, slides }'] };
@@ -269,8 +297,9 @@ export function readDeck(value: unknown): { deck: DeckData } | { problems: strin
     styles: new Set(Object.keys(TEXT_STYLES)),
     slide: value.format === 'rich' ? { ...SLIDE, height: maybe(positive) } : SLIDE,
   };
-  fields(check, 'deck', value, DECK, ['styles']);
+  fields(check, 'deck', value, DECK, ['styles', 'layout']);
   styles(check, value.styles);
+  layout(check, value.layout);
   each(value.slides, (item, i) => slide(check, `slides[${i}]`, item));
   if (Array.isArray(value.slides) && !value.slides.length) check.problems.push('deck: it has no slides');
   return check.problems.length ? { problems: check.problems } : { deck: value as DeckData };

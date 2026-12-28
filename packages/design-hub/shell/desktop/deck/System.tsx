@@ -1,10 +1,10 @@
-// The design system as this deck uses it: its text styles, which can be
-// changed for the whole deck, and the project's colors and fonts, which are
+// The design system as this deck uses it: its text styles, margins and grid,
+// which can be changed for the whole deck, and the project's colors and fonts, which are
 // every prototype's and are changed with Claude.
 import { Button } from '@kit/ui';
 import { useState } from 'react';
-import { stylesOf, type TextStyle } from '../../../core/deck';
-import { patchStyle } from '../../../core/deck-edit';
+import { type Layout, layoutOf, stylesOf, type TextStyle } from '../../../core/deck';
+import { patchLayout, patchStyle } from '../../../core/deck-edit';
 import { askApp } from './app';
 import { Choice, ColorField, Group, NumberField, styleLabel } from './Fields';
 import type { Tokens } from './tokens';
@@ -80,6 +80,38 @@ function StyleFields({
   );
 }
 
+const LAYOUT: { field: keyof Layout; label: string; min: number }[] = [
+  { field: 'margin', label: 'Margin', min: 0 },
+  { field: 'gutter', label: 'Gutter', min: 0 },
+  { field: 'columns', label: 'Columns', min: 1 },
+  { field: 'rows', label: 'Rows', min: 1 },
+];
+
+/** The margins and grid. While one of them has the focus, the slide shows them (editor.css). */
+function LayoutFields({ editor }: { editor: Editor }) {
+  const layout = layoutOf(editor.deck);
+  return (
+    <div className="ed-layout">
+      <Group title="Margins and grid">
+        <div className="ed-pairs">
+          {LAYOUT.map(({ field, label, min }) => (
+            <NumberField
+              key={field}
+              label={label}
+              value={layout[field]}
+              min={min}
+              onChange={(value) =>
+                Number.isInteger(value) && editor.change((doc) => patchLayout(doc, { [field]: value }), field)
+              }
+            />
+          ))}
+        </div>
+        <p className="ed-none">What you move or size snaps to these. Hold Option to place it freely.</p>
+      </Group>
+    </div>
+  );
+}
+
 export function System({ editor, tokens }: { editor: Editor; tokens: Tokens }) {
   const styles = stylesOf(editor.deck);
   const [name, setName] = useState(Object.keys(styles)[0]);
@@ -95,6 +127,7 @@ export function System({ editor, tokens }: { editor: Editor; tokens: Tokens }) {
         />
         <StyleFields key={name} name={name} style={style} editor={editor} tokens={tokens} />
       </Group>
+      <LayoutFields editor={editor} />
       <Group title="Colors">
         <ul className="ed-colors">
           {tokens.colors.map((t) => (
