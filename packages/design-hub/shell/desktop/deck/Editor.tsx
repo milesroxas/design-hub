@@ -19,6 +19,7 @@ import { Settings, type SettingsProps } from './Settings';
 import { Share } from './Share';
 import { Strip } from './Strip';
 import { useTokens } from './tokens';
+import { useAtMost } from './useAtMost';
 import { type Editor as Edited, type Loaded, useEditor, useLoaded, type View } from './useEditor';
 import { useEditorKeys } from './useEditorKeys';
 import { Versions } from './Versions';
@@ -87,17 +88,12 @@ function useHeard(editor: Edited) {
 }
 
 /** Under this width the slides down the side leave the canvas too little: beside the chat, or in a small window. */
-const small = matchMedia('(max-width: 1100px)');
+const SMALL = 1100;
 
 /** Whether the slides show. In a small editor they are away until asked for, and go again once one is opened. */
 function useStrip(slide: string) {
-  const [size, setSize] = useState<'small' | 'large'>(small.matches ? 'small' : 'large');
+  const size = useAtMost(SMALL) ? 'small' : 'large';
   const [open, setOpen] = useState({ small: false, large: true });
-  useEffect(() => {
-    const sized = () => setSize(small.matches ? 'small' : 'large');
-    small.addEventListener('change', sized);
-    return () => small.removeEventListener('change', sized);
-  }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another slide is what closes it
   useEffect(() => setOpen((had) => ({ ...had, small: false })), [slide]);
   return [open[size], (to: boolean) => setOpen((had) => ({ ...had, [size]: to }))] as const;

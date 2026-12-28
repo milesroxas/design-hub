@@ -15,11 +15,22 @@
 .ed-hint { position: fixed; z-index: 2; top: 60px; left: 50%; padding: 6px 12px; border-radius: var(--radius-md); background: var(--text-primary); color: var(--bg-primary); font: var(--type-support); white-space: nowrap; transform: translateX(-50%); }
 .ed-hint:empty { display: none; }
 /* Beside the chat, only what needs the person is said. */
-@media (max-width: 740px) { .ed-saved[data-state='saved'] { display: none; } }
+@media (max-width: 740px) {
+  .ed-saved:is([data-state='saved'], [data-state='saving']) { display: none; }
+  .ed-saved { position: fixed; z-index: 2; top: 60px; left: 50%; padding: 6px 12px; border-radius: var(--radius-md); background: var(--bg-primary); box-shadow: 0 0 0 1px var(--border-primary); transform: translateX(-50%); }
+}
+@media (max-width: 440px) { .ed-bar { gap: 0; padding: 0 4px; } }
+.ed-menu { max-height: calc(100dvh - 72px); overflow-y: auto; overscroll-behavior: contain; }
 
 .ed-main { position: relative; display: flex; min-height: 0; overflow: hidden; }
 .ed-center { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .ed-fold { position: absolute; z-index: 1; bottom: 8px; left: 8px; background: none; }
+/* Too narrow for the slide and the panel side by side: the panel goes under, and the slide has the width. */
+@media (max-width: 640px) {
+  .ed-main { flex-direction: column; }
+  .ed-main > .ed-panel { width: auto; height: 42%; border-left: 0; border-top: 1px solid var(--border-secondary); }
+  .ed-main > .ed-fold { bottom: calc(42% + 8px); }
+}
 
 /* The slides down the side. */
 .ed-strip { flex: none; display: flex; flex-direction: column; width: 208px; border-right: 1px solid rgb(0 0 0 / 0.1); }
