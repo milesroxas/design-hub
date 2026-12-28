@@ -16,7 +16,8 @@
   --edge: oklch(0.177 0.035 267.3 / 0.2);
 
   /* The one next step, and a running job's dot */
-  --next: oklch(0.928 0.168 109);
+  /* Deeper and warmer than in dark, where the lemon would glare against the paper. */
+  --next: oklch(0.88 0.145 98);
   --next-ink: oklch(0.177 0.035 267.3);
   --next-ring: oklch(0.177 0.035 267.3);
 
@@ -81,6 +82,7 @@
     --line: oklch(0.25 0.004 267.3);
     --edge: oklch(0.31 0.004 267.3);
 
+    --next: oklch(0.928 0.168 109);
     --next-ring: transparent;
 
     --ok: oklch(0.8 0.207 150);

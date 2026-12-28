@@ -1,6 +1,6 @@
 /* Surface's design system, its values only: colours, type, corners and motion, light and dark.
-   Copied from packages/design-system/src/tokens.css in Surface (99634db). Never edit a value here:
-   change it there and copy it again. Scoped to `.sys`, so a prototype never sees them. */
+   Copied from packages/design-system/src/tokens.css in Surface (5b1b9fc), and the phone's type sizes from
+   phone.css beside it. Never edit a value here: change it there and copy it again. Scoped to `.sys`, so a prototype never sees them. */
 .sys {
   /* Surfaces */
   --page: oklch(0.98 0.005 95);
@@ -16,7 +16,8 @@
   --edge: oklch(0.177 0.035 267.3 / 0.2);
 
   /* The one next step, and a running job's dot */
-  --next: oklch(0.928 0.168 109);
+  /* Deeper and warmer than in dark, where the lemon would glare against the paper. */
+  --next: oklch(0.88 0.145 98);
   --next-ink: oklch(0.177 0.035 267.3);
   --next-ring: oklch(0.177 0.035 267.3);
 
@@ -68,6 +69,22 @@
   color-scheme: light;
 }
 
+/* The same steps, each a size a phone is read at. Surface's start at 599px; these start where the hub's phone layout does. */
+@media (max-width: 640px) {
+  .sys {
+    --type-question: 600 22px/28px var(--sans);
+    --type-title: 600 18px/26px var(--sans);
+    --type-clock: 400 22px/28px var(--sans);
+    --type-bar: 600 16px/24px var(--sans);
+    --type-reading: 400 16px/24px var(--sans);
+    --type-body: 400 16px/24px var(--sans);
+    --type-support: 400 14px/20px var(--sans);
+    --type-control: 500 14px/20px var(--sans);
+    --type-heading: 500 14px/20px var(--sans);
+    --type-mono: 400 14px/20px var(--mono);
+  }
+}
+
 .sys.dark-mode,
 .dark-mode .sys {
   --page: oklch(0.155 0.004 267.3);
@@ -81,6 +98,7 @@
   --line: oklch(0.25 0.004 267.3);
   --edge: oklch(0.31 0.004 267.3);
 
+  --next: oklch(0.928 0.168 109);
   --next-ring: transparent;
 
   --ok: oklch(0.8 0.207 150);
