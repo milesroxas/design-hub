@@ -1,5 +1,7 @@
 import {
   type CSSProperties,
+  type MouseEvent,
+  type PointerEvent,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -94,6 +96,72 @@ const RotatePhone = () => (
   </p>
 );
 
+/** A phone, upright or on its side. The same line as in deck.css. */
+const PHONE =
+  '(pointer: coarse) and (orientation: portrait) and (max-width: 600px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px)';
+/** What a tap or a swipe already means something to: a link, a control, a video. */
+const OWNS_TOUCH = 'a, button, input, textarea, select, video, dialog, iframe, [role="button"]';
+/** How far a finger goes sideways, and in how long, to be a swipe. */
+const SWIPE = { px: 40, ms: 700 };
+
+const isOwned = (e: { target: EventTarget }) => (e.target as Element).closest(OWNS_TOUCH) !== null;
+
+/** Which way a finger went, as a step through the slides, or 0 when it was no swipe. */
+const swipeOf = (from: { x: number; y: number; at: number }, e: PointerEvent): number => {
+  const x = e.clientX - from.x;
+  const far = Math.abs(x) >= SWIPE.px && Math.abs(x) > Math.abs(e.clientY - from.y);
+  return far && e.timeStamp - from.at < SWIPE.ms ? -Math.sign(x) : 0;
+};
+
+/**
+ * A slide on a phone: a tap on its left third goes back and anywhere else goes
+ * on, and a swipe does the same. The buttons show for a moment after each, so
+ * that nothing covers a slide that fills the screen.
+ */
+function useTouch(move: (by: number) => void) {
+  const [shown, setShown] = useState(false);
+  const timer = useRef(0);
+  const from = useRef<{ x: number; y: number; at: number } | null>(null);
+  const show = useCallback((ms = 3000) => {
+    setShown(true);
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setShown(false), ms);
+  }, []);
+
+  useEffect(() => {
+    const sideways = matchMedia('(orientation: landscape)');
+    const onTurn = () => show(1600);
+    onTurn();
+    sideways.addEventListener('change', onTurn);
+    return () => {
+      sideways.removeEventListener('change', onTurn);
+      clearTimeout(timer.current);
+    };
+  }, [show]);
+
+  const go = (by: number) => {
+    show();
+    move(by);
+  };
+  const zoomed = () => (window.visualViewport?.scale ?? 1) > 1.01;
+  const stage = {
+    onClick: (e: MouseEvent) => {
+      if (!matchMedia(PHONE).matches || isOwned(e)) return;
+      go(e.clientX < innerWidth / 3 ? -1 : 1);
+    },
+    onPointerDown: (e: PointerEvent) => {
+      from.current =
+        e.isPrimary && !isOwned(e) && !zoomed() ? { x: e.clientX, y: e.clientY, at: e.timeStamp } : null;
+    },
+    onPointerUp: (e: PointerEvent) => {
+      const by = from.current && matchMedia(PHONE).matches ? swipeOf(from.current, e) : 0;
+      from.current = null;
+      if (by) go(by);
+    },
+  };
+  return { shown, show, stage };
+}
+
 function Show({ deck, materials }: Shown) {
   const { at, last, move } = useSlide(deck);
   useSlideKeys(move);
@@ -101,11 +169,12 @@ function Show({ deck, materials }: Shown) {
   const stage = useRef<HTMLDivElement>(null);
   const { width, height } = sizeOf(deck.format);
   const fit = useFit(stage, width, height);
+  const touch = useTouch(move);
   const slide = deck.slides[at];
 
   return (
     <main className="deck" data-presenting={presenting || undefined}>
-      <div className="deck-stage" ref={stage}>
+      <div className="deck-stage" ref={stage} {...touch.stage}>
         <section
           key={slide.id}
           className="deck-frame"
@@ -124,7 +193,13 @@ function Show({ deck, materials }: Shown) {
         </section>
         {deck.format === 'slide' && !presenting ? <RotatePhone /> : null}
       </div>
-      <nav className="deck-bar" aria-label="Slides" hidden={presenting}>
+      <nav
+        className="deck-bar"
+        aria-label="Slides"
+        hidden={presenting}
+        data-shown={touch.shown || undefined}
+        onClickCapture={() => touch.show()}
+      >
         <Button
           kind="tertiary"
           size="sm"
