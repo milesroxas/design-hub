@@ -29,14 +29,23 @@ kbd {
   white-space: nowrap;
 }
 
+/* A chat's name ends on a whole word, then the dots. */
+.row__title,
+.named h1 {
+  display: -webkit-box;
+  overflow: hidden;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+}
+
 /* Cut short with dots, wherever a name can outgrow its place. */
 :is(
     .client__name,
     .side__row > span,
-    .row__title,
     .row__note,
     .bar__title,
-    .named h1,
     .named button,
     .which span,
     .card__title,
@@ -68,11 +77,11 @@ kbd {
   --edge-at: -8px;
 }
 
-/* The window's own buttons, level with the Mac's and after them. No panel stands in their row but the list. */
+/* The window's own buttons, level with the Mac's: at the list's far side while it is open, and after the Mac's
+   once it is not (`leadAt` in fold.ts). No panel stands in their row but the list. */
 .lead {
   position: absolute;
   top: 21px;
-  /* Well past the Mac's buttons, or the two groups read as one. */
   left: 100px;
   z-index: 4;
   display: flex;
@@ -176,6 +185,11 @@ kbd {
   background: none;
   color: var(--quiet);
   font: var(--type-support);
+}
+
+.named h1 button {
+  color: inherit;
+  font: inherit;
 }
 
 .crumbs {

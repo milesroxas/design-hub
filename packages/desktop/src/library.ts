@@ -42,6 +42,9 @@ export function projectsOf(known: readonly Known[], chats: readonly Chat[], clie
 /** A folder's own name, for a project that is not in the list yet. */
 const nameOf = (folder: string) => folder.split('/').filter(Boolean).at(-1) ?? folder;
 
+/** What the core calls a chat with nothing said in it (`Chat::title`). */
+export const UNNAMED = 'New chat';
+
 /** Where a chat is, in words. */
 export function placeOf(known: readonly Known[], folder: string): string {
   const project = known.find((k) => k.folder === folder);

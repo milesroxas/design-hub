@@ -11,6 +11,7 @@ import {
   FEEL,
   type Feel,
   land,
+  leadAt,
   type Moving,
   PAGE_MIN,
   type PanelId,
@@ -85,6 +86,7 @@ function mount(id: PanelId, root: HTMLElement, held: boolean) {
   );
   if (!inside || !handle) return;
   const body = inside.firstElementChild as HTMLElement;
+  const lead = document.querySelector<HTMLElement>('.lead');
   const off = new AbortController();
   const isOpen = () => !held && read()[id].open;
   /** The width it rests at, which the other panels make room for. */
@@ -118,6 +120,7 @@ function mount(id: PanelId, root: HTMLElement, held: boolean) {
     // The panels make room for the row of buttons as the list goes. The list itself stays level.
     root.parentElement.style.setProperty('padding-top', `${GAP + pushed(at)}px`);
     root.style.marginTop = `${-pushed(at)}px`;
+    lead?.style.setProperty('left', `${leadAt(at)}px`);
   };
   const stop = () => {
     cancelAnimationFrame(frame);

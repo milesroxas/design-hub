@@ -205,7 +205,7 @@ impl Chat {
     }
 
     /// What the chat is called: the first thing the person said in it, without the skill they
-    /// ran it with.
+    /// ran it with, cut as [`named`] says.
     pub fn title(&self) -> String {
         let said = self.items.iter().find_map(|i| match &i.kind {
             ItemKind::User { text, .. } => text.lines().map(str::trim).find(|l| !l.is_empty()),
@@ -218,10 +218,7 @@ impl Chat {
             Some((skill, words)) if skill.starts_with('/') => words.trim(),
             _ => line,
         };
-        match line.char_indices().nth(TITLE_MOST) {
-            Some((end, _)) => format!("{}…", line[..end].trim_end()),
-            None => line.to_string(),
-        }
+        named(line)
     }
 
     /// End everything a turn left open: nothing streams, and an ask no one answered is
@@ -627,6 +624,44 @@ pub struct Room {
     chat: Mutex<Chat>,
     running: Mutex<Option<Arc<Control>>>,
     tell: Tell,
+}
+
+/// A name from what a person wrote: its first sentence, without its full stop and with a capital,
+/// and cut after a whole word when it is long.
+fn named(line: &str) -> String {
+    // A sentence of a word or two ("Hi.", "e.g.") names nothing, so the next one comes with it.
+    let end = line.match_indices(['.', '!', '?']).find_map(|(at, mark)| {
+        let next = at + mark.len();
+        let ends = line[next..].starts_with(char::is_whitespace);
+        (ends && line[..at].split_whitespace().count() > 2).then_some(next)
+    });
+    let line = match line[..end.unwrap_or(line.len())].trim_end_matches(['.', ':']) {
+        "" => line,
+        said => said,
+    };
+    let line = match line.char_indices().nth(TITLE_MOST) {
+        Some((most, _)) => {
+            // A word longer than the whole name has no end to cut at.
+            let cut = match line[most..].starts_with(char::is_whitespace) {
+                true => most,
+                false => line[..most].rfind(char::is_whitespace).unwrap_or(most),
+            };
+            let kept = line[..cut].trim_end_matches(|c: char| !c.is_alphanumeric() && c != ')');
+            format!("{kept}…")
+        }
+        None => line.to_string(),
+    };
+    // Only a plain word takes the capital: a file's name or a command is written as it is.
+    let first = line.split_whitespace().next().unwrap_or_default();
+    match first.chars().all(char::is_lowercase) {
+        true => line
+            .chars()
+            .take(1)
+            .flat_map(char::to_uppercase)
+            .chain(line.chars().skip(1))
+            .collect(),
+        false => line,
+    }
 }
 
 /// `~/.design-hub/desktop/chats`, where every chat is a file by its id.
@@ -1181,6 +1216,30 @@ pub(crate) mod tests {
                 ItemKind::Reverted { before } => format!("reverted:{before}"),
             })
             .collect()
+    }
+
+    #[test]
+    fn a_name_is_a_first_sentence_and_ends_on_a_whole_word() {
+        assert_eq!(
+            named("Reply with only the word READY. Do not use tools."),
+            "Reply with only the word READY"
+        );
+        assert_eq!(named("make a deck"), "Make a deck");
+        assert_eq!(
+            named("Can you fix the header? It jumps."),
+            "Can you fix the header?"
+        );
+        assert_eq!(named("Hi. Fix the header"), "Hi. Fix the header");
+        assert_eq!(
+            named("tokens.css has two greys"),
+            "tokens.css has two greys"
+        );
+        assert_eq!(
+            named("Make the cards on the list a little smaller, and the title too, on a phone"),
+            "Make the cards on the list a little smaller, and the title…"
+        );
+        assert_eq!(named(&"é".repeat(80)), format!("{}…", "é".repeat(60)));
+        assert_eq!(named("..."), "...");
     }
 
     #[test]

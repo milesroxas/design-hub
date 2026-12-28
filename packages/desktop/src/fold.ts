@@ -96,3 +96,11 @@ export const shows = (size: Size, at: number) =>
 const ROW = 50;
 /** How far that row has pushed the panels down at a width of the list: not at all while the list is open. */
 export const pushed = (list: number) => ROW * (1 - ramp(list, 100, SIZES.list.min));
+
+/** Clear of the Mac's buttons, or the two groups read as one. */
+const LEAD_FIRST = 100;
+/** Three buttons of 28 and the 2 between them, and the 8 the list keeps at its side. */
+const LEAD_ROOM = 96;
+/** Where the window's own buttons start at a width of the list: they end where its rows do, and go with its
+    edge as it closes until they stand beside the Mac's. */
+export const leadAt = (list: number) => Math.max(LEAD_FIRST, list - LEAD_ROOM);
