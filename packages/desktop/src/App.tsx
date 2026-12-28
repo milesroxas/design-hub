@@ -32,6 +32,7 @@ import {
   prototypeOf,
   prototypesOf,
   type State,
+  UNNAMED,
 } from './library.ts';
 import { Face } from './Marks.tsx';
 import type { Act } from './Menu.tsx';
@@ -51,7 +52,7 @@ import { useUpdate } from './useUpdate.ts';
 import { LOOK, type Look, type Picks, WorkPanel } from './Work.tsx';
 
 const BLANK: View = {
-  title: 'New chat',
+  title: UNNAMED,
   items: [],
   running: false,
   checkpoints: [],
@@ -222,7 +223,7 @@ function ShowChat({ state }: { state: State | undefined }) {
       data-tip-align="start"
     >
       <Bubble />
-      Chat
+      Show chat
       {state === 'waiting' && <i className="needs" />}
       {state === 'working' && <i className="live" />}
     </button>

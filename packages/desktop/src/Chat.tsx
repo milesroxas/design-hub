@@ -6,7 +6,7 @@ import { ClaudeGate } from './ClaudeGate.tsx';
 import { Composer } from './Composer.tsx';
 import { useRefocus } from './focus.ts';
 import { Chevron, Close, More, Panel } from './icons.tsx';
-import { askOf, clientsOf, OTHERS, placeOf } from './library.ts';
+import { askOf, clientsOf, OTHERS, placeOf, UNNAMED } from './library.ts';
 import { type Act, type Group, Menu } from './Menu.tsx';
 import { setOpen } from './panels.tsx';
 import { type Refusal, Refused } from './Refused.tsx';
@@ -76,21 +76,30 @@ const hide = () => setOpen('chat', false);
 function Head({ view, known, folder, about, work, onPlace, onAbout, onShow }: Props) {
   useRefocus(work.shown, 'beside');
   const place = placeOf(known, folder);
+  const client = known.find((k) => k.folder === folder)?.client;
+  const open = (
+    <button type="button" onClick={onPlace} aria-label={`Open ${place}`}>
+      {place}
+    </button>
+  );
+  // A chat with nothing said in it has no name yet, so its project stands there. One of no client's has only
+  // its folder's name, which says nothing under a title: the list and the menu have it.
+  const named = view.title !== UNNAMED;
+  const loose = named && !client;
   return (
     <header className="bar" data-tauri-drag-region>
       <div className="named" data-tauri-drag-region>
-        <h1 data-tauri-drag-region>{view.title}</h1>
-        <button type="button" onClick={onPlace} aria-label={`Open ${place}`}>
-          {place}
-        </button>
+        <h1 data-tauri-drag-region>{named ? view.title : open}</h1>
+        {named && client && open}
       </div>
-      {(about || work.shown) && (
+      {(about || work.shown || loose) && (
         <Menu
           label="More"
           icon={<More />}
           groups={[
             {
               acts: [
+                ...(loose ? [{ label: `Open ${place}`, does: onPlace }] : []),
                 ...(about ? [{ label: `New chat about ${about}`, does: onAbout }] : []),
                 ...(work.shown ? [{ label: 'Hide the chat', note: '⌘J', does: hide }] : []),
               ],

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { advance, edge, FEEL, land, pushed, SIZES, shows, speedOf } from './fold.ts';
+import { advance, edge, FEEL, land, leadAt, pushed, SIZES, shows, speedOf } from './fold.ts';
 
 const size = SIZES.list;
 const room = size.max;
@@ -71,4 +71,10 @@ test('the panels stand under the window’s buttons only once the list is closed
   assert.equal(pushed(SIZES.list.first), 0);
   assert.equal(pushed(SIZES.list.min), 0);
   assert.equal(pushed(SIZES.list.shut), 50);
+});
+
+test('the window’s buttons end where the list’s rows do, and stay clear of the Mac’s own', () => {
+  assert.equal(leadAt(SIZES.list.first) + 88, SIZES.list.first - 8);
+  assert.equal(leadAt(SIZES.list.min) + 88, SIZES.list.min - 8);
+  assert.equal(leadAt(SIZES.list.shut), 100);
 });

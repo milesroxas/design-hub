@@ -41,10 +41,11 @@ function Card({ proto, chats, onOpen }: { proto: Framed; chats: readonly Chat[];
         <Face of={proto} none={<Folder />} />
       </span>
       <span className="card__title">{proto.title || proto.slug}</span>
-      <span className="card__when">{one && ago(one.at)}</span>
+      <span className="card__when">
+        {one && (one.state === 'quiet' ? ago(one.at) : <Stands state={one.state} />)}
+      </span>
       <span className="card__line">
         <span>{one?.title ?? 'No chat yet'}</span>
-        {one && <Stands state={one.state} />}
       </span>
     </button>
   );

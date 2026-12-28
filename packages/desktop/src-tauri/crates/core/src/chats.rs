@@ -386,7 +386,7 @@ mod tests {
             .turn_to(Some("client-deck".into()));
         let two = all.new_chat();
         assert_eq!(two.open.len(), 2);
-        assert_eq!(two.open[0].view.title, "make a deck");
+        assert_eq!(two.open[0].view.title, "Make a deck");
         assert_eq!(two.open[1].view.title, "New chat");
         say(&all, &two.active, "second").unwrap();
         wait(&all.room(&two.active).unwrap());
@@ -409,7 +409,7 @@ mod tests {
         assert!(again.room(&first).is_ok());
         let home = &place.env.home;
         let kept = peek(home, &place.folder, &two.active).unwrap();
-        assert_eq!((&*kept.title, kept.running), ("second", false));
+        assert_eq!((&*kept.title, kept.running), ("Second", false));
         let shown = again.show(&two.active).unwrap();
         assert_eq!((shown.active, shown.open.len()), (two.active, OPEN_MOST));
         let kept = peek(home, &place.folder, &first).unwrap();
@@ -458,8 +458,8 @@ mod tests {
         assert_eq!(
             list(&[a.clone(), b.clone()]),
             [
-                said("second", Stands::Idle),
-                said("wait here", Stands::Working)
+                said("Second", Stands::Idle),
+                said("Wait here", Stands::Working)
             ]
         );
         a.stop();
@@ -470,8 +470,8 @@ mod tests {
         assert_eq!(
             closed,
             [
-                said("second", Stands::Idle),
-                said("wait here", Stands::Idle)
+                said("Second", Stands::Idle),
+                said("Wait here", Stands::Idle)
             ]
         );
         for p in [&one, &two] {

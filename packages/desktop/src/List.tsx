@@ -171,7 +171,6 @@ export const List = memo(function List({
                 aria-current={place?.project === p.folder ? 'page' : undefined}
                 onClick={() => onPlace({ client: clients.length > 0 ? clientId(p) : ALL, project: p.folder })}
               >
-                <Folder />
                 <span>{p.label}</span>
                 {client === ALL && p.client && <span className="side__note">{p.client}</span>}
               </button>
@@ -200,8 +199,7 @@ export const List = memo(function List({
                 </span>
                 <span className="row__when">
                   {/* The heading over it says that a chat needs the person. */}
-                  {(c.state === 'working' || c.state === 'done') && <Stands state={c.state} />}
-                  {c.state !== 'done' && ago(c.at)}
+                  {c.state === 'working' || c.state === 'done' ? <Stands state={c.state} /> : ago(c.at)}
                 </span>
               </button>
             ))}

@@ -15,13 +15,14 @@ export const Face = ({
   className?: string;
 }) => (of?.face ? <img className={className} src={fileSrc(of.face, of.drawn)} alt="" /> : none);
 
-/** A run is Surface's yellow dot. Everything else that says how a chat stands has its word beside it. */
+const SAYS = { waiting: 'Needs you', working: 'Working', done: 'Done' };
+
+/** How a chat stands, in a word and with no dot. It stands where the chat's time does, in its place. */
 export const Stands = ({ state }: { state: State }) => {
   if (state === 'quiet') return null;
-  if (state === 'working') return <span className="live" role="img" aria-label="Working" />;
   return (
     <span className="stands" data-state={state}>
-      {state === 'waiting' ? 'Needs you' : 'Done'}
+      {SAYS[state]}
     </span>
   );
 };

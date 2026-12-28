@@ -45,6 +45,9 @@ const nameOf = (folder: string) => folder.split('/').filter(Boolean).at(-1) ?? f
 /** Whether a folder is the one whose chats are of no project (`studio.rs`). It has no hub and is not in the list. */
 export const isStudio = (folder: string | null) => folder?.endsWith('/.design-hub/desktop/Studio') ?? false;
 
+/** What the core calls a chat with nothing said in it (`Chat::title`). */
+export const UNNAMED = 'New chat';
+
 /** Where a chat is, in words. */
 export function placeOf(known: readonly Known[], folder: string): string {
   const project = known.find((k) => k.folder === folder);

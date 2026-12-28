@@ -37,8 +37,11 @@ function Results({
           >
             <span className="found__label">{one.label}</span>
             <span className="found__note">{one.note}</span>
-            {one.state && <Stands state={one.state} />}
-            {one.when && <span className="found__when">{one.when}</span>}
+            {one.when && (
+              <span className="found__when">
+                {one.state && one.state !== 'quiet' ? <Stands state={one.state} /> : one.when}
+              </span>
+            )}
           </div>
         </div>
       ))}
