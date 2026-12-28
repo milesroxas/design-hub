@@ -347,11 +347,11 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
-/* A chat: its name over where it is. */
+/* A chat: its name and how it stands on one line, over where it is, as in Surface's own rows. */
 .row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
+  align-items: baseline;
   column-gap: 10px;
   width: 100%;
   margin-bottom: 2px;
@@ -364,10 +364,6 @@ kbd {
   text-align: left;
 }
 
-.row__title {
-  grid-column: 1 / -1;
-}
-
 .row__note,
 .row__when {
   color: var(--quiet);
@@ -375,11 +371,13 @@ kbd {
 }
 
 .row__when {
-  display: flex;
-  align-items: center;
-  justify-content: end;
-  gap: 8px;
+  /* Shorter than the name's line, so it never makes the row taller. */
+  line-height: 1;
   font-variant-numeric: tabular-nums;
+}
+
+.row__note {
+  grid-column: 1 / -1;
 }
 
 :is(.side__row, .row)[aria-current] {
@@ -413,11 +411,13 @@ kbd {
   box-shadow: 0 0 0 1px var(--next-ring);
 }
 
+/* `middle` is the middle of the small letters: a pixel up is the middle of the capitals. */
 .standing {
   position: relative;
+  top: -1px;
   display: inline-flex;
   flex: none;
-  vertical-align: -3.5px;
+  vertical-align: middle;
 }
 
 /* Every sign is centred on one line down the list. The circles end where the times do. */
