@@ -4,7 +4,7 @@
 import { memo } from 'react';
 import { version } from '../package.json';
 import type { Known, Shelf } from './api.ts';
-import { Chevron, Folder, Grid, Sliders } from './icons.tsx';
+import { Chevron, Grid, Sliders } from './icons.tsx';
 import {
   ALL,
   ago,
@@ -100,13 +100,6 @@ function Switch({
   );
 }
 
-/** A small picture of the work: the eye knows the client before it reads the name. */
-const Thumb = ({ shelves, chat }: { shelves: readonly Shelf[]; chat: Chat }) => (
-  <span className="thumb">
-    <Face of={prototypeOf(shelves, chat.folder, chat.about)} none={<Folder />} />
-  </span>
-);
-
 /** With more projects than this, the list lets the person fold them away. */
 const FEW = 2;
 
@@ -188,7 +181,6 @@ export const List = memo(function List({
                 aria-current={c.id === current ? 'page' : undefined}
                 onClick={() => onChat(c)}
               >
-                <Thumb shelves={shelves} chat={c} />
                 <span className="row__title">{c.title}</span>
                 <span className="row__note">
                   {client === ALL
