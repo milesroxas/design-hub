@@ -24,7 +24,7 @@ import {
 } from './data.ts';
 import { faceOf } from './faces.ts';
 import { Find, type Found, Stands, useFindKey, type Where } from './find.tsx';
-import { More, Panel, Search, Side, Write } from './icons.tsx';
+import { More, NewChat, Panel, Search, Side } from './icons.tsx';
 import { type Act, type Group, Menu } from './menu.tsx';
 import { inTerminal, openFolder, useBeside, useRefocus } from './shared.tsx';
 import { Asks, Box, Talk } from './talk.tsx';
@@ -141,23 +141,23 @@ function List({
         <button
           type="button"
           className="icon-button"
-          onClick={onFind}
-          aria-label="Find"
-          aria-keyshortcuts="Meta+K"
-          data-tip="Find (⌘K)"
-          data-tip-align="end"
-        >
-          <Search />
-        </button>
-        <button
-          type="button"
-          className="icon-button"
           onClick={onNew}
           aria-label="New chat"
           data-tip="New chat"
           data-tip-align="end"
         >
-          <Write />
+          <NewChat />
+        </button>
+        <button
+          type="button"
+          className="icon-button"
+          onClick={onFind}
+          aria-label="Search"
+          aria-keyshortcuts="Meta+K"
+          data-tip="Search (⌘K)"
+          data-tip-align="end"
+        >
+          <Search />
         </button>
       </div>
       <Switch threads={threads} client={client} onClient={onClient} />
@@ -338,7 +338,7 @@ const Fold = ({ list, onList }: { list: boolean; onList: (to: boolean) => void }
     data-tip={list ? 'Hide the list (⌘B)' : 'Show the list (⌘B)'}
     data-tip-align="start"
   >
-    <Side />
+    <Side list={list} />
   </button>
 );
 

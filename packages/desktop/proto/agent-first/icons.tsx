@@ -29,24 +29,39 @@ export const Dials = () => (
     <circle cx="6.5" cy="11" r="1.75" />
   </Svg>
 );
-/* These two stand side by side: both are 12.5px of ink on the middle of the box, on the same stroke. */
+/** Surface's own icons, unchanged: its app's icons.tsx and its folding.tsx. They are drawn on a 1.25 stroke. */
+const Surface = ({ children }: { children: ReactNode }) => (
+  <svg
+    width="16"
+    height="16"
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.25"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    {children}
+  </svg>
+);
 export const Search = () => (
-  <Svg>
-    <circle cx="7.25" cy="7.25" r="4.75" />
-    <path d="m10.75 10.75 2.75 2.75" />
-  </Svg>
+  <Surface>
+    <path d="M11.5 7a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0Zm-1.3 3.2 3.3 3.3" />
+  </Surface>
 );
-export const Write = () => (
-  <Svg>
-    <path d="M7.5 3.5H4.25c-.97 0-1.75.78-1.75 1.75v6.5c0 .97.78 1.75 1.75 1.75h6.5c.97 0 1.75-.78 1.75-1.75V8.5" />
-    <path d="m7.25 8.75 6.25-6.25" />
-  </Svg>
+export const NewChat = () => (
+  <Surface>
+    <path d="M7.5 3h-5v8H4v2.5L7 11h6.5V8.5M12 2v5M9.5 4.5h5" />
+  </Surface>
 );
-export const Side = () => (
-  <Svg>
-    <rect x="2" y="2.75" width="12" height="10.5" rx="2" />
-    <path d="M6.25 2.75v10.5" />
-  </Svg>
+/** Hides the list, or shows it: the arrow points where the list goes. */
+export const Side = ({ list }: { list: boolean }) => (
+  <Surface>
+    <rect x="2" y="2.5" width="12" height="11" rx="2" />
+    <path d="M6 2.5v11" />
+    <path d={list ? 'm10.75 6.25-1.75 1.75 1.75 1.75' : 'm9 6.25 1.75 1.75L9 9.75'} />
+  </Surface>
 );
 export const Panel = () => (
   <Svg>
