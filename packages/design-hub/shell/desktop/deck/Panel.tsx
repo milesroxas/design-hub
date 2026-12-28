@@ -96,6 +96,24 @@ const VideoLook = ({ part, set }: Shown<VideoPart>) => (
       ]}
       onChange={(play) => set({ play: own(play, 'inline') })}
     />
+    <Choice
+      label="Starts"
+      value={part.autoplay === false ? 'press' : 'auto'}
+      options={[
+        { value: 'auto', label: 'By itself, sound off' },
+        { value: 'press', label: 'When pressed' },
+      ]}
+      onChange={(starts) => set({ autoplay: own(starts === 'auto', true) })}
+    />
+    <Choice
+      label="At the end"
+      value={part.loop === false ? 'stop' : 'loop'}
+      options={[
+        { value: 'loop', label: 'Plays again' },
+        { value: 'stop', label: 'Stops' },
+      ]}
+      onChange={(end) => set({ loop: own(end === 'loop', true) })}
+    />
   </Group>
 );
 
