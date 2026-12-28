@@ -79,12 +79,17 @@ video.deck-media { object-fit: contain; background: #000; }
   .deck-bar .btn:active:not(:disabled) { background: rgb(255 255 255 / 0.25); }
   .deck-bar .btn:disabled { opacity: 0.4; }
   .deck-count { min-width: 0; padding: 4px 10px; font-size: 12px; line-height: 18px; color: inherit; }
-  /* A video opened large has the whole screen, under the phone's own video controls. */
+  /* A video opened large has the whole screen. Its box is the video's own, and
+     stops short of the close button's corner: Safari puts the volume in the
+     box's top right. */
   .deck-dialog { width: 100vw; height: 100dvh; aspect-ratio: auto; }
-  .deck-dialog-close { top: max(12px, env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); }
+  .deck-dialog[open] { display: grid; place-items: center; }
+  .deck-dialog .deck-media { height: auto; max-height: 100dvh; }
+  .deck-dialog-close { --control-md: 44px; top: max(12px, env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); }
 }
 /* On its side the slide fills the screen, so the pill leaves after a moment. */
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
+  .deck-dialog .deck-media { max-width: calc(100vw - 2 * (max(12px, env(safe-area-inset-right, 0px)) + 52px)); }
   .deck-bar:not([data-shown], :has(:focus-visible)) { opacity: 0; pointer-events: none; }
 }
 
@@ -92,6 +97,7 @@ video.deck-media { object-fit: contain; background: #000; }
    the screen and in its middle, a phone that turns on its side twice. */
 .deck-rotate { display: none; }
 @media (pointer: coarse) and (orientation: portrait) and (max-width: 600px) {
+  .deck-dialog .deck-media { max-height: calc(100dvh - 2 * (max(12px, env(safe-area-inset-top, 0px)) + 52px)); }
   .deck-rotate { position: absolute; top: calc(50% + 28.125vw + 32px); inset-inline: 24px; display: flex; flex-direction: column; align-items: center; gap: 12px; font-size: 17px; line-height: 1.4; font-weight: 500; color: #f4f4f1; pointer-events: none; }
   .deck-rotate svg { width: 48px; height: 48px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
   .deck-rotate-phone { transform-origin: 24px 24px; transform: rotate(-90deg); animation: deck-rotate 1s cubic-bezier(0.33, 0.01, 0.2, 1) 0.8s 2 backwards; }
