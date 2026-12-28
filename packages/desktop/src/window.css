@@ -68,7 +68,7 @@ kbd {
   --edge-at: -8px;
 }
 
-/* The window's own buttons, level with the Mac's and after them. */
+/* The window's own buttons, level with the Mac's and after them. No panel stands in their row but the list. */
 .lead {
   position: absolute;
   top: 21px;
@@ -120,16 +120,6 @@ kbd {
   flex: none;
   height: 52px;
   padding: 0 10px 0 16px;
-}
-
-/* Clear of the window's buttons, for as much of it as runs under them (panels.tsx). */
-.frame > .panel > .bar,
-.side-panel[data-panel='chat'] .bar {
-  padding-left: max(16px, var(--clear, 0px));
-}
-
-.side-panel[data-panel='chat'] ~ .panel > .bar {
-  padding-left: max(16px, var(--clear-work, 0px));
 }
 
 .show-chat {

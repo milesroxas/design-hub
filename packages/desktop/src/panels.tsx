@@ -1,12 +1,12 @@
 // The panels at the window's side: each is dragged by its edge, and closes completely. The window's own
-// buttons (Lead.tsx) and the work's bar open them again. A drag feels as it does in Surface. A width changes on every frame of a drag, so it is written to the page
-// here and never goes through a render. The numbers are in fold.ts.
+// buttons (Lead.tsx) and the work's bar open them again. A drag feels as it does in Surface. A width changes
+// on every frame of a drag, so it is written to the page here and never goes through a render. The numbers
+// are in fold.ts.
 
 import { type ReactNode, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import {
   advance,
   clamp,
-  clear,
   edge,
   FEEL,
   type Feel,
@@ -14,6 +14,7 @@ import {
   type Moving,
   PAGE_MIN,
   type PanelId,
+  pushed,
   type Sample,
   SIZES,
   shows,
@@ -24,7 +25,7 @@ import {
 type Kept = { open: boolean; width: number };
 type All = Readonly<Record<PanelId, Kept>>;
 
-/** Between the chat and the work. It goes as the chat does. */
+/** Around the panels, and between the chat and the work, where it goes as the chat does. */
 const GAP = 8;
 const KEY = 'design-hub:panels';
 const heard = new Set<() => void>();
@@ -65,22 +66,9 @@ const listen = (tell: () => void) => {
 export const useOpen = (id: PanelId) => useSyncExternalStore(listen, () => read()[id].open);
 export const setOpen = (id: PanelId, open: boolean) => read()[id].open !== open && keep(id, { open });
 
-/** A panel that is on the page: the width it rests at, the one it has now, and how it takes to a new one. */
-type Mounted = { width: () => number; shown: () => number; fit: () => void };
+/** A panel that is on the page: the width it rests at, and how it takes to a new one. */
+type Mounted = { width: () => number; fit: () => void };
 const mounted = new Map<PanelId, Mounted>();
-
-/**
- * Tells the bars how far they run under the buttons beside the Mac's own. Written only when it changes,
- * which it does not while the list is wide: every element on the page would take the new value.
- */
-function tellBars() {
-  const { style } = document.documentElement;
-  const list = mounted.get('list')?.shown() ?? 0;
-  const chat = mounted.get('chat')?.shown() ?? 0;
-  const told = { '--clear': clear(list), '--clear-work': clear(list + chat + Math.min(chat, GAP)) };
-  for (const [name, px] of Object.entries(told))
-    if (style.getPropertyValue(name) !== `${px}px`) style.setProperty(name, `${px}px`);
-}
 
 /** The widest a panel can be with the page and the other panels beside it. */
 function roomFor(id: PanelId) {
@@ -126,7 +114,10 @@ function mount(id: PanelId, root: HTMLElement, held: boolean) {
     body.style.opacity = `${shows(size, at)}`;
     inside.toggleAttribute('data-cut', at < size.min);
     handle.setAttribute('aria-valuenow', `${Math.round(at)}`);
-    tellBars();
+    if (id !== 'list' || !root.parentElement) return;
+    // The panels make room for the row of buttons as the list goes. The list itself stays level.
+    root.parentElement.style.setProperty('padding-top', `${GAP + pushed(at)}px`);
+    root.style.marginTop = `${-pushed(at)}px`;
   };
   const stop = () => {
     cancelAnimationFrame(frame);
@@ -221,7 +212,7 @@ function mount(id: PanelId, root: HTMLElement, held: boolean) {
   }
   addEventListener('resize', () => (moving || hand ? undefined : draw(rest())), on);
   heard.add(fit);
-  mounted.set(id, { width: () => width, shown: () => shown, fit });
+  mounted.set(id, { width: () => width, fit });
   return {
     draw: (from: number | null) => {
       draw(from ?? rest());
@@ -233,7 +224,6 @@ function mount(id: PanelId, root: HTMLElement, held: boolean) {
       off.abort();
       heard.delete(fit);
       mounted.delete(id);
-      tellBars();
       document.documentElement.removeAttribute('data-resizing');
     },
   };
