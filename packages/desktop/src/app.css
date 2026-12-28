@@ -431,6 +431,14 @@ textarea {
   color: var(--text);
 }
 
+.project__when[data-now='working'] {
+  color: var(--text);
+}
+
+.project__when[data-now='waiting'] {
+  color: var(--warning);
+}
+
 .project__forget {
   position: absolute;
   right: var(--space-3);

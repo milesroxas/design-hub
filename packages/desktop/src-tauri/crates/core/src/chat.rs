@@ -111,6 +111,19 @@ impl Chat {
         Some(chat)
     }
 
+    /// Whether a step waits for the person's yes or no.
+    fn waits(&self) -> bool {
+        self.items.iter().any(|i| {
+            matches!(
+                i.kind,
+                ItemKind::Tool {
+                    ask: Some(Ask::Waiting),
+                    ..
+                }
+            )
+        })
+    }
+
     /// What the chat is called: the first thing the person said in it, without the skill they
     /// ran it with.
     pub fn title(&self) -> String {
@@ -515,6 +528,15 @@ impl Place {
             ..self
         }
     }
+}
+
+/// Where a chat stands: nothing runs, Claude works, or Claude waits for the person.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Stands {
+    Idle,
+    Working,
+    Waiting,
 }
 
 /// One of a project's chats while it is open.
@@ -1003,6 +1025,19 @@ impl Room {
     /// Whether nothing was said in it yet.
     pub fn empty(&self) -> bool {
         self.chat().items.is_empty()
+    }
+
+    /// Where the chat stands, for a list of chats; `None` before anything is said in it.
+    pub fn stands(&self) -> Option<(String, i64, Stands)> {
+        let running = self.running();
+        let chat = self.chat();
+        let at = chat.items.last()?.at;
+        let stands = match running {
+            true if chat.waits() => Stands::Waiting,
+            true => Stands::Working,
+            false => Stands::Idle,
+        };
+        Some((chat.title(), at, stands))
     }
 
     /// Let go of the checkpoints: what they would bring back is no longer this chat's alone.

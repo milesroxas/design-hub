@@ -1,7 +1,7 @@
 // The first screen: the projects this Mac knows, and a folder to open.
 
-import { useState } from 'react';
-import { type Known, type OpenError, pickFolder } from './api.ts';
+import { useEffect, useState } from 'react';
+import { call, type Known, type OpenError, on, pickFolder, type Stands } from './api.ts';
 import { Alert, Close, Folder } from './icons.tsx';
 
 type Props = {
@@ -24,6 +24,33 @@ const when = (at: number) => {
   if (days < 30) return `Opened ${days} days ago`;
   return `Opened ${new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`;
 };
+
+/** The projects Claude still works in, or waits for the person in, by their folders. */
+function useStands() {
+  const [stands, setStands] = useState<ReadonlyMap<string, Stands>>(new Map());
+  useEffect(() => {
+    let wait: ReturnType<typeof setTimeout> | undefined;
+    const read = async () => {
+      const all = await call('chats_everywhere').catch(() => []);
+      wait = undefined;
+      const busy = all.filter((c) => c.stands !== 'idle');
+      // One turn runs at a time in a project.
+      setStands(new Map(busy.map((c) => [c.folder, c.stands])));
+    };
+    read();
+    // A turn tells many small things: the list is read again once for all of them.
+    const off = on('chat://told', () => {
+      wait ??= setTimeout(read, 500);
+    });
+    return () => {
+      off();
+      clearTimeout(wait);
+    };
+  }, []);
+  return stands;
+}
+
+const NOW = { working: 'Claude is working', waiting: 'Claude needs you' };
 
 function Refused({
   refused,
@@ -74,6 +101,7 @@ function Refused({
 
 export function Projects({ known, opening, refused, onOpen, onUpgrade, onDismiss, onForget }: Props) {
   const [picking, setPicking] = useState(false);
+  const stands = useStands();
   const pick = async () => {
     setPicking(true);
     try {
@@ -113,6 +141,7 @@ export function Projects({ known, opening, refused, onOpen, onUpgrade, onDismiss
           <ul className="projects__list">
             {known.map((project) => {
               const mine = opening?.folder === project.folder;
+              const now = stands.get(project.folder);
               return (
                 <li key={project.id} className="project">
                   <button
@@ -124,7 +153,9 @@ export function Projects({ known, opening, refused, onOpen, onUpgrade, onDismiss
                   >
                     <span className="project__name">{project.name}</span>
                     <span className="project__folder">{home(project.folder)}</span>
-                    <span className="project__when">{mine ? `${opening.step}…` : when(project.opened)}</span>
+                    <span className="project__when" data-now={(!mine && now) || undefined}>
+                      {mine ? `${opening.step}…` : now && now !== 'idle' ? NOW[now] : when(project.opened)}
+                    </span>
                   </button>
                   <button
                     type="button"

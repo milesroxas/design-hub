@@ -83,6 +83,11 @@ export type Tabs = { open: { id: string; view: View }[]; active: string };
 /** A chat in no tab. `at` is when something was last said in it. */
 export type Past = { id: string; title: string; at: number };
 
+/** Where a chat stands: nothing runs, Claude works, or Claude waits for the person. */
+export type Stands = 'idle' | 'working' | 'waiting';
+/** A chat in the list of every project's. */
+export type Listed = Past & { stands: Stands; project: string; folder: string };
+
 export type Claude = {
   installed: boolean;
   version: string | null;
@@ -142,7 +147,10 @@ type Commands = {
   projects: { args: undefined; answer: Known[] };
   forget_project: { args: { folder: string }; answer: null };
   open_project: { args: { folder: string }; answer: Opened };
+  /** Leave the project. One Claude works in stays open behind the window until that turn ends. */
   close_project: { args: undefined; answer: null };
+  /** The chats of every project this Mac knows, newest first. */
+  chats_everywhere: { args: undefined; answer: Listed[] };
   hub_lives: { args: undefined; answer: boolean };
   restart_hub: { args: undefined; answer: null };
   upgrade_project: { args: { folder: string }; answer: null };

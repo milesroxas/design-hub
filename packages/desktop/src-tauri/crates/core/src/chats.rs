@@ -8,9 +8,9 @@ use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
-use crate::chat::{Chat, Image, Place, Room, Selection, Told, View, chats_dir, sweep};
+use crate::chat::{Chat, Image, Place, Room, Selection, Stands, Told, View, chats_dir, sweep};
 use crate::items::now_ms;
-use crate::project::project_id;
+use crate::project::{Known, project_id};
 
 /// What a chat tells the window, with which one it is.
 #[derive(Debug, Clone, Serialize)]
@@ -42,6 +42,19 @@ pub struct Past {
     pub title: String,
     /// When something was last said in it, in ms since the epoch.
     pub at: i64,
+}
+
+/// A chat in the list of every project's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Listed {
+    pub id: String,
+    pub title: String,
+    /// When something was last said in it, in ms since the epoch.
+    pub at: i64,
+    pub stands: Stands,
+    /// The project's name and folder.
+    pub project: String,
+    pub folder: String,
 }
 
 /// The tabs, as their file keeps them.
@@ -77,6 +90,45 @@ pub fn files(home: &Path, folder: &Path) -> Vec<(String, PathBuf)> {
             (id == first || id.starts_with(&later)).then_some((id, path))
         })
         .collect()
+}
+
+/// The chat kept in `file`: what it is called and when something was last said in it. `None`
+/// for one with nothing in it, or a file that is no chat.
+fn kept_chat(file: &Path) -> Option<(String, i64)> {
+    let chat = Chat::read(&std::fs::read_to_string(file).ok()?)?;
+    Some((chat.title(), chat.items.last()?.at))
+}
+
+/// The chats of all `projects`, newest first. `open` are the projects that are open: their
+/// chats say where they stand, and every other chat is one nothing runs in.
+pub fn everywhere(home: &Path, projects: &[Known], open: &[Arc<Chats>]) -> Vec<Listed> {
+    let live: Vec<Arc<Room>> = open.iter().flat_map(|c| c.lock().rooms.clone()).collect();
+    let mut all: Vec<Listed> = vec![];
+    for project in projects {
+        let first = project_id(Path::new(&project.folder));
+        let mine = |id: &str| id == first || id.starts_with(&format!("{first}."));
+        let listed = |id: String, (title, at, stands): (String, i64, Stands)| Listed {
+            id,
+            title,
+            at,
+            stands,
+            project: project.name.clone(),
+            folder: project.folder.clone(),
+        };
+        let rooms = live.iter().filter(|r| mine(&r.id));
+        all.extend(rooms.filter_map(|r| Some(listed(r.id.clone(), r.stands()?))));
+        let files = files(home, Path::new(&project.folder)).into_iter();
+        all.extend(
+            files
+                .filter(|(id, _)| !live.iter().any(|r| &r.id == id))
+                .filter_map(|(id, file)| {
+                    let (title, at) = kept_chat(&file)?;
+                    Some(listed(id, (title, at, Stands::Idle)))
+                }),
+        );
+    }
+    all.sort_by_key(|c| std::cmp::Reverse(c.at));
+    all
 }
 
 impl Chats {
@@ -264,17 +316,17 @@ impl Chats {
             .into_iter()
             .filter(|(id, _)| self.owns(id) && !open.contains(id))
             .filter_map(|(id, file)| {
-                let chat = Chat::read(&std::fs::read_to_string(file).ok()?)?;
-                let at = chat.items.last()?.at;
-                Some(Past {
-                    id,
-                    title: chat.title(),
-                    at,
-                })
+                let (title, at) = kept_chat(&file)?;
+                Some(Past { id, title, at })
             })
             .collect();
         past.sort_by_key(|p| std::cmp::Reverse(p.at));
         past
+    }
+
+    /// Whether Claude works in one of the chats.
+    pub fn running(&self) -> bool {
+        self.lock().rooms.iter().any(|r| r.running())
     }
 
     /// Stop whatever runs.
@@ -357,6 +409,59 @@ mod tests {
             assert!(again.show(id).is_err(), "{id}");
         }
         let _ = std::fs::remove_dir_all(place.folder.parent().unwrap());
+    }
+
+    #[test]
+    fn the_chats_of_every_project_are_one_list_that_says_which_of_them_run() {
+        let one = place("list-one", TURN);
+        let mut two = place("list-two", TURN);
+        two.env.home = one.env.home.clone();
+        let (a, b) = (Arc::new(chats(&one)), Arc::new(chats(&two)));
+        let (first, second) = (a.tabs().active, b.tabs().active);
+        let known = |p: &Place| Known {
+            id: project_id(&p.folder),
+            name: p.folder.to_string_lossy().into_owned(),
+            folder: p.folder.to_string_lossy().into_owned(),
+            opened: 0,
+        };
+        let projects = [known(&one), known(&two)];
+        let list = |open: &[Arc<Chats>]| -> Vec<(String, Stands)> {
+            everywhere(&one.env.home, &projects, open)
+                .into_iter()
+                .map(|c| (c.title, c.stands))
+                .collect()
+        };
+        assert_eq!(list(&[a.clone(), b.clone()]), [], "nothing is said yet");
+
+        say(&a, &first, "wait here").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        // Another project's turn runs beside it: they change other files.
+        say(&b, &second, "second").unwrap();
+        wait(&b.room(&second).unwrap());
+        assert!(a.running() && !b.running());
+        let said = |t: &str, s| (t.to_string(), s);
+        assert_eq!(
+            list(&[a.clone(), b.clone()]),
+            [
+                said("second", Stands::Idle),
+                said("wait here", Stands::Working)
+            ]
+        );
+        a.stop();
+        wait(&a.room(&first).unwrap());
+        // With no project open, the list is the same, from the files.
+        let mut closed = list(&[]);
+        closed.sort_by(|x, y| x.0.cmp(&y.0));
+        assert_eq!(
+            closed,
+            [
+                said("second", Stands::Idle),
+                said("wait here", Stands::Idle)
+            ]
+        );
+        for p in [&one, &two] {
+            let _ = std::fs::remove_dir_all(p.folder.parent().unwrap());
+        }
     }
 
     #[test]

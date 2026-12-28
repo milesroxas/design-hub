@@ -381,6 +381,29 @@ export const mock: Backend = {
         await wait(700);
         if (state === 'old') throw { why: 'update-design-hub', version: '0.17.2' };
         return { ...project, chats: tabs() };
+      case 'chats_everywhere':
+        return state === 'empty'
+          ? []
+          : [
+              {
+                id: chat,
+                title: view.title,
+                at: Date.now(),
+                stands: view.items.some((i) => i.kind === 'tool' && i.ask === 'waiting')
+                  ? 'waiting'
+                  : view.running
+                    ? 'working'
+                    : 'idle',
+                project: project.name,
+                folder: project.folder,
+              },
+              ...past.map((p) => ({
+                ...p,
+                stands: 'idle',
+                project: project.name,
+                folder: project.folder,
+              })),
+            ];
       case 'hub_lives':
         return state !== 'stopped' || started;
       case 'restart_hub':
