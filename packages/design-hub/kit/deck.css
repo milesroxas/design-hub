@@ -31,9 +31,13 @@ video.deck-media { object-fit: contain; background: #000; }
 .deck-play-mark { position: absolute; inset: 0; margin: auto; width: 128px; height: 128px; border-radius: 50%; background: rgb(0 0 0 / 0.72); transition: transform var(--dur-press) var(--ease-press); }
 .deck-play-mark::after { content: ''; position: absolute; inset: 0 0 0 10px; margin: auto; width: 40px; height: 48px; background: #fff; clip-path: polygon(0 0, 100% 50%, 0 100%); }
 .deck-play:active .deck-play-mark { transform: scale(0.97); }
-.deck-dialog { width: min(92vw, calc(88dvh * 16 / 9)); aspect-ratio: 16 / 9; max-width: none; max-height: none; margin: auto; padding: 0; border: 0; overflow: visible; background: #000; }
+/* The close button stands over the video, never on it: Safari puts the volume in the video's top right. */
+.deck-dialog { width: min(92vw, calc((100dvh - 128px) * 16 / 9)); aspect-ratio: 16 / 9; max-width: none; max-height: none; margin: auto; padding: 0; border: 0; overflow: visible; background: #000; }
 .deck-dialog::backdrop { background: rgb(0 0 0 / 0.8); }
-.deck-dialog-close { position: absolute; top: 12px; right: 12px; }
+.deck-dialog-close { position: absolute; bottom: calc(100% + 8px); right: 0; }
+.deck-dialog-close:focus-visible { box-shadow: var(--focus-ring); }
+/* The dialog opens with the focus on its video, for Space to pause it. That is no reason for a ring. */
+.deck-dialog .deck-media:focus-visible { outline: none; box-shadow: none; }
 
 /* A rich deck: its sections one under the other. Narrow, a section's elements
    stack in reading order: text at two fifths of its size and never under 16px,
@@ -79,12 +83,16 @@ video.deck-media { object-fit: contain; background: #000; }
   .deck-bar .btn:active:not(:disabled) { background: rgb(255 255 255 / 0.25); }
   .deck-bar .btn:disabled { opacity: 0.4; }
   .deck-count { min-width: 0; padding: 4px 10px; font-size: 12px; line-height: 18px; color: inherit; }
-  /* A video opened large has the whole screen, under the phone's own video controls. */
+  /* A video opened large has the whole screen. Its box is the video's own, and
+     stops short of the close button's corner. */
   .deck-dialog { width: 100vw; height: 100dvh; aspect-ratio: auto; }
-  .deck-dialog-close { top: max(12px, env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); }
+  .deck-dialog[open] { display: grid; place-items: center; }
+  .deck-dialog .deck-media { height: auto; max-height: 100dvh; }
+  .deck-dialog-close { --control-md: 44px; top: max(12px, env(safe-area-inset-top, 0px)); bottom: auto; right: max(12px, env(safe-area-inset-right, 0px)); }
 }
 /* On its side the slide fills the screen, so the pill leaves after a moment. */
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
+  .deck-dialog .deck-media { max-width: calc(100vw - 2 * (max(12px, env(safe-area-inset-right, 0px)) + 52px)); }
   .deck-bar:not([data-shown], :has(:focus-visible)) { opacity: 0; pointer-events: none; }
 }
 
@@ -92,6 +100,7 @@ video.deck-media { object-fit: contain; background: #000; }
    the screen and in its middle, a phone that turns on its side twice. */
 .deck-rotate { display: none; }
 @media (pointer: coarse) and (orientation: portrait) and (max-width: 600px) {
+  .deck-dialog .deck-media { max-height: calc(100dvh - 2 * (max(12px, env(safe-area-inset-top, 0px)) + 52px)); }
   .deck-rotate { position: absolute; top: calc(50% + 28.125vw + 32px); inset-inline: 24px; display: flex; flex-direction: column; align-items: center; gap: 12px; font-size: 17px; line-height: 1.4; font-weight: 500; color: #f4f4f1; pointer-events: none; }
   .deck-rotate svg { width: 48px; height: 48px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
   .deck-rotate-phone { transform-origin: 24px 24px; transform: rotate(-90deg); animation: deck-rotate 1s cubic-bezier(0.33, 0.01, 0.2, 1) 0.8s 2 backwards; }
