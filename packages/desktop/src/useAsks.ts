@@ -50,7 +50,15 @@ export function useAsks(opened: readonly Opened[], start: Start) {
     return false;
   }, [take]);
 
-  useEffect(() => on('link://came', () => void launched.current.then(takeLink)), [takeLink]);
+  useEffect(
+    () =>
+      on('link://came', () => {
+        // The window came forward by itself: what the person types next was meant for another one.
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        void launched.current.then(takeLink);
+      }),
+    [takeLink],
+  );
 
   useEffect(() => {
     const heard = ({ data, origin }: MessageEvent) => {

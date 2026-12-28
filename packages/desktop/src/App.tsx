@@ -45,7 +45,7 @@ import { type Asks, useAsks } from './useAsks.ts';
 import { type Chats, useChats } from './useChats.ts';
 import { useCommandKey } from './useCommandKey.ts';
 import { type Desk, useDesk } from './useDesk.ts';
-import { NEW, useDrafts } from './useDrafts.ts';
+import { NEW, useDrafts, withRequest } from './useDrafts.ts';
 import { type Library, useFaces, useLibrary } from './useLibrary.ts';
 import { useUpdate } from './useUpdate.ts';
 import { LOOK, type Look, type Picks, WorkPanel } from './Work.tsx';
@@ -373,12 +373,7 @@ function useWindow() {
   const { change } = drafts;
   const start = useCallback(
     (to: string, text: string) => {
-      // Words already there are the person's: the new ones go under them.
-      change(NEW, ({ text: had }) => {
-        // The same button pressed again adds nothing.
-        if (had.includes(text)) return {};
-        return { text: had.trim() ? `${had.trimEnd()}\n\n${text}` : text };
-      });
+      change(NEW, (had) => withRequest(had, text));
       setOpen('chat', true);
       return goTo({ folder: to, chat: null, fresh: { about: null } });
     },
@@ -445,7 +440,13 @@ async function send(w: Window, model: string | null, effort: string | null, sele
   await w.run(async (chat) => {
     const pictures = images.map(({ media_type, data }) => ({ media_type, data }));
     await call('chat_send', { chat, text, images: pictures, model, effort, selection });
-    w.drafts.change(key, () => ({ text: '', images: [], model: undefined, effort: undefined }));
+    w.drafts.change(key, () => ({
+      text: '',
+      images: [],
+      model: undefined,
+      effort: undefined,
+      asked: undefined,
+    }));
   });
   w.drafts.change(key, () => ({ waits: false }));
 }
