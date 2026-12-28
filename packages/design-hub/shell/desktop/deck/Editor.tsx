@@ -16,7 +16,7 @@ import { Docs } from './Docs';
 import { addMedia } from './make';
 import { Panel } from './Panel';
 import { onPresenting } from './present';
-import { Settings } from './Settings';
+import { Settings, type SettingsProps } from './Settings';
 import { Share } from './Share';
 import { Strip } from './Strip';
 import { useTokens } from './tokens';
@@ -133,6 +133,13 @@ function Center({ editor, view, grid, placing, onPlaced }: CenterProps) {
   );
 }
 
+/** The right side, one at a time. */
+function Side({ beside, ...settings }: SettingsProps & { beside: Beside }) {
+  const { editor, tokens } = settings;
+  if (beside === 'comments') return <Comments editor={editor} />;
+  return beside === 'settings' ? <Settings {...settings} /> : <Panel editor={editor} tokens={tokens} />;
+}
+
 /** What lies over the whole editor, one at a time. */
 type Over = 'preview' | 'share' | null;
 
@@ -188,17 +195,14 @@ function Workspace({ prototype, loaded, read }: WorkspaceProps) {
         {strip ? <Strip editor={editor} /> : null}
         <Fold open={strip} onOpen={setStrip} />
         <Center editor={editor} view={view} grid={grid} placing={placing} onPlaced={() => setPlacing(null)} />
-        {beside === 'comments' ? <Comments editor={editor} /> : null}
-        {beside === 'panel' ? <Panel editor={editor} tokens={tokens} /> : null}
-        {beside === 'settings' ? (
-          <Settings
-            editor={editor}
-            tokens={tokens}
-            grid={grid}
-            onGrid={toggleGrid}
-            onClose={() => setBeside('panel')}
-          />
-        ) : null}
+        <Side
+          beside={beside}
+          editor={editor}
+          tokens={tokens}
+          grid={grid}
+          onGrid={toggleGrid}
+          onClose={() => setBeside('panel')}
+        />
       </div>
       <OverAll editor={editor} over={over} onClose={() => setOver(null)} />
     </div>

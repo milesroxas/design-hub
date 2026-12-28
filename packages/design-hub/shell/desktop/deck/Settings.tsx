@@ -88,7 +88,7 @@ const LAYOUT: { field: keyof Layout; label: string; min: number }[] = [
 ];
 
 /** The margins and grid. While one of them has the focus, the slide shows them (editor.css). */
-function LayoutFields({ editor, grid, onGrid }: Pick<Props, 'editor' | 'grid' | 'onGrid'>) {
+function LayoutFields({ editor, grid, onGrid }: Pick<SettingsProps, 'editor' | 'grid' | 'onGrid'>) {
   const layout = layoutOf(editor.deck);
   return (
     <div className="ed-layout">
@@ -120,9 +120,15 @@ function LayoutFields({ editor, grid, onGrid }: Pick<Props, 'editor' | 'grid' | 
   );
 }
 
-type Props = { editor: Editor; tokens: Tokens; grid: boolean; onGrid: () => void; onClose: () => void };
+export type SettingsProps = {
+  editor: Editor;
+  tokens: Tokens;
+  grid: boolean;
+  onGrid: () => void;
+  onClose: () => void;
+};
 
-export function Settings({ editor, tokens, grid, onGrid, onClose }: Props) {
+export function Settings({ editor, tokens, grid, onGrid, onClose }: SettingsProps) {
   const styles = stylesOf(editor.deck);
   const [name, setName] = useState(Object.keys(styles)[0]);
   const style = styles[name] ?? Object.values(styles)[0];

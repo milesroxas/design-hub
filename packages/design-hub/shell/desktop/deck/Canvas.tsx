@@ -168,7 +168,7 @@ function useDrag(
     const [dx, dy] = [by.x / fit, by.y / fit];
     const others = slide.elements.filter((one) => !now.elements.some((m) => m.id === one.id));
     const lines = snapLines(deck, slide, others);
-    // Option lets it go anywhere, as the Grid button does for good.
+    // Option lets it go anywhere, as the grid switched off does for good.
     const reach = e.altKey || !grid ? 0 : REACH / fit;
     if (now.handle) {
       const [one] = now.elements;
@@ -195,7 +195,7 @@ function useDrag(
     setGuides(null);
   };
 
-  return { guides, press, move, end, begin };
+  return { guides: grid ? guides : null, press, move, end, begin };
 }
 
 function nextSelection(had: readonly string[], id: string | null, more: boolean): readonly string[] {
@@ -297,7 +297,7 @@ export function Canvas({ editor, grid, placing, onPlaced, typing, onType }: Prop
             ref={layer}
             className="ed-layer"
             data-placing={placing ? '' : undefined}
-            data-grid={grid && guides ? '' : undefined}
+            data-grid={guides ? '' : undefined}
             onPointerDown={onPress}
             onPointerMove={move}
             onPointerUp={end}
