@@ -22,7 +22,8 @@ Combined takes the list from Threads (chats lead), the field from Command (the w
 
 - It opens on the last chat, with its prototype beside it and the cursor in the message box.
 - The list holds the recent chats of every client, "Needs you" first. Each row names its client and project.
-- The client is a select menu at the top of the list, never a step. Its picture is the client's latest work. Picking one goes to its last chat. Opening a chat of another client, or moving a new chat to one, sets the filter back to all clients.
+- Search and New chat are icons on the line of the Mac's window buttons, which sits level with the page's bar. The app sets the place of those buttons with `traffic_light_position(16, 37)`, which puts their middle at 35px, the middle of the bar.
+- The client is a select menu at the top of the list, never a step. Each client in the menu shows a picture of its latest work. Picking one goes to its last chat. Opening a chat of another client, or moving a new chat to one, sets the filter back to all clients.
 - With a client picked, its projects stand above the chats. More than two can be folded away, and stay folded from client to client.
 - A client or a project opens as pictures of its prototypes.
 - A new chat starts in the current project. The message box changes it, with projects grouped by client.

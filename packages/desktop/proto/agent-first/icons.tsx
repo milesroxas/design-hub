@@ -29,16 +29,17 @@ export const Dials = () => (
     <circle cx="6.5" cy="11" r="1.75" />
   </Svg>
 );
+/* These two stand side by side: both are 12.5px of ink on the middle of the box, on the same stroke. */
 export const Search = () => (
   <Svg>
-    <circle cx="7" cy="7" r="4.25" />
-    <path d="m10.25 10.25 3 3" />
+    <circle cx="7.25" cy="7.25" r="4.75" />
+    <path d="m10.75 10.75 2.75 2.75" />
   </Svg>
 );
 export const Write = () => (
   <Svg>
-    <path d="M13 8.5v3.25c0 .7-.55 1.25-1.25 1.25h-7.5C3.55 13 3 12.45 3 11.75v-7.5C3 3.55 3.55 3 4.25 3H7.5" />
-    <path d="m7 9 .5-2 5-5L14 3.5l-5 5Z" />
+    <path d="M7.5 3.5H4.25c-.97 0-1.75.78-1.75 1.75v6.5c0 .97.78 1.75 1.75 1.75h6.5c.97 0 1.75-.78 1.75-1.75V8.5" />
+    <path d="m7.25 8.75 6.25-6.25" />
   </Svg>
 );
 export const Side = () => (

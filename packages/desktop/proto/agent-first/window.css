@@ -10,20 +10,21 @@
   background: var(--sidebar);
 }
 
-/* The Mac's own window buttons, which a browser does not draw. */
+/* The Mac's own window buttons, which a browser does not draw, at the size macOS draws them. They sit on the middle of the page's bar, so the
+   whole top of the window is one line, and start at the list's text edge. */
 .lights {
   position: absolute;
-  top: 18px;
-  left: 18px;
+  top: 28px;
+  left: 16px;
   z-index: 50;
   display: flex;
-  gap: 8px;
+  gap: 9px;
   pointer-events: none;
 }
 
 .lights i {
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: oklch(0.72 0.17 25);
 }
@@ -133,7 +134,7 @@ kbd {
 
 /* With no list, the Mac's buttons sit over the first bar. */
 .frame:not([data-list]) .bar--first {
-  padding-left: 76px;
+  padding-left: 80px;
 }
 
 .bar__title {
@@ -201,29 +202,34 @@ kbd {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 36px 8px 0;
+  padding: 1px 8px 0;
 }
 
-.side__head {
+/* One line with the Mac's window buttons, which take its left. */
+.side__acts {
   display: flex;
-  align-items: center;
+  justify-content: end;
   gap: 4px;
+  align-items: center;
   flex: none;
-  margin-bottom: 8px;
+  height: 52px;
 }
 
-.side__head > .menu:first-child {
-  flex: 1;
-  min-width: 0;
+.side__acts .icon-button::before {
+  inset: -6px -2px;
+}
+
+.side > .menu {
+  flex: none;
 }
 
 .client {
   display: flex;
   align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 40px;
-  padding: 0 4px 0 8px;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 0 8px;
   border: 0;
   border-radius: var(--corner-panel);
   background: none;
@@ -234,7 +240,6 @@ kbd {
 
 .client > svg {
   flex: none;
-  margin-left: -4px;
   color: var(--quiet);
   transform: rotate(90deg);
 }

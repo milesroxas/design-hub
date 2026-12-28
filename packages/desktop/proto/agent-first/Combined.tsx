@@ -42,7 +42,7 @@ const ofClient = (threads: Thread[], client: string) =>
 const groupOf = (t: Thread) => (stateOf(t) === 'waiting' ? 'Needs you' : dayOf(t.at));
 const GROUPS = ['Needs you', 'Today', 'This week', 'Earlier'];
 
-/** A client's latest work, small, so the select shows whose list this is before the name is read. */
+/** A client's latest work, small, so the menu shows whose list each one is before the name is read. */
 function Mark({ threads, client }: { threads: Thread[]; client: string }) {
   const [last] = ofClient(threads, client)
     .filter((t) => faceOf(t.slug))
@@ -87,7 +87,6 @@ function Switch({
         { acts: [openFolder] },
       ]}
     >
-      <Mark threads={threads} client={client} />
       <span className="client__name">
         <span className="sr-only">Client: </span>
         {CLIENTS.find((c) => c.id === client)?.name ?? 'All clients'}
@@ -137,8 +136,19 @@ function List({
   const shown = folds && folded ? [] : projects;
   return (
     <nav className="side" aria-label="Chats">
-      <header className="side__head">
-        <Switch threads={threads} client={client} onClient={onClient} />
+      {/* Beside the Mac's own buttons, so the list starts one row down and not three. */}
+      <div className="side__acts">
+        <button
+          type="button"
+          className="icon-button"
+          onClick={onFind}
+          aria-label="Find"
+          aria-keyshortcuts="Meta+K"
+          data-tip="Find (⌘K)"
+          data-tip-align="end"
+        >
+          <Search />
+        </button>
         <button
           type="button"
           className="icon-button"
@@ -149,12 +159,8 @@ function List({
         >
           <Write />
         </button>
-      </header>
-      <button type="button" className="side__row" onClick={onFind}>
-        <Search />
-        <span>Find</span>
-        <kbd>⌘K</kbd>
-      </button>
+      </div>
+      <Switch threads={threads} client={client} onClient={onClient} />
       <div className="side__scroll">
         {projects.length > 0 && (
           <section>

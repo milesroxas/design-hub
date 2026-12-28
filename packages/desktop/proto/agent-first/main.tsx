@@ -19,11 +19,14 @@ void call('chat_answer', { chat: 'mock', id: 'k4', allow: true });
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <main className="window" aria-label="Design Hub">
-      <div className="lights" aria-hidden="true">
-        <i />
-        <i />
-        <i />
-      </div>
+      {/* In the app's own window the real ones are there. */}
+      {!('__TAURI_INTERNALS__' in window) && (
+        <div className="lights" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </div>
+      )}
       <Combined />
       <Said />
     </main>
