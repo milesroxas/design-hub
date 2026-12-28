@@ -13,9 +13,9 @@ import {
   clientId,
   clientsOf,
   grouped,
-  newest,
   ofClient,
   placeOf,
+  projectsOf,
   prototypeOf,
 } from './library.ts';
 import { Face, Stands } from './Marks.tsx';
@@ -106,13 +106,6 @@ const Thumb = ({ shelves, chat }: { shelves: readonly Shelf[]; chat: Chat }) => 
 /** With more projects than this, the list lets the person fold them away. */
 const FEW = 2;
 
-/** What the list has of the projects: a client's, or all of them when none is a client's. */
-function projectsIn(known: readonly Known[], chats: readonly Chat[], client: string, clients: Client[]) {
-  if (client === ALL && clients.length > 0) return [];
-  const last = (k: Known) => newest(chats.filter((c) => c.folder === k.folder)) || k.opened;
-  return known.filter((k) => client === ALL || clientId(k) === client).sort((a, b) => last(b) - last(a));
-}
-
 export const List = memo(function List({
   place,
   folded,
@@ -131,7 +124,7 @@ export const List = memo(function List({
 }) {
   const { known, shelves, chats, current, client, onChat, onFind, onNew } = shown;
   const clients = clientsOf(known, chats);
-  const projects = projectsIn(known, chats, client, clients);
+  const projects = projectsOf(known, chats, client);
   const folds = projects.length > FEW;
   const labelOf = (folder: string) => known.find((k) => k.folder === folder)?.label;
   return (
@@ -199,6 +192,7 @@ export const List = memo(function List({
               >
                 <Folder />
                 <span>{p.label}</span>
+                {client === ALL && p.client && <span className="side__note">{p.client}</span>}
               </button>
             ))}
           </section>
