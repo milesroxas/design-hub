@@ -57,3 +57,34 @@ video.deck-media { object-fit: contain; background: #000; }
 @media (max-width: 720px) {
   .deck-stage { margin: 12px 12px 0; }
 }
+
+/* Under a finger: the slide buttons are drawn at 48px, clear of the home
+   indicator, and a video's own controls keep their real size on a scaled slide. */
+@media (pointer: coarse) {
+  .deck-bar { --control-sm: 48px; box-sizing: content-box; height: 64px; padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .deck-video .deck-media { zoom: calc(1 / var(--zoom, 1)); }
+  .deck-stack { padding-inline: max(20px, env(safe-area-inset-left, 0px)) max(20px, env(safe-area-inset-right, 0px)); }
+}
+
+/* A phone on its side: height is what a slide lacks, so the buttons go beside
+   it, under the thumbs, and the count below the left one, clear of the Comments
+   button in either corner. */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
+  .deck { --side-left: max(4px, env(safe-area-inset-left, 0px)); --side-right: max(4px, env(safe-area-inset-right, 0px)); position: relative; }
+  .deck-stage { margin: 8px calc(var(--side-right) + 52px) max(8px, env(safe-area-inset-bottom, 0px)) calc(var(--side-left) + 52px); }
+  .deck-bar { position: absolute; inset: 0; box-sizing: border-box; height: auto; padding: 0 var(--side-right) 0 var(--side-left); justify-content: space-between; pointer-events: none; }
+  .deck-bar .btn { pointer-events: auto; }
+  .deck-count { position: absolute; left: var(--side-left); top: calc(50% + 28px); min-width: 48px; font-size: 12px; line-height: 16px; }
+}
+
+/* A phone held upright, on a 16:9 deck: under the slide, which is as wide as
+   the stage and in its middle, a phone that turns on its side twice. */
+.deck-rotate { display: none; }
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 600px) {
+  .deck-stage { position: relative; }
+  .deck-rotate { position: absolute; top: calc(50% + (100vw - 24px) * 9 / 32 + 32px); inset-inline: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; font-size: 17px; line-height: 1.4; font-weight: 500; color: var(--text-primary); pointer-events: none; }
+  .deck-rotate svg { width: 48px; height: 48px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .deck-rotate-phone { transform-origin: 24px 24px; transform: rotate(-90deg); animation: deck-rotate 1s cubic-bezier(0.33, 0.01, 0.2, 1) 0.8s 2 backwards; }
+  :root[data-motion="reduce"] .deck-rotate-phone { animation: none; }
+}
+@keyframes deck-rotate { from { transform: rotate(0); } }
