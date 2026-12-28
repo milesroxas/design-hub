@@ -217,7 +217,7 @@ function ShowChat({ state }: { state: State | undefined }) {
       data-tip-align="start"
     >
       <Bubble />
-      Chat
+      Show chat
       {state === 'waiting' && <i className="needs" />}
       {state === 'working' && <i className="live" />}
     </button>

@@ -8,7 +8,7 @@ GitHub says. A release without an entry does not build.
 
 - Settings, at the bottom of the list or with ⌘ and the comma key. Check for updates there, see whether Claude Code is signed in on this Mac, and choose light, dark or the same as your Mac.
 - The app's version is at the bottom of the list. Click it to see what each version brought.
-- Hide the project list or the chat and it is gone: no strip stays behind. The list's button, New chat and Search stay beside the window's own buttons. Hide the chat with its ×, and the Chat button above the prototype brings it back. ⌘B and ⌘J do the same.
+- Hide the project list or the chat and it is gone: no strip stays behind. The list's button, New chat and Search stay beside the window's own buttons. Hide the chat with its ×, and Show chat above the prototype brings it back. ⌘B and ⌘J do the same.
 - Open this chat in Terminal is gone from the chat's menu.
 
 ## 0.3.1

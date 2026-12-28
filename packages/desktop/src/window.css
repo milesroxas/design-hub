@@ -123,9 +123,18 @@ kbd {
   padding: 0 10px 0 16px;
 }
 
+/* Plain, as the bar's other buttons are: an outline or a fill reads as switched on. Its icon stands where a
+   title would start. */
 .show-chat {
   flex: none;
-  margin: 0 4px 0 -6px;
+  margin: 0 4px 0 -10px;
+  border-color: transparent;
+  background: none;
+  color: var(--text-3);
+}
+
+.show-chat:hover:not(:disabled) {
+  color: var(--text);
 }
 
 .bar__title {
