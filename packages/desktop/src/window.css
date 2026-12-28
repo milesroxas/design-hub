@@ -312,11 +312,11 @@ kbd {
 }
 
 /* The heading's own room moves into the button, so the words stay in line and all of it takes a press. */
-.side__scroll h2:has(> .fold) {
+.side__scroll h2:has(> .side__fold) {
   padding: 0;
 }
 
-.fold {
+.side__fold {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -331,18 +331,18 @@ kbd {
   text-align: left;
 }
 
-.fold svg {
+.side__fold svg {
   flex: none;
   width: 12px;
   height: 12px;
   transition: transform var(--dur-press) var(--ease-out);
 }
 
-.fold[aria-expanded='true'] svg {
+.side__fold[aria-expanded='true'] svg {
   transform: rotate(90deg);
 }
 
-.fold__count {
+.side__count {
   margin-left: auto;
   font-variant-numeric: tabular-nums;
 }
@@ -724,11 +724,6 @@ kbd {
   min-width: 0;
   min-height: 0;
   border-top: 1px solid var(--line);
-}
-
-.work > .rail {
-  flex: none;
-  width: 241px;
 }
 
 .work .stage__hub {
@@ -1170,11 +1165,11 @@ kbd {
 }
 
 /* A focused row's ring is inside it, where no scroller cuts it off. */
-:is(.side__row, .row, .client, .fold):focus-visible {
+:is(.side__row, .row, .client, .side__fold):focus-visible {
   outline-offset: -2px;
 }
 
-:is(.client, .side__row, .row, .fold, .which, .named button, .crumbs button) {
+:is(.client, .side__row, .row, .side__fold, .which, .named button, .crumbs button) {
   transition:
     background-color var(--dur-hover) var(--ease-hover),
     color var(--dur-hover) var(--ease-hover);
@@ -1184,7 +1179,7 @@ kbd {
   .client:hover,
   .side__row:hover,
   .row:hover,
-  .fold:hover {
+  .side__fold:hover {
     background: var(--sidebar-pick);
   }
 

@@ -2,9 +2,11 @@
 // panel fades as it goes. A drag feels as it does in Surface. A closed panel is gone, where Surface's leaves a
 // strip. Numbers only; panels.tsx moves the page.
 
-export type PanelId = 'list' | 'chat';
+export type PanelId = 'list' | 'chat' | 'rail';
 
 export type Size = {
+  /** The side of the page it stands on: its edge is on the other. */
+  side: 'start' | 'end';
   /** The narrowest and the widest it stands open. */
   min: number;
   max: number;
@@ -15,8 +17,10 @@ export type Size = {
 };
 
 export const SIZES: Readonly<Record<PanelId, Size>> = {
-  list: { min: 204, max: 320, first: 272, shut: 8 },
-  chat: { min: 280, max: 560, first: 400, shut: 0 },
+  list: { side: 'start', min: 204, max: 320, first: 272, shut: 8 },
+  chat: { side: 'start', min: 280, max: 560, first: 400, shut: 0 },
+  // The properties and the controls. Two fields to a row need all of its narrowest.
+  rail: { side: 'end', min: 241, max: 560, first: 241, shut: 0 },
 };
 
 /** No panel is dragged so wide that the page beside it gets narrower than this. */
