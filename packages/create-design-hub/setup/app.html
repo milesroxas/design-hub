@@ -144,6 +144,8 @@
 
   /* Work that runs is one yellow dot, everywhere. */
   .spin { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--next); box-shadow: 0 0 0 1px var(--next-ring); animation: breathe 1.6s ease-in-out infinite; }
+  /* The dot sits under the middle of the brand's 16px icon, so both lines of text start together. */
+  .loading .spin { margin: 0 var(--s1); }
   /* A filter, since .swap hides its icons with opacity. */
   @keyframes breathe { 50% { filter: opacity(0.45); } }
   .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--edge); }
@@ -272,9 +274,7 @@
     .card:hover:not(:disabled) .card-go { transform: translateX(2px); color: var(--text); }
   }
 
-  /* The dot sits under the middle of the brand's 16px icon, so both lines of text start together. */
   .loading { display: flex; align-items: center; gap: var(--s2); color: var(--quiet); }
-  .loading .spin { margin: 0 var(--s1); }
 
   @media (prefers-reduced-motion: reduce) {
     section, .done-mark { transition: opacity 160ms ease; @starting-style { opacity: 0; transform: none; } }
