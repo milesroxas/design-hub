@@ -1,8 +1,9 @@
-// PROTOTYPE variant "Combined": many clients, each with many projects. The app opens on the last
-// chat of any client. A client narrows the list and is never a step on the way to a chat; pictures
-// are a client's or a project's own page; the search holds all of it.
+// PROTOTYPE. The window: many clients, each with many projects. The app opens on the last chat of
+// any client. A client narrows the list and is never a step on the way to a chat; pictures are a
+// client's or a project's own page; the search holds all of it. It is laid out as Surface lays out a
+// window: the list is the window's own paper, and the chat and the work are panels set into it.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chevron, Close, Folder, Grid } from '../../src/icons.tsx';
 import {
   acts,
@@ -22,11 +23,11 @@ import {
   useStore,
 } from './data.ts';
 import { faceOf } from './faces.ts';
-import { Dot, Find, type Found, useFindKey, type Where } from './find.tsx';
-import { More, Panel, Pick, Search, Side, Write } from './icons.tsx';
+import { Find, type Found, Stands, useFindKey, type Where } from './find.tsx';
+import { More, Panel, Search, Side, Write } from './icons.tsx';
 import { type Act, type Group, Menu } from './menu.tsx';
 import { inTerminal, openFolder, useBeside, useRefocus } from './shared.tsx';
-import { AskBar, Box, Talk } from './talk.tsx';
+import { Asks, Box, Talk } from './talk.tsx';
 import { Tools, useWork, Variants, WorkView } from './work.tsx';
 
 /** What a page of pictures is of: every client, one client, or one project. */
@@ -47,7 +48,7 @@ function Mark({ threads, client }: { threads: Thread[]; client: string }) {
     .filter((t) => faceOf(t.slug))
     .sort((a, b) => b.at - a.at);
   const face = client === '' ? undefined : faceOf(last?.slug ?? null);
-  return <span className="thumb mark">{face ? <img src={face} alt="" /> : <Grid />}</span>;
+  return <span className="client__mark">{face ? <img src={face} alt="" /> : <Grid />}</span>;
 }
 
 /** The client the list is narrowed to. Picking one goes on where the person left it. */
@@ -91,7 +92,7 @@ function Switch({
         <span className="sr-only">Client: </span>
         {CLIENTS.find((c) => c.id === client)?.name ?? 'All clients'}
       </span>
-      <Pick />
+      <Chevron />
     </Menu>
   );
 }
@@ -115,7 +116,6 @@ function List({
   onClient,
   onPlace,
   onFind,
-  onHide,
   onNew,
 }: {
   threads: Thread[];
@@ -128,7 +128,6 @@ function List({
   onClient: (id: string) => void;
   onPlace: (to: Place) => void;
   onFind: () => void;
-  onHide: () => void;
   onNew: () => void;
 }) {
   const here = ofClient(threads, client).sort((a, b) => b.at - a.at);
@@ -137,19 +136,9 @@ function List({
   const folds = projects.length > FEW;
   const shown = folds && folded ? [] : projects;
   return (
-    <nav className="threads__list" aria-label="Chats">
-      <header className="strip strip--lights">
-        <span className="strip__space" />
-        <button
-          type="button"
-          className="icon-button"
-          data-focus="list"
-          onClick={onHide}
-          aria-label="Hide the list"
-          data-tip="Hide the list (⌘B)"
-        >
-          <Side />
-        </button>
+    <nav className="side" aria-label="Chats">
+      <header className="side__head">
+        <Switch threads={threads} client={client} onClient={onClient} />
         <button
           type="button"
           className="icon-button"
@@ -161,16 +150,15 @@ function List({
           <Write />
         </button>
       </header>
-      <Switch threads={threads} client={client} onClient={onClient} />
-      <button type="button" className="threads__find" onClick={onFind}>
+      <button type="button" className="side__row" onClick={onFind}>
         <Search />
         <span>Find</span>
         <kbd>⌘K</kbd>
       </button>
-      <div className="threads__scroll">
+      <div className="side__scroll">
         {projects.length > 0 && (
           <section>
-            <h3>
+            <h2>
               {folds ? (
                 <button
                   type="button"
@@ -185,12 +173,12 @@ function List({
               ) : (
                 'Projects'
               )}
-            </h3>
+            </h2>
             {shown.map((p) => (
               <button
                 key={p.id}
                 type="button"
-                className="place"
+                className="side__row"
                 aria-current={place?.project === p.id ? 'page' : undefined}
                 onClick={() => onPlace({ client, project: p.id })}
               >
@@ -204,24 +192,27 @@ function List({
           .filter((g) => g.all.length > 0)
           .map(({ name, all }) => (
             <section key={name}>
-              <h3>{name}</h3>
+              <h2>{name}</h2>
               {all.map((t) => (
                 <button
                   key={t.id}
                   type="button"
-                  className="row row--faced"
+                  className="row"
                   aria-current={t.id === current ? 'page' : undefined}
                   onClick={() => acts.open(t.id)}
                 >
                   <Thumb slug={t.slug} />
                   <span className="row__title">{t.title}</span>
-                  <Dot state={stateOf(t)} />
                   <span className="row__note">
                     {client === ''
                       ? placeOf(t)
                       : [projectOf(t.project).label, protoOf(t.slug)?.title].filter(Boolean).join(' · ')}
                   </span>
-                  <span className="row__when">{ago(t.at)}</span>
+                  <span className="row__when">
+                    {/* The heading over it says that a chat needs the person. */}
+                    {['working', 'done'].includes(stateOf(t)) && <Stands state={stateOf(t)} />}
+                    {stateOf(t) !== 'done' && ago(t.at)}
+                  </span>
                 </button>
               ))}
             </section>
@@ -240,9 +231,9 @@ function Card({ proto, threads }: { proto: Proto; threads: Thread[] }) {
       </span>
       <span className="card__title">{proto.title}</span>
       <span className="card__when">{one && ago(one.at)}</span>
-      <span className="card__line" data-state={one && stateOf(one)}>
-        {one && <Dot state={stateOf(one)} />}
+      <span className="card__line">
         <span>{one?.title ?? 'No chat yet'}</span>
+        {one && <Stands state={stateOf(one)} />}
       </span>
     </button>
   );
@@ -252,16 +243,15 @@ function Card({ proto, threads }: { proto: Proto; threads: Thread[] }) {
 function Pictures({
   place,
   threads,
-  lights,
+  fold,
   onPlace,
-  onList,
   onNew,
 }: {
   place: Place;
   threads: Thread[];
-  lights: boolean;
+  /** The button that hides the list, or shows it. */
+  fold: ReactNode;
   onPlace: (to: Place) => void;
-  onList: () => void;
   onNew: () => void;
 }) {
   const lastOf = (projects: Project[]) =>
@@ -284,10 +274,10 @@ function Pictures({
           to: { client: c.id, project: '' },
         }));
   return (
-    <section className="pane" aria-label="Prototypes">
-      <header className={lights ? 'strip strip--lights' : 'strip'}>
-        {lights && <ShowList onShow={onList} />}
-        <h1 className="strip__title crumbs">
+    <section className="panel" aria-label="Prototypes">
+      <header className="bar bar--first">
+        {fold}
+        <h1 className="bar__title crumbs">
           {client && project ? (
             <>
               <button type="button" onClick={() => onPlace({ client: client.id, project: '' })}>
@@ -300,12 +290,12 @@ function Pictures({
             (client?.name ?? 'All clients')
           )}
         </h1>
-        <button type="button" className="button button--small" onClick={onNew}>
+        <button type="button" className="button" onClick={onNew}>
           New chat
         </button>
       </header>
-      <div className="desk__scroll" key={`${place.client}/${place.project}`}>
-        <div className="desk__in pictures">
+      <div className="pictures" key={`${place.client}/${place.project}`}>
+        <div className="pictures__in">
           {parts
             .sort((a, b) => lastOf(b.projects) - lastOf(a.projects))
             .map((part) => (
@@ -331,14 +321,15 @@ function Pictures({
   );
 }
 
-const ShowList = ({ onShow }: { onShow: () => void }) => (
+/** The first button of the page's bar, in one place whether the list shows or not. */
+const Fold = ({ list, onList }: { list: boolean; onList: (to: boolean) => void }) => (
   <button
     type="button"
     className="icon-button"
-    data-focus="list"
-    onClick={onShow}
-    aria-label="Show the list"
-    data-tip="Show the list (⌘B)"
+    onClick={() => onList(!list)}
+    aria-label={list ? 'Hide the list' : 'Show the list'}
+    aria-expanded={list}
+    data-tip={list ? 'Hide the list (⌘B)' : 'Show the list (⌘B)'}
     data-tip-align="start"
   >
     <Side />
@@ -385,7 +376,7 @@ const Starting = ({ slug }: { slug: string | null }) => (
   <div className="starting">
     <img className="work__face" src={faceOf(slug)} alt="" />
     <p role="status">
-      <Dot state="working" />
+      <span className="live" />
       Starting the project. You can write now.
     </p>
   </div>
@@ -404,7 +395,6 @@ export function Combined() {
   const [folded, setFolded] = useState(false);
   const [finding, setFinding] = useState(false);
   useRefocus(beside, 'beside');
-  useRefocus(list, 'list');
 
   // Going to a chat leaves the pictures, and a list that would not show the chat opens up again.
   // So does moving a new chat to another client's project.
@@ -487,12 +477,9 @@ export function Combined() {
     [go],
   );
 
+  const fold = <Fold list={list} onList={setList} />;
   return (
-    <div
-      className="threads threads--faced"
-      data-list={list || undefined}
-      data-beside={(beside && !place) || undefined}
-    >
+    <div className="frame" data-list={list || undefined} data-beside={(beside && !place) || undefined}>
       {list && (
         <List
           threads={threads}
@@ -504,24 +491,16 @@ export function Combined() {
           onClient={pickClient}
           onPlace={go}
           onFind={() => setFinding(true)}
-          onHide={() => setList(false)}
           onNew={fresh}
         />
       )}
       {place ? (
-        <Pictures
-          place={place}
-          threads={threads}
-          lights={!list}
-          onPlace={go}
-          onList={() => setList(true)}
-          onNew={fresh}
-        />
+        <Pictures place={place} threads={threads} fold={fold} onPlace={go} onNew={fresh} />
       ) : (
         <>
-          <section className="pane pane--talk" aria-label="Chat">
-            <header className={list ? 'strip' : 'strip strip--lights'}>
-              {!list && <ShowList onShow={() => setList(true)} />}
+          <section className="panel" aria-label="Chat">
+            <header className="bar bar--first">
+              {fold}
               <div className="named">
                 <h1>{thread.title}</h1>
                 <button
@@ -568,7 +547,7 @@ export function Combined() {
             <Talk
               thread={thread}
               empty={
-                <div className="blank">
+                <div className="start">
                   <h2>
                     {thread.slug
                       ? `A new chat about ${protoOf(thread.slug)?.title}`
@@ -578,8 +557,8 @@ export function Combined() {
                 </div>
               }
             />
-            <div className="pane__foot">
-              <AskBar thread={thread} />
+            <div className="foot">
+              <Asks thread={thread} />
               <Box
                 thread={thread}
                 selected={work.labels}
@@ -590,11 +569,11 @@ export function Combined() {
             </div>
           </section>
           {beside && (
-            <section className="pane pane--work" aria-label={work.title}>
-              <header className="strip">
-                <h2 className="strip__title">{work.title}</h2>
+            <section className="panel" aria-label={work.title}>
+              <header className="bar">
+                <h2 className="bar__title">{work.title}</h2>
                 {started && <Variants work={work} />}
-                {started && <Tools work={work} hub={false} />}
+                {started && <Tools work={work} />}
                 <button
                   type="button"
                   className="icon-button"

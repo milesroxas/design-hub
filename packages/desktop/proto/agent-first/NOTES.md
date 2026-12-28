@@ -1,25 +1,24 @@
-# Agent-first directions for the desktop app
+# The redesigned window of the desktop app
 
-A throwaway prototype: today's window and four ways it could work, behind one picker. Nothing in `src/` imports it, and it goes when a direction is picked.
+A clickable prototype of the direction that was picked, called Combined. Nothing in `src/` imports it, and it goes when the window is built in `src/`.
+
+## Run it
+
+Build the toolkit once with `pnpm build` at the root of the repo. Then, in `packages/desktop`:
+
+    node proto/dev.mjs
+
+Open `http://localhost:3197/proto/agent-first/`. The window is on port 3197 and the example's hub on 3198. Two other ports can follow the command, and it prints the address to open.
 
 The example is four invented clients with ten projects between them, in `../example`: Ottersea Lido (a swimming pool), Halden Freight, Fig & Fen (vegetable boxes and suppers) and Long Wave (a radio museum). Each looks different from the others and from Design Hub on purpose, so the app's own window and the work inside it are never confused.
 
-Run two servers, then open `http://localhost:3099/proto/agent-first/index.html?v=5`:
+Claude is simulated: the chats, runs and approvals are made up. One hub serves all ten projects, so the wait while a project starts is made up too. The pages, the canvas and the properties are real.
 
-1. The example's hub, from `packages/create-design-hub/template`, which has the command: `DESIGN_HUB_ROOT="$PWD/../../desktop/proto/example" DESIGN_HUB_PORT=3196 pnpm exec design-hub dev`
-2. This package's window, in `packages/desktop`: `pnpm exec vite`. It must hold port 3099, the one address a hub's page answers.
+The pictures of prototypes are `faces/<slug>.jpg`, each page at 1280 by 800. After a change to a page, take its picture again with `design-hub screenshot <slug>`, with `DESIGN_HUB_ROOT` set to `../example` and `DESIGN_HUB_PORT` to the hub's port.
 
-Keys: 1 to 5 pick a direction, the arrows step through them, R starts over. `?hub=` names another port for the example.
+## The decision
 
-Claude is simulated: the chats, runs and approvals are made up. One hub serves all ten projects, so the wait while a project starts in Combined is made up too. The pages, the canvas and the properties are real.
-
-The desk's cards are `faces/<slug>.jpg`, each page at 1280 by 800. After a change to a page, take its picture again with `design-hub screenshot <slug>`, under the same two variables.
-
-## Where this stands
-
-Waiting on a yes or no to Combined. Threads (chats lead), Command (the work has the window, one field does the rest) and Desk (prototypes lead, found by picture) stay in the picker for comparison. They were drawn for one client, and a real list holds many clients with several projects each.
-
-Combined takes the list from Threads, the field from Command and the pictures from Desk:
+Combined takes the list from Threads (chats lead), the field from Command (the work has the window, one field does the rest) and the pictures from Desk (prototypes lead, found by picture). Those three are dropped: they were drawn for one client, and a real list holds many clients with several projects each. They are in git history, in the commit that first added Combined.
 
 - It opens on the last chat, with its prototype beside it and the cursor in the message box.
 - The list holds the recent chats of every client, "Needs you" first. Each row names its client and project.
@@ -30,6 +29,17 @@ Combined takes the list from Threads, the field from Command and the pictures fr
 - ⌘K finds clients, projects, prototypes and chats.
 - A project that is not running yet shows the prototype's last picture, and its chat takes a message at once.
 
-All four need several chats per project, which the app does not have yet.
+## Surface
 
-After the pick: write down the decision and what was rejected, build it in `src/`, and delete `proto/` and the `?prototypes=` line in `src/mock.ts`.
+`window.css` is the only stylesheet of its own. It takes every color, size, corner and type style from `src/tokens.css`, which points at Design Hub's copy of Surface in `src/surface.css`.
+
+Surface has no part for these, so the prototype draws them from Surface's values:
+
+- A picture at the start of a row in the list.
+- A card with a picture of a prototype.
+- A bar title with a second line, for the client and project under the chat's name.
+- A chat that finished and was not read yet. It uses Surface's green "Done" status.
+
+## Next
+
+The app has one chat per project today, so several chats per project comes first. Then build the window in `src/` and delete `proto/`.

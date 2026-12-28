@@ -1,4 +1,4 @@
-// PROTOTYPE. The chat every variant shows: a turn is what was asked, one line for the work,
+// PROTOTYPE. The chat: a turn is what was asked, one line for the work,
 // and the answer. What waits on the person stands over the composer, never up in the scroll.
 
 import {
@@ -68,7 +68,8 @@ function Steps({ turn, live, rows }: { turn: Turn; live: boolean; rows: (items: 
         disabled={tools.length === 0}
         onClick={() => setOpen((o) => !o)}
       >
-        <span className="steps__what" data-live={live || undefined} role={live ? 'status' : undefined}>
+        {live && <span className="live" />}
+        <span className="steps__what" role={live ? 'status' : undefined}>
           {live ? (now?.summary ?? 'Working') : done}
         </span>
         {!live && turn.ms !== null && <span className="steps__took">{took(turn.ms)}</span>}
@@ -79,7 +80,7 @@ function Steps({ turn, live, rows }: { turn: Turn; live: boolean; rows: (items: 
   );
 }
 
-export function Talk({ thread, empty, footer }: { thread: Thread; empty?: ReactNode; footer?: ReactNode }) {
+export function Talk({ thread, empty }: { thread: Thread; empty: ReactNode }) {
   const turns = useMemo(() => turnsOf(thread.items), [thread.items]);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -140,43 +141,42 @@ export function Talk({ thread, empty, footer }: { thread: Thread; empty?: ReactN
             </section>
           );
         })}
-        {footer}
       </div>
     </div>
   );
 }
 
-/** What Claude asks before it does it. */
-export function AskBar({ thread, onOpen }: { thread: Thread; onOpen?: () => void }) {
+/** What each answer says, in its own words: a button says the answer it gives. */
+const answersTo = (command: string) =>
+  command.includes('push')
+    ? { yes: 'Push it', no: 'Don’t push' }
+    : command.includes('share')
+      ? { yes: 'Share it', no: 'Don’t share' }
+      : { yes: 'Go ahead', no: 'Don’t' };
+
+/** What Claude asks before it does it, on Claude's own surface over the composer. */
+export function Asks({ thread }: { thread: Thread }) {
   const ask = askOf(thread);
   if (!ask) return null;
+  const command = String((ask.input as { command: string }).command);
+  const says = answersTo(command);
   const answer = (allow: boolean) => {
     acts.answer(thread.id, ask.id, allow);
     setTimeout(refocus);
   };
-  const what = (
-    <>
-      <span className="askbar__ask">{askWords(ask)}</span>
-      <code>{String((ask.input as { command: string }).command)}</code>
-    </>
-  );
   return (
-    <div className="askbar" role="status">
-      {onOpen ? (
-        <button type="button" className="askbar__what askbar__what--open" onClick={onOpen}>
-          {what}
-          <span className="askbar__see">See the chat</span>
+    <section className="asks" role="status" aria-label="Claude needs you">
+      <h2>{askWords(ask)}</h2>
+      <code>{command}</code>
+      <div className="asks__answers">
+        <button type="button" className="button button--primary" onClick={() => answer(true)}>
+          {says.yes}
         </button>
-      ) : (
-        <div className="askbar__what">{what}</div>
-      )}
-      <button type="button" className="button button--small" onClick={() => answer(false)}>
-        Decline
-      </button>
-      <button type="button" className="button button--small button--primary" onClick={() => answer(true)}>
-        Approve
-      </button>
-    </div>
+        <button type="button" className="button" onClick={() => answer(false)}>
+          {says.no}
+        </button>
+      </div>
+    </section>
   );
 }
 
@@ -203,30 +203,14 @@ export function Box({
   selected = [],
   onUnpick,
   onPoint,
-  placeholder,
   beside,
-  over,
-  onKey,
-  onSent,
-  bare,
-  escStops = true,
 }: {
   thread: Thread;
   selected?: readonly string[];
   onUnpick?: (n: number) => void;
   onPoint?: (n: number | null) => void;
-  placeholder?: string;
   /** What stands by the plus, such as the project of a new chat. */
   beside?: ReactNode;
-  /** What stands on top, in the same box. */
-  over?: ReactNode;
-  /** The variant's own keys first: true when it took one. */
-  onKey?: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
-  onSent?: () => void;
-  /** One line, with its buttons beside the words. */
-  bare?: boolean;
-  /** False where Escape closes something first. */
-  escStops?: boolean;
 }) {
   const text = thread.draft;
   const area = useRef<HTMLTextAreaElement>(null);
@@ -254,7 +238,7 @@ export function Box({
     if (!el) return;
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
-  }, [text, bare]);
+  }, [text]);
 
   const attach = async (list: Iterable<File>) => {
     const next = await Promise.all([...list].filter((f) => f.type.startsWith('image/')).map(asUrl));
@@ -264,7 +248,6 @@ export function Box({
   const send = () => {
     if (!can) return;
     acts.send(thread.id, text, [...selected], images);
-    onSent?.();
   };
   const take = (name: string) => {
     acts.draft(thread.id, `/${name} `);
@@ -282,7 +265,6 @@ export function Box({
         return;
       }
     }
-    if (onKey?.(event)) return event.preventDefault();
     if (event.key === 'Escape' && thread.running) {
       event.preventDefault();
       acts.stop(thread.id);
@@ -352,7 +334,7 @@ export function Box({
       className="send send--stop"
       onClick={() => acts.stop(thread.id)}
       aria-label="Stop Claude"
-      data-tip={escStops ? 'Stop (Esc)' : 'Stop'}
+      data-tip="Stop (Esc)"
       data-tip-side="top"
       data-tip-align="end"
     >
@@ -387,14 +369,13 @@ export function Box({
           ? 'Or say what to do instead'
           : selected.length > 0
             ? 'What should change here?'
-            : (placeholder ?? 'Ask for a change')
+            : 'Ask for a change'
       }
     />
   );
   return (
     <form
       className="box"
-      data-bare={bare || undefined}
       onSubmit={(event) => {
         event.preventDefault();
         send();
@@ -424,7 +405,6 @@ export function Box({
           ))}
         </div>
       )}
-      {over}
       {(selected.length > 0 || images.length > 0) && (
         <div className="box__with">
           {selected.map((label, n) => (
@@ -478,25 +458,14 @@ export function Box({
           event.target.value = '';
         }}
       />
-      {bare ? (
-        <div className="box__line">
-          {more}
-          {field}
-          {how && <span className="box__how">{how}</span>}
-          {go}
-        </div>
-      ) : (
-        <>
-          {field}
-          <div className="box__bar">
-            {more}
-            {beside}
-            {how && <span className="box__how">{how}</span>}
-            <span className="box__space" />
-            {go}
-          </div>
-        </>
-      )}
+      {field}
+      <div className="box__bar">
+        {more}
+        {beside}
+        {how && <span className="box__how">{how}</span>}
+        <span className="box__space" />
+        {go}
+      </div>
     </form>
   );
 }

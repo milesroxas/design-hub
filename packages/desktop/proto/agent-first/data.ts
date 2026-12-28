@@ -1,4 +1,4 @@
-// PROTOTYPE, thrown away after the pick. The chats every variant shows, and a stand-in for
+// PROTOTYPE, thrown away after the pick. The chats, and a stand-in for
 // Claude that takes steps, asks before a push, and goes on while the person is elsewhere.
 
 import { useSyncExternalStore } from 'react';
@@ -7,7 +7,7 @@ import type { Item, View } from '../../src/api.ts';
 const at = (port: number) => `http://localhost:${port}`;
 const q = new URLSearchParams(location.search);
 /** The hub of the invented clients in `../example`: one server stands in for all their projects'. */
-export const HUB_URL = at(Number(q.get('hub') ?? 3196));
+export const HUB_URL = at(Number(q.get('hub') ?? 3198));
 
 export type Client = { id: string; name: string };
 export const CLIENTS: Client[] = [
@@ -475,11 +475,10 @@ const seeded = (): Thread[] => [
 type Store = {
   threads: Thread[];
   current: string;
-  launch: number;
   /** Counts every going to a chat, the same one again too. */
   went: number;
 };
-let store: Store = { threads: seeded(), current: 'book', launch: 0, went: 0 };
+let store: Store = { threads: seeded(), current: 'book', went: 0 };
 const heard = new Set<() => void>();
 const set = (to: Partial<Store>) => {
   store = { ...store, ...to };
@@ -498,7 +497,9 @@ const change = (key: string, to: (t: Thread) => Partial<Thread>) =>
   set({ threads: store.threads.map((t) => (t.id === key ? { ...t, ...to(t) } : t)) });
 const find = (key: string) => store.threads.find((t) => t.id === key);
 
-export const viewOf = (t: Thread, items = t.items): View => ({
+export const viewOf = (t: Thread, items = t.items): View & { id: string } => ({
+  id: t.id,
+  title: t.title,
   items,
   running: t.running,
   checkpoints: [...new Set(t.items.map((i) => i.turn))],
@@ -589,11 +590,6 @@ export const acts = {
     };
     set({ threads: [one, ...store.threads.filter((t) => t.id !== key)], current: key, went: store.went + 1 });
     return key;
-  },
-  /** Somewhere to write a new chat, without going to it. */
-  blank() {
-    if (!store.threads.some((t) => t.items.length === 0))
-      set({ threads: [...store.threads, thread(`n${Date.now()}`, PROJECTS[0].id, null, 'New chat', 0, [])] });
   },
   project: (key: string, project: string) => change(key, () => ({ project, slug: null })),
   /** A prototype, with the chat about it that is newest, or a new one. */
@@ -699,13 +695,6 @@ function background() {
     'Each swim has **Swap**. It shows the other times that day, and you hold your place until you pick one.',
     7000,
   );
-}
-/** The app, opened again: everything as it was at the start. */
-export function relaunch() {
-  for (const t of store.threads) nextRun(t.id);
-  store = { threads: seeded(), current: 'book', launch: store.launch + 1, went: 0 };
-  set({});
-  background();
 }
 background();
 

@@ -229,7 +229,7 @@ export function Variants({ work }: { work: Work }) {
       />
     );
   return (
-    <div className="segments segments--small" role="toolbar" aria-label="Variant">
+    <div className="segments" role="toolbar" aria-label="Variant">
       {names.map((name, n) => (
         <button
           key={name}
@@ -246,10 +246,10 @@ export function Variants({ work }: { work: Work }) {
 }
 
 /** What acts on the work now: at most three buttons, and the rest in the last one. */
-export function Tools({ work, more = [], hub = true }: { work: Work; more?: Group[]; hub?: boolean }) {
-  const { mode, slug, boards, size, thread } = work;
+export function Tools({ work }: { work: Work }) {
+  const { mode, boards, size, thread } = work;
   useRefocus(work.dials, 'dials');
-  const look = (to: 'page' | 'canvas' | 'hub') => acts.look(thread.id, { mode: to });
+  const look = (to: 'page' | 'canvas') => acts.look(thread.id, { mode: to });
   const groups: Group[] = [
     ...(mode === 'canvas'
       ? [
@@ -274,15 +274,9 @@ export function Tools({ work, more = [], hub = true }: { work: Work; more?: Grou
         ]
       : [
           {
-            acts: [
-              { label: 'Reload', does: work.reload },
-              ...(hub && slug && mode === 'page'
-                ? [{ label: 'Show the project’s hub', does: () => look('hub') }]
-                : []),
-            ],
+            acts: [{ label: 'Reload', does: work.reload }],
           },
         ]),
-    ...more,
   ];
   return (
     <div className="tools-now">
@@ -298,11 +292,6 @@ export function Tools({ work, more = [], hub = true }: { work: Work; more?: Grou
           onClick={() => work.setDials((o) => !o)}
         >
           <Dials />
-        </button>
-      )}
-      {mode === 'hub' && slug && (
-        <button type="button" className="button button--small" onClick={() => look('page')}>
-          Back to {protoOf(slug)?.title}
         </button>
       )}
       {mode !== 'hub' && (

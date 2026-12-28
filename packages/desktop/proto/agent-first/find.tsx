@@ -30,7 +30,6 @@ export type Found = {
 
 /** Where a chat is, as the results name it. */
 export type Where = (t: { project: string; slug: string | null }) => string;
-const byWork: Where = (t) => protoOf(t.slug)?.title ?? projectOf(t.project).name;
 
 const chat = (t: Thread, group: string, where: Where): Found => ({
   id: t.id,
@@ -48,8 +47,8 @@ export function useFound(
   threads: Thread[],
   current: string,
   actions: Act[],
-  places: Found[] = [],
-  where: Where = byWork,
+  places: Found[],
+  where: Where,
 ): Found[] {
   return useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -74,7 +73,7 @@ export function useFound(
           id: `p-${p.slug}`,
           group: 'Prototypes',
           label: p.title,
-          note: places.length > 0 ? where({ project: p.project, slug: null }) : projectOf(p.project).name,
+          note: where({ project: p.project, slug: null }),
           does: () => acts.goTo(p.slug),
         }),
       ),
@@ -103,58 +102,48 @@ export function useFound(
   }, [query, threads, current, actions, places, where]);
 }
 
-export const Dot = ({ state }: { state: State }) =>
-  state === 'quiet' ? null : (
-    <span
-      className="dot"
-      data-state={state}
-      role="img"
-      aria-label={{ waiting: 'Waits on you', working: 'Working', done: 'Finished' }[state]}
-    />
+/** A run is Surface's yellow dot. Everything else that says how a chat stands has its word beside it. */
+export const Stands = ({ state }: { state: State }) => {
+  if (state === 'quiet') return null;
+  if (state === 'working') return <span className="live" role="img" aria-label="Working" />;
+  return (
+    <span className="stands" data-state={state}>
+      {state === 'waiting' ? 'Needs you' : 'Done'}
+    </span>
   );
+};
 
-export function Results({
+function Results({
   found,
   at,
-  id,
-  hint,
   onAt,
   onPick,
 }: {
   found: Found[];
   at: number;
-  id: string;
-  /** What the keys do, said once at the top. */
-  hint?: string;
-  /** The pointer picks a row; left out where Return means something else. */
-  onAt?: (n: number) => void;
+  onAt: (n: number) => void;
   onPick: (one: Found) => void;
 }) {
   return (
-    <div className="found" role="listbox" id={id} aria-label="Results">
+    <div className="found" role="listbox" id="find-results" aria-label="Results">
       {found.map((one, n) => (
         <div key={one.id} role="presentation">
-          {one.group !== found[n - 1]?.group && (
-            <p className="found__group">
-              {one.group}
-              {n === 0 && hint && <span>{hint}</span>}
-            </p>
-          )}
+          {one.group !== found[n - 1]?.group && <p className="found__group">{one.group}</p>}
           {/* biome-ignore lint/a11y/useKeyWithClickEvents: the field above takes the keys */}
           <div
-            id={`${id}-${n}`}
+            id={`find-results-${n}`}
             role="option"
             tabIndex={-1}
             aria-selected={n === at}
             className="found__one"
             ref={n === at ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
-            onPointerMove={() => n !== at && onAt?.(n)}
+            onPointerMove={() => n !== at && onAt(n)}
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => onPick(one)}
           >
             <span className="found__label">{one.label}</span>
             <span className="found__note">{one.note}</span>
-            {one.state && <Dot state={one.state} />}
+            {one.state && <Stands state={one.state} />}
             {one.when && <span className="found__when">{one.when}</span>}
           </div>
         </div>
@@ -163,23 +152,21 @@ export function Results({
   );
 }
 
-/** The field and what it found: under it, or over it where the field stands at the bottom. */
-export function FindBody({
+/** The search over the window: ⌘K opens it, and Return goes. */
+export function Find({
   threads,
   current,
   actions,
   places,
   where,
-  up,
   onClose,
 }: {
   threads: Thread[];
   current: string;
   actions: Act[];
-  /** Clients and projects, where the variant has pages for them. */
-  places?: Found[];
-  where?: Where;
-  up?: boolean;
+  /** Clients and projects. */
+  places: Found[];
+  where: Where;
   onClose: () => void;
 }) {
   const [query, setQuery] = useState('');
@@ -211,60 +198,36 @@ export function FindBody({
     event.preventDefault();
     event.stopPropagation();
   };
-  const results =
-    found.length > 0 ? (
-      <Results found={found} at={at} id="find-results" onAt={setAt} onPick={pick} />
-    ) : (
-      <p className="find__none">Nothing named “{query}”. Try a word Claude said in the chat.</p>
-    );
-  return (
-    <>
-      {up && results}
-      <label className="find__field">
-        <Search />
-        <input
-          ref={field}
-          type="text"
-          value={query}
-          placeholder={
-            places
-              ? 'Find a client, a project, a prototype or a chat'
-              : 'Find a prototype, a chat or an action'
-          }
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setAt(0);
-          }}
-          onKeyDown={onKey}
-          role="combobox"
-          aria-label="Find"
-          aria-expanded={found.length > 0}
-          aria-controls="find-results"
-          aria-activedescendant={found[at] ? `find-results-${at}` : undefined}
-          aria-autocomplete="list"
-          autoComplete="off"
-          spellCheck={false}
-        />
-      </label>
-      {!up && results}
-    </>
-  );
-}
-
-/** The search over the window: ⌘K opens it, and Return goes. */
-export function Find(props: {
-  threads: Thread[];
-  current: string;
-  actions: Act[];
-  places?: Found[];
-  where?: Where;
-  onClose: () => void;
-}) {
-  const { onClose } = props;
   return (
     <div className="find" onPointerDown={(event) => event.target === event.currentTarget && onClose()}>
       <div className="find__box" role="dialog" aria-modal="true" aria-label="Find">
-        <FindBody {...props} />
+        <label className="find__field">
+          <Search />
+          <input
+            ref={field}
+            type="text"
+            value={query}
+            placeholder="Find a client, a project, a prototype or a chat"
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setAt(0);
+            }}
+            onKeyDown={onKey}
+            role="combobox"
+            aria-label="Find"
+            aria-expanded={found.length > 0}
+            aria-controls="find-results"
+            aria-activedescendant={found[at] ? `find-results-${at}` : undefined}
+            aria-autocomplete="list"
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </label>
+        {found.length > 0 ? (
+          <Results found={found} at={at} onAt={setAt} onPick={pick} />
+        ) : (
+          <p className="find__none">Nothing named “{query}”. Try a word Claude said in the chat.</p>
+        )}
       </div>
     </div>
   );
