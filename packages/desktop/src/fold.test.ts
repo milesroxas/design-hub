@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { advance, edge, FEEL, land, SIZES, shows, speedOf } from './fold.ts';
+import { advance, edge, FEEL, land, leadAt, pushed, SIZES, shows, speedOf } from './fold.ts';
 
 const size = SIZES.list;
 const room = size.max;
@@ -10,19 +10,24 @@ test('an edge follows the hand inside its limits, and gives less and less past t
   const [near, far] = [edge(size, size.min - 20, room), edge(size, size.min - 60, room)];
   assert.ok(near < size.min && near > size.min - 20 && far < near && far > size.min - 60);
   assert.ok(edge(size, 900, room) < room + 80);
-  assert.ok(edge(size, -900, room) >= size.strip);
+  assert.ok(edge(size, -900, room) >= size.shut);
 });
 
 test('a release lands where the hand was going', () => {
-  const from = (at: number, speed = 0, open = true) => land(size, { at, speed, open, room });
+  const from = (at: number, speed = 0) => land(size, { at, speed, room });
   assert.equal(from(230), 230);
   assert.equal(from(size.first + 12), size.first, 'near its first width it lands on it');
   assert.equal(from(size.min - 40), size.min, 'a small pull past the limit comes back');
-  assert.equal(from(size.min - 80), null, 'a long one folds');
+  assert.equal(from(size.min - 80), null, 'a long one closes it');
   assert.equal(from(230, -1), null, 'and so does a throw');
   assert.equal(from(700), room);
-  assert.equal(from(100, 0, false), null, 'barely pulled out of its strip it goes back');
-  assert.equal(from(100, 1, false), 250);
+});
+
+test('the properties are never narrower than their fields need', () => {
+  const { rail } = SIZES;
+  assert.equal(rail.first, rail.min);
+  assert.equal(land(rail, { at: 420, speed: 0, room: rail.max }), 420);
+  assert.equal(land(rail, { at: rail.min - 30, speed: 0, room: rail.max }), rail.min);
 });
 
 test('a hand that rested before it let go throws nothing', () => {
@@ -63,8 +68,20 @@ test('every feel comes to rest on its target, and a press never goes past it', (
   }
 });
 
-test('the panel and its strip change places between the strip and the narrowest width', () => {
-  assert.deepEqual(shows(size, size.strip), { panel: 0, strip: 1, inside: 1 });
-  assert.deepEqual(shows(size, size.min), { panel: 1, strip: 0, inside: 0 });
-  assert.deepEqual(shows(size, size.max), { panel: 1, strip: 0, inside: 0 });
+test('a panel is gone once closed, and all there from its narrowest width', () => {
+  assert.equal(shows(size, size.shut), 0);
+  assert.equal(shows(size, size.min), 1);
+  assert.equal(shows(size, size.max), 1);
+});
+
+test('the panels stand under the window’s buttons only once the list is closed', () => {
+  assert.equal(pushed(SIZES.list.first), 0);
+  assert.equal(pushed(SIZES.list.min), 0);
+  assert.equal(pushed(SIZES.list.shut), 50);
+});
+
+test('the window’s buttons end where the list’s rows do, and stay clear of the Mac’s own', () => {
+  assert.equal(leadAt(SIZES.list.first) + 88, SIZES.list.first - 8);
+  assert.equal(leadAt(SIZES.list.min) + 88, SIZES.list.min - 8);
+  assert.equal(leadAt(SIZES.list.shut), 100);
 });

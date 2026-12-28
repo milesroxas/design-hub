@@ -250,6 +250,13 @@ textarea {
   white-space: nowrap;
 }
 
+.update__says {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-1) 0;
+  text-wrap: pretty;
+}
+
 /* 20px of words to look at, 36px to hit. */
 .update__row .link-button {
   position: relative;
@@ -372,6 +379,7 @@ textarea {
 .segments {
   display: flex;
   gap: 2px;
+  margin: 0;
   padding: 2px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
@@ -411,6 +419,31 @@ textarea {
 .segments__one[aria-pressed='true'] {
   background: var(--bg-hover);
   color: var(--text);
+}
+
+/* One of a few answers, picked as a radio button is. */
+label.segments__one {
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+label.segments__one:has(:checked) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+label.segments__one:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+label.segments__one input {
+  position: absolute;
+  inset: -6px 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
 }
 
 .icon-button[aria-pressed='true'] {

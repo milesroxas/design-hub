@@ -197,11 +197,12 @@ export function Composer(props: Props) {
   const { id, offers, view, asked, disabled, elsewhere, draft, onDraft, selection, onUnpick, onPoint } =
     props;
   const { onSend, onStop, beside } = props;
-  const { text, images, waits } = draft;
+  const { text, images, waits, asked: request } = draft;
   const [note, setNote] = useState<string | null>(null);
   const [chosen, setChosen] = useState(0);
   const [dismissed, setDismissed] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const box = useRef<HTMLFormElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const files = useRef<HTMLInputElement>(null);
   const menu = useId();
@@ -219,15 +220,17 @@ export function Composer(props: Props) {
   const menuOpen = matches.length > 0 && !dismissed;
   const active = Math.min(chosen, matches.length - 1);
 
-  // Each chat opens ready to type in.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when another chat shows
+  // Each chat opens ready to type in. A button's request does not: it can come while the person types
+  // elsewhere, and their next Return would send it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when another chat or request shows
   useEffect(() => {
     const el = area.current;
     if (disabled || !el) return;
+    setNote(null);
+    if (request) return box.current?.focus({ preventScroll: true });
     el.focus({ preventScroll: true });
     el.setSelectionRange(el.value.length, el.value.length);
-    setNote(null);
-  }, [id, disabled]);
+  }, [id, disabled, request]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the height follows the text
   useLayoutEffect(() => {
@@ -354,6 +357,8 @@ export function Composer(props: Props) {
 
   return (
     <form
+      ref={box}
+      tabIndex={-1}
       className="box"
       data-dragging={dragging || undefined}
       onSubmit={(event) => {

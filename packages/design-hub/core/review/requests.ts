@@ -11,6 +11,7 @@ import { type GithubHome, storedHome } from './github.ts';
 import {
   checkProjectInput,
   isRecord,
+  isRequestId,
   type Person,
   type Project,
   type RecordedRepo,
@@ -28,9 +29,6 @@ export type ProjectRequest = { id: string; name: string; by: { id: string; name:
 export const REQUESTS_MAX = 20;
 /** How long a slug made from a name may be: a project's address and its repo's name. */
 const SLUG_MAX = 60;
-
-/** A request's id, as newId makes them: base 36 time, then hex. */
-export const isRequestId = (v: unknown): v is string => typeof v === 'string' && /^[a-z\d]{10,40}$/.test(v);
 
 /**
  * The slug a project's name makes: its letters and digits, accents dropped,

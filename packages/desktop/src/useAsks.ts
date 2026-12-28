@@ -1,0 +1,75 @@
+// What a hub's button asks Claude for (packages/design-hub/core/asks.ts), from the hub in the
+// window or by a link from a studio page. The app writes the words itself and puts them in the
+// message box: the person reads them and sends them. A link is anyone's to open, so one that names a
+// studio this Mac does not know is not taken.
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { call, type Opened, on, words } from './api.ts';
+import { askText, checkAsk, type Request, readAskLink } from './contract.ts';
+
+/** Goes to a new chat in a folder with these words in its message box. */
+type Start = (folder: string, text: string) => Promise<unknown>;
+
+export function useAsks(opened: readonly Opened[], start: Start) {
+  /** Why the last ask was not taken. */
+  const [refused, setRefused] = useState<string | null>(null);
+  /** The app opens where the person left it before a later link moves it. */
+  const launched = useRef<Promise<unknown>>(Promise.resolve());
+
+  const take = useCallback(
+    async (ask: Request, from: string | null) => {
+      setRefused(null);
+      let folder = from;
+      if (ask.do !== 'first') {
+        const studio = await call('studio', { host: ask.studio });
+        if (!studio.known) {
+          setRefused(
+            `This Mac has not joined ${ask.studio} yet, so its request was not taken. The first time, choose Copy a prompt in that page’s Settings and paste it to Claude.`,
+          );
+          return false;
+        }
+        folder = studio.folder;
+      }
+      if (folder) await start(folder, askText(ask));
+      return folder !== null;
+    },
+    [start],
+  );
+
+  /** Take the link the app was opened with, if there is one. */
+  const takeLink = useCallback(async () => {
+    try {
+      const link = await call('link_take');
+      if (!link) return false;
+      const ask = readAskLink(link);
+      if (ask) return await take(ask, null);
+      setRefused('The app does not know that request. Look for an update in Settings.');
+    } catch (why) {
+      setRefused(words(why));
+    }
+    return false;
+  }, [take]);
+
+  useEffect(
+    () =>
+      on('link://came', () => {
+        // The window came forward by itself: what the person types next was meant for another one.
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        void launched.current.then(takeLink);
+      }),
+    [takeLink],
+  );
+
+  useEffect(() => {
+    const heard = ({ data, origin }: MessageEvent) => {
+      const project = opened.find((o) => o.url === origin);
+      const ask = project && data?.dh === 'ask' && checkAsk(data.ask);
+      if (ask) take(ask, project.folder).catch((why) => setRefused(words(why)));
+    };
+    addEventListener('message', heard);
+    return () => removeEventListener('message', heard);
+  }, [opened, take]);
+
+  return { refused, dismiss: useCallback(() => setRefused(null), []), launched, takeLink };
+}
+export type Asks = ReturnType<typeof useAsks>;

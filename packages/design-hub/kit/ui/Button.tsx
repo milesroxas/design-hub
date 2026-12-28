@@ -75,7 +75,8 @@ export function Segmented<T extends string>({
   style,
 }: {
   options: readonly SegOption<T>[];
-  value: T;
+  /** Null while none is picked. */
+  value: T | null;
   onChange: (value: T) => void;
   label?: string;
   className?: string;

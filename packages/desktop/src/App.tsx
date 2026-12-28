@@ -13,9 +13,11 @@ import {
 } from 'react';
 import { type Claude, call, type Known, type Offers, on, pickFolder, type View, words } from './api.ts';
 import { Chat } from './Chat.tsx';
-import { Find, useFindKey } from './Find.tsx';
-import { Side } from './icons.tsx';
-import { List, ListStrip, type Place } from './List.tsx';
+import { Find } from './Find.tsx';
+import { useRefocus } from './focus.ts';
+import { Bubble } from './icons.tsx';
+import { Lead } from './Lead.tsx';
+import { List, type Page, type Place } from './List.tsx';
 import {
   ALL,
   ago,
@@ -23,29 +25,37 @@ import {
   clientId,
   clientsOf,
   type Found,
+  isStudio,
   type Chat as Line,
   ofClient,
   placeOf,
   prototypeOf,
   prototypesOf,
+  type State,
+  UNNAMED,
 } from './library.ts';
-import { Face } from './Marks.tsx';
+import { Face, Sign } from './Marks.tsx';
 import type { Act } from './Menu.tsx';
+import { News } from './News.tsx';
+import { Notice } from './Notice.tsx';
 import { Pictures } from './Pictures.tsx';
 import { SidePanel, setOpen, useOpen } from './panels.tsx';
+import { Settings } from './Settings.tsx';
 import { Update } from './Update.tsx';
+import { type Asks, useAsks } from './useAsks.ts';
 import { type Chats, useChats } from './useChats.ts';
+import { useCommandKey } from './useCommandKey.ts';
 import { type Desk, useDesk } from './useDesk.ts';
-import { NEW, useDrafts } from './useDrafts.ts';
+import { NEW, useDrafts, withRequest } from './useDrafts.ts';
 import { type Library, useFaces, useLibrary } from './useLibrary.ts';
+import { useUpdate } from './useUpdate.ts';
 import { LOOK, type Look, type Picks, WorkPanel } from './Work.tsx';
 
 const BLANK: View = {
-  title: 'New chat',
+  title: UNNAMED,
   items: [],
   running: false,
   checkpoints: [],
-  session: false,
   model: null,
   effort: null,
   about: null,
@@ -75,14 +85,16 @@ function useClaude(folder: string | null) {
   return { claude, offers, read };
 }
 
-/** Opens the app where the person left it: the folder it was started with, or the newest chat. */
-function useLaunch({ readKnown, readChats }: Library, go: Desk['go']) {
+/** Opens the app at what it was asked for: a link, or the folder it was started with. Else where the
+ * person left it, at the newest chat. */
+function useLaunch({ readKnown, readChats }: Library, go: Desk['go'], { launched: open, takeLink }: Asks) {
   const launched = useRef(false);
   useEffect(() => {
     if (launched.current) return;
     launched.current = true;
-    void (async () => {
+    open.current = (async () => {
       const [folder, chats] = await Promise.all([call('launch_folder'), readChats(), readKnown()]);
+      if (await takeLink()) return;
       if (folder) return go({ folder, chat: null });
       const [last] = [...chats].sort((a, b) => b.at - a.at);
       if (last) return go({ folder: last.folder, chat: last.id });
@@ -90,7 +102,7 @@ function useLaunch({ readKnown, readChats }: Library, go: Desk['go']) {
       const [project] = [...known].sort((a, b) => b.opened - a.opened);
       if (project) await go({ folder: project.folder, chat: null });
     })();
-  }, [readKnown, readChats, go]);
+  }, [readKnown, readChats, go, open, takeLink]);
 }
 
 /** How the work of each chat was left, by chat. */
@@ -196,36 +208,30 @@ function usePlaces(
   }, [known, shelves, chats, go]);
 }
 
-/** The first button of the page's bar, in one place whether the list shows or not. */
-const Fold = ({ list }: { list: boolean }) => (
-  <button
-    type="button"
-    className="icon-button"
-    onClick={() => setOpen('list', !list)}
-    aria-label={list ? 'Hide the list' : 'Show the list'}
-    aria-expanded={list}
-    data-tip={list ? 'Hide the list (⌘B)' : 'Show the list (⌘B)'}
-    data-tip-align="start"
-  >
-    <Side list={list} />
-  </button>
-);
-
-function useListKey(list: boolean) {
-  useEffect(() => {
-    const key = (event: KeyboardEvent) => {
-      if (event.key !== 'b' || !(event.metaKey || event.ctrlKey)) return;
-      event.preventDefault();
-      setOpen('list', !list);
-    };
-    addEventListener('keydown', key);
-    return () => removeEventListener('keydown', key);
-  }, [list]);
+/** Opens the chat again, from the bar of the work that has its room. */
+function ShowChat({ state }: { state: State | undefined }) {
+  const says = { waiting: '. Claude needs you', working: '. Claude is working', done: '. Claude is done' };
+  return (
+    <button
+      type="button"
+      className="button show-chat"
+      data-focus="chat"
+      onClick={() => setOpen('chat', true)}
+      aria-label={`Show the chat${state && state !== 'quiet' ? says[state] : ''}`}
+      aria-keyshortcuts="Meta+J"
+      data-tip="Show the chat (⌘J)"
+      data-tip-align="start"
+    >
+      <Bubble />
+      Show chat
+      {state && state !== 'quiet' && <Sign state={state} />}
+    </button>
+  );
 }
 
 const Welcome = ({ onFolder }: { onFolder: () => void }) => (
   <section className="panel" aria-label="Welcome">
-    <header className="bar bar--first" data-tauri-drag-region />
+    <header className="bar" data-tauri-drag-region />
     <div className="welcome">
       <h1>Open a Design Hub project</h1>
       <p>Choose a project’s folder. Its prototypes show here, beside a chat with your own Claude Code.</p>
@@ -261,7 +267,7 @@ function Starting({
         {step && (
           <p role="status">
             <span className="live" />
-            {step}. You can write now.
+            {step}.{!first && ' You can write now.'}
           </p>
         )}
       </div>
@@ -275,8 +281,10 @@ function useWindow() {
   const { at, go, step, refused, opened } = desk;
   const folder = at?.folder ?? null;
   const [place, setPlace] = useState<Place | null>(null);
+  const [page, setPage] = useState<Page | null>(null);
+  const away = place !== null || page !== null;
   const [client, setClient] = useState(ALL);
-  const current = place ? null : (at?.chat ?? null);
+  const current = away ? null : (at?.chat ?? null);
   const library = useLibrary(current);
   const { known, chats: lines, readKnown, readShelves, readChats } = library;
   const looks = useLooks();
@@ -288,8 +296,7 @@ function useWindow() {
   const view = (at?.chat && chats.views[at.chat]) || (line ? { ...BLANK, ...told(line) } : BLANK);
   const working = lines.find((c) => c.folder === folder && c.id !== at?.chat && c.state === 'working');
   const busy = view.running || lines.some((c) => c.folder === folder && isBusy(c));
-  useLaunch(library, go);
-  useFaces(project && !step ? project.folder : null, busy);
+  useFaces(project?.url && !step ? project.folder : null, busy);
   useShown(folder, at?.chat ?? null, chats, looks);
 
   // A project that just opened is new in the list, or has moved in it.
@@ -304,6 +311,7 @@ function useWindow() {
   const goTo = useCallback(
     (to: Parameters<Desk['go']>[0]) => {
       setPlace(null);
+      setPage(null);
       setFailed(null);
       const its = known?.find((k) => k.folder === to.folder);
       setClient((had) => (had !== ALL && its && clientId(its) !== had ? ALL : had));
@@ -313,10 +321,20 @@ function useWindow() {
   );
   const goPlace = useCallback((to: Place) => {
     setPlace(to);
+    setPage(null);
     // The list follows to a client's page, so its projects stand beside it.
     setClient(to.client);
   }, []);
-  const goChat = useCallback((c: Line) => void goTo({ folder: c.folder, chat: c.id }), [goTo]);
+  /** Pressed again, the button goes back to what the page was opened over. */
+  const goPage = useCallback((to: Page) => setPage((had) => (had === to ? null : to)), []);
+  const goChat = useCallback(
+    (c: Line) => {
+      // Its question is in the chat.
+      if (c.state === 'waiting') setOpen('chat', true);
+      void goTo({ folder: c.folder, chat: c.id });
+    },
+    [goTo],
+  );
   const goPrototype = useCallback(
     (folder: string, slug: string) => {
       const [one] = lines.filter((c) => c.folder === folder && c.about === slug).sort(byNeed);
@@ -327,7 +345,7 @@ function useWindow() {
   );
   const goClient = (id: string) => {
     setClient(id);
-    if (place) return setPlace({ client: id, project: '' });
+    if (away) return goPlace({ client: id, project: '' });
     const mine = known?.filter((k) => clientId(k) === id) ?? [];
     if (id === ALL || mine.some((k) => k.folder === folder)) return;
     const [last] = ofClient(lines, known ?? [], id).sort((a, b) => b.at - a.at);
@@ -352,6 +370,18 @@ function useWindow() {
     if (picked) void goTo({ folder: picked, chat: null });
   }, [goTo]);
 
+  const { change } = drafts;
+  const start = useCallback(
+    (to: string, text: string) => {
+      change(NEW, (had) => withRequest(had, text));
+      setOpen('chat', true);
+      return goTo({ folder: to, chat: null, fresh: { about: null } });
+    },
+    [change, goTo],
+  );
+  const asks = useAsks(opened, start);
+  useLaunch(library, go, asks);
+
   const { ready } = desk;
   const chat = at?.chat ?? null;
   const run = useCallback(
@@ -371,6 +401,8 @@ function useWindow() {
     drafts,
     claude,
     place,
+    page,
+    away,
     client,
     current,
     project,
@@ -385,11 +417,13 @@ function useWindow() {
     run,
     goTo,
     goPlace,
+    goPage,
     goChat,
     goPrototype,
     goClient,
     fresh,
     openFolder,
+    asks,
   };
 }
 type Window = ReturnType<typeof useWindow>;
@@ -406,7 +440,13 @@ async function send(w: Window, model: string | null, effort: string | null, sele
   await w.run(async (chat) => {
     const pictures = images.map(({ media_type, data }) => ({ media_type, data }));
     await call('chat_send', { chat, text, images: pictures, model, effort, selection });
-    w.drafts.change(key, () => ({ text: '', images: [], model: undefined, effort: undefined }));
+    w.drafts.change(key, () => ({
+      text: '',
+      images: [],
+      model: undefined,
+      effort: undefined,
+      asked: undefined,
+    }));
   });
   w.drafts.change(key, () => ({ waits: false }));
 }
@@ -471,12 +511,16 @@ function Works({
   );
   const { look, show } = looks;
   const { turnTo } = w.chats;
+  const { readShelves } = w.library;
   const onLook = useCallback((change: Partial<Look>) => chat && look(chat, change), [chat, look]);
   const onSlug = useCallback(
     async (slug: string | null) => {
-      if (chat) await turnTo(chat, slug);
+      if (!chat) return;
+      // A copy the editor just made is not in the list yet, and one the list lacks shows the hub.
+      await readShelves().catch(() => null);
+      await turnTo(chat, slug);
     },
-    [chat, turnTo],
+    [chat, turnTo, readShelves],
   );
   const onClose = useCallback(() => chat && show(chat, false), [chat, show]);
   const { setFailed } = w;
@@ -496,6 +540,7 @@ function Works({
   return (
     <>
       {desk.opened.map((project) => {
+        if (!project.url) return null;
         const mine = project.folder === folder;
         return (
           <WorkPanel
@@ -529,6 +574,8 @@ function Works({
 }
 
 function Search({ w, onClose }: { w: Window; onClose: () => void }) {
+  const list = useOpen('list');
+  const chat = useOpen('chat');
   const { goPlace, goChat, goPrototype, current } = w;
   const go = useMemo(
     () => ({ place: goPlace, chat: goChat, prototype: goPrototype }),
@@ -538,48 +585,55 @@ function Search({ w, onClose }: { w: Window; onClose: () => void }) {
   const actions: Found[] = [
     { id: 'a-new', group: 'Actions', label: 'New chat', note: '', does: w.fresh },
     { id: 'a-open', group: 'Actions', label: 'Open a folder…', note: '', does: w.openFolder },
+    {
+      id: 'a-list',
+      group: 'Actions',
+      label: `${list ? 'Hide' : 'Show'} the project list`,
+      note: '⌘B',
+      does: () => setOpen('list', !list),
+    },
+    {
+      id: 'a-chat',
+      group: 'Actions',
+      label: `${chat ? 'Hide' : 'Show'} the chat`,
+      note: '⌘J',
+      does: () => setOpen('chat', !chat),
+    },
+    { id: 'a-settings', group: 'Actions', label: 'Settings', note: '', does: () => w.goPage('settings') },
+    { id: 'a-news', group: 'Actions', label: 'What’s new', note: '', does: () => w.goPage('news') },
   ];
   const recent = chats.filter((c) => c.id !== `t-${current}`).slice(0, 6);
   return <Find all={[...chats, ...places, ...actions]} first={[...recent, ...actions]} onClose={onClose} />;
 }
 
 /** The chat and the work beside it. */
-function Talking({ w, fold, onRail }: { w: Window; fold: ReactNode; onRail: (rail: boolean) => void }) {
-  const { library, desk, looks, drafts, view, chat, folder, place } = w;
+function Talking({ w, onRail }: { w: Window; onRail: (rail: boolean) => void }) {
+  const { library, desk, looks, drafts, view, chat, folder, away } = w;
   const known = library.known ?? [];
   const [picks, setPicks] = useState<Picks | null>(null);
   const chatOpen = useOpen('chat');
   const about = prototypeOf(library.shelves, folder ?? '', view.about);
   const name = about ? about.title || about.slug : view.about;
   const beside = (chat !== null && looks.beside[chat]) ?? view.about !== null;
-  const shown = beside && !place;
+  const shown = beside && !away;
   const mine = picks?.folder === folder && w.project ? picks : null;
   const rail = shown && Boolean(mine?.rail);
   useEffect(() => onRail(rail), [rail, onRail]);
   const key = view.items.length === 0 ? NEW : (chat ?? NEW);
   const title = name ?? 'Hub';
-  const first = useMemo(() => (chatOpen ? null : fold), [chatOpen, fold]);
+  const state = library.chats.find((c) => c.id === chat)?.state;
+  const first = useMemo(() => (chatOpen ? null : <ShowChat state={state} />), [chatOpen, state]);
+  useRefocus(chatOpen, 'chat');
+  useCommandKey('j', () => shown && setOpen('chat', !chatOpen));
+  // What went wrong is said in the chat, and so is what to do about it.
+  const wrong = Boolean(w.refused || w.failed);
+  useEffect(() => {
+    if (wrong) setOpen('chat', true);
+  }, [wrong]);
   return (
     <>
-      {folder && !place && (
-        <SidePanel
-          id="chat"
-          name="the chat"
-          folds={shown}
-          strip={
-            <div className="panel strip strip--chat">
-              <button
-                type="button"
-                className="icon-button"
-                onClick={() => setOpen('chat', true)}
-                aria-label="Show the chat"
-              >
-                <Side list={false} />
-              </button>
-              <span aria-hidden="true">{view.title}</span>
-            </div>
-          }
-        >
+      {folder && !away && (
+        <SidePanel id="chat" name="the chat" folds={shown}>
           <Chat
             id={chat}
             folder={folder}
@@ -588,8 +642,7 @@ function Talking({ w, fold, onRail }: { w: Window; fold: ReactNode; onRail: (rai
             about={name}
             claude={w.claude.claude}
             offers={w.claude.offers}
-            fold={fold}
-            work={{ title, shown }}
+            work={{ title, shown, none: isStudio(folder) }}
             picks={mine}
             draft={drafts.of(key)}
             elsewhere={w.working}
@@ -602,11 +655,15 @@ function Talking({ w, fold, onRail }: { w: Window; fold: ReactNode; onRail: (rai
             onPlace={() => {
               const one = known.find((k) => k.folder === folder);
               const client = clientsOf(known, []).length > 0 && one ? clientId(one) : ALL;
-              w.goPlace({ client, project: folder });
+              w.goPlace(isStudio(folder) ? { client: ALL, project: '' } : { client, project: folder });
             }}
             onProject={(to) => void w.goTo({ folder: to, chat: null, fresh: { about: null } })}
             onAbout={() => void w.goTo({ folder, chat: null, fresh: { about: view.about } })}
-            onShow={() => chat && looks.show(chat, true)}
+            onShow={() => {
+              // The chat was the page: it stays, with the work beside it.
+              setOpen('chat', true);
+              if (chat) looks.show(chat, true);
+            }}
             onAgain={() => void desk.go(w.refused?.to ?? { folder, chat })}
             onUpgrade={() => void desk.upgrade(w.refused?.to ?? { folder, chat })}
           />
@@ -619,7 +676,8 @@ function Talking({ w, fold, onRail }: { w: Window; fold: ReactNode; onRail: (rai
 
 export function App() {
   const w = useWindow();
-  const { library, current, client, place } = w;
+  const { library, current, client, place, page, goPage } = w;
+  const updating = useUpdate();
   const { known, shelves, chats } = library;
   const [folded, setFolded] = useState(false);
   const [finding, setFinding] = useState(false);
@@ -627,10 +685,10 @@ export function App() {
   // In a narrow window the properties need the list's room, and give it back.
   const held = useNarrow() && rail;
   const list = useOpen('list') && !held;
-  useListKey(list);
-  useFindKey(() => setFinding((f) => !f));
+  useCommandKey('b', () => setOpen('list', !list));
+  useCommandKey('k', () => setFinding((f) => !f));
+  useCommandKey(',', () => goPage('settings'));
   const find = useCallback(() => setFinding(true), []);
-  const fold = useMemo(() => <Fold list={list} />, [list]);
   const all: readonly Known[] = known ?? [];
   const lost = known !== null && w.folder === null;
   const shared = {
@@ -639,17 +697,17 @@ export function App() {
     chats,
     current,
     client,
+    page,
+    onPage: goPage,
     onChat: w.goChat,
-    onFind: find,
-    onNew: w.fresh,
   };
   return (
     <main className="window" aria-label="Design Hub">
-      <div className="frame">
-        <SidePanel id="list" name="the list" held={held} strip={<ListStrip {...shared} />}>
+      <div className="frame" data-tauri-drag-region>
+        <SidePanel id="list" name="the project list" held={held}>
           <List
             {...shared}
-            place={place}
+            place={page ? null : place}
             folded={folded}
             onFold={setFolded}
             onClient={w.goClient}
@@ -657,13 +715,16 @@ export function App() {
             onFolder={w.openFolder}
           />
         </SidePanel>
-        {place && (
+        {page === 'settings' && (
+          <Settings updating={updating} claude={w.claude.claude} onClaude={w.claude.read} />
+        )}
+        {page === 'news' && <News />}
+        {place && !page && (
           <Pictures
             place={place}
             known={all}
             shelves={shelves}
             chats={chats}
-            fold={fold}
             failed={w.failed}
             onPlace={w.goPlace}
             onNew={w.fresh}
@@ -671,11 +732,19 @@ export function App() {
             acts={place.project ? actsOf(w, place.project) : []}
           />
         )}
-        {!place && lost && all.length === 0 && <Welcome onFolder={w.openFolder} />}
-        <Talking w={w} fold={fold} onRail={setRail} />
+        {!w.away && lost && all.length === 0 && <Welcome onFolder={w.openFolder} />}
+        <Talking w={w} onRail={setRail} />
       </div>
+      <Lead
+        list={list}
+        held={held}
+        needs={chats.some((c) => c.state === 'waiting' && c.id !== current)}
+        onNew={all.length > 0 ? w.fresh : undefined}
+        onFind={find}
+      />
       {finding && <Search w={w} onClose={() => setFinding(false)} />}
-      <Update />
+      <Update updating={updating} />
+      {w.asks.refused && <Notice text={w.asks.refused} onClose={w.asks.dismiss} />}
     </main>
   );
 }

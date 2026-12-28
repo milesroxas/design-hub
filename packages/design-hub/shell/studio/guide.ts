@@ -42,12 +42,12 @@ export const DAY: Step[] = [
   {
     place: 'Studio page',
     title: 'Pick the project',
-    body: 'Open it under its client and press Work on this. That copies a prompt.',
+    body: 'Open it under its client and press Work on this.',
   },
   {
     place: 'Claude Code',
-    title: 'Paste the prompt into Claude',
-    body: 'First time on this Mac? Check the code Claude shows matches the page, then press Allow. Claude gets the latest copy and opens it.',
+    title: 'Send it to Claude',
+    body: 'Press Send in the Mac app, or paste the prompt it copied. First time on this Mac? Check the code Claude shows matches the page, then press Allow. Claude gets the latest copy and opens it.',
   },
   {
     place: 'Claude Code',
@@ -116,7 +116,7 @@ export const STARTS: Start[] = [
     who: 'Anyone in the studio',
     steps: [
       'Open the client and press New project.',
-      'Paste the prompt into Claude and name the project.',
+      'Send it to Claude and name the project.',
       'Claude makes it, or asks the owner to.',
     ],
   },
@@ -125,7 +125,7 @@ export const STARTS: Start[] = [
     who: 'The owner',
     steps: [
       'Press New client on Clients.',
-      'Paste the prompt into Claude and answer its questions.',
+      'Send it to Claude and answer its questions.',
       'Send the one link you get to the client’s first person.',
     ],
   },
@@ -207,7 +207,6 @@ export const UPDATE_RULES = [
 ];
 
 /** What the owner says to Claude to move the studio to the newest release (../release.ts, which the sidebar's foot shares). */
-export { UPDATE_PROMPT } from '../release.ts';
 
 export type Phrase = { group: string; lines: string[] };
 

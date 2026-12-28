@@ -37,8 +37,11 @@ function Results({
           >
             <span className="found__label">{one.label}</span>
             <span className="found__note">{one.note}</span>
-            {one.state && <Stands state={one.state} />}
-            {one.when && <span className="found__when">{one.when}</span>}
+            {one.when && (
+              <span className="found__when">
+                {one.state && one.state !== 'quiet' ? <Stands state={one.state} /> : one.when}
+              </span>
+            )}
           </div>
         </div>
       ))}
@@ -122,19 +125,4 @@ export function Find({
       </div>
     </div>
   );
-}
-
-/** ⌘K, wherever the person is in the window. */
-export function useFindKey(does: () => void) {
-  const latest = useRef(does);
-  latest.current = does;
-  useEffect(() => {
-    const key = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== 'k' || !(event.metaKey || event.ctrlKey)) return;
-      event.preventDefault();
-      latest.current();
-    };
-    addEventListener('keydown', key);
-    return () => removeEventListener('keydown', key);
-  }, []);
 }

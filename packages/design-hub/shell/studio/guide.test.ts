@@ -10,7 +10,6 @@ import {
   SHARE_RULES,
   STARTS,
   slotsOf,
-  UPDATE_PROMPT,
   UPDATE_RULES,
 } from './guide.ts';
 
@@ -46,7 +45,6 @@ test('no line of the Guide has an em dash', () => {
     ...STARTS.flatMap((s) => [s.title, s.who, ...s.steps]),
     ...SHARE_RULES,
     ...PLACES.flatMap((p) => [p.title, p.where, p.holds]),
-    UPDATE_PROMPT,
     ...UPDATE_RULES,
     ...PHRASES.flatMap((p) => [p.group, ...p.lines]),
   ];

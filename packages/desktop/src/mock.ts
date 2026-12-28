@@ -4,7 +4,9 @@
 // on an older Design Hub), `fresh` (a chat with no rows), `stopped` (its dev server ended),
 // `unseen` (no picture of a whole page can be taken), `lost` (a picture Claude took was
 // deleted), `long` (one of a page too tall for it), `many` (an export of many files), `flat` (no project is a client's). A
-// message with "screenshot" in it is answered with one. A build never carries this file.
+// message with "screenshot" in it is answered with one. `?link=` is a link the app was
+// opened with (`design-hub://ask?...`), from a studio this Mac joined unless its host has `other` in
+// it. A build never carries this file.
 
 import type {
   Backend,
@@ -168,6 +170,8 @@ const windows: (Window | null)[] = [];
 
 const HOUR = 3_600_000;
 const HOME = '/Users/you/Developer';
+const STUDIO = '/Users/you/.design-hub/desktop/Studio';
+let link = new URLSearchParams(location.search).get('link');
 const FIRST = `${HOME}/acme-design-hub`;
 const PORT = new URLSearchParams(location.search).get('hub') ?? 3100;
 
@@ -192,7 +196,6 @@ const blank: View = {
   items: [],
   running: false,
   checkpoints: [],
-  session: false,
   model: null,
   effort: null,
   about: null,
@@ -202,7 +205,6 @@ const said = (title: string, about: string | null, answer: string): View => ({
   ...blank,
   title,
   about,
-  session: true,
   checkpoints: [1],
   items: [
     { id: 'u', turn: 1, at: 1, kind: 'user', text: title },
@@ -226,7 +228,6 @@ const rooms: Room[] =
           items: state === 'fresh' ? [] : items,
           running: state !== 'fresh',
           checkpoints: [1, 2],
-          session: state !== 'fresh',
           about: state === 'fresh' ? null : 'sample-list',
         }),
         room('acme-design-hub', 2, 5, said('Try the cards in two columns', 'sample-list', 'Both are there.')),
@@ -297,7 +298,15 @@ const url = `http://localhost:${PORT}`;
 /** The sample project's hub, when `pnpm dev` runs at the repo's root: `?hub=` is its port. */
 const opened = (): Opened => {
   const name = front.split('/').at(-1) ?? '';
-  return { id: name, name, folder: front, url, version: '0.18.21', adopted: true, chats: tabs() };
+  return {
+    id: name,
+    name,
+    folder: front,
+    url: front === STUDIO ? '' : url,
+    version: '0.18.21',
+    adopted: true,
+    chats: tabs(),
+  };
 };
 let faces: string[] | null = null;
 function framed(): Framed[] {
@@ -426,7 +435,20 @@ export const mock: Backend = {
   call: (async (name: string, args?: Record<string, unknown>) => {
     switch (name) {
       case 'claude_state':
-        return claude;
+        return { ...claude };
+      case 'key_set':
+        claude.has_key = true;
+        return null;
+      case 'key_clear':
+        claude.has_key = false;
+        return null;
+      case 'link_take': {
+        const had = link;
+        link = null;
+        return had;
+      }
+      case 'studio':
+        return { folder: STUDIO, known: !String(args?.host).includes('other') };
       case 'claude_offers':
         return {
           models: [
@@ -453,6 +475,8 @@ export const mock: Backend = {
             },
           ],
         };
+      case 'appearance':
+        return 'mac';
       case 'projects':
         return state === 'empty' ? [] : known;
       case 'forget_project':
@@ -559,7 +583,6 @@ export const mock: Backend = {
         show(one, {
           title: one.view.items.length ? one.view.title : said.text,
           running: true,
-          session: true,
           items: [...one.view.items, said],
           checkpoints: [...one.view.checkpoints, turn],
         });
@@ -604,8 +627,6 @@ export const mock: Backend = {
       case 'chat_show':
         active[front] = now(args?.chat).id;
         return tabs();
-      case 'chat_terminal':
-        throw 'In the app, this opens Terminal with the chat.';
       case 'open_web':
         window.open(String(args?.url), '_blank', 'noopener');
         return null;

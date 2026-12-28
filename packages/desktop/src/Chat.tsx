@@ -1,13 +1,14 @@
 // The chat panel: its name over where it is, what was said, what Claude asks, and the message box.
 
-import { type ReactNode, useCallback } from 'react';
+import { useCallback } from 'react';
 import { type Claude, call, type Known, type Offers, type View } from './api.ts';
 import { ClaudeGate } from './ClaudeGate.tsx';
 import { Composer } from './Composer.tsx';
 import { useRefocus } from './focus.ts';
-import { Chevron, More, Panel } from './icons.tsx';
-import { askOf, clientsOf, OTHERS, placeOf } from './library.ts';
+import { Chevron, Close, More, Panel } from './icons.tsx';
+import { askOf, clientsOf, OTHERS, placeOf, UNNAMED } from './library.ts';
 import { type Act, type Group, Menu } from './Menu.tsx';
+import { setOpen } from './panels.tsx';
 import { type Refusal, Refused } from './Refused.tsx';
 import { Asks, Talk } from './Talk.tsx';
 import type { Draft } from './useDrafts.ts';
@@ -23,9 +24,8 @@ type Props = {
   about: string | null;
   claude: Claude | null;
   offers: Offers | null;
-  fold: ReactNode;
-  /** The work beside it: its name, and whether it shows. */
-  work: { title: string; shown: boolean };
+  /** The work beside it: its name, whether it shows, and whether there is none to show. */
+  work: { title: string; shown: boolean; none: boolean };
   picks: Picks | null;
   draft: Draft;
   elsewhere: boolean;
@@ -71,41 +71,55 @@ function ProjectMenu({ known, folder, onProject }: Pick<Props, 'known' | 'folder
   );
 }
 
-function terminal(view: View, run: Props['run']): Act {
-  const why = view.running ? 'After this turn' : view.session ? undefined : 'After a message';
-  return {
-    label: 'Open this chat in Terminal',
-    note: why,
-    off: why !== undefined,
-    does: () => run((chat) => call('chat_terminal', { chat })),
-  };
-}
+const hide = () => setOpen('chat', false);
 
-function Head({ view, known, folder, about, fold, work, run, onPlace, onAbout, onShow }: Props) {
+function Head({ view, known, folder, about, work, onPlace, onAbout, onShow }: Props) {
   useRefocus(work.shown, 'beside');
   const place = placeOf(known, folder);
+  const client = known.find((k) => k.folder === folder)?.client;
+  const open = (
+    <button type="button" onClick={onPlace} aria-label={`Open ${place}`}>
+      {place}
+    </button>
+  );
+  // A chat with nothing said in it has no name yet, so its project stands there. One of no client's has only
+  // its folder's name, which says nothing under a title: the list and the menu have it.
+  const named = view.title !== UNNAMED;
+  const loose = named && !client;
   return (
-    <header className="bar bar--first" data-tauri-drag-region>
-      {fold}
+    <header className="bar" data-tauri-drag-region>
       <div className="named" data-tauri-drag-region>
-        <h1 data-tauri-drag-region>{view.title}</h1>
-        <button type="button" onClick={onPlace} aria-label={`Open ${place}`}>
-          {place}
-        </button>
+        <h1 data-tauri-drag-region>{named ? view.title : open}</h1>
+        {named && client && open}
       </div>
-      <Menu
-        label="More"
-        icon={<More />}
-        groups={[
-          {
-            acts: [
-              ...(about ? [{ label: `New chat about ${about}`, does: onAbout }] : []),
-              terminal(view, run),
-            ],
-          },
-        ]}
-      />
-      {!work.shown && (
+      {(about || work.shown || loose) && (
+        <Menu
+          label="More"
+          icon={<More />}
+          groups={[
+            {
+              acts: [
+                ...(loose ? [{ label: `Open ${place}`, does: onPlace }] : []),
+                ...(about ? [{ label: `New chat about ${about}`, does: onAbout }] : []),
+                ...(work.shown ? [{ label: 'Hide the chat', note: '⌘J', does: hide }] : []),
+              ],
+            },
+          ]}
+        />
+      )}
+      {work.shown ? (
+        <button
+          type="button"
+          className="icon-button"
+          onClick={hide}
+          aria-label="Hide the chat"
+          aria-keyshortcuts="Meta+J"
+          data-tip="Hide the chat (⌘J)"
+          data-tip-align="end"
+        >
+          <Close />
+        </button>
+      ) : work.none ? null : (
         <button
           type="button"
           className="icon-button"
@@ -125,7 +139,8 @@ function Head({ view, known, folder, about, fold, work, run, onPlace, onAbout, o
 const isReady = (claude: Claude | null) => Boolean(claude?.installed && (claude.signed_in || claude.has_key));
 
 export function Chat(props: Props) {
-  const { id, folder, view, known, about, claude, offers, picks, draft, elsewhere, failed, refused } = props;
+  const { id, folder, view, known, about, claude, offers, work, picks, draft, elsewhere, failed, refused } =
+    props;
   const { onClaude, onDraft, run, onSend, onProject, onAgain, onUpgrade } = props;
   const empty = view.items.length === 0;
   const ask = view.running ? askOf(view.items) : null;
@@ -154,7 +169,7 @@ export function Chat(props: Props) {
           onRevert={onRevert}
           onOpen={onOpen}
           about={about}
-          place={placeOf(known, folder)}
+          place={work.none ? 'your studio' : placeOf(known, folder)}
         />
       )}
       <div className="foot">

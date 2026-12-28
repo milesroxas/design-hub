@@ -9,6 +9,7 @@ import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react';
 import type { Brand } from '../../core/review/brand';
 import { LIMITS, type Role } from '../../core/review/model';
 import { AgentPrompt } from '../AgentPrompt';
+import { canPickAsk, setAskWith, useAskWith } from '../ask';
 import { call, type Me } from '../review/client';
 import { logoUpload } from './logo';
 
@@ -27,6 +28,7 @@ export function Settings({ me, role, brand, studio, onSaved }: Props) {
     <div className="set">
       {studio ? <StudioPart brand={brand} owns={role === 'owner'} onSaved={onSaved} /> : null}
       {me ? <YouPart me={me} onSaved={onSaved} studio={studio} owns={role === 'owner'} /> : null}
+      {me?.kind === 'studio' && canPickAsk() ? <ClaudePart /> : null}
       <ThemePart />
       <Toaster />
     </div>
@@ -78,13 +80,6 @@ function Row({
   );
 }
 
-/** What Studio pastes to Claude to set the brand from a file on their Mac (`design-hub studio brand`). */
-const brandPrompt = (host: string) =>
-  [
-    `Set the name and logo of my Design Hub studio at ${host}. Use the miles-deploy skill (design-hub studio brand).`,
-    'Ask me with the question tool for the name, and for the logo file on this Mac: a PNG, JPEG or SVG. Shrink a PNG over 40 KB before you set it.',
-  ].join('\n\n');
-
 /** The studio's name and logo: the owner's to change, shown to a member as they are. */
 function StudioPart({ brand, owns, onSaved }: { brand: Brand | null; owns: boolean; onSaved: () => void }) {
   return (
@@ -103,11 +98,10 @@ function StudioPart({ brand, owns, onSaved }: { brand: Brand | null; owns: boole
             <>
               <p>PNG, JPEG or SVG. A wide logo shows without the name.</p>
               <AgentPrompt
-                prompt={brandPrompt(location.host)}
+                ask={{ do: 'brand', studio: location.host }}
                 kind="tertiary"
                 size={null}
                 label="Or set it with Claude"
-                hint="Copies a prompt to paste into a new Claude session"
                 buttonClassName="set-inline"
               />
             </>
@@ -369,6 +363,25 @@ function YouPart({
       />
       <Row label="Email" hint={emailHint(Boolean(me.email), studio, owns)}>
         <p className="set-value">{me.email ?? 'None'}</p>
+      </Row>
+    </Part>
+  );
+}
+
+const ASK_WITH = [
+  { value: 'app', label: 'Mac app' },
+  { value: 'copy', label: 'Copy a prompt' },
+] as const;
+
+/** Where the buttons that ask Claude send it (../ask.ts); before a first press neither is picked. */
+function ClaudePart() {
+  return (
+    <Part title="Claude">
+      <Row
+        label="Requests"
+        hint="Open them in the Design Hub app, or copy a prompt to paste into Claude. Kept on this browser."
+      >
+        <Segmented label="Requests" options={ASK_WITH} value={useAskWith()} onChange={setAskWith} />
       </Row>
     </Part>
   );

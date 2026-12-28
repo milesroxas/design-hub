@@ -4,6 +4,24 @@ One entry per version, newest first, in plain words for the people who use the a
 is what the app shows under "What's new" when an update is ready, and what the release on
 GitHub says. A release without an entry does not build.
 
+## 0.3.3
+
+- Buttons that asked you to copy a prompt can now open this app with the request ready to send: New client, Work on this, Turn on email sign-in and the rest. You read it and press Send. The next request takes the place of one you have not sent, and keeps what you wrote. The first press on your studio page asks whether to use the app or copy a prompt, and you can change that in the page's Settings.
+- Chat with Claude without a project, for studio work such as setting up a new client. Those chats are under Studio in the list.
+- Use your own Claude API key instead of signing in: add, replace or remove it in Settings. It is kept in your Mac's Keychain and given only to Claude Code.
+
+## 0.3.2
+
+- Settings, at the bottom of the list or with ⌘ and the comma key. Check for updates there, see whether Claude Code is signed in on this Mac, and choose light, dark or the same as your Mac.
+- The app's version is at the bottom of the list. Click it to see what each version brought.
+- Hide the project list or the chat and it is gone: no strip stays behind. The list's button, New chat and Search stay on the line of the window's own buttons. Hide the chat with its ×, and Show chat above the prototype brings it back. ⌘B and ⌘J do the same.
+- Drag the left edge of the properties or the controls beside a prototype to make them wider, as with the list and the chat. The width is kept, and a double-click on the edge sets it back.
+- A prototype's controls stand in rows again. In 0.3.0 and 0.3.1 they lay over each other.
+- A chat is named after the first sentence of its first message, and a long name ends on a whole word.
+- The project list is quieter. A chat that needs you, is working or is done has a colored sign in place of its time, beside its name. The small pictures are gone, so names line up down the list.
+- Open this chat in Terminal is gone from the chat's menu.
+- Duplicate a presentation and the copy opens. Before, the hub could open in its place.
+
 ## 0.3.1
 
 - Every project is in the list again. With All clients picked, the list now starts with all your projects, and says which client each one is for. Before, a project with no chats did not show there.

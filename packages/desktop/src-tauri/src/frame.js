@@ -3,9 +3,11 @@
 // origins and the app cannot read a frame's address; and it hands links that leave the hub
 // to the app, which opens them in a plain window of their own. It reads nothing of the page
 // but its address, size and title. It also moves the frame when the app's window asks: back,
-// forward, or to another page of the same hub. In the app's own page it does nothing.
+// forward, or to another page of the same hub, and tells the hub that the app takes its requests. In the app's own page it does nothing.
 (() => {
   if (window.top === window) return;
+  // The hub's buttons send their requests to the app's window (shell/ask.ts).
+  window.__designHubAsks = true;
   const tell = () => {
     try {
       window.parent.postMessage(

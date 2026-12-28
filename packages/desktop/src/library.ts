@@ -42,6 +42,12 @@ export function projectsOf(known: readonly Known[], chats: readonly Chat[], clie
 /** A folder's own name, for a project that is not in the list yet. */
 const nameOf = (folder: string) => folder.split('/').filter(Boolean).at(-1) ?? folder;
 
+/** Whether a folder is the one whose chats are of no project (`studio.rs`). It has no hub and is not in the list. */
+export const isStudio = (folder: string | null) => folder?.endsWith('/.design-hub/desktop/Studio') ?? false;
+
+/** What the core calls a chat with nothing said in it (`Chat::title`). */
+export const UNNAMED = 'New chat';
+
 /** Where a chat is, in words. */
 export function placeOf(known: readonly Known[], folder: string): string {
   const project = known.find((k) => k.folder === folder);
@@ -133,7 +139,19 @@ export const askOf = (items: readonly Item[]) =>
 /** What a step that waits asks, and each answer in its own words. The first that matches says it. */
 const ASKS: [RegExp, { asks: string; yes: string; no: string }][] = [
   [/\bshare\b/, { asks: 'Share with the client?', yes: 'Share it', no: 'Don’t share' }],
-  [/\bstudio\b|\bdeploy\b|--prod\b|\bpublish\b/, { asks: 'Put it online?', yes: 'Go ahead', no: 'Don’t' }],
+  [
+    /(?:design-hub(?:@\S+)?|pnpm(?: run)?|npm run) studio\b|\bdeploy\b|--prod\b|\bpublish\b/,
+    { asks: 'Put it online?', yes: 'Go ahead', no: 'Don’t' },
+  ],
+  [/design-hub(?:@\S+)? client add\b/, { asks: 'Add it to the studio?', yes: 'Add it', no: 'Don’t add it' }],
+  [
+    /design-hub(?:@\S+)? project new\b/,
+    { asks: 'Create the project?', yes: 'Create it', no: 'Don’t create it' },
+  ],
+  [
+    /design-hub(?:@\S+)? github run\b/,
+    { asks: 'Change who has access on GitHub?', yes: 'Change it', no: 'Don’t change it' },
+  ],
   [/\bpr merge\b/, { asks: 'Merge the pull request?', yes: 'Merge it', no: 'Don’t merge' }],
   [
     /\brm\b|\bbranch -D\b|\breset --hard\b|\bgit clean\b/,

@@ -22,10 +22,10 @@ import { useRefocus } from './focus.ts';
 import { Back, Close, Dials, Forward, More, Pointer } from './icons.tsx';
 import { Controls, MovedDials } from './inspect/Controls.tsx';
 import { Inspector } from './inspect/Inspector.tsx';
-
 import { Face } from './Marks.tsx';
 import { type Group, Menu } from './Menu.tsx';
 import { Pick as Choice } from './Pick.tsx';
+import { SidePanel } from './panels.tsx';
 import { canvasBoard, deckBoard, hubBoard, pageBoard, selectionFor } from './screen.ts';
 import { useBridge } from './useBridge.ts';
 import type { Asked } from './useChats.ts';
@@ -78,7 +78,7 @@ type Props = {
   chat: Asked;
   slug: string | null;
   look: Look;
-  /** What stands before the title once the chat is folded. */
+  /** What stands before the title once the chat is hidden. */
   first: ReactNode;
   onLook: (change: Partial<Look>) => void;
   onSlug: (slug: string | null) => Promise<void>;
@@ -401,11 +401,13 @@ function WorkView({
   work,
   project,
   front,
+  shown,
   running,
 }: {
   work: Work;
   project: Opened;
   front: boolean;
+  shown: boolean;
   running: boolean;
 }) {
   const { url, slug, mode, boards, bridge, stage, page, deck, whole, looked } = work;
@@ -447,26 +449,30 @@ function WorkView({
         )}
       </div>
       {work.picks && boards.canvas && (
-        <Inspector stage={stage} boards={boards} running={running} onWhole={whole.take} />
+        <SidePanel id="rail" name="the properties" folds={shown} closing="never">
+          <Inspector stage={stage} boards={boards} running={running} onWhole={whole.take} />
+        </SidePanel>
       )}
       {work.dials && slug && (
-        <aside className="rail" aria-label="Controls">
-          <header className="rail__head rail__head--plain">
-            <h2>Controls</h2>
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Close controls"
-              onClick={() => work.setDials(false)}
-            >
-              <Close />
-            </button>
-          </header>
-          <div className="rail__scroll">
-            <Controls slug={slug} id={PAGE} page={page} stage={stage} folds={work.folds} />
-          </div>
-          <MovedDials slug={slug} id={PAGE} page={page} stage={stage} running={running} />
-        </aside>
+        <SidePanel id="rail" name="the controls" folds={shown} closing={() => work.setDials(false)}>
+          <aside className="rail" aria-label="Controls">
+            <header className="rail__head rail__head--plain">
+              <h2>Controls</h2>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Close controls"
+                onClick={() => work.setDials(false)}
+              >
+                <Close />
+              </button>
+            </header>
+            <div className="rail__scroll">
+              <Controls slug={slug} id={PAGE} page={page} stage={stage} folds={work.folds} />
+            </div>
+            <MovedDials slug={slug} id={PAGE} page={page} stage={stage} running={running} />
+          </aside>
+        </SidePanel>
       )}
     </div>
   );
@@ -685,7 +691,7 @@ export const WorkPanel = memo(
             <Close />
           </button>
         </header>
-        <WorkView work={work} project={project} front={front} running={chat.running} />
+        <WorkView work={work} project={project} front={front} shown={shown} running={chat.running} />
       </section>
     );
   },

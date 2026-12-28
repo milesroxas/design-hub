@@ -1,6 +1,5 @@
 // The prototypes of a client or a project as pictures, under the names one step down.
 
-import type { ReactNode } from 'react';
 import type { Framed, Known, Shelf } from './api.ts';
 import { Chevron, Folder, More } from './icons.tsx';
 import type { Place } from './List.tsx';
@@ -25,7 +24,6 @@ type Props = {
   shelves: readonly Shelf[];
   chats: readonly Chat[];
   /** The button that hides the list, or shows it. */
-  fold: ReactNode;
   /** Why the last thing asked was not done. */
   failed: string | null;
   onPlace: (to: Place) => void;
@@ -43,10 +41,11 @@ function Card({ proto, chats, onOpen }: { proto: Framed; chats: readonly Chat[];
         <Face of={proto} none={<Folder />} />
       </span>
       <span className="card__title">{proto.title || proto.slug}</span>
-      <span className="card__when">{one && ago(one.at)}</span>
+      <span className="card__when">
+        {one && (one.state === 'quiet' ? ago(one.at) : <Stands state={one.state} />)}
+      </span>
       <span className="card__line">
         <span>{one?.title ?? 'No chat yet'}</span>
-        {one && <Stands state={one.state} />}
       </span>
     </button>
   );
@@ -91,7 +90,7 @@ function partsOf({ place, known, shelves, chats }: Props): Part[] {
 }
 
 export function Pictures(props: Props) {
-  const { place, known, chats, fold, failed, onPlace, onNew, onPrototype, acts } = props;
+  const { place, known, chats, failed, onPlace, onNew, onPrototype, acts } = props;
   const project = known.find((k) => k.folder === place.project);
   const clients = clientsOf(known, chats);
   const client = clients.find((c) => c.id === place.client);
@@ -99,8 +98,7 @@ export function Pictures(props: Props) {
   const none = parts.every((part) => part.from.every(([, prototypes]) => prototypes.length === 0));
   return (
     <section className="panel" aria-label="Prototypes">
-      <header className="bar bar--first" data-tauri-drag-region>
-        {fold}
+      <header className="bar" data-tauri-drag-region>
         <h1 className="bar__title crumbs" data-tauri-drag-region>
           {client && project ? (
             <>

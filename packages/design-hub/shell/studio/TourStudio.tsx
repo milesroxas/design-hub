@@ -202,7 +202,7 @@ const PROTOTYPES = [
 
 export function WorkShot() {
   return (
-    <Shot label="A project's home in the studio hub, with Work on this, which copies a prompt for Claude Code.">
+    <Shot label="A project's home in the studio hub, with Work on this, which asks Claude for the project.">
       <ClientsApp />
       <Modal
         crumb="Project"
@@ -218,13 +218,10 @@ export function WorkShot() {
         ]}
         foot={
           <>
-            <span className="tm-hint">Copies a prompt to paste into Claude Code</span>
+            <span className="tm-hint">Claude opens it on your Mac</span>
             <span className="tm-foot-actions">
               <span className="tm-secondary">Open</span>
-              <span className="tm-primary">
-                <Icon name="copy-01" size={14} />
-                Work on this
-              </span>
+              <span className="tm-primary">Work on this</span>
             </span>
           </>
         }

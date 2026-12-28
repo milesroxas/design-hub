@@ -63,7 +63,7 @@ const STEPS: Record<Who, Step[]> = {
     },
     {
       title: 'Pick up the work in Claude Code',
-      line: 'Work on this copies a prompt. Paste it into Claude Code and the project opens on your Mac, ready to change.',
+      line: 'Work on this asks Claude for the project, and it opens on your Mac, ready to change.',
       shot: () => <WorkShot />,
     },
   ],

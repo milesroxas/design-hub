@@ -25,6 +25,11 @@ export const ArrowUp = () => (
     <path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" />
   </Svg>
 );
+export const Sliders = () => (
+  <Svg>
+    <path d="M2.5 5h6m3 0h2m-11 6h2m3 0h6M10 3.5v3M6 9.5v3" />
+  </Svg>
+);
 export const Stop = () => (
   <Svg>
     <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" stroke="none" />
@@ -195,7 +200,22 @@ export const NewChat = () => (
     <path d="M7.5 3h-5v8H4v2.5L7 11h6.5V8.5M12 2v5M9.5 4.5h5" />
   </Surface>
 );
-/** Hides the list, or shows it: the arrow points where the list goes. */
+export const Bubble = () => (
+  <Surface>
+    <path d="M2.5 3h11v8H7l-3 2.5V11H2.5z" />
+  </Surface>
+);
+export const Settled = () => (
+  <Surface>
+    <path d="M13.5 8a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0ZM5.5 8.25l1.75 1.75 3.25-3.75" />
+  </Surface>
+);
+export const Question = () => (
+  <Surface>
+    <path d="M13.5 8a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0ZM6.5 6.4a1.55 1.55 0 1 1 2.3 1.35c-.5.3-.8.6-.8 1.15M8 11h.01" />
+  </Surface>
+);
+/** Hides the project list, or shows it: the arrow points where it goes. No other panel wears it. */
 export const Side = ({ list }: { list: boolean }) => (
   <Surface>
     <rect x="2" y="2.5" width="12" height="11" rx="2" />

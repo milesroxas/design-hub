@@ -1,4 +1,4 @@
-/* A panel at the window's side (panels.tsx). Its width and how much of it shows are set on every frame, so
+/* A panel beside the page (panels.tsx). Its width and how much of it shows are set on every frame, so
    neither has a transition here. */
 
 .side-panel {
@@ -28,22 +28,16 @@
   width: 100%;
 }
 
-/* Glass while the panel passes under it, and what stands in it comes once the panel is gone. */
-.side-panel__strip {
-  position: absolute;
-  inset: 0;
-  overflow: clip;
-  border-radius: var(--corner-page);
-  -webkit-backdrop-filter: blur(10px) saturate(1.2);
-  backdrop-filter: blur(10px) saturate(1.2);
-  cursor: pointer;
+/* On the page's far side it all turns round: the contents hold on to the edge, which is on the left. */
+.side-panel[data-side='end'] > .side-panel__inside > * {
+  inset: 0 auto 0 0;
 }
 
-.side-panel__strip > * > * {
-  opacity: var(--inside, 1);
+.side-panel[data-side='end'] > .side-panel__inside[data-cut] {
+  border-radius: 0;
 }
 
-.side-panel:not([data-folds]) > :is(.side-panel__strip, .side-panel__edge) {
+.side-panel:not([data-folds]) > .side-panel__edge {
   display: none;
 }
 
@@ -85,6 +79,11 @@
 :root[data-resizing] * {
   user-select: none !important;
   cursor: col-resize !important;
+}
+
+.side-panel[data-side='end'] > .side-panel__edge {
+  right: auto;
+  left: -4px;
 }
 
 /* A page in a frame would take the drag for itself. */

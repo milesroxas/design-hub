@@ -31,6 +31,7 @@ import { changeId, changeText, checkHome, checkPending } from '../core/review/gi
 import {
   checkProjectInput,
   isRecord,
+  isRequestId,
   isStudioClient,
   REPO_PROBLEM,
   type Repo,
@@ -39,7 +40,7 @@ import {
   STUDIO_CLIENT_SLUG,
   sameRepo,
 } from '../core/review/model.ts';
-import { isRequestId, newRepoName, type Plan, slugOf } from '../core/review/requests.ts';
+import { newRepoName, type Plan, slugOf } from '../core/review/requests.ts';
 import { fencedOrg, wrongAccount } from './github.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
 import { acceptOrgInvite, type Gh, ghApi, githubDown, realGh, signedInAsSelf } from './lib/gh.ts';

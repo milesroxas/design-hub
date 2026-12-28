@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use design_hub_desktop_core::agent::claude::{self, ClaudeState, Offers};
+use design_hub_desktop_core::appearance::{self, Appearance};
 use design_hub_desktop_core::chat::{self, Image, Place, Room, Selection, View};
 use design_hub_desktop_core::chats::{self, Chats, Listed, Tabs, TellChat};
 use design_hub_desktop_core::env::Env;
@@ -15,6 +16,7 @@ use design_hub_desktop_core::mcp::{Focus, Screen, Server, shot_of};
 use design_hub_desktop_core::project::{
     self, Hub, Known, OpenError, PagePicture, Prototype, Shot, Taken,
 };
+use design_hub_desktop_core::studio;
 use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::{
@@ -97,12 +99,17 @@ impl Screen for Window {
     }
 }
 
-/// A project that is open: its hub, its chats, and the MCP server its turns read the window
-/// through.
+/// A project that is open: its chats, and what it shows. The Studio folder, whose chats are of no
+/// project, has only the chats.
 struct Open {
     folder: PathBuf,
-    hub: Hub,
     chats: Arc<Chats>,
+    shows: Option<Shows>,
+}
+
+/// A project's hub, and the MCP server its turns read the window through.
+struct Shows {
+    hub: Hub,
     window: Arc<Window>,
     _mcp: Server,
 }
@@ -110,6 +117,7 @@ struct Open {
 impl Open {
     /// The project as the window shows it.
     fn opened(&self) -> Opened {
+        let shown = self.shows.as_ref().map(|s| &s.hub);
         Opened {
             id: project::project_id(&self.folder),
             name: self
@@ -118,9 +126,9 @@ impl Open {
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default(),
             folder: self.folder.to_string_lossy().into_owned(),
-            url: self.hub.url(),
-            version: self.hub.version.clone(),
-            adopted: self.hub.adopted,
+            url: shown.map(Hub::url).unwrap_or_default(),
+            version: shown.map(|h| h.version.clone()).unwrap_or_default(),
+            adopted: shown.is_some_and(|h| h.adopted),
             chats: self.chats.tabs(),
         }
     }
@@ -162,6 +170,12 @@ impl Desk {
             .ok_or_else(|| "That project is not open.".into())
     }
 
+    /// What `read` takes from what the project the window shows has to show.
+    fn shown<T>(&self, read: impl FnOnce(&Open, &Shows) -> T) -> Result<T, String> {
+        self.of(|o| o.shows.as_ref().map(|s| read(o, s)))?
+            .ok_or_else(|| "This chat is about no project.".into())
+    }
+
     fn front(&self) -> Option<PathBuf> {
         self.front.lock().ok()?.clone()
     }
@@ -191,7 +205,9 @@ impl Desk {
             for open in &taken {
                 all.spawn(|| {
                     open.chats.stop();
-                    open.hub.stop();
+                    if let Some(shows) = &open.shows {
+                        shows.hub.stop();
+                    }
                 });
             }
         });
@@ -234,6 +250,30 @@ fn claude_state(desk: State<'_, Desk>) -> Claude {
 fn claude_offers(desk: State<'_, Desk>) -> Option<Offers> {
     let folder = desk.of(|o| o.folder.clone()).ok()?;
     claude::offers(&desk.env, &folder)
+}
+
+/// Every window of the app follows it, and so do the pages in them.
+fn theme(picked: Appearance) -> Option<tauri::Theme> {
+    match picked {
+        Appearance::Mac => None,
+        Appearance::Light => Some(tauri::Theme::Light),
+        Appearance::Dark => Some(tauri::Theme::Dark),
+    }
+}
+
+#[tauri::command]
+fn appearance(desk: State<'_, Desk>) -> Appearance {
+    appearance::read(&desk.env.home)
+}
+
+#[tauri::command]
+fn appearance_set(
+    app: AppHandle,
+    desk: State<'_, Desk>,
+    appearance: Appearance,
+) -> Result<(), String> {
+    app.set_theme(theme(appearance));
+    appearance::write(&desk.env.home, appearance)
 }
 
 /// The folder the app was started with, as in `open -a "Design Hub" --args <folder>`: the
@@ -310,7 +350,7 @@ fn prototypes_everywhere(desk: State<'_, Desk>) -> Vec<Shelf> {
 /// tell the window of each. It ends once the person is in another project.
 #[tauri::command(async)]
 fn draw_faces(app: AppHandle, desk: State<'_, Desk>) {
-    let Ok((folder, port)) = desk.of(|o| (o.folder.clone(), o.hub.port)) else {
+    let Ok((folder, port)) = desk.shown(|o, s| (o.folder.clone(), s.hub.port)) else {
         return;
     };
     let _one = desk.drawing.lock().unwrap_or_else(|p| p.into_inner());
@@ -367,6 +407,25 @@ fn open_project(
     }
     desk.show(None);
     desk.trim(KEPT - 1);
+    let teller = app.clone();
+    let tell: TellChat = Arc::new(move |told| {
+        let _ = teller.emit("chat://told", &told);
+    });
+    let keep = |shows: Option<Shows>, config: Option<PathBuf>| {
+        let place = Place::new(desk.env.clone(), &folder, config);
+        let chats = Arc::new(Chats::open(place, tell));
+        if let Ok(mut open) = desk.open.lock() {
+            open.push(Open {
+                folder: folder.clone(),
+                chats,
+                shows,
+            });
+        }
+        front(&folder).map_err(failed)
+    };
+    if studio::folder(&desk.env.home).map_err(failed)? == folder {
+        return keep(None, None);
+    }
     // The project's dev server reads the token when an edit comes.
     project::edit_token(&desk.env.home).map_err(failed)?;
     let progress = app.clone();
@@ -388,23 +447,57 @@ fn open_project(
             &format!("{}.json", project::project_id(&folder)),
         )
         .map_err(|e| failed(format!("The app could not write its MCP config: {e}")))?;
-    let teller = app.clone();
-    let tell: TellChat = Arc::new(move |told| {
-        let _ = teller.emit("chat://told", &told);
-    });
-    let place = Place::new(desk.env.clone(), &folder, Some(config));
-    let chats = Arc::new(Chats::open(place, tell));
     let _ = project::remember(&desk.env.home, &folder, now_ms());
-    if let Ok(mut open) = desk.open.lock() {
-        open.push(Open {
-            folder: folder.clone(),
-            hub,
-            chats,
-            window,
-            _mcp: mcp,
-        });
+    let shows = Shows {
+        hub,
+        window,
+        _mcp: mcp,
+    };
+    keep(Some(shows), Some(config))
+}
+
+/// The scheme of a link into the app (`core/asks.ts` in the package, `Info.plist` here).
+const SCHEME: &str = "design-hub";
+
+/// The link the app was last opened with, until the window takes it.
+#[derive(Default)]
+struct Link(Mutex<Option<String>>);
+
+/// Hold a link for the window and bring the window to the front. The window reads what the link
+/// asks and refuses what it does not know (`useAsks.ts`): nothing is run from here.
+fn came(app: &AppHandle, link: &tauri::Url) {
+    if link.scheme() != SCHEME {
+        return;
     }
-    front(&folder).map_err(failed)
+    if let Ok(mut held) = app.state::<Link>().0.lock() {
+        *held = Some(link.to_string());
+    }
+    let _ = app.emit("link://came", ());
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+#[tauri::command]
+fn link_take(link: State<'_, Link>) -> Option<String> {
+    link.0.lock().ok()?.take()
+}
+
+/// The folder whose chats are of no project, and whether `host` is a studio of this Mac's.
+#[derive(Serialize)]
+struct Studio {
+    folder: String,
+    known: bool,
+}
+
+#[tauri::command(async)]
+fn studio(desk: State<'_, Desk>, host: String) -> Result<Studio, String> {
+    let home = &desk.env.home;
+    Ok(Studio {
+        folder: studio::folder(home)?.to_string_lossy().into_owned(),
+        known: studio::knows(home, &host),
+    })
 }
 
 /// The chats of every project this Mac knows, newest first.
@@ -414,25 +507,27 @@ fn chats_everywhere(desk: State<'_, Desk>) -> Vec<Listed> {
         Ok(open) => open.iter().map(|o| o.chats.clone()).collect(),
         Err(_) => vec![],
     };
-    chats::everywhere(&desk.env.home, &project::known(&desk.env.home), &open)
+    let mut places = project::known(&desk.env.home);
+    places.push(studio::place(&desk.env.home));
+    chats::everywhere(&desk.env.home, &places, &open)
 }
 
 /// Whether the open project's dev server still runs: the app's own can crash, and one started
 /// in a terminal goes with it.
 #[tauri::command(async)]
 fn hub_lives(desk: State<'_, Desk>) -> bool {
-    desk.of(|o| o.hub.port).map_or(true, project::lives)
+    desk.shown(|_, s| s.hub.port).map_or(true, project::lives)
 }
 
 /// Start the open project's dev server again, on the same port. The chat and the window stay.
 #[tauri::command(async)]
 fn restart_hub(desk: State<'_, Desk>) -> Result<(), String> {
     let _one = desk.opening.lock().unwrap_or_else(|p| p.into_inner());
-    let (folder, port) = desk.of(|o| (o.folder.clone(), o.hub.port))?;
+    let (folder, port) = desk.shown(|o, s| (o.folder.clone(), s.hub.port))?;
     if project::lives(port) {
         return Ok(());
     }
-    desk.of(|o| o.hub.stop())?;
+    desk.shown(|_, s| s.hub.stop())?;
     let hub = project::open(&desk.env, &folder, &|_| {}).map_err(|why| match why {
         OpenError::Failed { message } => message,
         _ => "Close the project and open it again.".into(),
@@ -446,8 +541,12 @@ fn restart_hub(desk: State<'_, Desk>) -> Result<(), String> {
         .lock()
         .map_err(|_| "The app lost track of the project.")?;
     // One closed meanwhile takes its new server with it.
-    if let Some(o) = open.iter_mut().find(|o| o.folder == folder) {
-        o.hub = hub;
+    if let Some(shows) = open
+        .iter_mut()
+        .find(|o| o.folder == folder)
+        .and_then(|o| o.shows.as_mut())
+    {
+        shows.hub = hub;
     }
     Ok(())
 }
@@ -461,7 +560,7 @@ fn upgrade_project(desk: State<'_, Desk>, folder: String) -> Result<(), OpenErro
 /// The window says what its stage shows now.
 #[tauri::command]
 fn set_screen(desk: State<'_, Desk>, screen: Value) -> Result<(), String> {
-    let window = desk.of(|o| o.window.clone())?;
+    let window = desk.shown(|_, s| s.window.clone())?;
     if let Ok(mut kept) = window.screen.lock() {
         *kept = screen;
     }
@@ -472,7 +571,7 @@ fn set_screen(desk: State<'_, Desk>, screen: Value) -> Result<(), String> {
 /// takes of it with `full`, as dense as the screen the window is on.
 #[tauri::command(async)]
 fn page_picture(desk: State<'_, Desk>, density: f64) -> Result<PagePicture, String> {
-    let (window, version) = desk.of(|o| (o.window.clone(), o.hub.version.clone()))?;
+    let (window, version) = desk.shown(|_, s| (s.window.clone(), s.hub.version.clone()))?;
     let mut shot = shot_of(
         &json!({"full": true}),
         &window.canvas(),
@@ -524,7 +623,7 @@ fn keep_edits(
     edits: Value,
     said: Vec<String>,
 ) -> Result<(), String> {
-    let (chats, port) = desk.of(|o| (o.chats.clone(), o.hub.port))?;
+    let (chats, port) = desk.shown(|o, s| (o.chats.clone(), s.hub.port))?;
     chats.keep_edits(&chat, said, || project::edit(&desk.env.home, port, &edits))
 }
 
@@ -533,7 +632,9 @@ fn keep_edits(
 /// saves a moment after a change, when the person may be in another project.
 #[tauri::command(async)]
 fn deck_do(desk: State<'_, Desk>, folder: String, ask: Value) -> Result<Value, String> {
-    let port = desk.at(Path::new(&folder), |o| o.hub.port)?;
+    let port = desk
+        .at(Path::new(&folder), |o| o.shows.as_ref().map(|s| s.hub.port))?
+        .ok_or("This chat is about no project.")?;
     project::deck(&desk.env.home, port, &ask)
 }
 
@@ -595,11 +696,6 @@ fn chat_revert(desk: State<'_, Desk>, chat: String, turn: i64) -> Result<usize, 
     desk.room(&chat)?.revert(turn)
 }
 
-#[tauri::command(async)]
-fn chat_terminal(desk: State<'_, Desk>, chat: String) -> Result<(), String> {
-    desk.room(&chat)?.open_in_terminal()
-}
-
 /// A new chat.
 #[tauri::command(async)]
 fn chat_new(desk: State<'_, Desk>) -> Result<Tabs, String> {
@@ -619,18 +715,25 @@ fn key_clear() -> Result<(), String> {
 
 /// A page outside the project, such as the studio's site, in a window of its own: a plain web
 /// page, with none of the app's commands. No capability names these windows, so nothing in
-/// them reaches the app.
+/// them reaches the app but a link of the app's own, which asks no more there than in a browser.
 #[tauri::command]
 fn open_web(app: AppHandle, url: String) -> Result<(), String> {
     let parsed: tauri::Url = url.parse().map_err(|_| "That is not an address.")?;
     if !matches!(parsed.scheme(), "https" | "http") {
         return Err("Only web pages open in a window.".into());
     }
+    let asked = app.clone();
     let label = format!("web-{}", now_ms());
     let title = parsed.host_str().unwrap_or("Web page").to_string();
     WebviewWindowBuilder::new(&app, label, WebviewUrl::External(parsed))
         .title(title)
         .inner_size(1180.0, 820.0)
+        // The studio page then sends its requests here without asking where they go (shell/ask.ts).
+        .initialization_script("window.__designHubAsks = true;")
+        .on_navigation(move |to| {
+            came(&asked, to);
+            to.scheme() != SCHEME
+        })
         .build()
         .map(|_| ())
         .map_err(|e| format!("The page did not open: {e}"))
@@ -645,7 +748,7 @@ const NOTES: &str = "notes";
 /// project's dev server, with none of the app's commands, and closing one ends both.
 #[tauri::command(async)]
 fn present(app: AppHandle, desk: State<'_, Desk>, slug: String, at: String) -> Result<(), String> {
-    let (hub, folder) = desk.of(|o| (o.hub.url(), o.folder.clone()))?;
+    let (hub, folder) = desk.shown(|o, s| (s.hub.url(), o.folder.clone()))?;
     let page = |what: &str| project::present_url(&hub, &folder, &slug, what, &at);
     let (slides, notes) = (page("present")?, page("presenter")?);
     present_end(app.clone());
@@ -714,7 +817,10 @@ pub fn run() {
             opening: Mutex::new(()),
             drawing: Mutex::new(()),
         })
+        .manage(Link::default())
         .setup(|app| {
+            // Before the window is there, so it never shows in the other one first.
+            app.set_theme(theme(appearance::read(&app.state::<Desk>().env.home)));
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("Design Hub")
                 .inner_size(1440.0, 900.0)
@@ -731,7 +837,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             claude_state,
             claude_offers,
+            appearance,
+            appearance_set,
             launch_folder,
+            link_take,
+            studio,
             projects,
             forget_project,
             open_project,
@@ -758,7 +868,6 @@ pub fn run() {
             chat_stop,
             chat_answer,
             chat_revert,
-            chat_terminal,
             chat_new,
             key_set,
             key_clear,
@@ -767,6 +876,10 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("the Design Hub app starts");
     app.run(|handle, event| {
+        #[cfg(target_os = "macos")]
+        if let RunEvent::Opened { urls } = &event {
+            urls.iter().for_each(|link| came(handle, link));
+        }
         // Closing the app stops the dev servers it started and any running turn.
         if matches!(event, RunEvent::Exit) {
             handle.state::<Desk>().close(|_| true);

@@ -25,6 +25,7 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
+import type { Ask as ClaudeAsk } from '../../core/asks';
 import {
   type Access,
   type Device,
@@ -876,11 +877,11 @@ function ShareLink({ link, onDone }: { link: Link; onDone: () => void }) {
 /**
  * Giving the GitHub access that waits, now, in place of the row's controls:
  * each change first, in the session hook's words, so every username and
- * repo is read before anything runs; then one line, and the prompt to copy
- * for Claude on the owner's Mac, which takes focus. It names only the
+ * repo is read before anything runs; then one line, and the button that
+ * asks Claude on the owner's Mac, which takes focus. It names only the
  * studio's address.
  */
-function GithubNow({ prompt, changes, onDone }: { prompt: string; changes: string[]; onDone: () => void }) {
+function GithubNow({ ask, changes, onDone }: { ask: ClaudeAsk; changes: string[]; onDone: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => box.current?.querySelector<HTMLButtonElement>('button')?.focus(), []);
   return (
@@ -890,9 +891,9 @@ function GithubNow({ prompt, changes, onDone }: { prompt: string; changes: strin
           <li key={c}>{c}</li>
         ))}
       </ul>
-      <p>Paste the prompt to Claude on your Mac.</p>
+      <p>Claude makes them with your own GitHub sign-in, on your Mac.</p>
       <div className="rv-row">
-        <AgentPrompt prompt={prompt} label="Copy prompt" copiedLabel="Copied" size={null} />
+        <AgentPrompt ask={ask} short size={null} />
         <Action label="Done" onClick={onDone} />
       </div>
     </div>
@@ -1170,7 +1171,7 @@ export type Macs = {
    */
   waiting?: (person: Me) => number;
   /** The prompt that makes every waiting GitHub change at once, on the owner's Mac: the owner's alone. */
-  githubPrompt?: string;
+  githubAsk?: ClaudeAsk;
   /** Each waiting GitHub change in the session hook's words, listed before the prompt: the owner's alone. */
   githubChanges?: string[];
   /** Whether Remove from studio takes GitHub access away too: the studio gave this person some. The owner's alone. */
@@ -1199,7 +1200,7 @@ function GithubWait({ person, waiting, macsOf }: { person: Me; waiting: number; 
     <li className="rv-mac">
       <span className="rv-mac-name">
         <Icon name="clock" size={16} />
-        <span>{(macsOf?.githubPrompt && person.github) || 'GitHub'}</span>
+        <span>{(macsOf?.githubAsk && person.github) || 'GitHub'}</span>
       </span>
       <span
         className="rv-mac-used"
@@ -1296,8 +1297,8 @@ function RowOpened({
     access: () => <AccessPicker person={person} store={store} onDone={idle} />,
     link: () => (link ? <ShareLink key={link.href} link={link} onDone={idle} /> : null),
     github: () =>
-      macsOf?.githubPrompt ? (
-        <GithubNow prompt={macsOf.githubPrompt} changes={macsOf.githubChanges ?? []} onDone={idle} />
+      macsOf?.githubAsk ? (
+        <GithubNow ask={macsOf.githubAsk} changes={macsOf.githubChanges ?? []} onDone={idle} />
       ) : null,
     username: () => <UsernameEditor person={person} store={store} onDone={idle} />,
   };
@@ -1323,7 +1324,7 @@ function Who({ person, editing }: { person: Me; editing: boolean }) {
 }
 
 /** Whether the owner reads this Studio person's GitHub side: their username, and the changes that wait for them. */
-const githubOwner = (person: Me, macsOf?: Macs) => Boolean(macsOf?.githubPrompt) && person.kind === 'studio';
+const githubOwner = (person: Me, macsOf?: Macs) => Boolean(macsOf?.githubAsk) && person.kind === 'studio';
 
 /**
  * A row's menu: for someone revoked, only, on the owner's page while their

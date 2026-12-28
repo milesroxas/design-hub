@@ -1,6 +1,6 @@
 //! Claude Code's own record of a session, `~/.claude/projects/<folder>/<session>.jsonl`, read
-//! as a chat's events: what was typed in Claude Code in a terminal after the app handed the
-//! chat over comes into the chat before its next turn. Copied from Surface's
+//! as a chat's events: what was typed in Claude Code in a terminal, by someone who resumed the
+//! session there, comes into the chat before its next turn. Copied from Surface's
 //! `connect/session.rs` and `connect/handoff.rs`.
 //!
 //! Each `user` and `assistant` line holds a `message` shaped as stream-json's, so the same
@@ -167,36 +167,6 @@ pub fn open_in_terminal(session: &str) -> bool {
 /// What a turn says when Claude Code has its session open in a terminal.
 pub const OPEN_ELSEWHERE: &str = "Claude Code has this chat open in a terminal. Quit it there, then send again: what you typed there comes into the chat.";
 
-/// The shell line that opens the chat in Claude Code: `cd '<folder>' && claude --resume <id>`.
-pub fn terminal_line(folder: &Path, session: &str) -> String {
-    let quoted = folder.to_string_lossy().replace('\'', r"'\''");
-    let session: String = session
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
-        .collect();
-    format!("cd '{quoted}' && claude --resume {session}")
-}
-
-/// Open Terminal on the chat's session.
-pub fn open_terminal(folder: &Path, session: &str) -> Result<(), String> {
-    let line = terminal_line(folder, session)
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"");
-    let script = format!("tell application \"Terminal\"\nactivate\ndo script \"{line}\"\nend tell");
-    let out = Command::new("osascript")
-        .args(["-e", &script])
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("Terminal did not open: {e}"))?;
-    match out.status.success() {
-        true => Ok(()),
-        false => Err(format!(
-            "Terminal did not open: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        )),
-    }
-}
-
 /// An RFC 3339 time in UTC (`2026-12-21T02:52:09.809Z`) as ms since the epoch.
 pub fn epoch_ms(t: &str) -> Option<i64> {
     let t = t.strip_suffix('Z')?;
@@ -306,18 +276,6 @@ mod tests {
         assert!(open_in(ps, "abc-4"));
         assert!(open_in(ps, "abc-5"));
         assert!(!open_in(ps, "abc"));
-    }
-
-    #[test]
-    fn the_terminal_line_quotes_the_folder_and_takes_only_a_session_id() {
-        assert_eq!(
-            terminal_line(Path::new("/Users/ana/My Project"), "abc-123"),
-            "cd '/Users/ana/My Project' && claude --resume abc-123"
-        );
-        assert_eq!(
-            terminal_line(Path::new("/w/it's"), "abc; rm -rf /"),
-            r"cd '/w/it'\''s' && claude --resume abcrm-rf"
-        );
     }
 
     #[test]

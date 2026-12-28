@@ -11,6 +11,7 @@
 import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
+import { MADE_ENV } from '../core/desktop.ts';
 import { isProjectSlug } from '../core/prototype.ts';
 import { isGithub, isStudioClient, type Repo, repoName, repoOf, sameRepo } from '../core/review/model.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
@@ -47,7 +48,7 @@ export const spec = {
     },
   },
   output:
-    '{ ok, studio, client, project, folder (the project’s folder: where its link file is), state: found (it was here and is up to date) | not_updated (it was here and is left as it was; next says why and what to offer) | cloned, session: { how: here (this session is already in the folder) | t3 (a new T3 Code thread) | desktop (a claude:// link for the Claude app) | terminal (a claude-cli:// link for a new terminal window) | by_hand (no link for this app: the user opens the folder), url (desktop and terminal), prompt (what the new session is given) }, next }. A stop: { ok: false, error, code, fix }, code one of bad_name, not_joined, no_repo, no_repo_access, folder_exists, clone_failed, no_git, gh_missing, gh_signed_out, github_down, studio_outdated, studio_down, mac_refused, client_unknown, project_unknown.',
+    '{ ok, studio, client, project, folder (the project’s folder: where its link file is), state: found (it was here and is up to date) | not_updated (it was here and is left as it was; next says why and what to offer) | cloned, session: { how: here (this session is already in the folder) | app (the Design Hub app: the project is in its list) | t3 (a new T3 Code thread) | desktop (a claude:// link for the Claude app) | terminal (a claude-cli:// link for a new terminal window) | by_hand (no link for this app: the user opens the folder), url (desktop and terminal), prompt (what the new session is given) }, next }. A stop: { ok: false, error, code, fix }, code one of bad_name, not_joined, no_repo, no_repo_access, folder_exists, clone_failed, no_git, gh_missing, gh_signed_out, github_down, studio_outdated, studio_down, mac_refused, client_unknown, project_unknown.',
 } as const satisfies CommandSpec;
 
 /**
@@ -210,6 +211,9 @@ const START = (folder: string) =>
 const enc = (s: string) =>
   encodeURIComponent(s).replace(/['()!*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
+/** The desktop app's chat, in place of what Claude Code calls itself there: MADE_ENV is set in every turn of it. */
+export const APP = 'design-hub-app';
+
 type Where = { client: string; project: string };
 
 /** What the new session in the project's folder is given: start it, then ask what to work on. */
@@ -230,6 +234,11 @@ function handoff(deps: WorkDeps, folder: string, w: Where) {
     return { session: { how: 'here', prompt }, next: START(folder) };
   const fallback = `If it does not open, tell the user to open ${folder} as a new session and paste: ${prompt}`;
   switch (deps.entrypoint) {
+    case APP:
+      return {
+        session: { how: 'app', prompt },
+        next: `${w.project} is in the Design Hub app’s list now, and the app installs and starts it when it is opened. Tell the user to pick it in the list at the left of this window and carry on in its own chat, and stop here. ${WHY}`,
+      };
     case 't3-code':
       return {
         session: { how: 't3', prompt },
@@ -318,5 +327,5 @@ export const main = (args: Args<typeof spec>) =>
     ...realProjectDeps(),
     gh: realGh,
     userHome: homedir(),
-    entrypoint: process.env.CLAUDE_CODE_ENTRYPOINT,
+    entrypoint: process.env[MADE_ENV] ? APP : process.env.CLAUDE_CODE_ENTRYPOINT,
   });
