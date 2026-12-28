@@ -61,7 +61,7 @@ Ask for a deck in any project, and paste the outline or document it should come 
 > Put the walkthrough video on slide six.
 > Export the deck as a PDF.
 
-Claude asks who it is for, where to start and what goes in it, then writes the slides. Move through them with the arrow keys. A reviewer can comment on anything on a slide, and videos play in place or open large. In the PDF each video is a still. Speaker notes stay in the project folder: nobody you share the deck with gets them.
+Claude asks who it is for, where to start and what goes in it, then writes the slides. Move through them with the arrow keys. A reviewer can comment on anything on a slide, and videos play in place or open large. A video starts by itself with the sound off and repeats, unless you turn either off. In the PDF each video is a still. Speaker notes stay in the project folder: nobody you share the deck with gets them.
 
 In the Design Hub app for Mac, a presentation opens in an editor. Move and resize things, type over words, drag slides into order, drop in pictures and videos, or keep asking Claude in the chat beside it. Every change saves by itself.
 

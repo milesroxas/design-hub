@@ -29,6 +29,7 @@ test('a deck with every kind of element reads back as it was written', () => {
     words('a', { list: 'bullet', align: 'center', color: '--text-primary' }),
     { id: 'b', type: 'image', src: '', alt: '', fit: 'contain', ...place },
     { id: 'c', type: 'video', src: 'tour.mp4', title: 'Tour', poster: 'tour.jpg', play: 'modal', ...place },
+    { id: 'v', type: 'video', src: '', title: 'Talk', autoplay: false, loop: false, ...place },
     { id: 'd', type: 'shape', shape: 'ellipse', fill: '--bg-primary', ...place },
     {
       id: 'e',
@@ -53,6 +54,9 @@ test('a problem names the element it is at, and a field no rule knows is one', (
   assert.deepEqual(problems(deck([words('a', { width: 0 })])), ['a: width must be a number over 0']);
   assert.match(problems(deck([words('a', { color: '#f00' })]))[0], /^a: color must be the name of a token/);
   assert.match(problems(deck([words('a', { style: 'huge' })]))[0], /^a: no text style is called huge/);
+  assert.deepEqual(problems(deck([{ id: 'a', type: 'video', src: '', title: 'A', loop: 'no', ...place }])), [
+    'a: loop must be true or false',
+  ]);
   assert.match(problems(deck([{ id: 'a', type: 'chart' }]))[0], /^a: type must be one of text, image/);
 });
 
