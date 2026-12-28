@@ -123,18 +123,3 @@ export function Find({
     </div>
   );
 }
-
-/** ⌘K, wherever the person is in the window. */
-export function useFindKey(does: () => void) {
-  const latest = useRef(does);
-  latest.current = does;
-  useEffect(() => {
-    const key = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== 'k' || !(event.metaKey || event.ctrlKey)) return;
-      event.preventDefault();
-      latest.current();
-    };
-    addEventListener('keydown', key);
-    return () => removeEventListener('keydown', key);
-  }, []);
-}

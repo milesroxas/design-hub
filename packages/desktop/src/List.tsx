@@ -2,8 +2,9 @@
 // window's own paper, and its first line is level with the Mac's window buttons.
 
 import { memo } from 'react';
+import { version } from '../package.json';
 import type { Known, Shelf } from './api.ts';
-import { Chevron, Folder, Grid, NewChat, Search } from './icons.tsx';
+import { Chevron, Folder, Grid, NewChat, Search, Sliders } from './icons.tsx';
 import {
   ALL,
   ago,
@@ -24,6 +25,9 @@ import { type Act, Menu } from './Menu.tsx';
 /** What a page of pictures is of: every client, one client, or one project by its folder. */
 export type Place = { client: string; project: string };
 
+/** The app's own pages. */
+export type Page = 'settings' | 'news';
+
 type Shown = {
   known: readonly Known[];
   shelves: readonly Shelf[];
@@ -31,6 +35,9 @@ type Shown = {
   /** The open chat, or none while a page of pictures is open. */
   current: string | null;
   client: string;
+  /** The app's page that is open. */
+  page: Page | null;
+  onPage: (page: Page) => void;
   onChat: (chat: Chat) => void;
   onFind: () => void;
   onNew: () => void;
@@ -49,6 +56,19 @@ function Mark({ known, shelves, chats, client }: Pick<Shown, 'known' | 'shelves'
     </span>
   );
 }
+
+const SettingsButton = ({ page, onPage }: Pick<Shown, 'page' | 'onPage'>) => (
+  <button
+    type="button"
+    className="icon-button"
+    onClick={() => onPage('settings')}
+    aria-label="Settings"
+    aria-keyshortcuts="Meta+,"
+    aria-current={page === 'settings' ? 'page' : undefined}
+  >
+    <Sliders />
+  </button>
+);
 
 /** The client the list is narrowed to. Picking one goes on where the person left it. */
 function Switch({
@@ -122,7 +142,7 @@ export const List = memo(function List({
   onPlace: (to: Place) => void;
   onFolder: () => void;
 }) {
-  const { known, shelves, chats, current, client, onChat, onFind, onNew } = shown;
+  const { known, shelves, chats, current, client, page, onPage, onChat, onFind, onNew } = shown;
   const clients = clientsOf(known, chats);
   const projects = projectsOf(known, chats, client);
   const folds = projects.length > FEW;
@@ -227,12 +247,25 @@ export const List = memo(function List({
           </section>
         ))}
       </div>
+      <div className="side__foot">
+        <button
+          type="button"
+          className="side__version"
+          onClick={() => onPage('news')}
+          aria-label={`What’s new, version ${version}`}
+          aria-current={page === 'news' ? 'page' : undefined}
+        >
+          v{version}
+        </button>
+        <SettingsButton page={page} onPage={onPage} />
+      </div>
     </nav>
   );
 });
 
-/** What is left of the list once it is folded: its two buttons, and the chats as their pictures. */
-export function ListStrip({ known, shelves, chats, current, client, onChat, onFind, onNew }: Shown) {
+/** What is left of the list once it is folded: its buttons, and the chats as their pictures. */
+export function ListStrip(shown: Shown) {
+  const { known, shelves, chats, current, client, page, onPage, onChat, onFind, onNew } = shown;
   const sorted = [...ofClient(chats, known, client)].sort((a, b) =>
     a.state === 'waiting' || b.state === 'waiting' ? byNeed(a, b) : b.at - a.at,
   );
@@ -265,6 +298,7 @@ export function ListStrip({ known, shelves, chats, current, client, onChat, onFi
           </button>
         ))}
       </div>
+      <SettingsButton page={page} onPage={onPage} />
     </nav>
   );
 }

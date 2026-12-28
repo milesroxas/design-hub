@@ -13,9 +13,9 @@ import {
 } from 'react';
 import { type Claude, call, type Known, type Offers, on, pickFolder, type View, words } from './api.ts';
 import { Chat } from './Chat.tsx';
-import { Find, useFindKey } from './Find.tsx';
+import { Find } from './Find.tsx';
 import { Side } from './icons.tsx';
-import { List, ListStrip, type Place } from './List.tsx';
+import { List, ListStrip, type Page, type Place } from './List.tsx';
 import {
   ALL,
   ago,
@@ -31,13 +31,17 @@ import {
 } from './library.ts';
 import { Face } from './Marks.tsx';
 import type { Act } from './Menu.tsx';
+import { News } from './News.tsx';
 import { Pictures } from './Pictures.tsx';
 import { SidePanel, setOpen, useOpen } from './panels.tsx';
+import { Settings } from './Settings.tsx';
 import { Update } from './Update.tsx';
 import { type Chats, useChats } from './useChats.ts';
+import { useCommandKey } from './useCommandKey.ts';
 import { type Desk, useDesk } from './useDesk.ts';
 import { NEW, useDrafts } from './useDrafts.ts';
 import { type Library, useFaces, useLibrary } from './useLibrary.ts';
+import { useUpdate } from './useUpdate.ts';
 import { LOOK, type Look, type Picks, WorkPanel } from './Work.tsx';
 
 const BLANK: View = {
@@ -211,18 +215,6 @@ const Fold = ({ list }: { list: boolean }) => (
   </button>
 );
 
-function useListKey(list: boolean) {
-  useEffect(() => {
-    const key = (event: KeyboardEvent) => {
-      if (event.key !== 'b' || !(event.metaKey || event.ctrlKey)) return;
-      event.preventDefault();
-      setOpen('list', !list);
-    };
-    addEventListener('keydown', key);
-    return () => removeEventListener('keydown', key);
-  }, [list]);
-}
-
 const Welcome = ({ onFolder }: { onFolder: () => void }) => (
   <section className="panel" aria-label="Welcome">
     <header className="bar bar--first" data-tauri-drag-region />
@@ -275,8 +267,10 @@ function useWindow() {
   const { at, go, step, refused, opened } = desk;
   const folder = at?.folder ?? null;
   const [place, setPlace] = useState<Place | null>(null);
+  const [page, setPage] = useState<Page | null>(null);
+  const away = place !== null || page !== null;
   const [client, setClient] = useState(ALL);
-  const current = place ? null : (at?.chat ?? null);
+  const current = away ? null : (at?.chat ?? null);
   const library = useLibrary(current);
   const { known, chats: lines, readKnown, readShelves, readChats } = library;
   const looks = useLooks();
@@ -304,6 +298,7 @@ function useWindow() {
   const goTo = useCallback(
     (to: Parameters<Desk['go']>[0]) => {
       setPlace(null);
+      setPage(null);
       setFailed(null);
       const its = known?.find((k) => k.folder === to.folder);
       setClient((had) => (had !== ALL && its && clientId(its) !== had ? ALL : had));
@@ -313,9 +308,12 @@ function useWindow() {
   );
   const goPlace = useCallback((to: Place) => {
     setPlace(to);
+    setPage(null);
     // The list follows to a client's page, so its projects stand beside it.
     setClient(to.client);
   }, []);
+  /** Pressed again, the button goes back to what the page was opened over. */
+  const goPage = useCallback((to: Page) => setPage((had) => (had === to ? null : to)), []);
   const goChat = useCallback((c: Line) => void goTo({ folder: c.folder, chat: c.id }), [goTo]);
   const goPrototype = useCallback(
     (folder: string, slug: string) => {
@@ -327,7 +325,7 @@ function useWindow() {
   );
   const goClient = (id: string) => {
     setClient(id);
-    if (place) return setPlace({ client: id, project: '' });
+    if (away) return goPlace({ client: id, project: '' });
     const mine = known?.filter((k) => clientId(k) === id) ?? [];
     if (id === ALL || mine.some((k) => k.folder === folder)) return;
     const [last] = ofClient(lines, known ?? [], id).sort((a, b) => b.at - a.at);
@@ -371,6 +369,8 @@ function useWindow() {
     drafts,
     claude,
     place,
+    page,
+    away,
     client,
     current,
     project,
@@ -385,6 +385,7 @@ function useWindow() {
     run,
     goTo,
     goPlace,
+    goPage,
     goChat,
     goPrototype,
     goClient,
@@ -538,6 +539,8 @@ function Search({ w, onClose }: { w: Window; onClose: () => void }) {
   const actions: Found[] = [
     { id: 'a-new', group: 'Actions', label: 'New chat', note: '', does: w.fresh },
     { id: 'a-open', group: 'Actions', label: 'Open a folder…', note: '', does: w.openFolder },
+    { id: 'a-settings', group: 'Actions', label: 'Settings', note: '', does: () => w.goPage('settings') },
+    { id: 'a-news', group: 'Actions', label: 'What’s new', note: '', does: () => w.goPage('news') },
   ];
   const recent = chats.filter((c) => c.id !== `t-${current}`).slice(0, 6);
   return <Find all={[...chats, ...places, ...actions]} first={[...recent, ...actions]} onClose={onClose} />;
@@ -545,14 +548,14 @@ function Search({ w, onClose }: { w: Window; onClose: () => void }) {
 
 /** The chat and the work beside it. */
 function Talking({ w, fold, onRail }: { w: Window; fold: ReactNode; onRail: (rail: boolean) => void }) {
-  const { library, desk, looks, drafts, view, chat, folder, place } = w;
+  const { library, desk, looks, drafts, view, chat, folder, away } = w;
   const known = library.known ?? [];
   const [picks, setPicks] = useState<Picks | null>(null);
   const chatOpen = useOpen('chat');
   const about = prototypeOf(library.shelves, folder ?? '', view.about);
   const name = about ? about.title || about.slug : view.about;
   const beside = (chat !== null && looks.beside[chat]) ?? view.about !== null;
-  const shown = beside && !place;
+  const shown = beside && !away;
   const mine = picks?.folder === folder && w.project ? picks : null;
   const rail = shown && Boolean(mine?.rail);
   useEffect(() => onRail(rail), [rail, onRail]);
@@ -561,7 +564,7 @@ function Talking({ w, fold, onRail }: { w: Window; fold: ReactNode; onRail: (rai
   const first = useMemo(() => (chatOpen ? null : fold), [chatOpen, fold]);
   return (
     <>
-      {folder && !place && (
+      {folder && !away && (
         <SidePanel
           id="chat"
           name="the chat"
@@ -619,7 +622,8 @@ function Talking({ w, fold, onRail }: { w: Window; fold: ReactNode; onRail: (rai
 
 export function App() {
   const w = useWindow();
-  const { library, current, client, place } = w;
+  const { library, current, client, place, page, goPage } = w;
+  const updating = useUpdate();
   const { known, shelves, chats } = library;
   const [folded, setFolded] = useState(false);
   const [finding, setFinding] = useState(false);
@@ -627,8 +631,9 @@ export function App() {
   // In a narrow window the properties need the list's room, and give it back.
   const held = useNarrow() && rail;
   const list = useOpen('list') && !held;
-  useListKey(list);
-  useFindKey(() => setFinding((f) => !f));
+  useCommandKey('b', () => setOpen('list', !list));
+  useCommandKey('k', () => setFinding((f) => !f));
+  useCommandKey(',', () => goPage('settings'));
   const find = useCallback(() => setFinding(true), []);
   const fold = useMemo(() => <Fold list={list} />, [list]);
   const all: readonly Known[] = known ?? [];
@@ -639,6 +644,8 @@ export function App() {
     chats,
     current,
     client,
+    page,
+    onPage: goPage,
     onChat: w.goChat,
     onFind: find,
     onNew: w.fresh,
@@ -649,7 +656,7 @@ export function App() {
         <SidePanel id="list" name="the list" held={held} strip={<ListStrip {...shared} />}>
           <List
             {...shared}
-            place={place}
+            place={page ? null : place}
             folded={folded}
             onFold={setFolded}
             onClient={w.goClient}
@@ -657,7 +664,11 @@ export function App() {
             onFolder={w.openFolder}
           />
         </SidePanel>
-        {place && (
+        {page === 'settings' && (
+          <Settings fold={fold} updating={updating} claude={w.claude.claude} onClaude={w.claude.read} />
+        )}
+        {page === 'news' && <News fold={fold} />}
+        {place && !page && (
           <Pictures
             place={place}
             known={all}
@@ -671,11 +682,11 @@ export function App() {
             acts={place.project ? actsOf(w, place.project) : []}
           />
         )}
-        {!place && lost && all.length === 0 && <Welcome onFolder={w.openFolder} />}
+        {!w.away && lost && all.length === 0 && <Welcome onFolder={w.openFolder} />}
         <Talking w={w} fold={fold} onRail={setRail} />
       </div>
       {finding && <Search w={w} onClose={() => setFinding(false)} />}
-      <Update />
+      <Update updating={updating} />
     </main>
   );
 }

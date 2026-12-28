@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use design_hub_desktop_core::agent::claude::{self, ClaudeState, Offers};
+use design_hub_desktop_core::appearance::{self, Appearance};
 use design_hub_desktop_core::chat::{self, Image, Place, Room, Selection, View};
 use design_hub_desktop_core::chats::{self, Chats, Listed, Tabs, TellChat};
 use design_hub_desktop_core::env::Env;
@@ -234,6 +235,30 @@ fn claude_state(desk: State<'_, Desk>) -> Claude {
 fn claude_offers(desk: State<'_, Desk>) -> Option<Offers> {
     let folder = desk.of(|o| o.folder.clone()).ok()?;
     claude::offers(&desk.env, &folder)
+}
+
+/// Every window of the app follows it, and so do the pages in them.
+fn theme(picked: Appearance) -> Option<tauri::Theme> {
+    match picked {
+        Appearance::Mac => None,
+        Appearance::Light => Some(tauri::Theme::Light),
+        Appearance::Dark => Some(tauri::Theme::Dark),
+    }
+}
+
+#[tauri::command]
+fn appearance(desk: State<'_, Desk>) -> Appearance {
+    appearance::read(&desk.env.home)
+}
+
+#[tauri::command]
+fn appearance_set(
+    app: AppHandle,
+    desk: State<'_, Desk>,
+    appearance: Appearance,
+) -> Result<(), String> {
+    app.set_theme(theme(appearance));
+    appearance::write(&desk.env.home, appearance)
 }
 
 /// The folder the app was started with, as in `open -a "Design Hub" --args <folder>`: the
@@ -715,6 +740,8 @@ pub fn run() {
             drawing: Mutex::new(()),
         })
         .setup(|app| {
+            // Before the window is there, so it never shows in the other one first.
+            app.set_theme(theme(appearance::read(&app.state::<Desk>().env.home)));
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("Design Hub")
                 .inner_size(1440.0, 900.0)
@@ -731,6 +758,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             claude_state,
             claude_offers,
+            appearance,
+            appearance_set,
             launch_folder,
             projects,
             forget_project,

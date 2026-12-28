@@ -107,6 +107,9 @@ export type Claude = {
   has_key: boolean;
 };
 
+/** `mac` is the same as the Mac's own. */
+export type Appearance = 'mac' | 'light' | 'dark';
+
 export type Model = {
   id: string;
   name: string;
@@ -215,6 +218,8 @@ type Commands = {
   chat_peek: { args: { folder: string; chat: string }; answer: View | null };
   /** The window shows this prototype beside the chat from now on. */
   chat_about: { args: { chat: string; slug: string | null }; answer: null };
+  appearance: { args: undefined; answer: Appearance };
+  appearance_set: { args: { appearance: Appearance }; answer: null };
   key_set: { args: { key: string }; answer: null };
   key_clear: { args: undefined; answer: null };
   open_web: { args: { url: string }; answer: null };
@@ -326,32 +331,29 @@ export const fileSrc = (path: string, drawn?: number) =>
 export type Newer = { version: string; notes: string; restart: () => Promise<void> };
 
 /**
- * A newer app, if there is one: it is downloaded and installed, and `restart` starts it. A dev
- * run never looks: it has no bundle to replace. In a browser, `?update` shows the mock's.
+ * A newer app, if there is one: it is downloaded and installed, and `restart` starts it. It throws
+ * when there is no release to read or no network. A dev run never looks: it has no bundle to replace.
+ * In a browser, `?update` shows the mock's, and `?update=fails` a look that does not work.
  */
 export async function update(): Promise<Newer | null> {
   if (import.meta.env.DEV) {
-    if (inApp || !new URLSearchParams(location.search).has('update')) return null;
-    return (await import('./mock.ts')).newer;
+    const wanted = inApp ? null : new URLSearchParams(location.search).get('update');
+    if (wanted === 'fails') throw new Error('No network');
+    return wanted === null ? null : (await import('./mock.ts')).newer;
   }
   if (!inApp) return null;
-  try {
-    const { check } = await import('@tauri-apps/plugin-updater');
-    const found = await check();
-    if (!found) return null;
-    await found.downloadAndInstall();
-    return {
-      version: found.version,
-      notes: found.body ?? '',
-      restart: async () => {
-        const { relaunch } = await import('@tauri-apps/plugin-process');
-        await relaunch();
-      },
-    };
-  } catch {
-    // No release to read, or no network: the app runs as it is, and looks again later.
-    return null;
-  }
+  const { check } = await import('@tauri-apps/plugin-updater');
+  const found = await check();
+  if (!found) return null;
+  await found.downloadAndInstall();
+  return {
+    version: found.version,
+    notes: found.body ?? '',
+    restart: async () => {
+      const { relaunch } = await import('@tauri-apps/plugin-process');
+      await relaunch();
+    },
+  };
 }
 
 /** Why a project did not open. */

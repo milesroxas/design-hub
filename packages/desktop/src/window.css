@@ -828,6 +828,97 @@ kbd {
   white-space: nowrap;
 }
 
+/* --- The list's foot, and the app's own pages. The sizes are Surface's. --- */
+
+.side__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  padding-top: 8px;
+}
+
+.side__version {
+  position: relative;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--corner-panel);
+  background: none;
+  color: var(--quiet);
+  font: 400 12px/16px var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.side__version::before {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
+
+.side__version[aria-current] {
+  color: var(--ink);
+}
+
+.icon-button[aria-current] {
+  background: var(--pick);
+  color: var(--ink);
+}
+
+.settings {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.settings__in {
+  display: grid;
+  gap: 32px;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 12px 24px 48px;
+}
+
+.settings h2 {
+  min-height: 28px;
+  font: var(--type-bar);
+}
+
+.settings .prose {
+  color: var(--quiet);
+  font: var(--type-body);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.setting p {
+  min-width: 0;
+  font: var(--type-body);
+}
+
+.setting p span {
+  display: block;
+}
+
+.setting p span + span {
+  color: var(--quiet);
+  font: var(--type-support);
+  font-variant-numeric: tabular-nums;
+}
+
+.setting > :is(.button, .segments) {
+  flex: none;
+}
+
 /* --- The pictures of a client or a project --- */
 
 .pictures {
@@ -1142,6 +1233,7 @@ kbd {
   }
 
   :is(.steps__line:not(:disabled), .named button, .crumbs button):hover,
+  .side__version:hover,
   .pictures h2 button:hover svg {
     color: var(--ink);
   }

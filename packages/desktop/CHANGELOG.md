@@ -4,6 +4,11 @@ One entry per version, newest first, in plain words for the people who use the a
 is what the app shows under "What's new" when an update is ready, and what the release on
 GitHub says. A release without an entry does not build.
 
+## 0.3.2
+
+- Settings, at the bottom of the list or with ⌘ and the comma key. Check for updates there, see whether Claude Code is signed in on this Mac, and choose light, dark or the same as your Mac.
+- The app's version is at the bottom of the list. Click it to see what each version brought.
+
 ## 0.3.1
 
 - Every project is in the list again. With All clients picked, the list now starts with all your projects, and says which client each one is for. Before, a project with no chats did not show there.

@@ -25,6 +25,11 @@ export const ArrowUp = () => (
     <path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" />
   </Svg>
 );
+export const Sliders = () => (
+  <Svg>
+    <path d="M2.5 5h6m3 0h2m-11 6h2m3 0h6M10 3.5v3M6 9.5v3" />
+  </Svg>
+);
 export const Stop = () => (
   <Svg>
     <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" stroke="none" />

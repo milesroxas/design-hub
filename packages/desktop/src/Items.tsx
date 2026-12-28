@@ -13,7 +13,7 @@ const pictured = (item: ToolItem, cut: boolean) =>
   item.name === SCREENSHOT && (item.result ? Boolean(item.result.picture) : !item.ask && !cut);
 
 /** A link in an answer opens in a window of its own, never in the app's. */
-const openLink = (event: MouseEvent) => {
+export const openLink = (event: MouseEvent) => {
   const link = (event.target as Element).closest('a[href]');
   if (!link) return;
   event.preventDefault();

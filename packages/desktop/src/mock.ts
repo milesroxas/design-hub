@@ -453,6 +453,8 @@ export const mock: Backend = {
             },
           ],
         };
+      case 'appearance':
+        return 'mac';
       case 'projects':
         return state === 'empty' ? [] : known;
       case 'forget_project':
