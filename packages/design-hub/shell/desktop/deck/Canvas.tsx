@@ -109,6 +109,34 @@ function LayoutGrid({ editor: { deck, slide }, fit }: { editor: Editor; fit: num
   );
 }
 
+/** The outline of each selected element, and on one alone the handles that size it. */
+function Outlines({
+  elements,
+  fit,
+  onHandle,
+}: {
+  elements: readonly SlideElement[];
+  fit: number;
+  onHandle: (press: ReactPointerEvent, element: SlideElement, handle: Handle) => void;
+}) {
+  const handles = elements.length === 1 ? HANDLES : [];
+  return elements.map((e) => (
+    <div key={e.id} className="ed-outline" style={boxCss(e, fit)}>
+      {handles.map((handle) => (
+        <i
+          key={handle}
+          className="ed-handle"
+          data-handle={handle}
+          onPointerDown={(press) => {
+            press.stopPropagation();
+            onHandle(press, e, handle);
+          }}
+        />
+      ))}
+    </div>
+  ));
+}
+
 type Drag = {
   start: Point;
   /** Null moves the selection; a handle resizes the one selected. */
@@ -313,23 +341,11 @@ export function Canvas({ editor, grid, placing, onPlaced, typing, onType }: Prop
                 style={{ [axis === 'x' ? 'left' : 'top']: at * fit }}
               />
             ))}
-            {elements.map((e) => (
-              <div key={e.id} className="ed-outline" style={boxCss(e, fit)}>
-                {elements.length === 1
-                  ? HANDLES.map((handle) => (
-                      <i
-                        key={handle}
-                        className="ed-handle"
-                        data-handle={handle}
-                        onPointerDown={(press) => {
-                          press.stopPropagation();
-                          begin(press, [e], handle);
-                        }}
-                      />
-                    ))
-                  : null}
-              </div>
-            ))}
+            <Outlines
+              elements={elements}
+              fit={fit}
+              onHandle={(press, e, handle) => begin(press, [e], handle)}
+            />
             {cells.map((id) => (
               <CellOutline key={id} frame={frame} id={id} fit={fit} of={slide} />
             ))}
