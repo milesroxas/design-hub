@@ -91,6 +91,16 @@ test('a version is what was there before a sitting, then one every ten minutes, 
   assert.match(error(await doing({ do: 'version', id: '../../x' })), /no longer kept/);
 });
 
+test('the grid is on until it is turned off, and stays off for every deck of the project', async () => {
+  assert.equal(read().grid, true);
+  const before = read().hash;
+  await doing({ do: 'grid', on: false });
+  assert.equal(read().grid, false);
+  assert.equal(read().hash, before);
+  await doing({ do: 'grid', on: true });
+  assert.equal(read().grid, true);
+});
+
 test('media is copied under a plain name, once for one file, and only what a slide can show', async () => {
   const file = (name: string, text: string) => {
     writeFileSync(join(top, name), text);

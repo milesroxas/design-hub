@@ -38,7 +38,7 @@ class DeckRefused extends Error {
   }
 }
 
-/** The project a deck is in, and where this Mac keeps what is not the project's: versions, and removed decks. */
+/** The project a deck is in, and where this Mac keeps what is not the project's: versions, removed decks, and how the person works. */
 export type DeckPlace = {
   root: string;
   state: string;
@@ -99,6 +99,8 @@ const mediaIn = (dir: string) =>
 
 const titleIn = (dir: string) => readMeta(basename(dir), read(join(dir, 'README.md'))).title;
 
+const gridFile = (place: DeckPlace) => join(place.state, 'grid.json');
+
 /** The deck and what its editor offers beside it, or null when there is none. */
 export function deckRead(place: DeckPlace, slug: string): DeckRead | null {
   if (!isPrototypeSlug(slug) || !existsSync(join(place.root, 'prototypes', slug, 'deck.json'))) return null;
@@ -113,6 +115,7 @@ export function deckRead(place: DeckPlace, slug: string): DeckRead | null {
       .map((name) => ({ slug: name, dir: join(place.root, 'prototypes', name) }))
       .filter((p) => existsSync(join(p.dir, 'index.tsx')) && !existsSync(join(p.dir, 'deck.json')))
       .map((p) => ({ slug: p.slug, title: titleIn(p.dir) })),
+    grid: json(read(gridFile(place))) !== false,
   };
 }
 
@@ -310,6 +313,11 @@ const DOES: Doing = {
     keepVersion(place, prototype);
     return { ok: true };
   },
+  grid: (place, { on }) => {
+    mkdirSync(place.state, { recursive: true });
+    writeFileSync(gridFile(place), written(on));
+    return { ok: true };
+  },
   comments: ({ root }, { prototype }) => command(root, ['comments', 'list', prototype]),
   resolve: ({ root }, { id, resolved }) => command(root, ['comments', resolved ? 'resolve' : 'reopen', id]),
   audience,
@@ -330,6 +338,7 @@ const NEEDS: Record<DeckDo['do'], Record<string, (v: unknown) => boolean>> = {
   versions: {},
   version: { id: isText },
   keep: {},
+  grid: { on: (v) => typeof v === 'boolean' },
   comments: {},
   resolve: { id: (v) => isText(v) && /^\w[\w-]*$/.test(v), resolved: (v) => typeof v === 'boolean' },
   audience: { for: (v) => v === undefined || isWho(v), password: isPassword },

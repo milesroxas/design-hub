@@ -2,7 +2,6 @@
 // the slides, the slide being edited, and its properties. The app has the chat
 // beside it. Everything the person sees of the editor is here, so the window
 // around it can change without it.
-import { useStoredState } from '@kit/hooks';
 import { pinAppearance } from '@kit/prefs';
 import { Button } from '@kit/ui';
 import { useEffect, useState } from 'react';
@@ -156,9 +155,13 @@ function Workspace({ prototype, loaded, read }: WorkspaceProps) {
   const [view, setView] = useState<View>('canvas');
   const [beside, setBeside] = useState<Beside>('panel');
   const [strip, setStrip] = useState(true);
-  // How the person works, not part of the deck: kept in the browser, for every deck of the project.
-  const [grid, setGrid] = useStoredState('deck-editor:grid', true);
-  const toggleGrid = () => setGrid(!grid);
+  // How the person works, not part of the deck. The app forgets what a page stores once it quits, so
+  // the project's server keeps it.
+  const [grid, setGrid] = useState(loaded.beside.grid);
+  const toggleGrid = () => {
+    setGrid(!grid);
+    void askApp({ do: 'grid', prototype, on: !grid });
+  };
   const [over, setOver] = useState<Over>(null);
   const [placing, setPlacing] = useState<string | null>(null);
   useEditorKeys(editor, {
