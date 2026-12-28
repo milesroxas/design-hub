@@ -17,8 +17,8 @@
 .sg-body { grid-column: 1; container-type: inline-size; display: flex; flex-direction: column; gap: 56px; min-width: 0; }
 .sg h3 { font: var(--type-title); letter-spacing: -0.01em; text-wrap: balance; scroll-margin-top: 24px; }
 .sg h3:focus { outline: none; }
-.sg h4 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; text-wrap: pretty; }
-.sg-lede { max-width: 680px; font-size: 15px; line-height: 24px; color: var(--text-secondary); text-wrap: pretty; }
+.sg h4 { margin: 0; font: var(--type-bar); text-wrap: pretty; }
+.sg-lede { max-width: 680px; font: var(--type-reading); color: var(--text-secondary); text-wrap: pretty; }
 .sg-section { display: flex; flex-direction: column; gap: 8px; }
 .sg-section > :is(ol, ul, div, figure, button, details):nth-child(n + 2) { margin-top: 12px; }
 .sg-section > .sg-lede + * { margin-top: 16px; }
@@ -29,7 +29,7 @@
 /* A badge: where a step happens, who a card is for, where a place is. */
 .sg-badge {
   flex: none; display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: var(--radius-xs);
-  background: var(--bg-tertiary); color: var(--text-secondary); font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap;
+  background: var(--bg-tertiary); color: var(--text-secondary); font: var(--type-heading); white-space: nowrap;
 }
 
 /* ── A prompt card ── the whole card copies its prompt. The words lead; the parts to fill in sit in a quiet chip;
@@ -47,13 +47,13 @@
 @media (hover: hover) and (pointer: fine) {
   .sg-prompt:hover { background-color: color-mix(in oklch, var(--bg-secondary), var(--bg-tertiary) 55%); }
 }
-.sg-prompt-text { min-width: 0; font-size: 13px; line-height: 20px; color: var(--text-secondary); text-wrap: pretty; overflow-wrap: anywhere; }
+.sg-prompt-text { min-width: 0; font: var(--type-support); color: var(--text-secondary); text-wrap: pretty; overflow-wrap: anywhere; }
 /* A part to fill in: a quiet chip the width of its words, no wider, so the sentence around it keeps its spacing. */
 .sg-slot { padding: 1px 2px; margin-inline-end: -1px; border-radius: var(--radius-xs); background: var(--bg-tertiary); color: var(--text-tertiary); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 /* Copy, at the card's right edge: quiet at rest, Copied once it has. */
 .sg-prompt-act {
   flex: none; display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 60px;
-  font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-quaternary);
+  font: var(--type-heading); color: var(--text-quaternary);
 }
 .sg-prompt:focus-visible .sg-prompt-act, .sg-prompt[data-copied] .sg-prompt-act { color: var(--text-primary); }
 .sg-prompt-by-hand { max-width: 560px; }
@@ -69,14 +69,14 @@
   border-radius: var(--radius-md); box-shadow: var(--sg-well);
 }
 .sg-node-icon { display: grid; place-items: center; width: 28px; height: 28px; margin-bottom: 6px; border-radius: var(--radius-md); background: var(--bg-tertiary); color: var(--fg-secondary); }
-.sg-node-title { font-size: 14px; line-height: 20px; font-weight: 600; }
-.sg-node-where { font-family: var(--sys-font-mono); font-size: 12px; line-height: 18px; color: var(--text-tertiary); overflow-wrap: anywhere; }
-.sg-node-body { font-size: 13px; line-height: 20px; color: var(--text-secondary); text-wrap: pretty; }
+.sg-node-title { font: var(--type-body); font-weight: 600; }
+.sg-node-where { font: var(--type-mono); color: var(--text-tertiary); overflow-wrap: anywhere; }
+.sg-node-body { font: var(--type-support); color: var(--text-secondary); text-wrap: pretty; }
 
 /* An arrow: its words over a hairline with a head at the end it points to. Across, what goes ahead points right
    and what comes back points left; down, ahead points down and back points up. */
 .sg-link { display: flex; flex-direction: column; justify-content: center; gap: 14px; min-width: 0; padding: 8px 6px; color: var(--text-tertiary); }
-.sg-link-line { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; font-weight: 500; text-align: center; }
+.sg-link-line { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; font: var(--type-heading); text-align: center; }
 .sg-link-line::after { content: ''; align-self: stretch; height: 1px; background: var(--border-primary); }
 .sg-link-line::before {
   content: ''; position: absolute; bottom: -3px; width: 7px; height: 7px; box-sizing: border-box;
@@ -118,26 +118,26 @@
 .sg-step-n {
   display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
   outline: 1px solid var(--border-primary); outline-offset: -1px; background: var(--bg-primary);
-  font-size: 13px; line-height: 1; font-weight: 600; color: var(--text-secondary); font-variant-numeric: tabular-nums;
+  font: var(--type-support); line-height: 1; font-weight: 600; color: var(--text-secondary); font-variant-numeric: tabular-nums;
 }
 .sg-step-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-top: 3px; }
 .sg-step-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-.sg-step-body > p { max-width: 64ch; font-size: 14px; line-height: 22px; color: var(--text-secondary); text-wrap: pretty; }
+.sg-step-body > p { max-width: 64ch; font: var(--type-body); color: var(--text-secondary); text-wrap: pretty; }
 .sg-step-body > .sg-prompt { max-width: 560px; margin-top: 6px; }
 
 /* ── Who can do what ── a plain table: what on the left, a column per kind of person. */
 .sg-table-wrap { overflow-x: auto; }
-.sg-table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 20px; }
+.sg-table { width: 100%; border-collapse: collapse; font: var(--type-body); }
 .sg-table th, .sg-table td { padding: 10px 12px; border-bottom: var(--sg-hairline) solid var(--border-primary); text-align: center; vertical-align: middle; }
-.sg-table thead th { padding-top: 0; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--text-tertiary); width: 96px; }
+.sg-table thead th { padding-top: 0; font: var(--type-heading); color: var(--text-tertiary); width: 96px; }
 .sg-table tbody th { padding-left: 0; text-align: left; font-weight: 400; color: var(--text-primary); text-wrap: pretty; }
 .sg-table thead th:first-child { width: auto; }
 .sg-table tbody tr:last-child > * { border-bottom: 0; }
 .sg-can { display: inline-block; vertical-align: middle; }
 .sg-can.is-yes { color: var(--fg-primary); }
 .sg-can.is-no { width: 12px; height: 2px; border-radius: 1px; background: var(--fg-quaternary); }
-.sg-can.is-some { font-size: 13px; line-height: 18px; color: var(--text-secondary); white-space: nowrap; }
-.sg-note { max-width: 64ch; margin-top: 8px; font-size: 13px; line-height: 20px; color: var(--text-tertiary); text-wrap: pretty; }
+.sg-can.is-some { font: var(--type-support); color: var(--text-secondary); white-space: nowrap; }
+.sg-note { max-width: 64ch; margin-top: 8px; font: var(--type-support); color: var(--text-tertiary); text-wrap: pretty; }
 @container (max-width: 479px) {
   .sg-table th, .sg-table td { padding: 10px 6px; }
   .sg-table thead th { width: 64px; }
@@ -151,8 +151,8 @@
   border-radius: var(--radius-md); box-shadow: var(--sg-well);
 }
 .sg-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
-.sg-card > p { font-size: 14px; line-height: 22px; color: var(--text-secondary); text-wrap: pretty; }
-.sg-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; line-height: 22px; color: var(--text-secondary); }
+.sg-card > p { font: var(--type-body); color: var(--text-secondary); text-wrap: pretty; }
+.sg-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font: var(--type-body); color: var(--text-secondary); }
 .sg-list li { padding-left: 2px; text-wrap: pretty; }
 .sg-list li::marker { color: var(--text-quaternary); font-variant-numeric: tabular-nums; }
 
@@ -166,8 +166,8 @@
   content: ''; position: absolute; top: 50%; right: -18px; width: 8px; height: 8px; box-sizing: border-box;
   border: solid var(--fg-quinary); border-width: 1.5px 1.5px 0 0; translate: 0 -50%; rotate: 45deg;
 }
-.sg-flow-title { font-size: 13px; line-height: 18px; font-weight: 600; color: var(--text-primary); }
-.sg-flow-body { font-size: 13px; line-height: 20px; color: var(--text-secondary); text-wrap: pretty; }
+.sg-flow-title { font: var(--type-heading); color: var(--text-primary); }
+.sg-flow-body { font: var(--type-support); color: var(--text-secondary); text-wrap: pretty; }
 @container (max-width: 639px) {
   .sg-flow { grid-auto-flow: row; gap: 20px; }
   .sg-flow-step:not(:last-child)::after { top: auto; right: auto; bottom: -15px; left: 50%; translate: -50% 0; rotate: 135deg; }
@@ -177,8 +177,8 @@
    so their edges are the boxes' above, joined by the flow's own chevron. */
 .sg-gate { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px; }
 .sg-gate-side { position: relative; grid-column: span 2; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px; border-radius: var(--radius-md); box-shadow: var(--sg-well); }
-.sg-gate-side > p { font-size: 13px; line-height: 20px; color: var(--text-secondary); text-wrap: pretty; }
-.sg-gate-tag { color: var(--text-primary); font-size: 12px; line-height: 16px; font-weight: 600; }
+.sg-gate-side > p { font: var(--type-support); color: var(--text-secondary); text-wrap: pretty; }
+.sg-gate-tag { color: var(--text-primary); font: var(--type-heading); }
 .sg-gate-side.is-internal .sg-gate-tag { color: var(--text-warning-primary); }
 .sg-gate-side.is-internal::after {
   content: ''; position: absolute; top: 50%; right: -18px; width: 8px; height: 8px; box-sizing: border-box;
@@ -192,20 +192,20 @@
 
 /* What to know: short lines, each on a quiet dot. */
 .sg-rules { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; max-width: 68ch; }
-.sg-rules li { position: relative; padding-left: 18px; font-size: 14px; line-height: 22px; color: var(--text-secondary); text-wrap: pretty; }
+.sg-rules li { position: relative; padding-left: 18px; font: var(--type-body); color: var(--text-secondary); text-wrap: pretty; }
 .sg-rules li::before { content: ''; position: absolute; left: 4px; top: 9px; width: 5px; height: 5px; border-radius: 50%; background: var(--fg-quinary); }
 
 /* ── Updates ── two lanes, each a titled flow. */
 .sg-lanes { display: flex; flex-direction: column; gap: 20px; }
 .sg-lane { display: flex; flex-direction: column; gap: 10px; }
-.sg-lane > h4 { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--text-tertiary); }
+.sg-lane > h4 { font: var(--type-heading); color: var(--text-tertiary); }
 /* A lane holding a prompt card stands off the rules above it, as a new block does. */
 .sg-more-body > .sg-lane:has(> .sg-prompt) { margin-top: 12px; }
 
 /* ── What to say ── each group, then its lines. */
 .sg-phrases { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 32px; }
 .sg-phrase-group { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.sg-phrase-group > h4 { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--text-tertiary); }
+.sg-phrase-group > h4 { font: var(--type-heading); color: var(--text-tertiary); }
 .sg-phrase-group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 
 /* ── More ── detail a first read can skip, folded under its section. The toggle is a quiet line of text with a
@@ -213,7 +213,7 @@
 .sg-more > summary {
   display: inline-flex; align-items: center; gap: 6px; min-height: 32px; margin-left: -8px; padding: 4px 10px 4px 8px;
   border-radius: var(--radius-md); list-style: none; cursor: pointer;
-  font-size: 13px; line-height: 20px; font-weight: 500; color: var(--text-secondary);
+  font: var(--type-heading); color: var(--text-secondary);
   transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out);
   -webkit-tap-highlight-color: transparent;
 }
