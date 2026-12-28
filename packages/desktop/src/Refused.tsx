@@ -3,9 +3,9 @@
 import type { OpenError } from './api.ts';
 import { Alert } from './icons.tsx';
 
-export type Refusal = { folder: string; why: OpenError };
+export type Refusal = { to: { folder: string }; why: OpenError };
 
-function wordsOf({ folder, why }: Refusal) {
+function wordsOf({ to: { folder }, why }: Refusal) {
   const name = folder.split('/').pop();
   if (why.why === 'update-design-hub')
     return {

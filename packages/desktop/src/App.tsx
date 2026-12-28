@@ -381,7 +381,7 @@ function useWindow() {
     busy,
     failed: failed && (failed.chat === null || failed.chat === chat) ? failed.text : null,
     setFailed,
-    refused: refused && refused.folder === folder ? refused : null,
+    refused: refused && refused.to.folder === folder ? refused : null,
     run,
     goTo,
     goPlace,
@@ -607,8 +607,8 @@ function Talking({ w, fold, onRail }: { w: Window; fold: ReactNode; onRail: (rai
             onProject={(to) => void w.goTo({ folder: to, chat: null, fresh: { about: null } })}
             onAbout={() => void w.goTo({ folder, chat: null, fresh: { about: view.about } })}
             onShow={() => chat && looks.show(chat, true)}
-            onAgain={() => void desk.go({ folder, chat })}
-            onUpgrade={() => void desk.upgrade({ folder, chat })}
+            onAgain={() => void desk.go(w.refused?.to ?? { folder, chat })}
+            onUpgrade={() => void desk.upgrade(w.refused?.to ?? { folder, chat })}
           />
         </SidePanel>
       )}

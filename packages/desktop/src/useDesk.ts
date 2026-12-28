@@ -18,7 +18,7 @@ export function useDesk({ take, peek, turnTo }: Pick<Chats, 'take' | 'peek' | 't
   const [at, setAt] = useState<At | null>(null);
   const [opened, setOpened] = useState<Opened[]>([]);
   const [step, setStep] = useState<string | null>(null);
-  const [refused, setRefused] = useState<{ folder: string; why: OpenError } | null>(null);
+  const [refused, setRefused] = useState<{ to: Going; why: OpenError } | null>(null);
   /** The project the core has in front, whose chats and pages its commands act on. */
   const front = useRef<string | null>(null);
   // One goes at a time, and only the last that was asked for.
@@ -69,7 +69,7 @@ export function useDesk({ take, peek, turnTo }: Pick<Chats, 'take' | 'peek' | 't
           if (current()) setAt({ folder, chat });
           return chat;
         } catch (why) {
-          if (current()) setRefused({ folder, why: refusal(why) });
+          if (current()) setRefused({ to, why: refusal(why) });
           return null;
         }
       });
@@ -78,7 +78,7 @@ export function useDesk({ take, peek, turnTo }: Pick<Chats, 'take' | 'peek' | 't
   );
 
   const upgrade = useCallback(
-    async (to: At) => {
+    async (to: Going) => {
       const { folder } = to;
       const done = await run(async (current) => {
         setStep('Updating Design Hub in the project');
@@ -86,7 +86,7 @@ export function useDesk({ take, peek, turnTo }: Pick<Chats, 'take' | 'peek' | 't
           await call('upgrade_project', { folder });
           return folder;
         } catch (why) {
-          if (current()) setRefused({ folder, why: refusal(why) });
+          if (current()) setRefused({ to, why: refusal(why) });
           return null;
         }
       });
@@ -101,6 +101,7 @@ export function useDesk({ take, peek, turnTo }: Pick<Chats, 'take' | 'peek' | 't
     opened,
     /** What the project the person went to is doing before it shows. */
     step,
+    /** Why the project did not open, and where the person was going, for another try. */
     refused,
     go,
     upgrade,
