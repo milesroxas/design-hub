@@ -2,6 +2,7 @@
 // page, its PDF (Deck.tsx) and the editor's canvas (shell/desktop/deck) all
 // draw with, so a slide looks the same in each.
 import { type CSSProperties, type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   type DeckData,
   embedUrl,
@@ -122,7 +123,7 @@ function Player({
   );
 }
 
-/** The video large over the page. The browser's own dialog holds the focus, and Esc closes it. */
+/** The video large over the page. The browser's own dialog holds the focus, and Esc closes it. It is outside the slide, whose zoom would shrink it and its close button. */
 function VideoDialog({
   part,
   media,
@@ -134,7 +135,7 @@ function VideoDialog({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => dialog.current?.showModal(), []);
-  return (
+  return createPortal(
     // biome-ignore lint/a11y/useKeyWithClickEvents: a click beside the video closes it; Esc is the dialog's own
     <dialog
       ref={dialog}
@@ -150,7 +151,8 @@ function VideoDialog({
         aria-label="Close the video"
         onClick={() => dialog.current?.close()}
       />
-    </dialog>
+    </dialog>,
+    document.body,
   );
 }
 

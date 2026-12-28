@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { type DeckData, mediaOf, readDeck, sizeOf, slideAt, slideHash } from '../core/deck.ts';
 import { Artboard, Board, exporting } from './Artboard';
 import { useHashRoute } from './hooks';
@@ -73,6 +81,19 @@ function useOneLook() {
   }, []);
 }
 
+/** Under a 16:9 slide on a phone held upright, where it is too small to read. deck.css shows it there alone. */
+const RotatePhone = () => (
+  <p className="deck-rotate">
+    <svg viewBox="0 0 48 48" aria-hidden="true">
+      <g className="deck-rotate-phone">
+        <rect x="15" y="8" width="18" height="32" rx="3" />
+        <path d="M22 36h4" />
+      </g>
+    </svg>
+    Rotate your phone to view
+  </p>
+);
+
 function Show({ deck, materials }: Shown) {
   const { at, last, move } = useSlide(deck);
   useSlideKeys(move);
@@ -88,16 +109,20 @@ function Show({ deck, materials }: Shown) {
         <section
           key={slide.id}
           className="deck-frame"
-          style={{
-            width,
-            height,
-            zoom: fit || undefined,
-            visibility: fit ? undefined : 'hidden',
-          }}
+          style={
+            {
+              width,
+              height,
+              zoom: fit || undefined,
+              '--zoom': fit || undefined,
+              visibility: fit ? undefined : 'hidden',
+            } as CSSProperties
+          }
           aria-label={`Slide ${at + 1} of ${last + 1}: ${slide.name}`}
         >
           <SlideView slide={slide} materials={materials} />
         </section>
+        {deck.format === 'slide' && !presenting ? <RotatePhone /> : null}
       </div>
       <nav className="deck-bar" aria-label="Slides" hidden={presenting}>
         <Button
@@ -185,13 +210,14 @@ function Sections({ deck, materials }: Shown) {
       {drawn
         ? deck.slides.map((slide) => {
             const size = sizeOf(deck.format, slide);
+            const zoom = width / size.width;
             return (
               <section
                 key={slide.id}
                 id={slide.id}
                 className="deck-section"
                 aria-label={slide.name}
-                style={stacked ? undefined : { ...size, zoom: width / size.width }}
+                style={stacked ? undefined : ({ ...size, zoom, '--zoom': zoom } as CSSProperties)}
               >
                 <SlideView slide={slide} materials={materials} stacked={stacked} />
               </section>
