@@ -72,7 +72,8 @@ kbd {
 .lead {
   position: absolute;
   top: 21px;
-  left: 84px;
+  /* Well past the Mac's buttons, or the two groups read as one. */
+  left: 100px;
   z-index: 4;
   display: flex;
   gap: 2px;
