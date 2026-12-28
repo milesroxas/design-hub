@@ -1,5 +1,6 @@
-// How the window's side panels take a drag: their limits, the pull past one, where a throw lands and how
-// the panel gives way to its strip. It behaves as Surface's panels do. Numbers only; panels.ts moves the page.
+// How the window's side panels take a drag: their limits, the pull past one, where a throw lands and how a
+// panel fades as it goes. A drag feels as it does in Surface. A closed panel is gone, where Surface's leaves a
+// strip. Numbers only; panels.tsx moves the page.
 
 export type PanelId = 'list' | 'chat';
 
@@ -9,19 +10,18 @@ export type Size = {
   max: number;
   /** The width it has at first, and goes back to on a double-click. */
   first: number;
-  /** The width of its strip, once folded. */
-  strip: number;
+  /** The room it leaves once it is closed: the window's own edge, or none. */
+  shut: number;
 };
 
 export const SIZES: Readonly<Record<PanelId, Size>> = {
-  // The strip holds the Mac's window buttons: 60px, with 16px on both sides.
-  list: { min: 180, max: 320, first: 272, strip: 92 },
-  chat: { min: 280, max: 560, first: 400, strip: 48 },
+  list: { min: 180, max: 320, first: 272, shut: 8 },
+  chat: { min: 280, max: 560, first: 400, shut: 0 },
 };
 
 /** No panel is dragged so wide that the page beside it gets narrower than this. */
 export const PAGE_MIN = 400;
-/** Pulled this far under its narrowest, a panel folds when it is let go. */
+/** Pulled this far under its narrowest, a panel closes when it is let go. */
 export const FOLD_PULL = 72;
 /** Let go this near its first width, a panel lands on it. */
 const NEAR = 20;
@@ -39,7 +39,7 @@ export const give = (over: number, most: number) => (over * 0.55 * most) / (over
 
 /** Where the edge is drawn for a hand that would have it at `at`. */
 export function edge(size: Size, at: number, room: number): number {
-  if (at < size.min) return Math.max(size.strip, size.min - give(size.min - at, 140));
+  if (at < size.min) return Math.max(size.shut, size.min - give(size.min - at, 140));
   return at > room ? room + give(at - room, 80) : at;
 }
 
@@ -79,25 +79,20 @@ export function speedOf(samples: Sample[], now: number): number {
   return Math.abs(speed) < 0.25 ? 0 : speed;
 }
 
-/** Where a panel comes to rest: an open width, or null for folded. */
-export function land(size: Size, hand: { at: number; speed: number; open: boolean; room: number }) {
-  const { at, speed, open, room } = hand;
+/** Where a panel comes to rest: an open width, or null for closed. */
+export function land(size: Size, hand: { at: number; speed: number; room: number }) {
+  const { at, speed, room } = hand;
   const to = at + speed * CARRY;
-  const folds = open
-    ? at < size.min - FOLD_PULL || to < size.min - FOLD_PULL || (speed < -0.5 && to < size.min)
-    : to < size.min * 0.7 && speed <= 0.5;
-  if (folds) return null;
+  if (at < size.min - FOLD_PULL || to < size.min - FOLD_PULL || (speed < -0.5 && to < size.min)) return null;
   return Math.abs(to - size.first) < NEAR && size.first <= room ? size.first : clamp(to, size.min, room);
 }
 
-/** How much shows at a width of the panel, of its strip as the glass over it, and of what stands in the
-    strip, which comes last. It follows from the width alone, so a drag, a throw and a turn halfway look
-    the same. */
-export function shows(size: Size, at: number): { panel: number; strip: number; inside: number } {
-  const open = clamp((at - size.strip) / (size.min - size.strip), 0, 1);
-  return {
-    panel: ramp(open, 0.2, 0.75),
-    strip: 1 - ramp(open, 0.35, 0.95),
-    inside: 1 - ramp(open, 0, 0.35),
-  };
-}
+/** How much of a panel shows at a width. It follows from the width alone, so a drag, a throw and a turn
+    halfway look the same. */
+export const shows = (size: Size, at: number) =>
+  ramp(clamp((at - size.shut) / (size.min - size.shut), 0, 1), 0.2, 0.75);
+
+/** Where the buttons beside the Mac's own end (`Lead.tsx`), with the space after them. */
+const LEAD = 188;
+/** What a bar that starts at `left` keeps clear for them. */
+export const clear = (left: number) => Math.max(0, Math.round(LEAD - left));

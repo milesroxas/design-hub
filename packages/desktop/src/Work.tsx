@@ -78,7 +78,7 @@ type Props = {
   chat: Asked;
   slug: string | null;
   look: Look;
-  /** What stands before the title once the chat is folded. */
+  /** What stands before the title once the chat is hidden. */
   first: ReactNode;
   onLook: (change: Partial<Look>) => void;
   onSlug: (slug: string | null) => Promise<void>;

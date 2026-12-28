@@ -64,81 +64,36 @@ kbd {
   flex: 1;
 }
 
-.side-panel[data-panel='chat'][data-folds] {
+.side-panel[data-panel='chat'] {
   --edge-at: -8px;
-  margin-right: 8px;
 }
 
-/* A folded panel: what opens it again, and the little of it that helps meanwhile. */
-.strip {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  box-sizing: border-box;
-  gap: 4px;
-  height: 100%;
-  /* Under the Mac's window buttons. */
-  padding-top: 53px;
-  background: color-mix(in oklch, var(--sidebar) calc(70% + 30% * var(--inside, 1)), transparent);
-}
-
-.strip--chat {
-  gap: 12px;
-  padding-top: 9px;
-  background: color-mix(in oklch, var(--page) calc(70% + 30% * var(--inside, 1)), transparent);
-}
-
-.strip--chat > span {
-  overflow: hidden;
-  color: var(--quiet);
-  font: var(--type-control);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  writing-mode: vertical-rl;
-}
-
-.strip__chats {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden auto;
-  width: 100%;
-  margin-top: 8px;
-}
-
-.strip__chat {
-  position: relative;
-  flex: none;
-  padding: 6px;
-  border: 0;
-  border-radius: var(--corner-panel);
-  background: none;
-}
-
-.strip__chat[aria-current] {
-  background: var(--sidebar-pick);
-}
-
-.strip__chat i {
+/* The window's own buttons, level with the Mac's and after them. */
+.lead {
   position: absolute;
-  right: 3px;
-  bottom: 3px;
-  width: 8px;
-  height: 8px;
-  border: 2px solid var(--sidebar);
-  border-radius: 50%;
-  background: var(--next);
+  top: 21px;
+  left: 84px;
+  z-index: 4;
+  display: flex;
+  gap: 2px;
 }
 
-.strip__chat i[data-state='waiting'] {
+.lead .icon-button::before {
+  inset: -6px -1px;
+}
+
+/* A chat waits on the person, out of their sight. */
+.needs {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
   background: var(--warn);
 }
 
-.strip__chat i[data-state='done'] {
-  background: var(--ok);
+.lead .needs {
+  position: absolute;
+  top: 3px;
+  right: 3px;
 }
 
 .panel {
@@ -167,8 +122,19 @@ kbd {
   padding: 0 10px 0 16px;
 }
 
-.bar--first {
-  padding-left: 10px;
+/* Clear of the window's buttons, for as much of it as runs under them (panels.tsx). */
+.frame > .panel > .bar,
+.side-panel[data-panel='chat'] .bar {
+  padding-left: max(16px, var(--clear, 0px));
+}
+
+.side-panel[data-panel='chat'] ~ .panel > .bar {
+  padding-left: max(16px, var(--clear-work, 0px));
+}
+
+.show-chat {
+  flex: none;
+  margin: 0 4px 0 -6px;
 }
 
 .bar__title {
@@ -239,18 +205,10 @@ kbd {
   padding: 1px 8px 0;
 }
 
-/* One line with the Mac's window buttons, which take its left. */
-.side__acts {
-  display: flex;
-  justify-content: end;
-  gap: 4px;
-  align-items: center;
+/* The line of the Mac's buttons and the window's own. */
+.side__top {
   flex: none;
   height: 52px;
-}
-
-.side__acts .icon-button::before {
-  inset: -6px -2px;
 }
 
 .side > .menu {
@@ -1222,8 +1180,7 @@ kbd {
   .client:hover,
   .side__row:hover,
   .row:hover,
-  .fold:hover,
-  .strip__chat:hover {
+  .fold:hover {
     background: var(--sidebar-pick);
   }
 

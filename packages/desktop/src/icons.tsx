@@ -200,7 +200,12 @@ export const NewChat = () => (
     <path d="M7.5 3h-5v8H4v2.5L7 11h6.5V8.5M12 2v5M9.5 4.5h5" />
   </Surface>
 );
-/** Hides the list, or shows it: the arrow points where the list goes. */
+export const Bubble = () => (
+  <Surface>
+    <path d="M2.5 3h11v8H7l-3 2.5V11H2.5z" />
+  </Surface>
+);
+/** Hides the project list, or shows it: the arrow points where it goes. No other panel wears it. */
 export const Side = ({ list }: { list: boolean }) => (
   <Surface>
     <rect x="2" y="2.5" width="12" height="11" rx="2" />

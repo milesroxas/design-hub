@@ -28,22 +28,7 @@
   width: 100%;
 }
 
-/* Glass while the panel passes under it, and what stands in it comes once the panel is gone. */
-.side-panel__strip {
-  position: absolute;
-  inset: 0;
-  overflow: clip;
-  border-radius: var(--corner-page);
-  -webkit-backdrop-filter: blur(10px) saturate(1.2);
-  backdrop-filter: blur(10px) saturate(1.2);
-  cursor: pointer;
-}
-
-.side-panel__strip > * > * {
-  opacity: var(--inside, 1);
-}
-
-.side-panel:not([data-folds]) > :is(.side-panel__strip, .side-panel__edge) {
+.side-panel:not([data-folds]) > .side-panel__edge {
   display: none;
 }
 

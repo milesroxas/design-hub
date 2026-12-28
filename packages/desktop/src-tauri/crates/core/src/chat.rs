@@ -5,7 +5,7 @@
 //!
 //! [`Chat`] is the data and how a turn's events change it. [`Room`] is the chat while its
 //! project is open: it sends turns, stops them, takes the person's answers, takes and reverts
-//! checkpoints, and hands the chat to Claude Code in a terminal and back.
+//! checkpoints, and brings in what was typed on its session in a terminal.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -177,7 +177,6 @@ impl Chat {
             items: self.items.clone(),
             running,
             checkpoints: self.checkpoints.iter().copied().collect(),
-            session: self.session.is_some(),
             model: self.model.clone(),
             effort: self.effort.clone(),
             about: self.about(),
@@ -553,8 +552,6 @@ pub struct View {
     pub running: bool,
     /// The turns the person can revert.
     pub checkpoints: Vec<i64>,
-    /// Whether the chat has a session Claude Code in a terminal can open.
-    pub session: bool,
     pub model: Option<String>,
     pub effort: Option<String>,
     /// The prototype it is about, by slug.
@@ -1092,20 +1089,6 @@ impl Room {
         Ok(changed)
     }
 
-    /// Hand the chat to Claude Code in a terminal. What is typed there comes back into the
-    /// chat before its next turn here.
-    pub fn open_in_terminal(&self) -> Result<(), String> {
-        if self.running() {
-            return Err("Stop the running turn before you open the chat in Terminal.".into());
-        }
-        let session = self
-            .chat()
-            .session
-            .clone()
-            .ok_or("Send a turn first: there is no chat to open yet.")?;
-        session::open_terminal(&self.place.folder, &session)
-    }
-
     /// Whether nothing was said in it yet.
     pub fn empty(&self) -> bool {
         self.chat().items.is_empty()
@@ -1577,7 +1560,7 @@ pub(crate) mod tests {
         assert!(!folder.join("kit/c.css").exists());
         let view = room.view();
         assert_eq!(view.checkpoints, [1]);
-        assert!(view.session && !view.running);
+        assert!(!view.running);
         assert_eq!(view.model.as_deref(), Some("sonnet"));
         assert_eq!(
             kinds(&room.chat()),

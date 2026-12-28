@@ -1,13 +1,14 @@
 // The chat panel: its name over where it is, what was said, what Claude asks, and the message box.
 
-import { type ReactNode, useCallback } from 'react';
+import { useCallback } from 'react';
 import { type Claude, call, type Known, type Offers, type View } from './api.ts';
 import { ClaudeGate } from './ClaudeGate.tsx';
 import { Composer } from './Composer.tsx';
 import { useRefocus } from './focus.ts';
-import { Chevron, More, Panel } from './icons.tsx';
+import { Chevron, Close, More, Panel } from './icons.tsx';
 import { askOf, clientsOf, OTHERS, placeOf } from './library.ts';
 import { type Act, type Group, Menu } from './Menu.tsx';
+import { setOpen } from './panels.tsx';
 import { type Refusal, Refused } from './Refused.tsx';
 import { Asks, Talk } from './Talk.tsx';
 import type { Draft } from './useDrafts.ts';
@@ -23,7 +24,6 @@ type Props = {
   about: string | null;
   claude: Claude | null;
   offers: Offers | null;
-  fold: ReactNode;
   /** The work beside it: its name, and whether it shows. */
   work: { title: string; shown: boolean };
   picks: Picks | null;
@@ -71,41 +71,46 @@ function ProjectMenu({ known, folder, onProject }: Pick<Props, 'known' | 'folder
   );
 }
 
-function terminal(view: View, run: Props['run']): Act {
-  const why = view.running ? 'After this turn' : view.session ? undefined : 'After a message';
-  return {
-    label: 'Open this chat in Terminal',
-    note: why,
-    off: why !== undefined,
-    does: () => run((chat) => call('chat_terminal', { chat })),
-  };
-}
+const hide = () => setOpen('chat', false);
 
-function Head({ view, known, folder, about, fold, work, run, onPlace, onAbout, onShow }: Props) {
+function Head({ view, known, folder, about, work, onPlace, onAbout, onShow }: Props) {
   useRefocus(work.shown, 'beside');
   const place = placeOf(known, folder);
   return (
-    <header className="bar bar--first" data-tauri-drag-region>
-      {fold}
+    <header className="bar" data-tauri-drag-region>
       <div className="named" data-tauri-drag-region>
         <h1 data-tauri-drag-region>{view.title}</h1>
         <button type="button" onClick={onPlace} aria-label={`Open ${place}`}>
           {place}
         </button>
       </div>
-      <Menu
-        label="More"
-        icon={<More />}
-        groups={[
-          {
-            acts: [
-              ...(about ? [{ label: `New chat about ${about}`, does: onAbout }] : []),
-              terminal(view, run),
-            ],
-          },
-        ]}
-      />
-      {!work.shown && (
+      {(about || work.shown) && (
+        <Menu
+          label="More"
+          icon={<More />}
+          groups={[
+            {
+              acts: [
+                ...(about ? [{ label: `New chat about ${about}`, does: onAbout }] : []),
+                ...(work.shown ? [{ label: 'Hide the chat', note: '⌘J', does: hide }] : []),
+              ],
+            },
+          ]}
+        />
+      )}
+      {work.shown ? (
+        <button
+          type="button"
+          className="icon-button"
+          onClick={hide}
+          aria-label="Hide the chat"
+          aria-keyshortcuts="Meta+J"
+          data-tip="Hide the chat (⌘J)"
+          data-tip-align="end"
+        >
+          <Close />
+        </button>
+      ) : (
         <button
           type="button"
           className="icon-button"

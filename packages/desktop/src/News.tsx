@@ -1,6 +1,5 @@
 // What each version of the app brought, from the changelog this build carries.
 
-import type { ReactNode } from 'react';
 import log from '../CHANGELOG.md?raw';
 import { openLink } from './Items.tsx';
 import { render } from './markdown.ts';
@@ -14,10 +13,9 @@ const VERSIONS = log
     return { version: entry.slice(0, end).trim(), html: render(entry.slice(end)) };
   });
 
-export const News = ({ fold }: { fold: ReactNode }) => (
+export const News = () => (
   <section className="panel" aria-label="What’s new">
-    <header className="bar bar--first" data-tauri-drag-region>
-      {fold}
+    <header className="bar" data-tauri-drag-region>
       <h1 className="bar__title" data-tauri-drag-region>
         What’s new
       </h1>

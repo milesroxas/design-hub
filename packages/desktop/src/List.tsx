@@ -4,11 +4,10 @@
 import { memo } from 'react';
 import { version } from '../package.json';
 import type { Known, Shelf } from './api.ts';
-import { Chevron, Folder, Grid, NewChat, Search, Sliders } from './icons.tsx';
+import { Chevron, Folder, Grid, Sliders } from './icons.tsx';
 import {
   ALL,
   ago,
-  byNeed,
   type Chat,
   type Client,
   clientId,
@@ -39,8 +38,6 @@ type Shown = {
   page: Page | null;
   onPage: (page: Page) => void;
   onChat: (chat: Chat) => void;
-  onFind: () => void;
-  onNew: () => void;
 };
 
 /** A client's latest work, small, so the menu shows whose list each one is before the name is read. */
@@ -56,19 +53,6 @@ function Mark({ known, shelves, chats, client }: Pick<Shown, 'known' | 'shelves'
     </span>
   );
 }
-
-const SettingsButton = ({ page, onPage }: Pick<Shown, 'page' | 'onPage'>) => (
-  <button
-    type="button"
-    className="icon-button"
-    onClick={() => onPage('settings')}
-    aria-label="Settings"
-    aria-keyshortcuts="Meta+,"
-    aria-current={page === 'settings' ? 'page' : undefined}
-  >
-    <Sliders />
-  </button>
-);
 
 /** The client the list is narrowed to. Picking one goes on where the person left it. */
 function Switch({
@@ -142,38 +126,15 @@ export const List = memo(function List({
   onPlace: (to: Place) => void;
   onFolder: () => void;
 }) {
-  const { known, shelves, chats, current, client, page, onPage, onChat, onFind, onNew } = shown;
+  const { known, shelves, chats, current, client, page, onPage, onChat } = shown;
   const clients = clientsOf(known, chats);
   const projects = projectsOf(known, chats, client);
   const folds = projects.length > FEW;
   const labelOf = (folder: string) => known.find((k) => k.folder === folder)?.label;
   return (
     <nav className="side" aria-label="Chats">
-      {/* Beside the Mac's own buttons, so the list starts one row down and not three. */}
-      <div className="side__acts" data-tauri-drag-region>
-        <button
-          type="button"
-          className="icon-button"
-          onClick={onNew}
-          disabled={known.length === 0}
-          aria-label="New chat"
-          data-tip="New chat"
-          data-tip-align="end"
-        >
-          <NewChat />
-        </button>
-        <button
-          type="button"
-          className="icon-button"
-          onClick={onFind}
-          aria-label="Search"
-          aria-keyshortcuts="Meta+K"
-          data-tip="Search (⌘K)"
-          data-tip-align="end"
-        >
-          <Search />
-        </button>
-      </div>
+      {/* The window's buttons stand over this line (Lead.tsx). */}
+      <div className="side__top" data-tauri-drag-region />
       <Switch
         known={known}
         shelves={shelves}
@@ -257,48 +218,17 @@ export const List = memo(function List({
         >
           v{version}
         </button>
-        <SettingsButton page={page} onPage={onPage} />
+        <button
+          type="button"
+          className="icon-button"
+          onClick={() => onPage('settings')}
+          aria-label="Settings"
+          aria-keyshortcuts="Meta+,"
+          aria-current={page === 'settings' ? 'page' : undefined}
+        >
+          <Sliders />
+        </button>
       </div>
     </nav>
   );
 });
-
-/** What is left of the list once it is folded: its buttons, and the chats as their pictures. */
-export function ListStrip(shown: Shown) {
-  const { known, shelves, chats, current, client, page, onPage, onChat, onFind, onNew } = shown;
-  const sorted = [...ofClient(chats, known, client)].sort((a, b) =>
-    a.state === 'waiting' || b.state === 'waiting' ? byNeed(a, b) : b.at - a.at,
-  );
-  return (
-    <nav className="strip" aria-label="Chats" data-tauri-drag-region>
-      <button
-        type="button"
-        className="icon-button"
-        onClick={onNew}
-        disabled={known.length === 0}
-        aria-label="New chat"
-      >
-        <NewChat />
-      </button>
-      <button type="button" className="icon-button" onClick={onFind} aria-label="Search">
-        <Search />
-      </button>
-      <div className="strip__chats">
-        {sorted.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            className="strip__chat"
-            aria-label={`${c.title}, ${placeOf(known, c.folder)}`}
-            aria-current={c.id === current ? 'page' : undefined}
-            onClick={() => onChat(c)}
-          >
-            <Thumb shelves={shelves} chat={c} />
-            {c.state !== 'quiet' && <i data-state={c.state} />}
-          </button>
-        ))}
-      </div>
-      <SettingsButton page={page} onPage={onPage} />
-    </nav>
-  );
-}

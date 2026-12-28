@@ -620,11 +620,6 @@ fn chat_revert(desk: State<'_, Desk>, chat: String, turn: i64) -> Result<usize, 
     desk.room(&chat)?.revert(turn)
 }
 
-#[tauri::command(async)]
-fn chat_terminal(desk: State<'_, Desk>, chat: String) -> Result<(), String> {
-    desk.room(&chat)?.open_in_terminal()
-}
-
 /// A new chat.
 #[tauri::command(async)]
 fn chat_new(desk: State<'_, Desk>) -> Result<Tabs, String> {
@@ -787,7 +782,6 @@ pub fn run() {
             chat_stop,
             chat_answer,
             chat_revert,
-            chat_terminal,
             chat_new,
             key_set,
             key_clear,

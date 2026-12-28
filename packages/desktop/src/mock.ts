@@ -192,7 +192,6 @@ const blank: View = {
   items: [],
   running: false,
   checkpoints: [],
-  session: false,
   model: null,
   effort: null,
   about: null,
@@ -202,7 +201,6 @@ const said = (title: string, about: string | null, answer: string): View => ({
   ...blank,
   title,
   about,
-  session: true,
   checkpoints: [1],
   items: [
     { id: 'u', turn: 1, at: 1, kind: 'user', text: title },
@@ -226,7 +224,6 @@ const rooms: Room[] =
           items: state === 'fresh' ? [] : items,
           running: state !== 'fresh',
           checkpoints: [1, 2],
-          session: state !== 'fresh',
           about: state === 'fresh' ? null : 'sample-list',
         }),
         room('acme-design-hub', 2, 5, said('Try the cards in two columns', 'sample-list', 'Both are there.')),
@@ -561,7 +558,6 @@ export const mock: Backend = {
         show(one, {
           title: one.view.items.length ? one.view.title : said.text,
           running: true,
-          session: true,
           items: [...one.view.items, said],
           checkpoints: [...one.view.checkpoints, turn],
         });
@@ -606,8 +602,6 @@ export const mock: Backend = {
       case 'chat_show':
         active[front] = now(args?.chat).id;
         return tabs();
-      case 'chat_terminal':
-        throw 'In the app, this opens Terminal with the chat.';
       case 'open_web':
         window.open(String(args?.url), '_blank', 'noopener');
         return null;

@@ -123,12 +123,10 @@ function Look() {
 }
 
 export function Settings({
-  fold,
   updating,
   claude,
   onClaude,
 }: {
-  fold: ReactNode;
   updating: Updating;
   claude: Claude | null;
   onClaude: () => Promise<unknown>;
@@ -137,8 +135,7 @@ export function Settings({
   useEffect(() => void onClaude().catch(() => null), [onClaude]);
   return (
     <section className="panel" aria-label="Settings">
-      <header className="bar bar--first" data-tauri-drag-region>
-        {fold}
+      <header className="bar" data-tauri-drag-region>
         <h1 className="bar__title" data-tauri-drag-region>
           Settings
         </h1>

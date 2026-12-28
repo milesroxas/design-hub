@@ -68,8 +68,6 @@ export type View = {
   running: boolean;
   /** The turns the person can revert. */
   checkpoints: number[];
-  /** Whether Claude Code in a terminal can open this chat. */
-  session: boolean;
   model: string | null;
   effort: string | null;
   /** The prototype it is about, by slug. */
@@ -211,7 +209,6 @@ type Commands = {
   chat_stop: { args: { chat: string }; answer: null };
   chat_answer: { args: { chat: string; id: string; allow: boolean }; answer: null };
   chat_revert: { args: { chat: string; turn: number }; answer: number };
-  chat_terminal: { args: { chat: string }; answer: null };
   chat_new: { args: undefined; answer: Tabs };
   chat_show: { args: { chat: string }; answer: Tabs };
   /** A chat as it is kept, while its project is still starting. */

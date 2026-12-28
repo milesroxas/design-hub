@@ -1,11 +1,12 @@
-// The panels at the window's side: each is dragged by its edge, and folds to a strip that opens it again.
-// It behaves as Surface's panels do. A width changes on every frame of a drag, so it is written to the page
+// The panels at the window's side: each is dragged by its edge, and closes completely. The window's own
+// buttons (Lead.tsx) and the work's bar open them again. A drag feels as it does in Surface. A width changes on every frame of a drag, so it is written to the page
 // here and never goes through a render. The numbers are in fold.ts.
 
 import { type ReactNode, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import {
   advance,
   clamp,
+  clear,
   edge,
   FEEL,
   type Feel,
@@ -23,6 +24,8 @@ import {
 type Kept = { open: boolean; width: number };
 type All = Readonly<Record<PanelId, Kept>>;
 
+/** Between the chat and the work. It goes as the chat does. */
+const GAP = 8;
 const KEY = 'design-hub:panels';
 const heard = new Set<() => void>();
 let all: All | null = null;
@@ -62,9 +65,22 @@ const listen = (tell: () => void) => {
 export const useOpen = (id: PanelId) => useSyncExternalStore(listen, () => read()[id].open);
 export const setOpen = (id: PanelId, open: boolean) => read()[id].open !== open && keep(id, { open });
 
-/** A panel that is on the page: the width it rests at, and how it takes to a new one. */
-type Mounted = { width: () => number; fit: () => void };
+/** A panel that is on the page: the width it rests at, the one it has now, and how it takes to a new one. */
+type Mounted = { width: () => number; shown: () => number; fit: () => void };
 const mounted = new Map<PanelId, Mounted>();
+
+/**
+ * Tells the bars how far they run under the buttons beside the Mac's own. Written only when it changes,
+ * which it does not while the list is wide: every element on the page would take the new value.
+ */
+function tellBars() {
+  const { style } = document.documentElement;
+  const list = mounted.get('list')?.shown() ?? 0;
+  const chat = mounted.get('chat')?.shown() ?? 0;
+  const told = { '--clear': clear(list), '--clear-work': clear(list + chat + Math.min(chat, GAP)) };
+  for (const [name, px] of Object.entries(told))
+    if (style.getPropertyValue(name) !== `${px}px`) style.setProperty(name, `${px}px`);
+}
 
 /** The widest a panel can be with the page and the other panels beside it. */
 function roomFor(id: PanelId) {
@@ -73,20 +89,20 @@ function roomFor(id: PanelId) {
   return clamp(innerWidth - PAGE_MIN - others, SIZES[id].min, SIZES[id].max);
 }
 
-/** Runs one panel on the page. `folded` holds it folded whatever is kept. */
-function mount(id: PanelId, root: HTMLElement, folded: boolean) {
+/** Runs one panel on the page. `held` keeps it closed whatever is kept. */
+function mount(id: PanelId, root: HTMLElement, held: boolean) {
   const size = SIZES[id];
-  const [inside, strip, handle] = ['inside', 'strip', 'edge'].map((part) =>
+  const [inside, handle] = ['inside', 'edge'].map((part) =>
     root.querySelector<HTMLElement>(`:scope > .side-panel__${part}`),
   );
-  if (!inside || !strip || !handle) return;
+  if (!inside || !handle) return;
   const body = inside.firstElementChild as HTMLElement;
   const off = new AbortController();
-  const isOpen = () => !folded && read()[id].open;
+  const isOpen = () => !held && read()[id].open;
   /** The width it rests at, which the other panels make room for. */
-  let width = size.strip;
+  let width = size.shut;
   const rest = () => {
-    width = isOpen() ? clamp(read()[id].width, size.min, roomFor(id)) : size.strip;
+    width = isOpen() ? clamp(read()[id].width, size.min, roomFor(id)) : size.shut;
     return width;
   };
 
@@ -96,7 +112,6 @@ function mount(id: PanelId, root: HTMLElement, folded: boolean) {
   let hand: {
     x: number;
     from: number;
-    open: boolean;
     moved: boolean;
     room: number;
     samples: Sample[];
@@ -104,16 +119,14 @@ function mount(id: PanelId, root: HTMLElement, folded: boolean) {
 
   const draw = (at: number) => {
     shown = at;
-    const see = shows(size, at);
     root.style.width = `${at}px`;
+    if (id === 'chat') root.style.marginRight = `${Math.min(at, GAP)}px`;
     // Under its narrowest the contents keep that width, and go with the edge.
     body.style.width = `${Math.max(at, size.min)}px`;
-    body.style.opacity = `${see.panel}`;
+    body.style.opacity = `${shows(size, at)}`;
     inside.toggleAttribute('data-cut', at < size.min);
-    strip.style.opacity = `${see.strip}`;
-    strip.style.setProperty('--inside', `${see.inside}`);
-    strip.style.visibility = see.strip > 0 ? '' : 'hidden';
     handle.setAttribute('aria-valuenow', `${Math.round(at)}`);
+    tellBars();
   };
   const stop = () => {
     cancelAnimationFrame(frame);
@@ -123,8 +136,8 @@ function mount(id: PanelId, root: HTMLElement, folded: boolean) {
     if (!moving) return;
     const done = advance(moving, moving.feel, clamp((time - moving.time) / 1000, 0.001, 0.05));
     moving.time = time;
-    // A throw goes a little past its end, but never far enough to open a gap by the strip.
-    draw(Math.max(moving.at, size.strip * 0.85));
+    // A throw goes a little past its end, but never past the window's edge.
+    draw(Math.max(moving.at, size.shut));
     if (done) moving = null;
     else frame = requestAnimationFrame(step);
   };
@@ -151,7 +164,7 @@ function mount(id: PanelId, root: HTMLElement, folded: boolean) {
     stop();
     const room = roomFor(id);
     const samples = [{ time: event.timeStamp, at: shown }];
-    hand = { x: event.clientX, from: shown, open: isOpen(), moved: false, room, samples };
+    hand = { x: event.clientX, from: shown, moved: false, room, samples };
   };
   const move = (event: PointerEvent) => {
     if (!hand) return;
@@ -161,65 +174,54 @@ function mount(id: PanelId, root: HTMLElement, folded: boolean) {
     document.documentElement.toggleAttribute('data-resizing', true);
     handle.toggleAttribute('data-held', true);
     hand.samples = [...hand.samples.slice(-12), { time: event.timeStamp, at }];
-    draw(hand.open ? edge(size, at, hand.room) : clamp(at, size.strip, hand.room));
+    draw(edge(size, at, hand.room));
   };
   const up = (event: PointerEvent) => {
     if (!hand) return;
-    const { open, moved, room, samples, from } = hand;
+    const { moved, room, samples, from } = hand;
     hand = null;
     document.documentElement.removeAttribute('data-resizing');
     handle.removeAttribute('data-held');
-    if (!moved) {
-      // A press on a folded panel's edge opens it.
-      if (!open) setOpen(id, true);
-      return go(FEEL.press);
-    }
+    if (!moved) return go(FEEL.press);
     const at = samples.at(-1)?.at ?? from;
     const speed = speedOf(samples, event.timeStamp);
-    const landed = land(size, { at, speed, open, room });
+    const landed = land(size, { at, speed, room });
     const past = shown < size.min || shown > room;
     keep(id, landed === null ? { open: false } : { open: true, width: Math.round(landed) });
     // Past a limit the edge moved slower than the hand.
-    go(open && landed !== null && past ? FEEL.back : FEEL.throw, speed * 1000 * (past ? 0.5 : 1));
+    go(landed !== null && past ? FEEL.back : FEEL.throw, speed * 1000 * (past ? 0.5 : 1));
   };
   const key = (event: KeyboardEvent) => {
     const by = event.shiftKey ? 64 : 16;
-    const [open, now, room] = [isOpen(), rest(), roomFor(id)];
+    const [now, room] = [rest(), roomFor(id)];
     const to = {
-      ArrowRight: open ? now + by : read()[id].width,
-      ArrowLeft: open ? now - by : null,
+      ArrowRight: now + by,
+      ArrowLeft: now - by,
       Home: size.min,
       End: room,
-      Enter: open ? null : read()[id].width,
-      ' ': open ? null : read()[id].width,
+      Enter: null,
+      ' ': null,
     }[event.key];
     if (to === undefined) return;
     event.preventDefault();
-    if (to === null) {
-      if (open) keep(id, { open: false });
-    } else keep(id, { open: true, width: Math.round(clamp(to, size.min, room)) });
+    if (to === null) keep(id, { open: false });
+    else keep(id, { open: true, width: Math.round(clamp(to, size.min, room)) });
     // A key moves it at once.
     stop();
     draw(rest());
   };
   const on = { signal: off.signal };
-  if (!folded) {
+  if (!held) {
     handle.addEventListener('pointerdown', down, on);
     handle.addEventListener('pointermove', move, on);
     handle.addEventListener('pointerup', up, on);
     handle.addEventListener('pointercancel', up, on);
     handle.addEventListener('keydown', key, on);
     handle.addEventListener('dblclick', () => isOpen() && keep(id, { width: size.first }), on);
-    // The strip opens it, but for a press on what stands in it.
-    strip.addEventListener(
-      'click',
-      (event) => (event.target as Element).closest('button, a') ?? setOpen(id, true),
-      on,
-    );
   }
   addEventListener('resize', () => (moving || hand ? undefined : draw(rest())), on);
   heard.add(fit);
-  mounted.set(id, { width: () => width, fit });
+  mounted.set(id, { width: () => width, shown: () => shown, fit });
   return {
     draw: (from: number | null) => {
       draw(from ?? rest());
@@ -231,27 +233,26 @@ function mount(id: PanelId, root: HTMLElement, folded: boolean) {
       off.abort();
       heard.delete(fit);
       mounted.delete(id);
+      tellBars();
       document.documentElement.removeAttribute('data-resizing');
     },
   };
 }
 
 /**
- * A panel at the window's side. `strip` stands in its place once it is folded. Without `folds` it is not a
- * side panel for now but the page itself: it takes the room there is, and has no edge to drag. `held` keeps
- * it folded for as long as something else needs its room.
+ * A panel at the window's side. Without `folds` it is not a side panel for now but the page itself: it takes
+ * the room there is, and has no edge to drag. `held` keeps it closed for as long as something else needs its
+ * room.
  */
 export function SidePanel({
   id,
   name,
-  strip,
   folds = true,
   held = false,
   children,
 }: {
   id: PanelId;
   name: string;
-  strip: ReactNode;
   folds?: boolean;
   held?: boolean;
   children: ReactNode;
@@ -283,9 +284,6 @@ export function SidePanel({
       <div className="side-panel__inside" inert={folds && !open}>
         {children}
       </div>
-      <div className="side-panel__strip" inert={!folds || open}>
-        {strip}
-      </div>
       {/* biome-ignore lint/a11y/useSemanticElements: an edge to drag, with a value and the keyboard, is no <hr>. */}
       <div
         className="side-panel__edge"
@@ -295,7 +293,8 @@ export function SidePanel({
         aria-valuemin={SIZES[id].min}
         aria-valuemax={SIZES[id].max}
         aria-valuenow={SIZES[id].first}
-        tabIndex={folds && !held ? 0 : -1}
+        inert={!open}
+        tabIndex={0}
       />
     </div>
   );

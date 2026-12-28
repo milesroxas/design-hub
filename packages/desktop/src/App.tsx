@@ -14,8 +14,10 @@ import {
 import { type Claude, call, type Known, type Offers, on, pickFolder, type View, words } from './api.ts';
 import { Chat } from './Chat.tsx';
 import { Find } from './Find.tsx';
-import { Side } from './icons.tsx';
-import { List, ListStrip, type Page, type Place } from './List.tsx';
+import { useRefocus } from './focus.ts';
+import { Bubble } from './icons.tsx';
+import { Lead } from './Lead.tsx';
+import { List, type Page, type Place } from './List.tsx';
 import {
   ALL,
   ago,
@@ -28,6 +30,7 @@ import {
   placeOf,
   prototypeOf,
   prototypesOf,
+  type State,
 } from './library.ts';
 import { Face } from './Marks.tsx';
 import type { Act } from './Menu.tsx';
@@ -49,7 +52,6 @@ const BLANK: View = {
   items: [],
   running: false,
   checkpoints: [],
-  session: false,
   model: null,
   effort: null,
   about: null,
@@ -200,24 +202,31 @@ function usePlaces(
   }, [known, shelves, chats, go]);
 }
 
-/** The first button of the page's bar, in one place whether the list shows or not. */
-const Fold = ({ list }: { list: boolean }) => (
-  <button
-    type="button"
-    className="icon-button"
-    onClick={() => setOpen('list', !list)}
-    aria-label={list ? 'Hide the list' : 'Show the list'}
-    aria-expanded={list}
-    data-tip={list ? 'Hide the list (⌘B)' : 'Show the list (⌘B)'}
-    data-tip-align="start"
-  >
-    <Side list={list} />
-  </button>
-);
+/** Opens the chat again, from the bar of the work that has its room. */
+function ShowChat({ state }: { state: State | undefined }) {
+  const says = { waiting: '. Claude needs you', working: '. Claude is working', done: '. Claude is done' };
+  return (
+    <button
+      type="button"
+      className="button show-chat"
+      data-focus="chat"
+      onClick={() => setOpen('chat', true)}
+      aria-label={`Show the chat${state && state !== 'quiet' ? says[state] : ''}`}
+      aria-keyshortcuts="Meta+J"
+      data-tip="Show the chat (⌘J)"
+      data-tip-align="start"
+    >
+      <Bubble />
+      Chat
+      {state === 'waiting' && <i className="needs" />}
+      {state === 'working' && <i className="live" />}
+    </button>
+  );
+}
 
 const Welcome = ({ onFolder }: { onFolder: () => void }) => (
   <section className="panel" aria-label="Welcome">
-    <header className="bar bar--first" data-tauri-drag-region />
+    <header className="bar" data-tauri-drag-region />
     <div className="welcome">
       <h1>Open a Design Hub project</h1>
       <p>Choose a project’s folder. Its prototypes show here, beside a chat with your own Claude Code.</p>
@@ -253,7 +262,7 @@ function Starting({
         {step && (
           <p role="status">
             <span className="live" />
-            {step}. You can write now.
+            {step}.{!first && ' You can write now.'}
           </p>
         )}
       </div>
@@ -314,7 +323,14 @@ function useWindow() {
   }, []);
   /** Pressed again, the button goes back to what the page was opened over. */
   const goPage = useCallback((to: Page) => setPage((had) => (had === to ? null : to)), []);
-  const goChat = useCallback((c: Line) => void goTo({ folder: c.folder, chat: c.id }), [goTo]);
+  const goChat = useCallback(
+    (c: Line) => {
+      // Its question is in the chat.
+      if (c.state === 'waiting') setOpen('chat', true);
+      void goTo({ folder: c.folder, chat: c.id });
+    },
+    [goTo],
+  );
   const goPrototype = useCallback(
     (folder: string, slug: string) => {
       const [one] = lines.filter((c) => c.folder === folder && c.about === slug).sort(byNeed);
@@ -530,6 +546,8 @@ function Works({
 }
 
 function Search({ w, onClose }: { w: Window; onClose: () => void }) {
+  const list = useOpen('list');
+  const chat = useOpen('chat');
   const { goPlace, goChat, goPrototype, current } = w;
   const go = useMemo(
     () => ({ place: goPlace, chat: goChat, prototype: goPrototype }),
@@ -539,6 +557,20 @@ function Search({ w, onClose }: { w: Window; onClose: () => void }) {
   const actions: Found[] = [
     { id: 'a-new', group: 'Actions', label: 'New chat', note: '', does: w.fresh },
     { id: 'a-open', group: 'Actions', label: 'Open a folder…', note: '', does: w.openFolder },
+    {
+      id: 'a-list',
+      group: 'Actions',
+      label: `${list ? 'Hide' : 'Show'} the project list`,
+      note: '⌘B',
+      does: () => setOpen('list', !list),
+    },
+    {
+      id: 'a-chat',
+      group: 'Actions',
+      label: `${chat ? 'Hide' : 'Show'} the chat`,
+      note: '⌘J',
+      does: () => setOpen('chat', !chat),
+    },
     { id: 'a-settings', group: 'Actions', label: 'Settings', note: '', does: () => w.goPage('settings') },
     { id: 'a-news', group: 'Actions', label: 'What’s new', note: '', does: () => w.goPage('news') },
   ];
@@ -547,7 +579,7 @@ function Search({ w, onClose }: { w: Window; onClose: () => void }) {
 }
 
 /** The chat and the work beside it. */
-function Talking({ w, fold, onRail }: { w: Window; fold: ReactNode; onRail: (rail: boolean) => void }) {
+function Talking({ w, onRail }: { w: Window; onRail: (rail: boolean) => void }) {
   const { library, desk, looks, drafts, view, chat, folder, away } = w;
   const known = library.known ?? [];
   const [picks, setPicks] = useState<Picks | null>(null);
@@ -561,28 +593,19 @@ function Talking({ w, fold, onRail }: { w: Window; fold: ReactNode; onRail: (rai
   useEffect(() => onRail(rail), [rail, onRail]);
   const key = view.items.length === 0 ? NEW : (chat ?? NEW);
   const title = name ?? 'Hub';
-  const first = useMemo(() => (chatOpen ? null : fold), [chatOpen, fold]);
+  const state = library.chats.find((c) => c.id === chat)?.state;
+  const first = useMemo(() => (chatOpen ? null : <ShowChat state={state} />), [chatOpen, state]);
+  useRefocus(chatOpen, 'chat');
+  useCommandKey('j', () => shown && setOpen('chat', !chatOpen));
+  // What went wrong is said in the chat, and so is what to do about it.
+  const wrong = Boolean(w.refused || w.failed);
+  useEffect(() => {
+    if (wrong) setOpen('chat', true);
+  }, [wrong]);
   return (
     <>
       {folder && !away && (
-        <SidePanel
-          id="chat"
-          name="the chat"
-          folds={shown}
-          strip={
-            <div className="panel strip strip--chat">
-              <button
-                type="button"
-                className="icon-button"
-                onClick={() => setOpen('chat', true)}
-                aria-label="Show the chat"
-              >
-                <Side list={false} />
-              </button>
-              <span aria-hidden="true">{view.title}</span>
-            </div>
-          }
-        >
+        <SidePanel id="chat" name="the chat" folds={shown}>
           <Chat
             id={chat}
             folder={folder}
@@ -591,7 +614,6 @@ function Talking({ w, fold, onRail }: { w: Window; fold: ReactNode; onRail: (rai
             about={name}
             claude={w.claude.claude}
             offers={w.claude.offers}
-            fold={fold}
             work={{ title, shown }}
             picks={mine}
             draft={drafts.of(key)}
@@ -609,7 +631,11 @@ function Talking({ w, fold, onRail }: { w: Window; fold: ReactNode; onRail: (rai
             }}
             onProject={(to) => void w.goTo({ folder: to, chat: null, fresh: { about: null } })}
             onAbout={() => void w.goTo({ folder, chat: null, fresh: { about: view.about } })}
-            onShow={() => chat && looks.show(chat, true)}
+            onShow={() => {
+              // The chat was the page: it stays, with the work beside it.
+              setOpen('chat', true);
+              if (chat) looks.show(chat, true);
+            }}
             onAgain={() => void desk.go(w.refused?.to ?? { folder, chat })}
             onUpgrade={() => void desk.upgrade(w.refused?.to ?? { folder, chat })}
           />
@@ -635,7 +661,6 @@ export function App() {
   useCommandKey('k', () => setFinding((f) => !f));
   useCommandKey(',', () => goPage('settings'));
   const find = useCallback(() => setFinding(true), []);
-  const fold = useMemo(() => <Fold list={list} />, [list]);
   const all: readonly Known[] = known ?? [];
   const lost = known !== null && w.folder === null;
   const shared = {
@@ -647,13 +672,11 @@ export function App() {
     page,
     onPage: goPage,
     onChat: w.goChat,
-    onFind: find,
-    onNew: w.fresh,
   };
   return (
     <main className="window" aria-label="Design Hub">
       <div className="frame">
-        <SidePanel id="list" name="the list" held={held} strip={<ListStrip {...shared} />}>
+        <SidePanel id="list" name="the project list" held={held}>
           <List
             {...shared}
             place={page ? null : place}
@@ -665,16 +688,15 @@ export function App() {
           />
         </SidePanel>
         {page === 'settings' && (
-          <Settings fold={fold} updating={updating} claude={w.claude.claude} onClaude={w.claude.read} />
+          <Settings updating={updating} claude={w.claude.claude} onClaude={w.claude.read} />
         )}
-        {page === 'news' && <News fold={fold} />}
+        {page === 'news' && <News />}
         {place && !page && (
           <Pictures
             place={place}
             known={all}
             shelves={shelves}
             chats={chats}
-            fold={fold}
             failed={w.failed}
             onPlace={w.goPlace}
             onNew={w.fresh}
@@ -683,8 +705,15 @@ export function App() {
           />
         )}
         {!w.away && lost && all.length === 0 && <Welcome onFolder={w.openFolder} />}
-        <Talking w={w} fold={fold} onRail={setRail} />
+        <Talking w={w} onRail={setRail} />
       </div>
+      <Lead
+        list={list}
+        held={held}
+        needs={chats.some((c) => c.state === 'waiting' && c.id !== current)}
+        onNew={all.length > 0 ? w.fresh : undefined}
+        onFind={find}
+      />
       {finding && <Search w={w} onClose={() => setFinding(false)} />}
       <Update updating={updating} />
     </main>
