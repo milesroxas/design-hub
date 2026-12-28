@@ -81,23 +81,18 @@ function useOneLook() {
   }, []);
 }
 
-/**
- * Asks for a phone held upright to be turned, since a 16:9 slide is too small
- * to read there. deck.css shows it on such a phone alone. A phone with its
- * rotation locked can't turn, so the slides can still be seen upright.
- */
-function TurnPhone() {
-  const [upright, setUpright] = useState(false);
-  if (upright) return null;
-  return (
-    <div className="deck-turn">
-      <span className="deck-turn-phone" aria-hidden="true" />
-      <h1>Rotate your phone</h1>
-      <p>This presentation is made for a wide screen.</p>
-      <Button label="View it upright" onClick={() => setUpright(true)} />
-    </div>
-  );
-}
+/** Under a 16:9 slide on a phone held upright, where it is too small to read. deck.css shows it there alone. */
+const RotatePhone = () => (
+  <p className="deck-rotate">
+    <svg viewBox="0 0 48 48" aria-hidden="true">
+      <g className="deck-rotate-phone">
+        <rect x="15" y="8" width="18" height="32" rx="3" />
+        <path d="M22 36h4" />
+      </g>
+    </svg>
+    Rotate your phone to view
+  </p>
+);
 
 function Show({ deck, materials }: Shown) {
   const { at, last, move } = useSlide(deck);
@@ -127,6 +122,7 @@ function Show({ deck, materials }: Shown) {
         >
           <SlideView slide={slide} materials={materials} />
         </section>
+        {deck.format === 'slide' && !presenting ? <RotatePhone /> : null}
       </div>
       <nav className="deck-bar" aria-label="Slides" hidden={presenting}>
         <Button
@@ -149,7 +145,6 @@ function Show({ deck, materials }: Shown) {
           onClick={() => move(1)}
         />
       </nav>
-      {deck.format === 'slide' && !presenting ? <TurnPhone /> : null}
     </main>
   );
 }
