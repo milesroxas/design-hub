@@ -4,6 +4,10 @@ One entry per version, newest first, in plain words for the people who use the a
 is what the app shows under "What's new" when an update is ready, and what the release on
 GitHub says. A release without an entry does not build.
 
+## 0.3.3
+
+- Pick your project's tokens in Styles. A value that is a token shows its name, and a click lists the others of its kind. Unlink it to type a value of your own. Spacing, type sizes, line heights, weights and border colors can be tokens now, and each side of a padding or margin has its own.
+
 ## 0.3.2
 
 - Settings, at the bottom of the list or with ⌘ and the comma key. Check for updates there, see whether Claude Code is signed in on this Mac, and choose light, dark or the same as your Mac.

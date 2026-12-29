@@ -131,8 +131,9 @@
   grid-column: 1 / -1;
 }
 
-/* Width and height stand side by side, whatever comes before them. */
-.field[data-prop='width'] {
+/* Width and height stand side by side, whatever comes before them, and so do a padding's sides. */
+.field[data-prop='width'],
+.field[data-start]:not([data-wide]) {
   grid-column-start: 1;
 }
 
@@ -225,32 +226,68 @@
   field-sizing: content;
 }
 
-/* The tokens wait behind the value until the pointer or the keyboard is there. */
-.field__value > .pick {
+/* A linked value is picked from a list: the box is the button's, and the token sits in it as a mark. */
+.field__value[data-token] > .pick {
+  flex: 1;
+}
+
+.field__value[data-token] .pick__button {
+  justify-content: flex-start;
+  gap: 4px;
+  height: 22px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+}
+
+.field__value[data-token] .pick__button > span:not(.swatch) {
+  padding: 0 4px;
+  border-radius: var(--corner-mark);
+  background: var(--bg-active);
+  line-height: 16px;
+}
+
+.field[data-changed] .pick__button {
+  font-weight: var(--weight-semibold);
+}
+
+.field__value[data-token] .pick__button > svg {
+  margin-left: auto;
+}
+
+/* Unlinking takes the arrows' place while the pointer or the keyboard is there. */
+.field__value[data-token] > .icon-button {
   position: absolute;
   right: 1px;
   opacity: 0;
 }
 
-.field__value:is(:hover, :focus-within) > .pick {
+.field__value[data-token]:is(:hover, :focus-within) > .icon-button {
   opacity: 1;
 }
 
-.field__value:is(:hover, :focus-within):has(> .pick) .value {
-  margin-right: 22px;
+.field__value[data-token]:is(:hover, :focus-within) .pick__button {
+  padding-right: 22px;
 }
 
+.field__value[data-token]:is(:hover, :focus-within) .pick__button > svg {
+  display: none;
+}
+
+.field__value > .icon-button,
 .field__value > .pick .icon-button {
   width: 20px;
   height: 20px;
   border-radius: var(--radius-sm);
 }
 
+.field__value > .icon-button::before,
 .field__value > .pick .icon-button::before {
   inset: -2px;
 }
 
-.field__value > .pick svg {
+.field__value > .icon-button svg,
+.field__value > .pick .icon-button svg {
   width: 14px;
   height: 14px;
 }
