@@ -88,7 +88,7 @@ fn tools() -> Value {
         },
         {
             "name": "focus",
-            "description": "Show a prototype in the app's window, so the person sees what you changed. Give its slug, a variant number to show that variant, and `source` to bring one element into view. With no prototype, shows the hub's index.",
+            "description": "Show a prototype in the app's window, so the person sees what you changed. Give its slug, a variant number to show that variant, and `source` to bring one element into view. With no prototype, shows the project's page, which lists them all.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

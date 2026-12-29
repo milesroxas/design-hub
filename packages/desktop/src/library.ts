@@ -2,6 +2,7 @@
 // it is, its prototypes and its chats. Words and order only; useLibrary.ts reads it all.
 
 import type { Framed, Item, Known, Listed, Shelf } from './api.ts';
+import { byOrder, dateOf, milestonesOf, statusLabel } from './contract.ts';
 
 /** How a chat stands. `done` is one Claude finished while the person was elsewhere. */
 export type State = 'waiting' | 'working' | 'done' | 'quiet';
@@ -55,26 +56,52 @@ export function placeOf(known: readonly Known[], folder: string): string {
   return project.client ? `${project.client} · ${project.label}` : project.label;
 }
 
+export const shelfOf = (shelves: readonly Shelf[], folder: string): Shelf =>
+  shelves.find((s) => s.folder === folder) ?? { folder, prototypes: [], guides: [] };
 export const prototypesOf = (shelves: readonly Shelf[], folder: string): Framed[] =>
-  shelves.find((s) => s.folder === folder)?.prototypes ?? [];
+  shelfOf(shelves, folder).prototypes;
 export const prototypeOf = (shelves: readonly Shelf[], folder: string, slug: string | null) =>
   slug === null ? undefined : prototypesOf(shelves, folder).find((p) => p.slug === slug);
 
-/** A milestone's slug as words: `sample-site` is Sample site. */
-const inWords = (slug: string) => {
-  const said = slug.replace(/[-_]+/g, ' ').trim();
-  return said.charAt(0).toUpperCase() + said.slice(1);
+/** A milestone on the project's page, or the prototypes that are in none. */
+export type Section = {
+  id: string;
+  name: string;
+  /** How it stands, in words. */
+  status: string;
+  /** The question it answers, or else what it is. */
+  about: string;
+  guide: string | null;
+  /** Its main prototype, named only beside others. */
+  main: string | null;
+  now: Framed[];
+  /** What the client saw and did not pick, and what is archived. */
+  earlier: Framed[];
 };
 
-/** Prototypes under their milestones, in the order the project lists them; tools last. */
-export function byFeature(prototypes: readonly Framed[]): { name: string; prototypes: Framed[] }[] {
-  const by = new Map<string, Framed[]>();
-  for (const p of prototypes) {
-    const name = p.feature ? inWords(p.feature) : p.kind === 'tool' ? 'Tools' : 'Other';
-    by.set(name, [...(by.get(name) ?? []), p]);
-  }
-  const all = [...by].map(([name, prototypes]) => ({ name, prototypes }));
-  return [...all.filter((g) => g.name !== 'Tools'), ...all.filter((g) => g.name === 'Tools')];
+/** A project's milestones, the newest first, then what is in none, and tools last. */
+export function sectionsOf({ prototypes, guides }: Shelf): Section[] {
+  const { milestones, loose } = milestonesOf(prototypes);
+  const sections = milestones.sort(byOrder('updated')).map((m): Section => {
+    const open = m.main ? [m.main, ...m.explorations] : m.explorations;
+    const past = [...m.presented, ...m.archived];
+    return {
+      id: m.id,
+      name: m.title,
+      status: statusLabel(m.status, true),
+      about: m.question || m.summary,
+      guide: guides.includes(m.id) ? m.id : null,
+      main: (m.main && open.length > 1 && m.main.slug) || null,
+      now: open.length > 0 ? open : past,
+      earlier: open.length > 0 ? past : [],
+    };
+  });
+  const tools = prototypes.filter((p) => p.kind === 'tool' && p.status !== 'archived');
+  const rest = (name: string, now: Framed[]): Section[] =>
+    now.length > 0
+      ? [{ id: ` ${name}`, name, status: '', about: '', guide: null, main: null, now, earlier: [] }]
+      : [];
+  return [...sections, ...rest('Other', loose), ...rest('Tools', tools)];
 }
 
 const RANK: Record<State, number> = { waiting: 0, done: 1, working: 2, quiet: 3 };
@@ -91,8 +118,18 @@ export function ago(then: number, now = Date.now()): string {
   if (past < HOUR) return `${Math.floor(past / MIN)}m`;
   if (past < DAY) return `${Math.floor(past / HOUR)}h`;
   if (past < 7 * DAY) return `${Math.floor(past / DAY)}d`;
+  return dayOf(then, now);
+}
+
+function dayOf(then: number, now: number): string {
   const year = new Date(then).getFullYear() === new Date(now).getFullYear() ? undefined : 'numeric';
   return new Date(then).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year });
+}
+
+/** The day its README gives a prototype, or nothing. Noon, so no time zone moves it. */
+export function dateWords(proto: Pick<Framed, 'status' | 'created' | 'presented'>, now = Date.now()) {
+  const then = Date.parse(`${dateOf(proto)}T12:00:00`);
+  return Number.isNaN(then) ? '' : dayOf(then, now);
 }
 
 /** The list's headings, in their order, each with its chats, newest first. */

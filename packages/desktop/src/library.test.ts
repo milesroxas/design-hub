@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Item, Known } from './api.ts';
+import type { Framed, Item, Known } from './api.ts';
 import {
   ALL,
   ago,
   askWords,
   type Chat,
   clientsOf,
+  dateWords,
   grouped,
   matching,
   OTHERS,
@@ -14,6 +15,7 @@ import {
   placeOf,
   projectsOf,
   SCREENSHOT,
+  sectionsOf,
   stepsWords,
   type ToolItem,
   turnsOf,
@@ -39,6 +41,65 @@ const chat = (id: string, folder: string, at: number, state: Chat['state'] = 'qu
   gist: '',
 });
 const all = [known('/a', 'Harbor', 'App'), known('/b', 'Fennel', 'Site'), known('/c', null, 'my-thing')];
+
+const proto = (slug: string, more: Partial<Framed>): Framed => ({
+  slug,
+  title: slug,
+  summary: '',
+  context: 'app',
+  track: '',
+  status: 'exploring',
+  kind: 'exploration',
+  feature: '',
+  created: '2026-05-01',
+  presented: '',
+  question: '',
+  face: null,
+  drawn: 0,
+  ...more,
+});
+
+test('a project’s page has its milestones, the newest first, then what is in none, then tools', () => {
+  const sections = sectionsOf({
+    folder: '/a',
+    guides: ['item-list', 'gone'],
+    prototypes: [
+      proto('tokens', { kind: 'tool' }),
+      proto('loose', {}),
+      proto('old', { feature: 'journal', kind: 'sprint', summary: 'An index.', status: 'decided' }),
+      proto('columns', { feature: 'item-list', created: '2026-06-02' }),
+      proto('list', { feature: 'item-list', kind: 'sprint', status: 'review', question: 'Does it hold?' }),
+      proto('compact', { feature: 'item-list', status: 'presented', presented: '2026-06-01' }),
+      proto('first', { feature: 'item-list', status: 'archived' }),
+      proto('dropped', { feature: 'nothing-left', status: 'archived' }),
+    ],
+  });
+  assert.deepEqual(
+    sections.map(({ name, status, about, guide, main }) => [name, status, about, guide, main]),
+    [
+      ['Item list', 'Ready to present', 'Does it hold?', 'item-list', 'list'],
+      ['Journal', 'Decided', 'An index.', null, null],
+      ['Other', '', '', null, null],
+      ['Tools', '', '', null, null],
+    ],
+  );
+  const slugs = (of: Framed[]) => of.map((p) => p.slug);
+  assert.deepEqual(slugs(sections[0].now), ['list', 'columns']);
+  assert.deepEqual(slugs(sections[0].earlier), ['compact', 'first']);
+});
+
+test('a milestone with nothing but what the client saw shows it at once', () => {
+  const seen = proto('seen', { feature: 'home', status: 'presented' });
+  const [home] = sectionsOf({ folder: '/a', guides: [], prototypes: [seen] });
+  assert.deepEqual([home.now, home.earlier], [[seen], []]);
+});
+
+test('a prototype is dated by its README, or by the day the client saw it', () => {
+  const day = (more: Partial<Framed>) => dateWords(proto('a', more), NOON);
+  assert.equal(day({}), 'May 1');
+  assert.equal(day({ status: 'presented', presented: '2025-12-02' }), 'Dec 2, 2025');
+  assert.equal(day({ created: '' }), '');
+});
 
 test('every project is listed, one with no chat too, the last worked in first', () => {
   const chats = [chat('1', '/b', 20)];

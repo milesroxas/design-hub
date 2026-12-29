@@ -1,5 +1,5 @@
 // The work beside the chat: the prototype's own page, the app's canvas when the person selects on it,
-// a presentation in its editor, or the project's hub. The page is to use, the canvas is to select on:
+// a presentation in its editor, a milestone's guide, or the project's own page, which lists them all. A page is to use, the canvas is to select on:
 // one switch where there were two. A project keeps its pages, and what is not kept yet on its canvas,
 // while the person is in another one.
 
@@ -13,34 +13,37 @@ import {
   useRef,
   useState,
 } from 'react';
-import { call, type Framed, type Opened, type Prototype, type Selection } from './api.ts';
+import { call, type Framed, type Opened, type Prototype, type Selection, type Shelf } from './api.ts';
 import { CanvasView, nameOf } from './canvas/CanvasView.tsx';
 import { SIZES, type Size, zoomedAt } from './canvas/layout.ts';
 import { useBoards } from './canvas/useBoards.ts';
-import type { Tell } from './contract.ts';
+import { featureTitle, type Tell } from './contract.ts';
 import { useRefocus } from './focus.ts';
-import { Back, Close, Dials, Forward, More, Pointer } from './icons.tsx';
+import { Close, Dials, More, Pointer } from './icons.tsx';
 import { Controls, MovedDials } from './inspect/Controls.tsx';
 import { Inspector } from './inspect/Inspector.tsx';
-import { type Group, Menu } from './Menu.tsx';
+import type { Chat } from './library.ts';
+import { type Act, type Group, Menu } from './Menu.tsx';
 import { PageFrame } from './PageFrame.tsx';
 import { Pick as Choice } from './Pick.tsx';
+import { ProjectPage } from './ProjectPage.tsx';
 import { SidePanel } from './panels.tsx';
-import { canvasBoard, deckBoard, hubBoard, pageBoard, selectionFor } from './screen.ts';
+import { canvasBoard, deckBoard, guideBoard, leadsTo, pageBoard, selectionFor } from './screen.ts';
 import { useBridge } from './useBridge.ts';
 import type { Asked } from './useChats.ts';
 import { DECK, useDeck } from './useDeck.ts';
-import { type Hub, useHub } from './useHub.ts';
 import { useKeys } from './useKeys.ts';
 import { usePicture } from './usePicture.ts';
 import { useServer } from './useServer.ts';
-import { HUB, PAGE, useStage } from './useStage.ts';
+import { GUIDE, PAGE, useStage } from './useStage.ts';
 import { WholePage } from './WholePage.tsx';
 
 /** How the person, or Claude, left the work of a chat. */
 export type Look = {
   /** Undefined until chosen: a presentation opens in its editor, and anything else as its page. */
-  mode?: 'page' | 'select' | 'hub';
+  mode?: 'page' | 'select' | 'project' | 'guide';
+  /** The milestone whose guide shows. */
+  guide?: string;
   variant: number;
   /** The place in the page, as the end of its address. */
   at: string;
@@ -49,10 +52,11 @@ export type Look = {
 };
 export const LOOK: Look = { variant: 1, at: '' };
 
-type Mode = 'hub' | 'page' | 'canvas' | 'deck';
+type Mode = 'project' | 'guide' | 'page' | 'canvas' | 'deck';
 const isDeck = (one: Prototype | undefined) => one?.context === 'deck';
 function modeOf(look: Look, proto: Framed | undefined): Mode {
-  if (!proto || look.mode === 'hub') return 'hub';
+  if (look.mode === 'guide') return 'guide';
+  if (!proto || look.mode === 'project') return 'project';
   if (look.mode === 'page') return 'page';
   if (isDeck(proto)) return 'deck';
   return look.mode === 'select' ? 'canvas' : 'page';
@@ -70,7 +74,11 @@ export type Picks = {
 
 type Props = {
   project: Opened;
-  prototypes: readonly Framed[];
+  /** What it is called beside its client's name. */
+  name: string;
+  shelf: Shelf;
+  /** Every project's. */
+  chats: readonly Chat[];
   /** The person is in this project, and the core has it in front: its commands act on it. */
   front: boolean;
   /** Whether it stands beside the chat. */
@@ -81,7 +89,9 @@ type Props = {
   /** What stands before the title once the chat is hidden. */
   first: ReactNode;
   onLook: (change: Partial<Look>) => void;
-  onSlug: (slug: string | null) => Promise<void>;
+  onSlug: (slug: string) => Promise<void>;
+  /** What can be done with the project. */
+  actsOf: (folder: string) => Act[];
   onClose: () => void;
   onPicks: (picks: Picks) => void;
   /** Say something for the person, where they see the answer. */
@@ -105,8 +115,22 @@ function useSize(on: unknown) {
   return { root, size };
 }
 
-function useWork({ project, prototypes, front, shown, chat, slug, look, onLook, onSlug, say }: Props) {
+/** A link that leaves the hub, from any frame of it: a window of its own. */
+function useWebLinks(url: string) {
+  useEffect(() => {
+    const heard = ({ data, origin }: MessageEvent) => {
+      if (origin === url && data?.dh === 'open' && typeof data.href === 'string')
+        call('open_web', { url: data.href });
+    };
+    addEventListener('message', heard);
+    return () => removeEventListener('message', heard);
+  }, [url]);
+}
+
+function useWork({ project, name, shelf, front, shown, chat, slug, look, onLook, onSlug, say }: Props) {
   const { url, folder } = project;
+  const { prototypes, guides } = shelf;
+  useWebLinks(url);
   const proto = prototypes.find((p) => p.slug === slug);
   const mode = modeOf(look, proto);
   const { root: hold, size } = useSize(`${mode} ${shown}`);
@@ -122,13 +146,23 @@ function useWork({ project, prototypes, front, shown, chat, slug, look, onLook, 
   const stage = useStage(boards, bridge, chat);
   const { pages, selected, seek, clear, setTool } = stage;
 
-  // The hub's frame is made the first time it is wanted, and then kept.
-  const [hubbed, setHubbed] = useState(false);
-  useEffect(() => {
-    if (shown && mode === 'hub') setHubbed(true);
-  }, [shown, mode]);
-  const hub = useHub(url);
-  const inHub = hub.path.split(/[/?#]/)[1] ?? '';
+  const openPrototype = useCallback(
+    async (one: string, variant = 1, at = '') => {
+      await onSlug(one);
+      onLook({ mode: undefined, variant, at });
+    },
+    [onSlug, onLook],
+  );
+  /** A link in a guide moved its frame: what it leads to opens in the guide's place. */
+  const follow = (path: string) => {
+    const to = leadsTo(path);
+    if (to.guide === look.guide) return;
+    if (to.guide) {
+      if (guides.includes(to.guide)) onLook({ guide: to.guide });
+    } else if (!to.slug) onLook({ mode: 'project' });
+    else if (prototypes.some((p) => p.slug === to.slug))
+      void openPrototype(to.slug, to.variant ?? 1, to.at).catch(() => null);
+  };
 
   // The presentation in the editor stays while another prototype shows, so its undo does too.
   const [deck, setDeck] = useState<{ slug: string; at: string } | null>(null);
@@ -144,7 +178,7 @@ function useWork({ project, prototypes, front, shown, chat, slug, look, onLook, 
     open: useCallback(
       async (one: string | null) => {
         if (one) await onSlug(one);
-        else onLook({ mode: 'hub' });
+        else onLook({ mode: 'project' });
       },
       [onSlug, onLook],
     ),
@@ -152,6 +186,7 @@ function useWork({ project, prototypes, front, shown, chat, slug, look, onLook, 
   heard.current = (id, said) => {
     stage.onTell(id, said);
     if (id === DECK) editor.onTell(said);
+    if (id === GUIDE && said.tell === 'state') follow(said.state.url);
   };
 
   // After the layout, so a canvas is fitted to the room it has.
@@ -227,7 +262,6 @@ function useWork({ project, prototypes, front, shown, chat, slug, look, onLook, 
   }, [mode, editor.selection, slug, layout, selected]);
 
   // What the agent's tools read of the window.
-  const slugs = useMemo(() => prototypes.map((p) => p.slug), [prototypes]);
   const screen = useMemo(() => {
     if (mode === 'deck' && slug)
       return {
@@ -246,22 +280,9 @@ function useWork({ project, prototypes, front, shown, chat, slug, look, onLook, 
       };
     if (mode === 'page' && slug)
       return { mode, artboards: [pageBoard(slug, look.variant, size, page)], selection: [] };
-    return { mode: 'hub', artboards: [hubBoard(url, slugs, hub.frame, pages[HUB])], selection: [] };
-  }, [
-    url,
-    slugs,
-    hub.frame,
-    pages,
-    page,
-    slug,
-    layout,
-    active,
-    selected,
-    mode,
-    look.variant,
-    size,
-    editor.selection,
-  ]);
+    const artboards = mode === 'guide' && look.guide ? [guideBoard(look.guide, size)] : [];
+    return { mode, artboards, selection: [] };
+  }, [pages, page, slug, layout, active, selected, mode, look.variant, look.guide, size, editor.selection]);
   useEffect(() => {
     if (front) call('set_screen', { screen }).catch(() => null);
   }, [front, screen]);
@@ -276,18 +297,17 @@ function useWork({ project, prototypes, front, shown, chat, slug, look, onLook, 
     slug,
     mode,
     look,
-    title:
-      mode === 'hub' ? (hub.path === '/' ? 'Hub' : hub.frame?.title || 'Hub') : proto?.title || slug || 'Hub',
+    /** The project's name. */
+    name,
+    title: titleOf(mode, look, proto) || name,
     hold,
     size,
     boards,
     bridge,
     stage,
     page,
-    /** The prototype whose page the hub is on. */
-    inHub: prototypes.find((p) => p.slug === inHub),
-    hub,
-    hubbed,
+    guides,
+    openPrototype,
     deck,
     deckTitle: prototypes.find((p) => p.slug === deck?.slug)?.title ?? '',
     unpick: mode === 'deck' ? editor.unpick : stage.unpick,
@@ -314,28 +334,11 @@ function useWork({ project, prototypes, front, shown, chat, slug, look, onLook, 
 }
 type Work = ReturnType<typeof useWork>;
 
-function HubFrame({ work, name }: { work: Work; name: string }) {
-  const { hub, bridge, mode } = work;
-  const { element } = hub;
-  const attach = useCallback(
-    (el: HTMLIFrameElement | null) => {
-      element.current = el;
-      bridge.attach(HUB)(el);
-    },
-    [element, bridge],
-  );
-  return (
-    <PageFrame
-      bridge={bridge}
-      id={HUB}
-      load={String(hub.loads)}
-      src={hub.src}
-      title={`${name} hub`}
-      hidden={mode !== 'hub'}
-      onReload={hub.reload}
-      attach={attach}
-    />
-  );
+const guideTitle = (feature: string) => `${featureTitle(feature)} guide`;
+/** What shows, in words, or nothing for the project's own page. */
+function titleOf(mode: Mode, { guide }: Look, proto: Prototype | undefined): string {
+  if (mode === 'project') return '';
+  return mode === 'guide' ? guideTitle(guide ?? '') : proto?.title || proto?.slug || '';
 }
 
 /** The prototype's own page. */
@@ -353,6 +356,22 @@ function OwnPage({ work }: { work: Work }) {
       onReload={work.reload}
       // It is of the first variant's start.
       of={look.variant === 1 && !look.at ? proto : undefined}
+    />
+  );
+}
+
+/** A milestone's guide, as the project's own page draws it. */
+function GuideFrame({ work, feature }: { work: Work; feature: string }) {
+  const src = `${work.url}/guide/${feature}/`;
+  return (
+    <PageFrame
+      bridge={work.bridge}
+      id={GUIDE}
+      load={`${src} ${work.loads}`}
+      src={src}
+      title={work.title}
+      hidden={false}
+      onReload={work.reload}
     />
   );
 }
@@ -390,22 +409,31 @@ function Stopped({ onStarted }: { onStarted: () => void }) {
 /** The page, the canvas, and the properties when something has them. */
 function WorkView({
   work,
-  project,
+  shelf,
+  chats,
   front,
   shown,
   running,
+  onLook,
 }: {
   work: Work;
-  project: Opened;
   front: boolean;
   shown: boolean;
   running: boolean;
-}) {
-  const { url, slug, mode, boards, bridge, stage, page, deck, whole, looked } = work;
+} & Pick<Props, 'shelf' | 'chats' | 'onLook'>) {
+  const { url, slug, mode, look, boards, bridge, stage, page, deck, whole, looked } = work;
   return (
     <div className="work">
       <div className="stage__hold" ref={work.hold}>
-        {work.hubbed && <HubFrame work={work} name={project.name} />}
+        {mode === 'project' && (
+          <ProjectPage
+            shelf={shelf}
+            chats={chats}
+            onPrototype={(one) => void work.openPrototype(one).catch(() => null)}
+            onGuide={(guide) => onLook({ mode: 'guide', guide })}
+          />
+        )}
+        {mode === 'guide' && look.guide && <GuideFrame work={work} feature={look.guide} />}
         {slug && mode !== 'deck' && <OwnPage work={work} />}
         {deck && (
           // The presentation's editor is a page of the project's own.
@@ -432,7 +460,6 @@ function WorkView({
         {front && (
           <Stopped
             onStarted={() => {
-              if (work.hubbed) work.hub.reload();
               work.reload();
               work.restart();
             }}
@@ -521,33 +548,6 @@ function Variants({ work, onLook }: { work: Work; onLook: Props['onLook'] }) {
   );
 }
 
-function HubMoves({ hub }: { hub: Hub }) {
-  return (
-    <>
-      <button
-        type="button"
-        className="icon-button"
-        onClick={() => hub.go(-1)}
-        disabled={!hub.canBack}
-        aria-label="Back"
-        data-tip="Back"
-      >
-        <Back />
-      </button>
-      <button
-        type="button"
-        className="icon-button"
-        onClick={() => hub.go(1)}
-        disabled={!hub.canForward}
-        aria-label="Forward"
-        data-tip="Forward"
-      >
-        <Forward />
-      </button>
-    </>
-  );
-}
-
 function canvasGroups({ boards, stage, size }: Work): Group[] {
   return [
     {
@@ -580,33 +580,43 @@ function canvasGroups({ boards, stage, size }: Work): Group[] {
 }
 
 /** What acts on the work now: at most three buttons, and the rest in the last one. */
-function Tools({ work, onLook, onSlug }: Pick<Props, 'onLook' | 'onSlug'> & { work: Work }) {
-  const { mode, hub, proto, inHub } = work;
+function Tools({
+  work,
+  project,
+  onLook,
+  actsOf,
+}: Pick<Props, 'project' | 'onLook' | 'actsOf'> & { work: Work }) {
+  const { mode, look, proto, stage, page } = work;
+  const { folder } = project;
   useRefocus(work.dials, 'dials');
   const selects = mode === 'canvas' || mode === 'deck';
-  // From a prototype's page in the hub, its own canvas or editor.
-  const target = mode === 'hub' ? inHub : proto;
+  const target = mode === 'page' || selects ? proto : undefined;
   const edits = isDeck(target);
-  const press = async () => {
-    if (mode === 'hub' && inHub) await onSlug(inHub.slug);
-    onLook({ mode: selects ? 'page' : 'select', at: '' });
-  };
+  const press = () => onLook({ mode: selects ? 'page' : 'select', at: '' });
+  const guide = target && work.guides.includes(target.feature) ? target.feature : null;
+  const path = target ? (mode === 'page' && page?.url) || `/${target.slug}/` : `/guide/${look.guide}/`;
   const groups: Group[] = [
     ...(mode === 'canvas' ? canvasGroups(work) : []),
     {
       acts: [
-        ...(mode === 'page' ? [{ label: 'Reload', does: work.reload }] : []),
-        ...(mode === 'hub' ? [{ label: 'Reload', does: hub.reload }] : []),
-        ...(mode === 'hub' && proto
-          ? [{ label: `Back to ${proto.title || proto.slug}`, does: () => onLook({ mode: undefined }) }]
+        ...(mode === 'page' && page?.comments
+          ? [
+              {
+                label: stage.comments ? 'Hide comments' : 'Show comments',
+                does: () => stage.setComments((had) => !had),
+              },
+            ]
           : []),
-        ...(mode !== 'hub' ? [{ label: 'Open the hub', does: () => onLook({ mode: 'hub' }) }] : []),
+        ...(guide ? [{ label: 'Guide', does: () => onLook({ mode: 'guide', guide }) }] : []),
+        ...(mode === 'page' ? [{ label: 'Reload', does: work.reload }] : []),
+        ...(mode === 'project'
+          ? actsOf(folder)
+          : [{ label: 'Open in the browser', does: () => void call('open_browser', { folder, path }) }]),
       ],
     },
   ];
   return (
     <div className="tools-now">
-      {mode === 'hub' && <HubMoves hub={hub} />}
       {work.has?.panels && (
         <button
           type="button"
@@ -647,7 +657,7 @@ export const WorkPanel = memo(
     const held = useRef(given);
     if (given.shown || given.front) held.current = given;
     const props = { ...held.current, shown: given.shown, front: given.front };
-    const { project, front, shown, chat, first, onLook, onSlug, onClose, onPicks } = props;
+    const { project, shelf, chats, front, shown, chat, first, onLook, onClose, onPicks, actsOf } = props;
     const work = useWork(props);
     const { selection, unpick, picks, dials } = work;
     const { setPointed } = work.stage;
@@ -666,11 +676,19 @@ export const WorkPanel = memo(
       <section className="panel" aria-label={work.title} hidden={!shown}>
         <header className={first ? 'bar bar--first' : 'bar'} data-tauri-drag-region>
           {first}
-          <h2 className="bar__title" data-tauri-drag-region>
+          <h2 className="bar__title crumbs" data-tauri-drag-region>
+            {work.mode !== 'project' && (
+              <>
+                <button type="button" onClick={() => onLook({ mode: 'project' })}>
+                  {work.name}
+                </button>
+                <span aria-hidden="true">/</span>
+              </>
+            )}
             {work.title}
           </h2>
           <Variants work={work} onLook={onLook} />
-          <Tools work={work} onLook={onLook} onSlug={onSlug} />
+          <Tools work={work} project={project} onLook={onLook} actsOf={actsOf} />
           <button
             type="button"
             className="icon-button"
@@ -683,7 +701,15 @@ export const WorkPanel = memo(
             <Close />
           </button>
         </header>
-        <WorkView work={work} project={project} front={front} shown={shown} running={chat.running} />
+        <WorkView
+          work={work}
+          shelf={shelf}
+          chats={chats}
+          front={front}
+          shown={shown}
+          running={chat.running}
+          onLook={onLook}
+        />
       </section>
     );
   },

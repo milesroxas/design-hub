@@ -33,11 +33,11 @@ const heard = new Map<string, Set<(said: never) => void>>();
 const say = (name: string, said: unknown) => {
   for (const one of heard.get(name) ?? []) one(said as never);
 };
-// What `frame.js` says in the app, which a browser cannot run in the hub's frame: a page that listens is
+// What `frame.js` says in the app, which a browser cannot run in a page's frame: a page that listens is
 // drawn soon. A test that runs the script itself says it better.
 let scripted = false;
 addEventListener('message', ({ data, origin, source }) => {
-  scripted ||= data?.dh === 'frame';
+  scripted ||= data?.dh === 'coming';
   if (scripted || data?.tell !== 'ready') return;
   setTimeout(
     () => dispatchEvent(new MessageEvent('message', { data: { dh: 'drawn' }, origin, source })),
@@ -332,42 +332,77 @@ function shelfOf(name: string): Framed[] {
   if (name !== 'northwind-site') return framed();
   return framed().filter((p) => ['sample-page', 'checkout-flow', 'tokens'].includes(p.slug));
 }
+const PLAIN = { track: 'product', summary: '', created: '', presented: '', question: '' } as const;
 const PROTOTYPES: Omit<Framed, 'face' | 'drawn'>[] = [
   {
+    ...PLAIN,
     slug: 'sample-list',
     title: 'Sample list',
-    feature: 'Onboarding',
-    kind: 'prototype',
+    feature: 'sample',
+    kind: 'sprint',
     status: 'review',
     context: 'app',
+    created: '2026-12-10',
+    question: 'Does the row hold up with any content, without the layout moving?',
   },
   {
+    ...PLAIN,
+    slug: 'sample-columns',
+    title: 'Two columns',
+    feature: 'sample',
+    kind: 'alternate',
+    status: 'exploring',
+    context: 'app',
+    created: '2026-12-08',
+  },
+  {
+    ...PLAIN,
+    slug: 'sample-compact',
+    title: 'Compact rows',
+    feature: 'sample',
+    kind: 'alternate',
+    status: 'presented',
+    context: 'app',
+    created: '2026-11-20',
+    presented: '2026-11-28',
+  },
+  {
+    ...PLAIN,
     slug: 'sample-page',
     title: 'Sample page',
-    feature: 'Onboarding',
-    kind: 'prototype',
-    status: 'draft',
+    feature: 'sample-site',
+    kind: 'sprint',
+    status: 'exploring',
     context: 'app',
+    track: 'website',
+    summary: 'A journal index inside the website shell.',
+    created: '2026-11-24',
   },
   // `pnpm new demo-deck --deck client` in the sample project makes the one this opens.
   {
+    ...PLAIN,
     slug: 'demo-deck',
     title: 'Demo deck',
     feature: '',
     kind: 'exploration',
-    status: 'draft',
+    status: 'in-progress',
     context: 'deck',
   },
   {
+    ...PLAIN,
     slug: 'checkout-flow',
     title: 'Checkout with a long name that runs out of room',
-    feature: 'Checkout',
-    kind: 'prototype',
-    status: 'draft',
+    feature: 'checkout',
+    kind: 'sprint',
+    status: 'in-progress',
     context: 'space',
+    created: '2025-12-02',
+    question: 'Can a person who has never bought here pay in under a minute, on a phone, with one hand?',
   },
-  { slug: 'tokens', title: 'Tokens', feature: '', kind: 'tool', status: '', context: 'app' },
+  { ...PLAIN, slug: 'tokens', title: 'Tokens', feature: '', kind: 'tool', status: 'ready', context: 'app' },
 ];
+/** The milestones of the sample project that have a guide. */
+const GUIDES = ['sample', 'sample-brand', 'sample-site'];
 
 /** A picture of this size, in bands. */
 function drawn(width: number, height: number, hue = 0): string {
@@ -506,7 +541,7 @@ export const mock: Backend = {
         );
         return null;
       case 'open_project':
-        say('open://progress', 'Starting the hub');
+        say('open://progress', 'Starting the project');
         await wait(1200);
         if (state === 'old') throw { why: 'update-design-hub', version: '0.17.2' };
         front = String(args?.folder);
@@ -521,7 +556,7 @@ export const mock: Backend = {
       case 'prototypes_everywhere':
         return state === 'empty'
           ? []
-          : known.map(({ folder, name }) => ({ folder, prototypes: shelfOf(name) }));
+          : known.map(({ folder, name }) => ({ folder, prototypes: shelfOf(name), guides: GUIDES }));
       case 'chat_peek':
         return rooms.find((r) => r.id === args?.chat)?.view ?? null;
       case 'chat_about':
@@ -645,6 +680,9 @@ export const mock: Backend = {
       case 'chat_show':
         active[front] = now(args?.chat).id;
         return tabs();
+      case 'open_browser':
+        window.open(`${url}${args?.path}`, '_blank', 'noopener');
+        return null;
       case 'open_web':
         window.open(String(args?.url), '_blank', 'noopener');
         return null;

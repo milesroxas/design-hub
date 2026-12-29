@@ -494,14 +494,14 @@ label.segments__one input {
   min-height: 0;
 }
 
-.stage__hub {
+.stage__page {
   position: absolute;
   inset: 0;
   display: flex;
 }
 
 /* Both keep their pages while the other shows. */
-.stage__hub[data-hidden],
+.stage__page[data-hidden],
 .canvas[data-hidden] {
   visibility: hidden;
 }

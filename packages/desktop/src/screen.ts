@@ -23,23 +23,25 @@ const pageOf = (state: PageState | undefined) => ({
   moved: movedBy(state?.moved ?? []),
 });
 
-/** The hub's own page as an artboard: a prototype when its address names one. */
-export function hubBoard(
-  hub: string,
-  prototypes: readonly string[],
-  frame: { href: string; width: number; height: number } | null,
-  state: PageState | undefined,
-) {
-  const address = frame?.href.startsWith(hub) ? frame.href.slice(hub.length) || '/' : '/';
-  const slug = address.split(/[/?#]/)[1] ?? '';
+/** What a path on the project's hub leads to: a prototype, a milestone's guide, or neither, which is the project. */
+export function leadsTo(path: string) {
+  const to = new URL(path, 'http://hub');
+  const [first = '', second = ''] = to.pathname.split('/').slice(1);
   return {
-    prototype: prototypes.includes(slug) ? slug : null,
-    address,
-    viewport: { width: frame?.width ?? null, height: frame?.height ?? null },
-    active: true,
-    ...pageOf(state),
+    slug: first === 'guide' ? null : first || null,
+    guide: first === 'guide' && second ? second : null,
+    variant: Number(to.searchParams.get('v')) || null,
+    at: to.hash,
   };
 }
+
+/** A milestone's guide, as the one artboard. */
+export const guideBoard = (feature: string, size: { width: number; height: number }) => ({
+  prototype: null,
+  address: `/guide/${feature}/`,
+  viewport: { width: size.width || null, height: size.height || null },
+  active: true,
+});
 
 /** A prototype's own page beside the chat, as the one artboard. */
 export const pageBoard = (

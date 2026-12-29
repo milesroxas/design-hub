@@ -234,7 +234,16 @@ pub struct Prototype {
     pub status: String,
     /// What it stands on, as `design-hub new` wrote it: `deck` is a presentation.
     pub context: String,
+    pub track: String,
+    pub summary: String,
+    pub created: String,
+    /// The day the client saw it, for one that is `presented`.
+    pub presented: String,
+    /// The one question it answers, on one line; empty without one.
+    pub question: String,
 }
+
+const KINDS: [&str; 4] = ["sprint", "alternate", "exploration", "tool"];
 
 /// A README's frontmatter: flat `key: value` lines between two `---` lines, quotes stripped.
 pub fn frontmatter(readme: &str) -> Vec<(String, String)> {
@@ -257,6 +266,33 @@ pub fn frontmatter(readme: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The first paragraph under `## Question`, on one line, as the package's `core/catalog.ts` reads it.
+fn question_of(readme: &str) -> String {
+    readme
+        .lines()
+        .skip_while(|l| l.trim_end() != "## Question")
+        .skip(1)
+        .skip_while(|l| l.is_empty())
+        .take_while(|l| !l.is_empty() && !l.starts_with(['#', '|']))
+        .flat_map(str::split_whitespace)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The milestones with a guide: each folder under `docs/sprints/` with a `guide.md`, by name.
+pub fn guides(folder: &Path) -> Vec<String> {
+    let Ok(dir) = std::fs::read_dir(folder.join("docs/sprints")) else {
+        return vec![];
+    };
+    let mut out: Vec<String> = dir
+        .filter_map(Result::ok)
+        .filter(|d| d.path().join("guide.md").is_file())
+        .map(|d| d.file_name().to_string_lossy().into_owned())
+        .collect();
+    out.sort();
+    out
+}
+
 /// The project's prototypes: each folder under `prototypes/` with a README, by slug.
 pub fn prototypes(folder: &Path) -> Vec<Prototype> {
     let Ok(dir) = std::fs::read_dir(folder.join("prototypes")) else {
@@ -274,15 +310,24 @@ pub fn prototypes(folder: &Path) -> Vec<Prototype> {
                     .map(|(_, v)| v.clone())
                     .unwrap_or_default()
             };
-            let title = Some(get("title"))
-                .filter(|t| !t.is_empty())
-                .unwrap_or_else(|| slug.clone());
+            // What it leaves out is what the package's `readMeta` says of it.
+            let or = |k: &str, usual: &str| {
+                Some(get(k))
+                    .filter(|v| !v.is_empty())
+                    .unwrap_or_else(|| usual.into())
+            };
+            let kind = Some(get("kind")).filter(|k| KINDS.contains(&k.as_str()));
             Some(Prototype {
-                title,
+                title: or("title", &slug),
                 feature: get("feature"),
-                kind: get("kind"),
-                status: get("status"),
+                kind: kind.unwrap_or_else(|| "exploration".into()),
+                status: or("status", "exploring"),
                 context: get("context"),
+                track: get("track"),
+                summary: get("summary"),
+                created: get("created"),
+                presented: get("presented"),
+                question: question_of(&readme),
                 slug,
             })
         })
@@ -843,7 +888,7 @@ pub fn open(env: &Env, folder: &Path, say: Progress) -> Result<Hub, OpenError> {
     if let Some(holder) = holder_of(port) {
         return adopt(port, &holder, folder);
     }
-    say("Starting the hub");
+    say("Starting the project");
     let package = real(&package_of(folder));
     let mut cmd = env.command(cli(folder));
     cmd.arg("dev")
@@ -877,7 +922,7 @@ pub fn open(env: &Env, folder: &Path, say: Progress) -> Result<Hub, OpenError> {
             Asked::Silent => {
                 signal(child.id(), "KILL");
                 let _ = child.wait();
-                return Err(failed("The hub did not answer in time."));
+                return Err(failed("The project did not answer in time."));
             }
             asked => break asked,
         }
@@ -919,7 +964,7 @@ fn settle(mut hub: Hub, asked: Asked, folder: &Path) -> Result<Hub, OpenError> {
     let answer = match asked {
         Asked::Answer(a) => a,
         Asked::Old => return Err(OpenError::UpdateDesignHub { version: None }),
-        Asked::Silent => return Err(failed("The hub on the project's port did not answer.")),
+        Asked::Silent => return Err(failed("What runs on the project's port did not answer.")),
     };
     fits(&answer, folder)?;
     hub.version = answer.version;
@@ -981,7 +1026,7 @@ mod tests {
         .unwrap();
         std::fs::write(
             dir.join("prototypes/sample-list/README.md"),
-            "---\ntitle: \"Sample: list\"\nfeature: sample\nkind: sprint\nstatus: exploring\n---\n\n# Sample list\n",
+            "---\ntitle: \"Sample: list\"\nfeature: sample\nkind: sprint\nstatus: exploring\ncreated: 2026-11-24\n---\n\n# Sample list\n\n## Question\n\nDoes the row hold\nup?\n\nMore.\n",
         )
         .unwrap();
     }
@@ -1128,9 +1173,51 @@ mod tests {
                 kind: "sprint".into(),
                 status: "exploring".into(),
                 context: String::new(),
+                track: String::new(),
+                summary: String::new(),
+                created: "2026-11-24".into(),
+                presented: String::new(),
+                question: "Does the row hold up?".into(),
             }]
         );
+        // One that says nothing of itself reads as the hub reads it.
+        std::fs::write(dir.join("prototypes/no-readme/README.md"), "# Plain\n").unwrap();
+        let plain = prototypes(&dir).remove(0);
+        assert_eq!(
+            (
+                plain.title.as_str(),
+                plain.kind.as_str(),
+                plain.status.as_str()
+            ),
+            ("no-readme", "exploration", "exploring")
+        );
         assert!(frontmatter("# no frontmatter").is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_question_is_the_first_paragraph_under_its_heading() {
+        for (body, says) in [
+            ("## Question\n\n\nWhy?\n", "Why?"),
+            ("## Question \nWhy?\n## Flows\n", "Why?"),
+            ("## Question\n\n## Flows\n\nNone.\n", ""),
+            ("## Questions\n\nWhy?\n", ""),
+        ] {
+            assert_eq!(question_of(body), says, "{body}");
+        }
+    }
+
+    #[test]
+    fn a_milestone_has_a_guide_once_its_file_is_there() {
+        let dir = temp("guides");
+        assert!(guides(&dir).is_empty());
+        for name in ["site", "list", "none"] {
+            std::fs::create_dir_all(dir.join("docs/sprints").join(name)).unwrap();
+        }
+        for name in ["site", "list"] {
+            std::fs::write(dir.join("docs/sprints").join(name).join("guide.md"), "").unwrap();
+        }
+        assert_eq!(guides(&dir), ["list", "site"]);
         let _ = std::fs::remove_dir_all(dir);
     }
 

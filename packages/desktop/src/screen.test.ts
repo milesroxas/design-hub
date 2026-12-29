@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { PageState, Picked } from './contract.ts';
-import { canvasBoard, dialsAsk, hubBoard, selectionFor, shortLine } from './screen.ts';
+import { canvasBoard, dialsAsk, leadsTo, selectionFor, shortLine } from './screen.ts';
 
-const HUB = 'http://localhost:3100';
 const board = { id: 'b', variant: 2, x: 0, y: 0, width: 390, height: 844 };
 const state: PageState = {
   url: '/sample-list/?v=2#/items/4',
@@ -16,21 +15,16 @@ const state: PageState = {
   moved: [{ panel: 'Space', name: 'gap', value: 4, initial: 2 }],
 };
 
-test("the hub's page is a prototype only when its address names one", () => {
-  const at = (href: string) => hubBoard(HUB, ['sample-list'], { href, width: 900, height: 700 }, undefined);
-  const list = at(`${HUB}/sample-list/?theme=dark&v=2#/items/4`);
-  assert.equal(list.prototype, 'sample-list');
-  assert.equal(list.address, '/sample-list/?theme=dark&v=2#/items/4');
-  assert.equal(list.viewport.width, 900);
-  for (const href of [
-    `${HUB}/`,
-    HUB,
-    `${HUB}/guide/sample/`,
-    `${HUB}/_studio/#/`,
-    'https://x.example/sample-list/',
-  ])
-    assert.equal(at(href).prototype, null, href);
-  assert.equal(hubBoard(HUB, [], null, undefined).address, '/');
+test('a path of the hub leads to a prototype, a guide, or the project', () => {
+  const none = { slug: null, guide: null, variant: null, at: '' };
+  assert.deepEqual(leadsTo('/sample-list/?theme=dark&v=2#/items/4'), {
+    slug: 'sample-list',
+    guide: null,
+    variant: 2,
+    at: '#/items/4',
+  });
+  assert.deepEqual(leadsTo('/guide/sample/#flows'), { ...none, guide: 'sample', at: '#flows' });
+  for (const path of ['/', '', '/guide/']) assert.deepEqual(leadsTo(path), none, path);
 });
 
 test("an artboard says its page's variant and the dials that moved", () => {
