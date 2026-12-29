@@ -851,7 +851,7 @@ pub fn run() {
                 .hidden_title(true)
                 // In the middle of the window's top bar (`--top-bar` in src/window.css).
                 .traffic_light_position(tauri::LogicalPosition::new(16.0, 24.0))
-                // In the hub's frame only: it says where the frame is (frame.js).
+                // In the frames only: it says when a page is whole (frame.js).
                 .initialization_script_for_all_frames(include_str!("frame.js"))
                 .build()?;
             Ok(())

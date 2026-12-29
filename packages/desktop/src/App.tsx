@@ -356,15 +356,18 @@ function useWindow() {
     },
     [goTo],
   );
+  const { looks: left, look, show } = looks;
   const goPrototype = useCallback(
     (folder: string, slug: string) => {
       const [one] = lines.filter((c) => c.folder === folder && c.about === slug).sort(byNeed);
+      // It may have been left at the project's page or a guide.
+      const mode = one && left[one.id]?.mode;
+      if (mode === 'project' || mode === 'guide') look(one.id, { mode: undefined });
       if (one) return goChat(one);
       return goTo({ folder, chat: null, fresh: { about: slug } });
     },
-    [lines, goChat, goTo],
+    [lines, left, look, goChat, goTo],
   );
-  const { look, show } = looks;
   const goGuide = useCallback(
     async (folder: string, guide: string, slug: string) => {
       const chat = await goPrototype(folder, slug);
