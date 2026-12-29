@@ -14,7 +14,6 @@ import { Check } from './icons.tsx';
 
 export type Act = {
   label: string;
-  mark?: ReactNode;
   note?: string;
   keys?: string;
   on?: boolean;
@@ -153,7 +152,6 @@ export function Menu({
                     act.does();
                   }}
                 >
-                  {act.mark}
                   <span className="menu__label">{act.label}</span>
                   {act.note && <span className="menu__note">{act.note}</span>}
                   {act.keys && <kbd>{act.keys}</kbd>}

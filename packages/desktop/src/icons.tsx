@@ -115,14 +115,6 @@ export const Forward = () => (
     <path d="m6 3.5 4.5 4.5L6 12.5" />
   </Svg>
 );
-export const Grid = () => (
-  <Svg>
-    <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" />
-    <rect x="9" y="2.5" width="4.5" height="4.5" rx="1" />
-    <rect x="2.5" y="9" width="4.5" height="4.5" rx="1" />
-    <rect x="9" y="9" width="4.5" height="4.5" rx="1" />
-  </Svg>
-);
 export const Sort = () => (
   <Svg>
     <path d="m5.5 6.25 2.5-2.5 2.5 2.5M5.5 9.75l2.5 2.5 2.5-2.5" />
@@ -203,11 +195,6 @@ export const Search = () => (
 export const NewChat = () => (
   <Surface>
     <path d="M7.5 3h-5v8H4v2.5L7 11h6.5V8.5M12 2v5M9.5 4.5h5" />
-  </Surface>
-);
-export const Bubble = () => (
-  <Surface>
-    <path d="M2.5 3h11v8H7l-3 2.5V11H2.5z" />
   </Surface>
 );
 export const Settled = () => (
