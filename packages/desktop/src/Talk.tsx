@@ -73,6 +73,7 @@ const NONE: readonly number[] = [];
 export const Talk = memo(function Talk({
   id,
   view,
+  unread,
   showCost,
   about,
   place,
@@ -81,6 +82,8 @@ export const Talk = memo(function Talk({
 }: RowsDo & {
   id: string;
   view: View;
+  /** It is still being read, so it is not said to be new. */
+  unread: boolean;
   /** A turn's cost is shown to a person who pays by use; on a plan it is not their bill. */
   showCost: boolean;
   /** What a chat with nothing in it says. */
@@ -132,7 +135,7 @@ export const Talk = memo(function Talk({
       }}
     >
       <div className="talk__in">
-        {turns.length === 0 && (
+        {turns.length === 0 && !unread && (
           <div className="start">
             <h2>{about ? `A new chat about ${about}` : 'What do you want to make?'}</h2>
             <p>For {place}, with your own Claude Code. It asks before it pushes, shares or deletes.</p>

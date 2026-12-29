@@ -22,8 +22,8 @@ import { useRefocus } from './focus.ts';
 import { Back, Close, Dials, Forward, More, Pointer } from './icons.tsx';
 import { Controls, MovedDials } from './inspect/Controls.tsx';
 import { Inspector } from './inspect/Inspector.tsx';
-import { Face } from './Marks.tsx';
 import { type Group, Menu } from './Menu.tsx';
+import { PageFrame } from './PageFrame.tsx';
 import { Pick as Choice } from './Pick.tsx';
 import { SidePanel } from './panels.tsx';
 import { canvasBoard, deckBoard, hubBoard, pageBoard, selectionFor } from './screen.ts';
@@ -127,7 +127,7 @@ function useWork({ project, prototypes, front, shown, chat, slug, look, onLook, 
   useEffect(() => {
     if (shown && mode === 'hub') setHubbed(true);
   }, [shown, mode]);
-  const hub = useHub(url, hubbed);
+  const hub = useHub(url);
   const inHub = hub.path.split(/[/?#]/)[1] ?? '';
 
   // The presentation in the editor stays while another prototype shows, so its undo does too.
@@ -267,6 +267,8 @@ function useWork({ project, prototypes, front, shown, chat, slug, look, onLook, 
   }, [front, screen]);
 
   const [loads, setLoads] = useState(0);
+  // The editor and the artboards load again only with the server: a reload of the page is not theirs.
+  const [starts, setStarts] = useState(0);
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   return {
     url,
@@ -299,6 +301,8 @@ function useWork({ project, prototypes, front, shown, chat, slug, look, onLook, 
     covered,
     loads,
     reload: () => setLoads((n) => n + 1),
+    starts,
+    restart: () => setStarts((n) => n + 1),
     folds: {
       folded,
       onFold: (key: string) =>
@@ -321,61 +325,42 @@ function HubFrame({ work, name }: { work: Work; name: string }) {
     [element, bridge],
   );
   return (
-    <div className="stage__hub" data-hidden={mode !== 'hub' || undefined}>
-      <iframe
-        key={hub.loads}
-        ref={attach}
-        className="stage__frame"
-        src={hub.src}
-        title={`${name} hub`}
-        allow="clipboard-read; clipboard-write; fullscreen"
-      />
-      {hub.silent && (
-        <div className="stage__silent" role="alert">
-          <h2>The hub did not answer</h2>
-          <p>The project’s dev server may have stopped. Reload it to try again.</p>
-          <button type="button" className="button" onClick={hub.reload}>
-            Reload
-          </button>
-        </div>
-      )}
-    </div>
+    <PageFrame
+      bridge={bridge}
+      id={HUB}
+      load={String(hub.loads)}
+      src={hub.src}
+      title={`${name} hub`}
+      hidden={mode !== 'hub'}
+      onReload={hub.reload}
+      attach={attach}
+    />
   );
 }
 
-/** The most time the last picture stands in for a page that does not say it is there. */
-const COMING_MS = 3500;
-
-/** The prototype's own page. Its last picture stands in until it draws, so nothing opens on white. */
-function PageFrame({ work }: { work: Work }) {
-  const { url, slug, look, mode, page, loads, bridge, proto, title } = work;
+/** The prototype's own page. */
+function OwnPage({ work }: { work: Work }) {
+  const { url, slug, look, mode, loads, bridge, proto, title } = work;
   const at = `${url}/${slug}/?v=${look.variant}${look.at}`;
-  const [seen, setSeen] = useState('');
-  const told = Boolean(page);
-  useEffect(() => {
-    const wait = setTimeout(() => setSeen(at), told ? 300 : COMING_MS);
-    return () => clearTimeout(wait);
-  }, [at, told]);
-  const drawn = seen === at;
   return (
-    <div className="stage__hub" data-hidden={mode !== 'page' || undefined}>
-      {!drawn && <Face of={proto} className="work__face" />}
-      <iframe
-        data-coming={(!drawn && Boolean(proto?.face)) || undefined}
-        key={`${at} ${loads}`}
-        ref={bridge.attach(PAGE)}
-        className="stage__frame"
-        src={at}
-        title={title}
-        allow="clipboard-read; clipboard-write; fullscreen"
-      />
-    </div>
+    <PageFrame
+      bridge={bridge}
+      id={PAGE}
+      load={`${at} ${loads}`}
+      src={at}
+      title={title}
+      hidden={mode !== 'page'}
+      onReload={work.reload}
+      // It is of the first variant's start.
+      of={look.variant === 1 && !look.at ? proto : undefined}
+    />
   );
 }
 
 /** Over the work, whatever it shows: its pages stand still without their server. */
 function Stopped({ onStarted }: { onStarted: () => void }) {
-  const { stopped, starting, refused, start } = useServer();
+  const { standing, starting, refused, start } = useServer();
+  const stopped = standing !== 'runs';
   const was = useRef(false);
   const back = useRef(onStarted);
   back.current = onStarted;
@@ -385,10 +370,16 @@ function Stopped({ onStarted }: { onStarted: () => void }) {
     was.current = stopped;
   }, [stopped]);
   if (!stopped) return null;
+  const updated = standing === 'replaced';
   return (
     <div className="stage__silent" role="alert">
-      <h2>The project’s dev server stopped</h2>
-      <p>{refused ?? 'Your changes that are not kept yet are still here.'}</p>
+      <h2>{updated ? 'Design Hub was updated' : 'The project’s dev server stopped'}</h2>
+      <p>
+        {refused ??
+          (updated
+            ? 'The project’s dev server starts again on the new version.'
+            : 'Your changes that are not kept yet are still here.')}
+      </p>
       <button type="button" className="button button--primary" onClick={start} disabled={starting}>
         {starting ? 'Starting…' : 'Start it again'}
       </button>
@@ -415,19 +406,18 @@ function WorkView({
     <div className="work">
       <div className="stage__hold" ref={work.hold}>
         {work.hubbed && <HubFrame work={work} name={project.name} />}
-        {slug && mode !== 'deck' && <PageFrame work={work} />}
+        {slug && mode !== 'deck' && <OwnPage work={work} />}
         {deck && (
-          <div className="stage__hub" data-hidden={mode !== 'deck' || undefined}>
-            {/* The presentation's editor is a page of the project's own. */}
-            <iframe
-              key={deck.slug}
-              ref={bridge.attach(DECK)}
-              className="stage__frame"
-              src={`${url}/${deck.slug}/?edit${deck.at}`}
-              title={`${work.deckTitle} editor`}
-              allow="clipboard-read; clipboard-write; fullscreen"
-            />
-          </div>
+          // The presentation's editor is a page of the project's own.
+          <PageFrame
+            bridge={bridge}
+            id={DECK}
+            load={`${deck.slug} ${work.starts}`}
+            src={`${url}/${deck.slug}/?edit${deck.at}`}
+            title={`${work.deckTitle} editor`}
+            hidden={mode !== 'deck'}
+            onReload={work.restart}
+          />
         )}
         <Canvas work={work} />
         {looked && whole.picture && (
@@ -444,6 +434,7 @@ function WorkView({
             onStarted={() => {
               if (work.hubbed) work.hub.reload();
               work.reload();
+              work.restart();
             }}
           />
         )}
@@ -489,6 +480,7 @@ function Canvas({ work }: { work: Work }) {
       boards={work.boards}
       stage={work.stage}
       bridge={work.bridge}
+      starts={work.starts}
       size={work.size}
       root={root}
     />

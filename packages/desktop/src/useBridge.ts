@@ -15,6 +15,8 @@ export type Hit = Extract<Tell, { tell: 'at' }>['hit'];
 export type Bridge = {
   /** The ref of a frame by its name. */
   attach: (id: string) => (frame: HTMLIFrameElement | null) => void;
+  /** Hear when a frame's page is drawn whole, and when another starts to load in it. It answers how to stop. */
+  onPage: (id: string, does: (is: 'drawn' | 'coming') => void) => () => void;
   tell: (id: string, ask: Exclude<Ask, Numbered>) => void;
   at: (id: string, x: number, y: number) => Promise<Hit>;
   pick: (id: string, x: number, y: number) => Promise<Picked | null>;
@@ -25,14 +27,21 @@ export function useBridge(origin: string, heard: (id: string, said: Tell) => voi
   const frames = useRef(new Map<string, HTMLIFrameElement>());
   const waiting = useRef(new Map<number, (answer: Answer | null) => void>());
   const last = useRef(0);
+  const pages = useRef(new Set<{ id: string; does: (is: 'drawn' | 'coming') => void }>());
   const hear = useRef(heard);
   hear.current = heard;
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
-      if (event.origin !== origin || !isSealed(event.data)) return;
+      if (event.origin !== origin) return;
       const from = [...frames.current].find(([, frame]) => frame.contentWindow === event.source)?.[0];
       if (!from) return;
+      const is = event.data?.dh;
+      if (is === 'drawn' || is === 'coming') {
+        for (const one of pages.current) if (one.id === from) one.does(is);
+        return;
+      }
+      if (!isSealed(event.data)) return;
       const said = event.data as unknown as Tell;
       if (!('n' in said)) return hear.current(from, said);
       waiting.current.get(said.n)?.(said);
@@ -74,6 +83,11 @@ export function useBridge(origin: string, heard: (id: string, said: Tell) => voi
         };
         refs.set(id, ref);
         return ref;
+      },
+      onPage: (id, does) => {
+        const one = { id, does };
+        pages.current.add(one);
+        return () => pages.current.delete(one);
       },
       tell: post,
       at: async (id, x, y) => {

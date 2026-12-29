@@ -14,7 +14,7 @@ use design_hub_desktop_core::items::{Picture, now_ms};
 use design_hub_desktop_core::keychain;
 use design_hub_desktop_core::mcp::{Focus, Screen, Server, shot_of};
 use design_hub_desktop_core::project::{
-    self, Hub, Known, OpenError, PagePicture, Prototype, Shot, Taken,
+    self, Hub, Known, OpenError, PagePicture, Prototype, Shot, Standing, Taken,
 };
 use design_hub_desktop_core::studio;
 use serde::Serialize;
@@ -512,11 +512,12 @@ fn chats_everywhere(desk: State<'_, Desk>) -> Vec<Listed> {
     chats::everywhere(&desk.env.home, &places, &open)
 }
 
-/// Whether the open project's dev server still runs: the app's own can crash, and one started
-/// in a terminal goes with it.
+/// How the open project's dev server stands: the app's own can crash, one started in a terminal
+/// goes with it, and an update of Design Hub takes the files from under either.
 #[tauri::command(async)]
-fn hub_lives(desk: State<'_, Desk>) -> bool {
-    desk.shown(|_, s| s.hub.port).map_or(true, project::lives)
+fn hub_standing(desk: State<'_, Desk>) -> Standing {
+    desk.shown(|o, s| s.hub.standing(&o.folder))
+        .unwrap_or(Standing::Runs)
 }
 
 /// Start the open project's dev server again, on the same port. The chat and the window stay.
@@ -524,10 +525,13 @@ fn hub_lives(desk: State<'_, Desk>) -> bool {
 fn restart_hub(desk: State<'_, Desk>) -> Result<(), String> {
     let _one = desk.opening.lock().unwrap_or_else(|p| p.into_inner());
     let (folder, port) = desk.shown(|o, s| (o.folder.clone(), s.hub.port))?;
-    if project::lives(port) {
-        return Ok(());
+    match desk.shown(|o, s| (s.hub.standing(&o.folder), s.hub.adopted))? {
+        (Standing::Runs, _) => return Ok(()),
+        (Standing::Replaced, true) => {
+            return Err("The project’s dev server runs in a terminal. Stop it there with Control-C, then start it again here.".into());
+        }
+        _ => desk.shown(|_, s| s.hub.stop())?,
     }
-    desk.shown(|_, s| s.hub.stop())?;
     let hub = project::open(&desk.env, &folder, &|_| {}).map_err(|why| match why {
         OpenError::Failed { message } => message,
         _ => "Close the project and open it again.".into(),
@@ -848,7 +852,7 @@ pub fn run() {
             chats_everywhere,
             prototypes_everywhere,
             draw_faces,
-            hub_lives,
+            hub_standing,
             restart_hub,
             upgrade_project,
             set_screen,

@@ -682,10 +682,43 @@ pub struct Hub {
     pub api: i64,
     /// The server was already running, as from a terminal: the app leaves it running.
     pub adopted: bool,
+    /// The package's own folder as the server started from it. pnpm keeps each version in a
+    /// folder of its own and removes the old one.
+    package: PathBuf,
     child: Mutex<Option<Child>>,
 }
 
+/// How a project's dev server stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Standing {
+    Runs,
+    /// Design Hub was updated under it: it listens, and has no files left to serve.
+    Replaced,
+    Stopped,
+}
+
 impl Hub {
+    pub fn standing(&self, folder: &Path) -> Standing {
+        if !lives(self.port) {
+            return Standing::Stopped;
+        }
+        match self.replaced(folder) {
+            true => Standing::Replaced,
+            false => Standing::Runs,
+        }
+    }
+
+    /// Whether the project has another Design Hub than the one the server started from. One
+    /// from a terminal is the person's to restart, so it counts only once its files are gone.
+    fn replaced(&self, folder: &Path) -> bool {
+        // None in the middle of an install: not replaced yet.
+        let Some(installed) = version_in(&package_of(folder)) else {
+            return false;
+        };
+        version_in(&self.package).is_none() || (!self.adopted && installed != self.version)
+    }
+
     pub fn url(&self) -> String {
         format!("http://localhost:{}", self.port)
     }
@@ -755,6 +788,18 @@ fn cli(folder: &Path) -> PathBuf {
     folder.join("node_modules").join(".bin").join("design-hub")
 }
 
+/// The Design Hub the project has installed.
+fn package_of(folder: &Path) -> PathBuf {
+    folder.join("node_modules/@milesroxas/design-hub")
+}
+
+/// The version of the package in `dir`, or none when it is not there.
+fn version_in(dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(dir.join("package.json")).ok()?;
+    let package: Value = serde_json::from_str(&text).ok()?;
+    package["version"].as_str().map(str::to_string)
+}
+
 /// Install the project's packages when it has none yet.
 fn install(env: &Env, folder: &Path) -> Result<(), OpenError> {
     if env.find("node").is_none() {
@@ -799,6 +844,7 @@ pub fn open(env: &Env, folder: &Path, say: Progress) -> Result<Hub, OpenError> {
         return adopt(port, &holder, folder);
     }
     say("Starting the hub");
+    let package = real(&package_of(folder));
     let mut cmd = env.command(cli(folder));
     cmd.arg("dev")
         .current_dir(folder)
@@ -841,6 +887,7 @@ pub fn open(env: &Env, folder: &Path, say: Progress) -> Result<Hub, OpenError> {
         version: String::new(),
         api: 0,
         adopted: false,
+        package,
         child: Mutex::new(Some(child)),
     };
     settle(hub, answer, folder)
@@ -860,6 +907,7 @@ fn adopt(port: u16, holder: &Holder, folder: &Path) -> Result<Hub, OpenError> {
         version: String::new(),
         api: 0,
         adopted: true,
+        package: real(&package_of(folder)),
         child: Mutex::new(None),
     };
     settle(hub, ask(port), folder)
@@ -936,6 +984,43 @@ mod tests {
             "---\ntitle: \"Sample: list\"\nfeature: sample\nkind: sprint\nstatus: exploring\n---\n\n# Sample list\n",
         )
         .unwrap();
+    }
+
+    #[test]
+    fn a_server_is_replaced_once_design_hub_was_updated_under_it() {
+        let dir = temp("replaced");
+        let store = |v: &str| dir.join(format!("node_modules/.pnpm/hub@{v}"));
+        let put = |v: &str| {
+            std::fs::create_dir_all(store(v)).unwrap();
+            let package = format!(r#"{{"version": "{v}"}}"#);
+            std::fs::write(store(v).join("package.json"), package).unwrap();
+        };
+        let link = package_of(&dir);
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        put("0.20.7");
+        std::os::unix::fs::symlink(store("0.20.7"), &link).unwrap();
+        let hub = |adopted| Hub {
+            port: 1,
+            version: "0.20.7".into(),
+            api: 1,
+            adopted,
+            package: real(&link),
+            child: Mutex::new(None),
+        };
+        let (own, terminal) = (hub(false), hub(true));
+        assert!(!own.replaced(&dir) && !terminal.replaced(&dir));
+
+        // In the middle of an install the project has none.
+        std::fs::remove_file(&link).unwrap();
+        assert!(!own.replaced(&dir));
+
+        put("0.20.8");
+        std::os::unix::fs::symlink(store("0.20.8"), &link).unwrap();
+        assert!(own.replaced(&dir) && !terminal.replaced(&dir));
+
+        std::fs::remove_dir_all(store("0.20.7")).unwrap();
+        assert!(own.replaced(&dir) && terminal.replaced(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
