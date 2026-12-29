@@ -141,6 +141,11 @@ export const Swap = () => (
     <circle cx="8" cy="8" r="2" />
   </Svg>
 );
+export const Unlink = () => (
+  <Svg>
+    <path d="m7 4.75 1.5-1.5a3 3 0 0 1 4.25 4.25l-1.5 1.5M9 11.25l-1.5 1.5A3 3 0 0 1 3.25 8.5l1.5-1.5M2.75 2.75l10.5 10.5" />
+  </Svg>
+);
 export const Outer = () => (
   <Svg>
     <rect x="2.5" y="2.5" width="11" height="11" rx="2" strokeDasharray="2.2 2.2" />

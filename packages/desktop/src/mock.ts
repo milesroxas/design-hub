@@ -314,6 +314,12 @@ function framed(): Framed[] {
   const all = faces;
   return PROTOTYPES.map((p, n) => ({ ...p, face: p.kind === 'tool' ? null : all[n % 4], drawn: 1 }));
 }
+/** Most projects have them all, one has a single prototype to a milestone, and one has none. */
+function shelfOf(name: string): Framed[] {
+  if (name === 'new-thing') return [];
+  if (name !== 'northwind-site') return framed();
+  return framed().filter((p) => ['sample-page', 'checkout-flow', 'tokens'].includes(p.slug));
+}
 const PROTOTYPES: Omit<Framed, 'face' | 'drawn'>[] = [
   {
     slug: 'sample-list',
@@ -503,7 +509,7 @@ export const mock: Backend = {
       case 'prototypes_everywhere':
         return state === 'empty'
           ? []
-          : known.map(({ folder, name }) => ({ folder, prototypes: name === 'new-thing' ? [] : framed() }));
+          : known.map(({ folder, name }) => ({ folder, prototypes: shelfOf(name) }));
       case 'chat_peek':
         return rooms.find((r) => r.id === args?.chat)?.view ?? null;
       case 'chat_about':

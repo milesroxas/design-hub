@@ -9,6 +9,8 @@ GitHub says. A release without an entry does not build.
 - Showing or hiding the project list no longer moves the chat and the prototype up or down. The window has one top bar, slimmer than before and always the same height, and everything else stays under it. The list's button, New chat and Search stay in their place too.
 - The menu of clients shows their names only, with no icons beside them. Show chat is words only too.
 - A project's page uses the whole window. Sections with few prototypes stand side by side, with larger pictures, in line with the project's name.
+- Pick your project's tokens in Styles. A value that is a token shows its name, and a click lists the others of its kind. Unlink it to type a value of your own. Spacing, type sizes, line heights, weights and border colors can be tokens now, and each side of a padding or margin has its own.
+- Removing an artboard from the canvas asks you first.
 
 ## 0.3.2
 

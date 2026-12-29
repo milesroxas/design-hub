@@ -122,6 +122,10 @@
   --radius-xxs: 2px; --radius-xs: 4px; --radius-sm: 6px; --radius-md: 8px;
   --radius-lg: 10px; --radius-xl: 12px; --radius-2xl: 16px; --radius-full: 9999px;
 
+  /* Spacing: gaps, padding and margins. */
+  --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px;
+  --space-lg: 20px; --space-xl: 24px; --space-2xl: 32px;
+
   /* Control sizes: two heights on a 32/40 scale, border inside (the Row Height Rule). md for page heads, forms,
      toolbars and bars, sm inside rows, cards and pills. A hit area is never under --hit-min with a mouse and
      grows to --hit-touch under a finger (the Hit Area Rule). kit/ui reads these. */
@@ -134,6 +138,9 @@
      @font-face here and names it first in --font. */
   --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-voice: Georgia, "Times New Roman", serif;
+  --font-size-caption: 12px; --font-size-body: 14px; --font-size-headline: 18px; --font-size-display: 24px;
+  --line-height-caption: 18px; --line-height-body: 20px; --line-height-headline: 28px; --line-height-display: 32px;
+  --weight-regular: 400; --weight-medium: 500; --weight-semibold: 600;
 
   /* Motion, one set so it can be reviewed as one. ease-out enters, ease-in
      leaves, ease-hover for fills and colours, ease-press for a press. */
