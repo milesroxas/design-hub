@@ -192,11 +192,6 @@ export const NewChat = () => (
     <path d="M7.5 3h-5v8H4v2.5L7 11h6.5V8.5M12 2v5M9.5 4.5h5" />
   </Surface>
 );
-export const Bubble = () => (
-  <Surface>
-    <path d="M2.5 3h11v8H7l-3 2.5V11H2.5z" />
-  </Surface>
-);
 export const Settled = () => (
   <Surface>
     <path d="M13.5 8a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0ZM5.5 8.25l1.75 1.75 3.25-3.75" />

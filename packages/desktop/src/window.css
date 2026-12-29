@@ -138,11 +138,11 @@ kbd {
   padding: 0 10px 0 16px;
 }
 
-/* Plain, as the bar's other buttons are: an outline or a fill reads as switched on. Its icon stands where a
-   title would start. */
+/* Plain, as the bar's other buttons are: an outline or a fill reads as switched on. Its words start where a
+   title would. */
 .show-chat {
   flex: none;
-  margin: 0 4px 0 -10px;
+  margin: 0 4px 0 -11px;
   border-color: transparent;
   background: none;
   color: var(--text-3);
