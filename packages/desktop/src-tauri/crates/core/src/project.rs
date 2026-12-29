@@ -2,6 +2,7 @@
 //! server. The app never rebuilds the hub: it runs the project's own `design-hub dev` and
 //! shows it, so what the person sees is the hub the project's own version serves.
 
+use std::fs::File;
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
@@ -861,6 +862,44 @@ fn install(env: &Env, folder: &Path) -> Result<(), OpenError> {
     step(cmd, &format!("{manager} install")).map(|_| ())
 }
 
+/// What a project's dev server prints, in two files the next start of it writes over. Never a
+/// pipe: a server outlives an app that was force-quit, the next app takes it over, and with
+/// nobody at the pipe's other end it would end at the next line it prints, as on a save.
+struct Said {
+    out: PathBuf,
+    err: PathBuf,
+}
+
+impl Said {
+    /// Have `cmd` print there.
+    fn by(cmd: &mut std::process::Command, home: &Path, folder: &Path) -> std::io::Result<Said> {
+        let dir = state_dir(home).join("servers");
+        std::fs::create_dir_all(&dir)?;
+        let file = |what: &str| dir.join(format!("{}.{what}.log", project_id(folder)));
+        let said = Said {
+            out: file("out"),
+            err: file("err"),
+        };
+        cmd.stdout(File::create(&said.out)?)
+            .stderr(File::create(&said.err)?);
+        Ok(said)
+    }
+
+    /// Its last lines: its errors, or else what it printed.
+    fn last(&self) -> String {
+        let lines = |path: &Path| {
+            let read = File::open(path).ok().and_then(|f| tail(f).join().ok());
+            read.unwrap_or_default().join("\n")
+        };
+        let err = lines(&self.err);
+        if err.trim().is_empty() {
+            lines(&self.out)
+        } else {
+            err
+        }
+    }
+}
+
 /// What the person reads while a project opens.
 pub type Progress<'a> = &'a dyn Fn(&str);
 
@@ -891,28 +930,21 @@ pub fn open(env: &Env, folder: &Path, say: Progress) -> Result<Hub, OpenError> {
     say("Starting the project");
     let package = real(&package_of(folder));
     let mut cmd = env.command(cli(folder));
-    cmd.arg("dev")
-        .current_dir(folder)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    cmd.arg("dev").current_dir(folder);
+    let said = Said::by(&mut cmd, &env.home, folder)
+        .map_err(|e| failed(format!("The app cannot keep what design-hub dev says: {e}")))?;
     let mut child = own_group(&mut cmd)
         .spawn()
         .map_err(|e| failed(format!("design-hub dev did not start: {e}")))?;
-    let out = child.stdout.take().map(tail);
-    let err = child.stderr.take().map(tail);
     let started = Instant::now();
     let mut port = port;
     let answer = loop {
         // A folder copied from another project gets a port of its own as its server starts.
         port = port_of(folder).unwrap_or(port);
         if let Ok(Some(status)) = child.try_wait() {
-            let lines = |h: Option<std::thread::JoinHandle<Vec<String>>>| {
-                h.and_then(|h| h.join().ok()).unwrap_or_default().join("\n")
-            };
-            let (out, err) = (lines(out), lines(err));
             return Err(failed(format!(
                 "design-hub dev ended ({status}).\n{}",
-                if err.trim().is_empty() { out } else { err }
+                said.last()
             )));
         }
         match ask(port) {
@@ -1029,6 +1061,26 @@ mod tests {
             "---\ntitle: \"Sample: list\"\nfeature: sample\nkind: sprint\nstatus: exploring\ncreated: 2026-11-24\n---\n\n# Sample list\n\n## Question\n\nDoes the row hold\nup?\n\nMore.\n",
         )
         .unwrap();
+    }
+
+    #[test]
+    fn a_server_prints_on_with_no_app_to_read_it() {
+        let home = temp("said");
+        let run = |script: &str| {
+            let mut cmd = std::process::Command::new("sh");
+            cmd.args(["-c", script]);
+            let said = Said::by(&mut cmd, &home, Path::new("/a/project")).unwrap();
+            let mut child = cmd.spawn().unwrap();
+            // What an app that is gone leaves: nothing holds the other end of a pipe.
+            drop((child.stdout.take(), child.stderr.take()));
+            assert!(child.wait().unwrap().success());
+            said.last()
+        };
+        assert_eq!(run("echo ready && echo saved"), "ready\nsaved");
+        // The next start writes over it, and its errors are what a person reads.
+        assert_eq!(run("echo ready && echo broken >&2"), "broken");
+        assert_eq!(run("echo again"), "again");
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
