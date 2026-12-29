@@ -6,6 +6,7 @@
 import { type ReactNode, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import {
   advance,
+  along,
   clamp,
   edge,
   FEEL,
@@ -15,7 +16,6 @@ import {
   type Moving,
   PAGE_MIN,
   type PanelId,
-  pushed,
   type Sample,
   SIZES,
   shows,
@@ -70,6 +70,8 @@ export const setOpen = (id: PanelId, open: boolean) => read()[id].open !== open 
 /** A panel that is on the page: the width it rests at, and how it takes to a new one. */
 type Mounted = { width: () => number; fit: () => void };
 const mounted = new Map<PanelId, Mounted>();
+/** The width each panel last stood open at, in the room it had. */
+const stood = new Map<PanelId, number>();
 
 /** The widest a panel can be with the page and the other panels beside it. */
 function roomFor(id: PanelId) {
@@ -100,10 +102,13 @@ function mount(id: PanelId, root: HTMLElement, held: boolean, closing: Closing) 
   let width = size.shut;
   const rest = () => {
     width = isOpen() ? clamp(read()[id].width, size.min, roomFor(id)) : size.shut;
+    if (isOpen()) stood.set(id, width);
     return width;
   };
 
   let shown = 0;
+  /** The width of the list that the window's buttons stand at the end of. */
+  let end = 0;
   let frame = 0;
   let moving: (Moving & { feel: Feel; time: number }) | null = null;
   let hand: {
@@ -114,8 +119,11 @@ function mount(id: PanelId, root: HTMLElement, held: boolean, closing: Closing) 
     samples: Sample[];
   } | null = null;
 
-  const draw = (at: number) => {
+  /** The width it has open, or opens to. */
+  const opens = () => stood.get(id) ?? clamp(read()[id].width, size.min, roomFor(id));
+  const draw = (at: number, ends = opens()) => {
     shown = at;
+    end = ends;
     root.style.width = `${at}px`;
     if (id === 'chat') root.style.marginRight = `${Math.min(at, GAP)}px`;
     // Under its narrowest the contents keep that width, and go with the edge.
@@ -123,11 +131,7 @@ function mount(id: PanelId, root: HTMLElement, held: boolean, closing: Closing) 
     body.style.opacity = closing === 'never' ? '' : `${shows(size, at)}`;
     inside.toggleAttribute('data-cut', at < size.min);
     handle.setAttribute('aria-valuenow', `${Math.round(at)}`);
-    if (id !== 'list' || !root.parentElement) return;
-    // The panels make room for the row of buttons as the list goes. The list itself stays level.
-    root.parentElement.style.setProperty('padding-top', `${GAP + pushed(at)}px`);
-    root.style.marginTop = `${-pushed(at)}px`;
-    lead?.style.setProperty('left', `${leadAt(at)}px`);
+    if (id === 'list') lead?.style.setProperty('left', `${leadAt(ends)}px`);
   };
   const stop = () => {
     cancelAnimationFrame(frame);
@@ -139,10 +143,11 @@ function mount(id: PanelId, root: HTMLElement, held: boolean, closing: Closing) 
   };
   const step = (time: number) => {
     if (!moving) return;
+    const { at: was, to } = moving;
     const done = advance(moving, moving.feel, clamp((time - moving.time) / 1000, 0.001, 0.05));
     moving.time = time;
     // A throw goes a little past its end, but never past the window's edge.
-    draw(Math.max(moving.at, size.shut));
+    draw(Math.max(moving.at, size.shut), along(end, opens(), { was, at: moving.at, to }));
     if (done) settle();
     else frame = requestAnimationFrame(step);
   };
@@ -160,8 +165,10 @@ function mount(id: PanelId, root: HTMLElement, held: boolean, closing: Closing) 
   };
   /** Follows what is kept, unless a hand has it. */
   const fit = () => {
-    if (hand || Math.abs((moving?.to ?? shown) - rest()) < 0.5) return;
-    go(FEEL.press);
+    if (hand) return;
+    if (Math.abs((moving?.to ?? shown) - rest()) >= 0.5) go(FEEL.press);
+    // The width a closed one opens to goes by the panels beside it.
+    else if (!moving) draw(shown);
   };
 
   const close = () => {
@@ -187,7 +194,8 @@ function mount(id: PanelId, root: HTMLElement, held: boolean, closing: Closing) 
     document.documentElement.toggleAttribute('data-resizing', true);
     handle.toggleAttribute('data-held', true);
     hand.samples = [...hand.samples.slice(-12), { time: event.timeStamp, at }];
-    draw(edge(size, at, hand.room));
+    const drawn = edge(size, at, hand.room);
+    draw(drawn, Math.max(drawn, size.min));
   };
   const up = (event: PointerEvent) => {
     if (!hand) return;
@@ -235,12 +243,19 @@ function mount(id: PanelId, root: HTMLElement, held: boolean, closing: Closing) 
     handle.addEventListener('keydown', key, on);
     handle.addEventListener('dblclick', () => isOpen() && keep(id, { width: size.first }), on);
   }
-  addEventListener('resize', () => (moving || hand ? undefined : draw(rest())), on);
+  const resized = () => {
+    if (moving || hand) return;
+    // Closed, the width it opens to is another one now.
+    stood.delete(id);
+    draw(rest());
+  };
+  addEventListener('resize', resized, on);
   heard.add(fit);
   mounted.set(id, { width: () => width, fit });
   return {
     draw: (from: number | null) => {
-      draw(from ?? rest());
+      const to = rest();
+      draw(from ?? to);
       fit();
     },
     shown: () => shown,

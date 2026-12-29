@@ -15,7 +15,6 @@ import { type Claude, call, type Known, type Offers, on, pickFolder, type View, 
 import { Chat } from './Chat.tsx';
 import { Find } from './Find.tsx';
 import { useRefocus } from './focus.ts';
-import { Bubble } from './icons.tsx';
 import { Lead } from './Lead.tsx';
 import { List, type Page, type Place } from './List.tsx';
 import {
@@ -239,7 +238,6 @@ function ShowChat({ state }: { state: State | undefined }) {
       data-tip="Show the chat (⌘J)"
       data-tip-align="start"
     >
-      <Bubble />
       Show chat
       {state && state !== 'quiet' && <Sign state={state} />}
     </button>

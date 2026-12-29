@@ -96,15 +96,12 @@ export function land(size: Size, hand: { at: number; speed: number; room: number
 export const shows = (size: Size, at: number) =>
   ramp(clamp((at - size.shut) / (size.min - size.shut), 0, 1), 0.2, 0.75);
 
-/** The row of the window's own buttons, over every panel once the list is not there to hold them. */
-const ROW = 50;
-/** How far that row has pushed the panels down at a width of the list: not at all while the list is open. */
-export const pushed = (list: number) => ROW * (1 - ramp(list, 100, SIZES.list.min));
-
-/** Clear of the Mac's buttons, or the two groups read as one. */
-const LEAD_FIRST = 100;
 /** Three buttons of 28 and the 2 between them, and the 8 the list keeps at its side. */
 const LEAD_ROOM = 96;
-/** Where the window's own buttons start at a width of the list: they end where its rows do, and go with its
-    edge as it closes until they stand beside the Mac's. */
-export const leadAt = (list: number) => Math.max(LEAD_FIRST, list - LEAD_ROOM);
+/** Where the window's own buttons start at a width of the list: they end where its rows do. A list that is
+    closed counts at the width it opens to, so they stay where they are when it comes or goes. */
+export const leadAt = (list: number) => list - LEAD_ROOM;
+
+/** Takes a place on to `goal` as an edge goes from `was` to `at` on its way to `to`: both get there at once. */
+export const along = (place: number, goal: number, edge: { was: number; at: number; to: number }) =>
+  edge.was === edge.to ? goal : goal + ((place - goal) * (edge.to - edge.at)) / (edge.to - edge.was);

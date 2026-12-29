@@ -8,6 +8,8 @@
   isolation: isolate;
   overflow: clip;
   background: var(--sidebar);
+  /* The Mac's buttons are set in the middle of it by `traffic_light_position` in src-tauri/src/lib.rs. */
+  --top-bar: 44px;
 }
 
 button {
@@ -76,7 +78,9 @@ kbd {
 .frame {
   display: flex;
   height: 100%;
-  padding: 8px 8px 8px 0;
+  /* The window's top bar, which the Mac's buttons and the window's own stand in. It is as tall with the list
+     open as without it, so no panel moves up or down when the list comes or goes. */
+  padding: var(--top-bar) 8px 8px 0;
 }
 
 .frame > .panel {
@@ -87,14 +91,16 @@ kbd {
   --edge-at: -8px;
 }
 
-/* The window's own buttons, level with the Mac's: at the list's far side while it is open, and after the Mac's
-   once it is not (`leadAt` in fold.ts). No panel stands in their row but the list. */
+/* The window's own buttons, level with the Mac's: they end where the list does, and stay there while it is
+   closed (`leadAt` in fold.ts). */
 .lead {
   position: absolute;
-  top: 21px;
-  left: 100px;
+  top: 0;
+  left: 176px;
   z-index: 4;
   display: flex;
+  align-items: center;
+  height: var(--top-bar);
   gap: 2px;
 }
 
@@ -142,11 +148,11 @@ kbd {
   padding: 0 10px 0 16px;
 }
 
-/* Plain, as the bar's other buttons are: an outline or a fill reads as switched on. Its icon stands where a
-   title would start. */
+/* Plain, as the bar's other buttons are: an outline or a fill reads as switched on. Its words start where a
+   title would. */
 .show-chat {
   flex: none;
-  margin: 0 4px 0 -10px;
+  margin: 0 4px 0 -11px;
   border-color: transparent;
   background: none;
   color: var(--text-3);
@@ -226,13 +232,8 @@ kbd {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 1px 8px 0;
-}
-
-/* The line of the Mac's buttons and the window's own. */
-.side__top {
-  flex: none;
-  height: 52px;
+  /* The client's name is level with the title in the bar of the panel beside it. */
+  padding: 11px 8px 0;
 }
 
 .side > .menu {
@@ -258,19 +259,6 @@ kbd {
   flex: none;
   color: var(--quiet);
   transform: rotate(90deg);
-}
-
-/* A client's latest work, at the size of Surface's workspace mark. */
-.client__mark {
-  display: grid;
-  place-items: center;
-  flex: none;
-  overflow: hidden;
-  width: 22px;
-  height: 22px;
-  border-radius: var(--corner);
-  background: var(--sidebar-pick);
-  color: var(--quiet);
 }
 
 .side__row {
@@ -398,16 +386,6 @@ kbd {
 .side__row[aria-current],
 .row[aria-current] .row__title {
   font-weight: 500;
-}
-
-.client__mark img {
-  width: 100%;
-  height: 100%;
-  border-radius: inherit;
-  object-fit: cover;
-  object-position: top left;
-  outline: 1px solid var(--image-edge);
-  outline-offset: -1px;
 }
 
 /* --- How a chat stands --- */

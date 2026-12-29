@@ -832,7 +832,8 @@ pub fn run() {
                 // No title bar of the system's: the window's own headers sit under its buttons.
                 .title_bar_style(tauri::TitleBarStyle::Overlay)
                 .hidden_title(true)
-                .traffic_light_position(tauri::LogicalPosition::new(16.0, 37.0))
+                // In the middle of the window's top bar (`--top-bar` in src/window.css).
+                .traffic_light_position(tauri::LogicalPosition::new(16.0, 24.0))
                 // In the hub's frame only: it says where the frame is (frame.js).
                 .initialization_script_for_all_frames(include_str!("frame.js"))
                 .build()?;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { advance, edge, FEEL, land, leadAt, pushed, SIZES, shows, speedOf } from './fold.ts';
+import { advance, along, edge, FEEL, land, leadAt, SIZES, shows, speedOf } from './fold.ts';
 
 const size = SIZES.list;
 const room = size.max;
@@ -74,14 +74,15 @@ test('a panel is gone once closed, and all there from its narrowest width', () =
   assert.equal(shows(size, size.max), 1);
 });
 
-test('the panels stand under the window’s buttons only once the list is closed', () => {
-  assert.equal(pushed(SIZES.list.first), 0);
-  assert.equal(pushed(SIZES.list.min), 0);
-  assert.equal(pushed(SIZES.list.shut), 50);
-});
-
-test('the window’s buttons end where the list’s rows do, and stay clear of the Mac’s own', () => {
+test('the window’s buttons end where the list’s rows do, clear of the Mac’s own', () => {
   assert.equal(leadAt(SIZES.list.first) + 88, SIZES.list.first - 8);
   assert.equal(leadAt(SIZES.list.min) + 88, SIZES.list.min - 8);
-  assert.equal(leadAt(SIZES.list.shut), 100);
+  assert.ok(leadAt(SIZES.list.min) >= 100);
+});
+
+test('the window’s buttons stay as the list closes, and go with an edge they stand at', () => {
+  assert.equal(along(272, 272, { was: 200, at: 120, to: 8 }), 272);
+  assert.equal(along(320, 272, { was: 320, at: 300, to: 272 }), 300);
+  assert.equal(along(204, 272, { was: 108, at: 58, to: 8 }), 238, 'halfway there with the edge');
+  assert.equal(along(204, 272, { was: 58, at: 8, to: 8 }), 272);
 });
