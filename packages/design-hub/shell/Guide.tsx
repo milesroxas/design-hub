@@ -4,6 +4,7 @@ import { isClientView } from '@kit/prefs';
 import { Suspense, use, useEffect } from 'react';
 import { featureTitle, guideHref } from '../core/feature';
 import { BACK } from './back';
+import { appOrigin } from './desktop/frame';
 import type { Doc } from './doc';
 import { useCurrentHeading } from './heading';
 import { type Hub, loadHub } from './hub';
@@ -105,9 +106,11 @@ function GuidePage({ feature }: { feature: string }) {
   }, [title]);
 
   const index = import.meta.env.BASE_URL;
+  // The desktop app has the way back and the prototypes around it: there the page is its words.
+  const framed = import.meta.env.DEV && appOrigin() !== null;
   return (
-    <div className="index-frame">
-      {hub ? (
+    <div className={framed ? 'doc-framed' : 'index-frame'}>
+      {framed ? null : hub ? (
         <AwayRail hub={hub} />
       ) : (
         <Sidebar
@@ -118,24 +121,26 @@ function GuidePage({ feature }: { feature: string }) {
         />
       )}
       <main className="doc">
-        <header className="shell-bar">
-          <nav className="doc-trail" aria-label="Breadcrumb">
-            <a href={index}>Milestones</a>
-            <Icon name="chevron-right" size={16} />
-            <span aria-current="page">{featureTitle(feature)}</span>
-          </nav>
-          {prototype ? (
-            <a
-              className="btn btn-primary btn-sm"
-              href={`${index}${prototype.slug}/`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <span className="btn-label">Open the prototype</span>
-              <Icon name="arrow-up-right" size={16} />
-            </a>
-          ) : null}
-        </header>
+        {framed ? null : (
+          <header className="shell-bar">
+            <nav className="doc-trail" aria-label="Breadcrumb">
+              <a href={index}>Milestones</a>
+              <Icon name="chevron-right" size={16} />
+              <span aria-current="page">{featureTitle(feature)}</span>
+            </nav>
+            {prototype ? (
+              <a
+                className="btn btn-primary btn-sm"
+                href={`${index}${prototype.slug}/`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <span className="btn-label">Open the prototype</span>
+                <Icon name="arrow-up-right" size={16} />
+              </a>
+            ) : null}
+          </header>
+        )}
         <div className="doc-scroll shell-scroll">
           <div className="doc-layout">
             <header className="doc-head">

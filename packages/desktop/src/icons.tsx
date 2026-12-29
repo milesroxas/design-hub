@@ -105,16 +105,6 @@ export const Folder = () => (
     <path d="M1.75 4.5c0-.7.55-1.25 1.25-1.25h3l1.5 1.5H13c.7 0 1.25.55 1.25 1.25v5.75c0 .7-.55 1.25-1.25 1.25H3c-.7 0-1.25-.55-1.25-1.25Z" />
   </Svg>
 );
-export const Back = () => (
-  <Svg>
-    <path d="M10 3.5 5.5 8l4.5 4.5" />
-  </Svg>
-);
-export const Forward = () => (
-  <Svg>
-    <path d="m6 3.5 4.5 4.5L6 12.5" />
-  </Svg>
-);
 export const Sort = () => (
   <Svg>
     <path d="m5.5 6.25 2.5-2.5 2.5 2.5M5.5 9.75l2.5 2.5 2.5-2.5" />

@@ -11,8 +11,8 @@ import type { Selected } from './screen.ts';
 import type { Bridge } from './useBridge.ts';
 import type { Asked } from './useChats.ts';
 
-/** The hub's frame, and the frame of the prototype's own page, beside the artboards' ids. */
-export const HUB = 'hub';
+/** The frame of the prototype's own page, and of a guide, beside the artboards' ids. */
+export const GUIDE = 'guide';
 export const PAGE = 'page';
 /** How long the page has to show a kept change before its preview goes anyway. */
 const SHOWN_MS = 1500;
@@ -44,12 +44,14 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
   const [keeping, setKeeping] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [ready, setReady] = useState<readonly string[]>([]);
+  /** Whether the comments show over the prototype's own page. */
+  const [comments, setComments] = useState(false);
   /** How many times the project's source changed under the pages. */
   const [edits, setEdits] = useState(0);
 
   // What the message handler reads: it is one function for the life of the project.
-  const now = useRef({ selected, drafts, running: chat.running, pages });
-  now.current = { selected, drafts, running: chat.running, pages };
+  const now = useRef({ selected, drafts, running: chat.running, pages, comments });
+  now.current = { selected, drafts, running: chat.running, pages, comments };
   /** The element being typed over: the words come back after it may be let go of. */
   const typed = useRef<Selected | null>(null);
   const seek = useRef<Seek | null>(null);
@@ -82,8 +84,7 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
   const restore = useCallback(
     async (id: string) => {
       const { selected, drafts } = now.current;
-      if (id === HUB) return;
-      bridge.tell(id, { ask: 'harness', show: false });
+      bridge.tell(id, { ask: 'harness', show: false, comments: id === PAGE && now.current.comments });
       const mine = selected.filter((s) => s.board === id);
       const again = new Map<number, Picked | null>();
       for (const { picked } of mine) {
@@ -126,7 +127,7 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
             shows(id, said.state.variant);
           setPages((had) => ({ ...had, [id]: said.state }));
           // The page draws its picker a moment after it loads; one with none says so by then.
-          if (id !== HUB && id !== PAGE && said.state.variants.length > 1) sized(said.state.variants.length);
+          if (id !== PAGE && said.state.variants.length > 1) sized(said.state.variants.length);
           return;
         }
         case 'tokens':
@@ -152,8 +153,8 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
           return;
         }
         case 'key':
-          // As if it was pressed in the window. The hub keeps its own keys.
-          if (id !== HUB) dispatchEvent(new KeyboardEvent('keydown', { key: said.key, metaKey: said.meta }));
+          // As if it was pressed in the window.
+          dispatchEvent(new KeyboardEvent('keydown', { key: said.key, metaKey: said.meta }));
           return;
         case 'touched':
           setEdits((n) => n + 1);
@@ -186,9 +187,10 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
 
   // Every page shows what is not kept yet.
   useEffect(() => {
-    for (const id of ready)
-      if (id !== HUB) bridge.tell(id, { ask: 'preview', previews: previewsFor(id, drafts) });
+    for (const id of ready) bridge.tell(id, { ask: 'preview', previews: previewsFor(id, drafts) });
   }, [drafts, ready, bridge]);
+
+  useEffect(() => bridge.tell(PAGE, { ask: 'harness', show: false, comments }), [comments, bridge]);
 
   const { activate } = boards;
   const pick = useCallback(
@@ -294,6 +296,8 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
     typing,
     touched,
     edits,
+    comments,
+    setComments,
     /** The selected element whose chip the person points at. */
     pointed: pointed === null ? null : (selected[pointed] ?? null),
     setPointed,

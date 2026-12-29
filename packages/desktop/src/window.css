@@ -714,7 +714,7 @@ kbd {
   border-top: 1px solid var(--line);
 }
 
-.work .stage__hub {
+.work .stage__page {
   background: var(--sidebar);
 }
 
@@ -974,21 +974,74 @@ kbd {
   }
 }
 
+/* Its head and its pictures are rows of the page's own grid, so the pictures of two parts side by side start level
+   however long each one's question is. */
 .pictures section {
   display: grid;
+  grid-row: span 2;
   grid-column: span min(var(--cards), var(--across));
+  grid-template: subgrid / subgrid;
+  row-gap: 8px;
+}
+
+.pictures__cards {
+  display: grid;
+  grid-column: 1 / -1;
   grid-template-columns: subgrid;
   align-content: start;
   row-gap: 24px;
 }
 
+.pictures section > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: start;
+  align-items: center;
+  column-gap: 10px;
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.pictures section > header p {
+  flex-basis: 100%;
+  max-width: 72ch;
+  color: var(--quiet);
+  font: var(--type-support);
+  text-wrap: pretty;
+}
+
+.pictures__status {
+  flex: none;
+  color: var(--quiet);
+  font: var(--type-support);
+}
+
+:is(.pictures__guide, .pictures__earlier) {
+  flex: none;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: var(--type-support);
+}
+
+.pictures__guide {
+  margin-left: auto;
+  font-weight: 500;
+}
+
+.pictures__earlier {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-top: -12px;
+  color: var(--quiet);
+}
+
 .pictures h2 {
   display: flex;
   align-items: center;
-  grid-column: 1 / -1;
   min-width: 0;
   min-height: 28px;
-  margin-bottom: -16px;
   font: var(--type-bar);
 }
 
@@ -1049,14 +1102,9 @@ kbd {
   object-position: top;
 }
 
-.card__when,
 .card__line {
   color: var(--quiet);
   font: var(--type-support);
-}
-
-.card__when {
-  font-variant-numeric: tabular-nums;
 }
 
 .card__line {
@@ -1270,8 +1318,14 @@ kbd {
 
   :is(.steps__line:not(:disabled), .named button, .crumbs button):hover,
   .side__version:hover,
+  .pictures__earlier:hover,
   .pictures h2 button:hover svg {
     color: var(--ink);
+  }
+
+  .pictures__guide:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
 
   .card:hover .card__face::after {

@@ -6,7 +6,7 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import type { Kept } from './canvas/layout.ts';
-import type { DeckDo, DeckDone, Edit } from './contract.ts';
+import type { DeckDo, DeckDone, Edit, Listing } from './contract.ts';
 
 export type Ask = 'waiting' | 'approved' | 'declined';
 
@@ -129,18 +129,15 @@ export type Known = {
   /** What it is called beside its client's name. */
   label: string;
 };
-export type Prototype = {
-  slug: string;
-  title: string;
-  feature: string;
-  kind: string;
-  status: string;
+/** A prototype, as its README names it. */
+export type Prototype = Listing & {
   /** What it stands on: `space`, `app`, `board` or `deck`. */
   context: string;
 };
 /** A prototype with its last picture, and when that was drawn. */
 export type Framed = Prototype & { face: string | null; drawn: number };
-export type Shelf = { folder: string; prototypes: Framed[] };
+/** A project's prototypes, and its milestones that have a guide. */
+export type Shelf = { folder: string; prototypes: Framed[]; guides: string[] };
 
 export type Opened = {
   id: string;
@@ -166,8 +163,6 @@ export type Picture = { media_type: string; data: string };
 /** What is selected, for a turn: each thing's name, and the note that says where it is written. */
 export type Selection = { labels: string[]; note: string };
 
-export type Frame = { href: string; width: number; height: number; title: string };
-
 type Commands = {
   claude_state: { args: undefined; answer: Claude };
   claude_offers: { args: undefined; answer: Offers | null };
@@ -189,6 +184,8 @@ type Commands = {
   page_picture: { args: { density: number }; answer: { png: string; scale: number; page: number | null } };
   /** Open the file on card `n` of a row in the Mac's own app for it, or show it in the Finder. */
   open_file: { args: { chat: string; id: string; n: number; reveal: boolean }; answer: null };
+  /** Open a page of an open project's hub in the person's own browser. */
+  open_browser: { args: { folder: string; path: string }; answer: null };
   canvas_read: { args: { folder: string }; answer: unknown };
   canvas_write: { args: { folder: string; canvas: Kept }; answer: null };
   keep_edits: { args: { chat: string; edits: Edit[]; said: string[] }; answer: null };

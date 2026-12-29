@@ -7,7 +7,7 @@ import { call, onDropped, pickMedia, type Selection, words } from './api.ts';
 import type { DeckDo, DeckDone, EditorAsk, Tell } from './contract.ts';
 import type { Bridge } from './useBridge.ts';
 
-/** The editor's frame, beside the hub's and the artboards'. */
+/** The editor's frame, beside the prototype's and the artboards'. */
 export const DECK = 'deck';
 
 type Moves = {

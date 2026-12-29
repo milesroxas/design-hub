@@ -1,13 +1,13 @@
 // What the desktop app needs of a prototype's page besides its elements: the
 // hub's own parts out of the way, the dials, the variants, and the state.
-import { HARNESS, type Moved, type PageState } from '../../core/desktop';
+import { COMMENTS, HARNESS, type Moved, type PageState } from '../../core/desktop';
 import { isPrototypeSlug } from '../../core/prototype';
 
 const hidden = document.createElement('style');
-hidden.textContent = `:is(${HARNESS}) { display: none !important; }`;
 
-/** Shows or hides the hub's own parts: on the canvas, an artboard is the prototype alone. */
-export function showHarness(show: boolean): void {
+/** Shows or hides the hub's own parts, or all but the comments: on the canvas, an artboard is the prototype alone. */
+export function showHarness(show: boolean, comments = false): void {
+  hidden.textContent = `:is(${HARNESS})${comments ? `:not(${COMMENTS})` : ''} { display: none !important; }`;
   if (show) hidden.remove();
   else document.head.append(hidden);
 }
@@ -91,5 +91,6 @@ export function pageStateNow(): PageState {
     dials: now,
     panels: dials?.dialPanels?.() ?? [],
     moved: movedIn(now),
+    comments: document.querySelector('[data-harness="review-root"]') !== null,
   };
 }

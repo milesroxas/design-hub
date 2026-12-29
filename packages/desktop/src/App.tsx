@@ -31,6 +31,7 @@ import {
   prototypeOf,
   prototypesOf,
   type State,
+  shelfOf,
   UNNAMED,
 } from './library.ts';
 import { Face, Sign } from './Marks.tsx';
@@ -41,6 +42,7 @@ import { Wait } from './PageFrame.tsx';
 import { Pictures } from './Pictures.tsx';
 import { SidePanel, setOpen, useOpen } from './panels.tsx';
 import { Settings } from './Settings.tsx';
+import { leadsTo } from './screen.ts';
 import { Update } from './Update.tsx';
 import { type Asks, useAsks } from './useAsks.ts';
 import { type Chats, useChats } from './useChats.ts';
@@ -151,15 +153,13 @@ function useShown(folder: string | null, current: string | null, chats: Chats, l
         const mine = Object.entries(chats.views).filter(([id]) => isBeside(id, current));
         const chat = mine.find(([, view]) => view.running)?.[0] ?? current;
         if (!chat) return;
-        const to = new URL(path, 'http://localhost');
-        const slug = to.pathname.split('/')[1] ?? '';
-        const variant = Number(to.searchParams.get('v')) || null;
+        const { slug, variant, at } = leadsTo(path);
         show(chat, true);
-        if (!slug) return look(chat, { mode: 'hub' });
+        if (!slug) return look(chat, { mode: 'project' });
         look(chat, {
           mode: source ? 'select' : undefined,
           variant: variant ?? 1,
-          at: to.hash,
+          at,
           wanted: source ? { variant, source } : undefined,
         });
         void chats.turnTo(chat, slug).catch(() => null);
@@ -352,17 +352,30 @@ function useWindow() {
     (c: Line) => {
       // Its question is in the chat.
       if (c.state === 'waiting') setOpen('chat', true);
-      void goTo({ folder: c.folder, chat: c.id });
+      return goTo({ folder: c.folder, chat: c.id });
     },
     [goTo],
   );
+  const { looks: left, look, show } = looks;
   const goPrototype = useCallback(
     (folder: string, slug: string) => {
       const [one] = lines.filter((c) => c.folder === folder && c.about === slug).sort(byNeed);
+      // It may have been left at the project's page or a guide.
+      const mode = one && left[one.id]?.mode;
+      if (mode === 'project' || mode === 'guide') look(one.id, { mode: undefined });
       if (one) return goChat(one);
-      void goTo({ folder, chat: null, fresh: { about: slug } });
+      return goTo({ folder, chat: null, fresh: { about: slug } });
     },
-    [lines, goChat, goTo],
+    [lines, left, look, goChat, goTo],
+  );
+  const goGuide = useCallback(
+    async (folder: string, guide: string, slug: string) => {
+      const chat = await goPrototype(folder, slug);
+      if (!chat) return;
+      look(chat, { mode: 'guide', guide });
+      show(chat, true);
+    },
+    [goPrototype, look, show],
   );
   const goClient = (id: string) => {
     setClient(id);
@@ -442,6 +455,7 @@ function useWindow() {
     goPage,
     goChat,
     goPrototype,
+    goGuide,
     goClient,
     fresh,
     openFolder,
@@ -474,26 +488,23 @@ async function send(w: Window, model: string | null, effort: string | null, sele
 }
 
 function actsOf(w: Window, folder: string): Act[] {
-  const start = (about: null) => w.goTo({ folder, chat: null, fresh: { about } });
+  const runs = w.desk.opened.some((o) => o.folder === folder);
   return [
-    {
-      label: 'Open the hub',
-      does: async () => {
-        const chat = await start(null);
-        if (!chat) return;
-        w.looks.look(chat, { mode: 'hub' });
-        w.looks.show(chat, true);
-      },
-    },
     {
       label: 'New presentation',
       does: async () => {
-        await start(null);
+        await w.goTo({ folder, chat: null, fresh: { about: null } });
         const text = '/miles-deck Set up a new presentation with me.';
         await w.run((chat) =>
           call('chat_send', { chat, text, images: [], model: null, effort: null, selection: null }),
         );
       },
+    },
+    {
+      label: 'Open in the browser',
+      off: !runs,
+      note: runs ? undefined : 'Open a chat in it first',
+      does: () => void call('open_browser', { folder, path: '/' }),
     },
     {
       label: 'Remove from the list',
@@ -536,9 +547,9 @@ function Works({
   const { readShelves } = w.library;
   const onLook = useCallback((change: Partial<Look>) => chat && look(chat, change), [chat, look]);
   const onSlug = useCallback(
-    async (slug: string | null) => {
+    async (slug: string) => {
       if (!chat) return;
-      // A copy the editor just made is not in the list yet, and one the list lacks shows the hub.
+      // A copy the editor just made is not in the list yet, and one the list lacks shows the project's page.
       await readShelves().catch(() => null);
       await turnTo(chat, slug);
     },
@@ -546,6 +557,9 @@ function Works({
   );
   const onClose = useCallback(() => chat && show(chat, false), [chat, show]);
   const { setFailed } = w;
+  const now = useRef(w);
+  now.current = w;
+  const acts = useCallback((of: string) => actsOf(now.current, of), []);
   const say = useCallback(
     async (text: string) => {
       if (!chat) return;
@@ -568,7 +582,10 @@ function Works({
           <WorkPanel
             key={`${project.folder} ${project.url}`}
             project={project}
-            prototypes={prototypesOf(library.shelves, project.folder)}
+            name={library.known?.find((k) => k.folder === project.folder)?.label ?? project.name}
+            shelf={shelfOf(library.shelves, project.folder)}
+            chats={library.chats}
+            actsOf={acts}
             front={mine && desk.step === null && chat !== null}
             shown={mine && shown && chat !== null}
             chat={asked}
@@ -643,7 +660,7 @@ function Talking({ w, onRail }: { w: Window; onRail: (rail: boolean) => void }) 
   const rail = shown && Boolean(mine?.rail);
   useEffect(() => onRail(rail), [rail, onRail]);
   const key = view.items.length === 0 ? NEW : (chat ?? NEW);
-  const title = name ?? 'Hub';
+  const title = name ?? known.find((k) => k.folder === folder)?.label ?? 'the project';
   const state = library.chats.find((c) => c.id === chat)?.state;
   const first = useMemo(() => (chatOpen ? null : <ShowChat state={state} />), [chatOpen, state]);
   useRefocus(chatOpen, 'chat');
@@ -754,6 +771,7 @@ export function App() {
             onPlace={w.goPlace}
             onNew={w.fresh}
             onPrototype={w.goPrototype}
+            onGuide={w.goGuide}
             acts={place.project ? actsOf(w, place.project) : []}
           />
         )}

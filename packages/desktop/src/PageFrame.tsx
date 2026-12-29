@@ -80,7 +80,7 @@ type Props = {
 export function PageFrame({ bridge, id, load, src, title, hidden, onReload, of, attach }: Props) {
   const arrival = useArrival(bridge, id, load);
   return (
-    <div className="stage__hub" data-hidden={hidden || undefined}>
+    <div className="stage__page" data-hidden={hidden || undefined}>
       <iframe
         key={load}
         ref={attach ?? bridge.attach(id)}

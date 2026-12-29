@@ -53,7 +53,7 @@ impl Screen for Window {
             "mode": screen["mode"],
             "artboards": screen["artboards"],
             "prototypes": self.prototypes(),
-            "note": "In `hub` mode the one artboard is the hub's own page, and in `page` mode the prototype's own page beside the chat, both full size. `moved` holds the dials the person set away from what the prototype opens with.",
+            "note": "In `page` mode the one artboard is the prototype's own page beside the chat, full size. In `project` mode the person looks at the list of the project's prototypes, and in `guide` mode at a milestone's guide. `moved` holds the dials the person set away from what the prototype opens with.",
         })
     }
 
@@ -309,6 +309,8 @@ fn forget_project(desk: State<'_, Desk>, folder: String) -> Result<(), String> {
 struct Shelf {
     folder: String,
     prototypes: Vec<Framed>,
+    /// The milestones with a guide.
+    guides: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -340,6 +342,7 @@ fn prototypes_everywhere(desk: State<'_, Desk>) -> Vec<Shelf> {
             let all = project::prototypes(folder).into_iter();
             Shelf {
                 prototypes: all.map(|p| framed(folder, p)).collect(),
+                guides: project::guides(folder),
                 folder: known.folder,
             }
         })
@@ -437,7 +440,7 @@ fn open_project(
         env: desk.env.clone(),
         folder: folder.clone(),
         hub: hub.url(),
-        screen: Mutex::new(json!({"mode": "hub", "artboards": [], "selection": []})),
+        screen: Mutex::new(json!({"mode": "project", "artboards": [], "selection": []})),
         front: desk.front.clone(),
     });
     let mcp = Server::start(window.clone()).map_err(failed)?;
@@ -601,6 +604,20 @@ fn open_file(
         false => tauri_plugin_opener::open_path(file, None::<&str>),
     }
     .map_err(|e| format!("The file did not open: {e}"))
+}
+
+/// Open a page of an open project's hub in the person's own browser. The window names the page,
+/// never another address.
+#[tauri::command(async)]
+fn open_browser(desk: State<'_, Desk>, folder: String, path: String) -> Result<(), String> {
+    let hub = desk
+        .at(Path::new(&folder), |o| {
+            o.shows.as_ref().map(|s| s.hub.url())
+        })?
+        .ok_or("This chat is about no project.")?;
+    let path = path.trim_start_matches('/');
+    tauri_plugin_opener::open_url(format!("{hub}/{path}"), None::<&str>)
+        .map_err(|e| format!("The browser did not open: {e}"))
 }
 
 /// The canvas of the open project in `folder`, as the person left it.
@@ -834,7 +851,7 @@ pub fn run() {
                 .hidden_title(true)
                 // In the middle of the window's top bar (`--top-bar` in src/window.css).
                 .traffic_light_position(tauri::LogicalPosition::new(16.0, 24.0))
-                // In the hub's frame only: it says where the frame is (frame.js).
+                // In the frames only: it says when a page is whole (frame.js).
                 .initialization_script_for_all_frames(include_str!("frame.js"))
                 .build()?;
             Ok(())
@@ -859,6 +876,7 @@ pub fn run() {
             set_screen,
             page_picture,
             open_file,
+            open_browser,
             canvas_read,
             canvas_write,
             keep_edits,

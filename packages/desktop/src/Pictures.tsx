@@ -1,71 +1,32 @@
-// The prototypes of a client or a project as pictures, under the names one step down.
+// A client's projects, or every client's, as pictures of their prototypes; or one project's own page.
 
-import type { CSSProperties } from 'react';
 import type { Framed, Known, Shelf } from './api.ts';
 import { Chevron, More } from './icons.tsx';
 import type { Place } from './List.tsx';
-import {
-  ALL,
-  ago,
-  byFeature,
-  byNeed,
-  type Chat,
-  clientId,
-  clientsOf,
-  newest,
-  ofClient,
-  prototypesOf,
-} from './library.ts';
-import { Face, Stands } from './Marks.tsx';
+import { ALL, type Chat, clientId, clientsOf, newest, ofClient, prototypesOf, shelfOf } from './library.ts';
 import { type Act, Menu } from './Menu.tsx';
+import { Card, Part, ProjectPage } from './ProjectPage.tsx';
 
 type Props = {
   place: Place;
   known: readonly Known[];
   shelves: readonly Shelf[];
   chats: readonly Chat[];
-  /** The button that hides the list, or shows it. */
   /** Why the last thing asked was not done. */
   failed: string | null;
   onPlace: (to: Place) => void;
   onNew: () => void;
   onPrototype: (folder: string, slug: string) => void;
+  onGuide: (folder: string, guide: string, slug: string) => void;
   /** What else can be done with the project. */
   acts: Act[];
 };
 
-function Card({ proto, chats, onOpen }: { proto: Framed; chats: readonly Chat[]; onOpen: () => void }) {
-  const [one] = chats.filter((c) => c.about === proto.slug).sort(byNeed);
-  return (
-    <button type="button" className="card" onClick={onOpen}>
-      <span className="card__face">
-        <Face of={proto} />
-      </span>
-      <span className="card__title">{proto.title || proto.slug}</span>
-      <span className="card__when">
-        {one && (one.state === 'quiet' ? ago(one.at) : <Stands state={one.state} />)}
-      </span>
-      {one && <span className="card__line">{one.title}</span>}
-    </button>
-  );
-}
+type Of = { id: string; name: string; at: number; to: Place; from: [Known, Framed[]][] };
 
-type Part = { id: string; name: string; at: number; to: Place | null; from: [Known, Framed[]][] };
-
-/** What the page is of, in parts: a project's milestones, a client's projects, or every client. */
-function partsOf({ place, known, shelves, chats }: Props): Part[] {
+/** A client's projects, or every client, the one with the newest chat first. */
+function partsOf({ place, known, shelves, chats }: Props): Of[] {
   const of = (k: Known): [Known, Framed[]] => [k, prototypesOf(shelves, k.folder)];
-  const project = known.find((k) => k.folder === place.project);
-  if (project) {
-    const groups = byFeature(prototypesOf(shelves, project.folder));
-    return groups.map(({ name, prototypes }) => ({
-      id: name,
-      name: groups.length > 1 ? name : '',
-      at: 0,
-      to: null,
-      from: [[project, prototypes]],
-    }));
-  }
   const clients = clientsOf(known, chats);
   const parts =
     place.client === ALL && clients.length > 0
@@ -88,10 +49,8 @@ function partsOf({ place, known, shelves, chats }: Props): Part[] {
   return parts.sort((a, b) => b.at - a.at);
 }
 
-/** A part under its name, as many columns wide as it has pictures, so small ones share a row. */
-function Group({ part, chats, onPlace, onPrototype }: { part: Part } & Props) {
-  const { name, to } = part;
-  const cards = part.from.flatMap(([k, prototypes]) => {
+function Group({ part: { name, to, from }, chats, onPlace, onPrototype }: { part: Of } & Props) {
+  const cards = from.flatMap(([k, prototypes]) => {
     const mine = chats.filter((c) => c.folder === k.folder);
     return prototypes.map((p) => (
       <Card
@@ -103,26 +62,24 @@ function Group({ part, chats, onPlace, onPrototype }: { part: Part } & Props) {
     ));
   });
   return (
-    <section style={{ '--cards': Math.max(1, cards.length) } as CSSProperties}>
-      {name && (
+    <Part
+      count={cards.length}
+      head={
         <h2>
-          {to ? (
-            <button type="button" onClick={() => onPlace(to)}>
-              <span>{name}</span>
-              <Chevron />
-            </button>
-          ) : (
+          <button type="button" onClick={() => onPlace(to)}>
             <span>{name}</span>
-          )}
+            <Chevron />
+          </button>
         </h2>
-      )}
+      }
+    >
       {cards.length > 0 ? cards : <p className="card__line">No prototypes yet</p>}
-    </section>
+    </Part>
   );
 }
 
 export function Pictures(props: Props) {
-  const { place, known, chats, failed, onPlace, onNew, acts } = props;
+  const { place, known, shelves, chats, failed, onPlace, onNew, onPrototype, onGuide, acts } = props;
   const project = known.find((k) => k.folder === place.project);
   const clients = clientsOf(known, chats);
   const client = clients.find((c) => c.id === place.client);
@@ -154,14 +111,24 @@ export function Pictures(props: Props) {
           {failed}
         </p>
       )}
-      <div className="pictures" key={`${place.client}/${place.project}`}>
-        <div className="pictures__in">
-          {none && (
-            <p className="pictures__none">No prototypes yet. Ask Claude for one, and it shows here.</p>
-          )}
-          {!none && parts.map((part) => <Group key={part.id} part={part} {...props} />)}
+      {project ? (
+        <ProjectPage
+          key={project.folder}
+          shelf={shelfOf(shelves, project.folder)}
+          chats={chats}
+          onPrototype={(slug) => onPrototype(project.folder, slug)}
+          onGuide={(guide, slug) => onGuide(project.folder, guide, slug)}
+        />
+      ) : (
+        <div className="pictures" key={place.client}>
+          <div className="pictures__in">
+            {none && (
+              <p className="pictures__none">No prototypes yet. Ask Claude for one, and it shows here.</p>
+            )}
+            {!none && parts.map((part) => <Group key={part.id} part={part} {...props} />)}
+          </div>
         </div>
-      </div>
+      )}
     </section>
   );
 }

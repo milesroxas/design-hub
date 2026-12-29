@@ -23,3 +23,11 @@ export {
   type Tell,
   type Token,
 } from '../../design-hub/core/desktop.ts';
+export { featureTitle } from '../../design-hub/core/feature.ts';
+export {
+  byOrder,
+  dateOf,
+  type Item as Listing,
+  milestonesOf,
+  statusLabel,
+} from '../../design-hub/shell/milestones.ts';
