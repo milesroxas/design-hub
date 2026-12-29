@@ -134,7 +134,7 @@ URL switches on any prototype: `?v=2`, `?theme=dark|light|system`, `?motion=redu
 
 - TypeScript strict. `any` is allowed when it saves time; never `// @ts-ignore`.
 - Comments: none by default. One line when the reason is not obvious. Rationale, values and rejected options go in the README.
-- Colors, radii, shadows, type and motion come from tokens. A raw value is a decision: name it in the README or add a token and note it in `DESIGN.md`.
+- Colors, radii, shadows, spacing, type and motion come from tokens. A raw value is a decision: name it in the README or add a token and note it in `DESIGN.md`.
 - Copy follows `DESIGN.md` and the product voice: plain, specific, no em dashes.
 - **The Scope Toast Rule.** Anything a control would do that the prototype does not build says so in the prototype's own voice: `notInPrototype('Model history')`, or `toast(message, { kind: 'scope' })`. A product toast with a green check for something that did not happen is a bug.
 

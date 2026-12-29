@@ -6,6 +6,7 @@ GitHub says. A release without an entry does not build.
 
 ## 0.3.3
 
+- Pick your project's tokens in Styles. A value that is a token shows its name, and a click lists the others of its kind. Unlink it to type a value of your own. Spacing, type sizes, line heights, weights and border colors can be tokens now, and each side of a padding or margin has its own.
 - Removing an artboard from the canvas asks you first.
 
 ## 0.3.2
