@@ -4,17 +4,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { call, type Frame } from './api.ts';
 
-/** How long the hub has to say where it is before the app says it is not answering. */
-const SILENT_MS = 6000;
-
-export function useHub(url: string, on: boolean) {
+export function useHub(url: string) {
   const [frame, setFrame] = useState<Frame | null>(null);
   // The frame's address as the app set it.
   const [src, setSrc] = useState(`${url}/`);
   const [loads, setLoads] = useState(0);
   const element = useRef<HTMLIFrameElement>(null);
-  // The frame was loaded and never said where it is: the hub is not answering.
-  const [silent, setSilent] = useState(false);
 
   // Whether the frame has said where it is: then it takes messages, and moves as a browser
   // tab does, so Back leads out of a prototype.
@@ -61,7 +56,6 @@ export function useHub(url: string, on: boolean) {
         title: said.title ?? '',
       };
       talks.current = true;
-      setSilent(false);
       setFrame(next);
       const step = moving.current;
       setTrail((had) => {
@@ -100,20 +94,11 @@ export function useHub(url: string, on: boolean) {
     setLoads((n) => n + 1);
   }, [frame]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new frame starts the wait again
-  useEffect(() => {
-    setSilent(false);
-    if (!on) return;
-    const wait = setTimeout(() => setSilent(!talks.current), SILENT_MS);
-    return () => clearTimeout(wait);
-  }, [loads, on]);
-
   return {
     element,
     src,
     loads,
     frame,
-    silent,
     path: frame ? frame.href.slice(url.length) || '/' : '/',
     canBack: trail.at > 0,
     canForward: trail.at < trail.list.length - 1,

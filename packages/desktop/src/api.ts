@@ -153,6 +153,9 @@ export type Opened = {
   chats: Tabs;
 };
 
+/** How a project's dev server stands: `replaced` once Design Hub was updated under it. */
+export type Standing = 'runs' | 'replaced' | 'stopped';
+
 export type OpenError =
   | { why: 'update-design-hub'; version: string | null }
   | { why: 'update-app'; version: string }
@@ -178,7 +181,7 @@ type Commands = {
   prototypes_everywhere: { args: undefined; answer: Shelf[] };
   /** Draw the open project's prototypes that changed. It answers once that is done. */
   draw_faces: { args: undefined; answer: null };
-  hub_lives: { args: undefined; answer: boolean };
+  hub_standing: { args: undefined; answer: Standing };
   restart_hub: { args: undefined; answer: null };
   upgrade_project: { args: { folder: string }; answer: null };
   set_screen: { args: { screen: unknown }; answer: null };
