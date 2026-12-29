@@ -93,8 +93,8 @@ export function BoardPanel({ board, page, boards, onWhole }: Props) {
       </div>
       {asking && (
         <Ask
-          title={`Remove the ${asking.width} × ${asking.height} artboard?`}
-          words="It leaves the canvas. The prototype itself does not change."
+          title={`Remove the ${asking.width} × ${asking.height} view?`}
+          words="This takes one size of the prototype off your canvas. Its page and code stay, and you can add the size again."
           yes="Remove"
           onYes={() => {
             setAsking(null);
