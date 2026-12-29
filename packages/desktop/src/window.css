@@ -49,7 +49,8 @@ kbd {
     .named button,
     .which span,
     .card__title,
-    .card__line > span:first-child,
+    .card__line,
+    .pictures h2 span,
     .menu__label,
     .found__label,
     .found__note,
@@ -907,42 +908,79 @@ kbd {
 /* --- The pictures of a client or a project --- */
 
 .pictures {
+  container-type: inline-size;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
 }
 
+/* Its edges are the bar's, so the pictures start under the page's name. One grid holds every part, and a part takes
+   as many of its columns as it has pictures: small ones stand side by side. */
 .pictures__in {
+  --across: 1;
   display: grid;
-  gap: 40px;
-  max-width: 1160px;
-  margin: 0 auto;
-  padding: 12px 24px 48px;
+  grid-template-columns: repeat(var(--across), minmax(0, 1fr));
+  gap: 40px 20px;
+  padding: 8px 16px 48px;
+}
+
+@container (min-width: 520px) {
+  .pictures__in {
+    --across: 2;
+  }
+}
+
+@container (min-width: 840px) {
+  .pictures__in {
+    --across: 3;
+  }
+}
+
+@container (min-width: 1280px) {
+  .pictures__in {
+    --across: 4;
+  }
+}
+
+@container (min-width: 1680px) {
+  .pictures__in {
+    --across: 5;
+  }
+}
+
+.pictures section {
+  display: grid;
+  grid-column: span min(var(--cards), var(--across));
+  grid-template-columns: subgrid;
+  align-content: start;
+  row-gap: 24px;
 }
 
 .pictures h2 {
-  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  grid-column: 1 / -1;
+  min-width: 0;
+  min-height: 28px;
+  margin-bottom: -16px;
+  font: var(--type-bar);
 }
 
 .pictures h2 button {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
   min-height: 28px;
   padding: 0;
   border: 0;
   background: none;
-  font: var(--type-bar);
+  font: inherit;
 }
 
 .pictures h2 svg {
+  flex: none;
   color: var(--quiet);
-}
-
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 28px 24px;
 }
 
 .card {
@@ -960,9 +998,6 @@ kbd {
 
 .card__face {
   position: relative;
-  display: grid;
-  place-items: center;
-  color: var(--quiet);
   grid-column: 1 / -1;
   overflow: hidden;
   aspect-ratio: 16 / 10;
@@ -999,12 +1034,7 @@ kbd {
 }
 
 .card__line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
   grid-column: 1 / -1;
-  min-width: 0;
 }
 
 /* --- Menus --- */
@@ -1230,6 +1260,10 @@ kbd {
 
 .menu__act[aria-disabled='true'] .menu__label {
   color: var(--quiet);
+}
+
+.pictures__none {
+  grid-column: 1 / -1;
 }
 
 .pictures__none,
