@@ -135,6 +135,9 @@ export const STAMP = 'data-dh-src';
 export const HARNESS =
   '[data-harness], .dialkit-root, .dial-hint, .proto-picker, .proto-picker-note, [data-lapse-panel], .rv-menu';
 
+/** The comments on a prototype's page, one of those parts. */
+export const COMMENTS = '[data-harness="review-root"], [data-harness="review"], .rv-menu';
+
 /** The windows a page takes the bridge's messages from: the app's own, built and in dev. */
 export const APP_ORIGINS: readonly string[] = ['tauri://localhost', 'http://localhost:3099'];
 
@@ -243,11 +246,14 @@ export type PageState = {
   /** What sets each of them. Empty for a project whose own kit/dials cannot say; 0.19.0 does not send it. */
   panels?: DialPanel[];
   moved: Moved[];
+  /** Whether it has comments the app can show. A project from before this does not say. */
+  comments?: boolean;
 };
 
 /** What the app's window asks a page. */
 export type Ask =
-  | { ask: 'harness'; show: boolean }
+  /** `comments` leaves the comments alone in view. A project from before it hides them too. */
+  | { ask: 'harness'; show: boolean; comments?: boolean }
   /** Which element is at a point, in the page's own pixels. */
   | { ask: 'at'; n: number; x: number; y: number }
   /** The element's whole record. */

@@ -7,6 +7,9 @@
    read scrolls under it, centred in the panel. */
 
 .doc-scroll { padding: 48px 24px 128px; }
+/* In the desktop app's own frame the page is its words alone, and scrolls whole. */
+.doc-framed { min-height: 100dvh; background: var(--bg-primary); }
+.doc-framed > .doc > .doc-scroll { overflow: visible; }
 .doc-layout { display: grid; grid-template-columns: minmax(0, 960px) 200px; column-gap: 48px; align-items: start; max-width: 1208px; margin: 0 auto; }
 .doc-head, .doc-body { grid-column: 1; }
 .doc-trail { display: flex; align-items: center; gap: 4px; min-width: 0; font: var(--type-body); }

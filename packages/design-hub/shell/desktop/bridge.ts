@@ -118,7 +118,7 @@ function type(ref: number): void {
 }
 
 const answers: { [K in Ask['ask']]: (ask: Extract<Ask, { ask: K }>) => void } = {
-  harness: (ask) => showHarness(ask.show),
+  harness: (ask) => showHarness(ask.show, ask.comments),
   at: ({ n, x, y }) => {
     const el = elementAt(x, y);
     const hit = el && { label: labelOf(el), box: boxOf(el), src: el.getAttribute('data-dh-src') };
