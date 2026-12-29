@@ -4,6 +4,10 @@ One entry per version, newest first, in plain words for the people who use the a
 is what the app shows under "What's new" when an update is ready, and what the release on
 GitHub says. A release without an entry does not build.
 
+## 0.3.4
+
+- After the app was force-quit or crashed, a project you opened again could stop at the next change to its files. It now keeps running.
+
 ## 0.3.3
 
 - Opening a prototype no longer leaves a plain white page. It happened when Design Hub updated itself in a project that was already open: the app now notices and starts the project again by itself.
