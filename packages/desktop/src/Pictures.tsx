@@ -1,5 +1,6 @@
 // The prototypes of a client or a project as pictures, under the names one step down.
 
+import type { CSSProperties } from 'react';
 import type { Framed, Known, Shelf } from './api.ts';
 import { Chevron, Folder, More } from './icons.tsx';
 import type { Place } from './List.tsx';
@@ -44,9 +45,7 @@ function Card({ proto, chats, onOpen }: { proto: Framed; chats: readonly Chat[];
       <span className="card__when">
         {one && (one.state === 'quiet' ? ago(one.at) : <Stands state={one.state} />)}
       </span>
-      <span className="card__line">
-        <span>{one?.title ?? 'No chat yet'}</span>
-      </span>
+      {one && <span className="card__line">{one.title}</span>}
     </button>
   );
 }
@@ -89,8 +88,41 @@ function partsOf({ place, known, shelves, chats }: Props): Part[] {
   return parts.sort((a, b) => b.at - a.at);
 }
 
+/** A part under its name, as many columns wide as it has pictures, so small ones share a row. */
+function Group({ part, chats, onPlace, onPrototype }: { part: Part } & Props) {
+  const { name, to } = part;
+  const cards = part.from.flatMap(([k, prototypes]) => {
+    const mine = chats.filter((c) => c.folder === k.folder);
+    return prototypes.map((p) => (
+      <Card
+        key={`${k.folder}/${p.slug}`}
+        proto={p}
+        chats={mine}
+        onOpen={() => onPrototype(k.folder, p.slug)}
+      />
+    ));
+  });
+  return (
+    <section style={{ '--cards': Math.max(1, cards.length) } as CSSProperties}>
+      {name && (
+        <h2>
+          {to ? (
+            <button type="button" onClick={() => onPlace(to)}>
+              <span>{name}</span>
+              <Chevron />
+            </button>
+          ) : (
+            <span>{name}</span>
+          )}
+        </h2>
+      )}
+      {cards.length > 0 ? cards : <p className="card__line">No prototypes yet</p>}
+    </section>
+  );
+}
+
 export function Pictures(props: Props) {
-  const { place, known, chats, failed, onPlace, onNew, onPrototype, acts } = props;
+  const { place, known, chats, failed, onPlace, onNew, acts } = props;
   const project = known.find((k) => k.folder === place.project);
   const clients = clientsOf(known, chats);
   const client = clients.find((c) => c.id === place.client);
@@ -127,39 +159,7 @@ export function Pictures(props: Props) {
           {none && (
             <p className="pictures__none">No prototypes yet. Ask Claude for one, and it shows here.</p>
           )}
-          {parts.map(
-            (part) =>
-              (part.to || part.from.some(([, prototypes]) => prototypes.length > 0)) &&
-              !none && (
-                <section key={part.id}>
-                  {part.name && (
-                    <h2>
-                      {part.to ? (
-                        <button type="button" onClick={() => part.to && onPlace(part.to)}>
-                          {part.name}
-                          <Chevron />
-                        </button>
-                      ) : (
-                        part.name
-                      )}
-                    </h2>
-                  )}
-                  <div className="cards">
-                    {part.from.flatMap(([k, prototypes]) => {
-                      const mine = chats.filter((c) => c.folder === k.folder);
-                      return prototypes.map((p) => (
-                        <Card
-                          key={`${k.folder}/${p.slug}`}
-                          proto={p}
-                          chats={mine}
-                          onOpen={() => onPrototype(k.folder, p.slug)}
-                        />
-                      ));
-                    })}
-                  </div>
-                </section>
-              ),
-          )}
+          {!none && parts.map((part) => <Group key={part.id} part={part} {...props} />)}
         </div>
       </div>
     </section>
