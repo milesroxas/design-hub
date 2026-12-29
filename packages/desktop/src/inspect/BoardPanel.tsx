@@ -1,5 +1,7 @@
 // The active artboard: its variant and size.
 
+import { useState } from 'react';
+import { Ask } from '../Ask.tsx';
 import { type Board, LARGEST, SIZES, SMALLEST, sizeName } from '../canvas/layout.ts';
 import type { Boards } from '../canvas/useBoards.ts';
 import type { PageState } from '../contract.ts';
@@ -38,6 +40,7 @@ function Side({ board, side, boards }: Pick<Props, 'board' | 'boards'> & { side:
 }
 
 export function BoardPanel({ board, page, boards, onWhole }: Props) {
+  const [asking, setAsking] = useState<Board | null>(null);
   const variants = page?.variants ?? [];
   const size = sizeName(board.width);
   const sizes = SIZES.map((s) => ({ value: s.name, label: s.name, note: `${s.width} × ${s.height}` }));
@@ -84,10 +87,22 @@ export function BoardPanel({ board, page, boards, onWhole }: Props) {
         >
           Show whole page
         </button>
-        <button type="button" className="button" onClick={() => boards.remove(board.id)}>
+        <button type="button" className="button" onClick={() => setAsking(board)}>
           Remove
         </button>
       </div>
+      {asking && (
+        <Ask
+          title={`Remove the ${asking.width} × ${asking.height} view?`}
+          words="This takes one size of the prototype off your canvas. Its page and code stay, and you can add the size again."
+          yes="Remove"
+          onYes={() => {
+            setAsking(null);
+            boards.remove(asking.id);
+          }}
+          onClose={() => setAsking(null)}
+        />
+      )}
     </section>
   );
 }
