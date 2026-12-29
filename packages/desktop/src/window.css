@@ -8,6 +8,8 @@
   isolation: isolate;
   overflow: clip;
   background: var(--sidebar);
+  /* The Mac's buttons are set in the middle of it by `traffic_light_position` in src-tauri/src/lib.rs. */
+  --top-bar: 44px;
 }
 
 button {
@@ -66,7 +68,9 @@ kbd {
 .frame {
   display: flex;
   height: 100%;
-  padding: 8px 8px 8px 0;
+  /* The window's top bar, which the Mac's buttons and the window's own stand in. It is as tall with the list
+     open as without it, so no panel moves up or down when the list comes or goes. */
+  padding: var(--top-bar) 8px 8px 0;
 }
 
 .frame > .panel {
@@ -77,14 +81,16 @@ kbd {
   --edge-at: -8px;
 }
 
-/* The window's own buttons, level with the Mac's: at the list's far side while it is open, and after the Mac's
-   once it is not (`leadAt` in fold.ts). No panel stands in their row but the list. */
+/* The window's own buttons, level with the Mac's: they end where the list does while it is open, and follow the
+   Mac's once it is not (`leadAt` in fold.ts). */
 .lead {
   position: absolute;
-  top: 21px;
+  top: 0;
   left: 100px;
   z-index: 4;
   display: flex;
+  align-items: center;
+  height: var(--top-bar);
   gap: 2px;
 }
 
@@ -216,13 +222,8 @@ kbd {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 1px 8px 0;
-}
-
-/* The line of the Mac's buttons and the window's own. */
-.side__top {
-  flex: none;
-  height: 52px;
+  /* The client's name is level with the title in the bar of the panel beside it. */
+  padding: 11px 8px 0;
 }
 
 .side > .menu {

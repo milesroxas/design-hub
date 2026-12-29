@@ -15,7 +15,6 @@ import {
   type Moving,
   PAGE_MIN,
   type PanelId,
-  pushed,
   type Sample,
   SIZES,
   shows,
@@ -123,11 +122,7 @@ function mount(id: PanelId, root: HTMLElement, held: boolean, closing: Closing) 
     body.style.opacity = closing === 'never' ? '' : `${shows(size, at)}`;
     inside.toggleAttribute('data-cut', at < size.min);
     handle.setAttribute('aria-valuenow', `${Math.round(at)}`);
-    if (id !== 'list' || !root.parentElement) return;
-    // The panels make room for the row of buttons as the list goes. The list itself stays level.
-    root.parentElement.style.setProperty('padding-top', `${GAP + pushed(at)}px`);
-    root.style.marginTop = `${-pushed(at)}px`;
-    lead?.style.setProperty('left', `${leadAt(at)}px`);
+    if (id === 'list') lead?.style.setProperty('left', `${leadAt(at)}px`);
   };
   const stop = () => {
     cancelAnimationFrame(frame);

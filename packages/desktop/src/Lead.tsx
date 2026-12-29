@@ -1,5 +1,5 @@
-// The window's own buttons, on the line of the Mac's: the project list, a new chat and search. They stand
-// at the far side of the list's first line while it is open, and in a row over every panel once it is not.
+// The window's own buttons, in its top bar with the Mac's: the project list, a new chat and search. They
+// end where the list does while it is open, and stand beside the Mac's once it is not.
 
 import { useRefocus } from './focus.ts';
 import { NewChat, Search, Side } from './icons.tsx';

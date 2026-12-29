@@ -1,5 +1,5 @@
 // The list at the window's left: whose work it is, that client's projects, and every chat. It is the
-// window's own paper, and its first line is level with the Mac's window buttons.
+// window's own paper, and its first line is level with the title of the panel beside it.
 
 import { memo } from 'react';
 import { version } from '../package.json';
@@ -126,8 +126,6 @@ export const List = memo(function List({
   const labelOf = (folder: string) => known.find((k) => k.folder === folder)?.label;
   return (
     <nav className="side" aria-label="Chats">
-      {/* The window's buttons stand over this line (Lead.tsx). */}
-      <div className="side__top" data-tauri-drag-region />
       <Switch
         known={known}
         shelves={shelves}
