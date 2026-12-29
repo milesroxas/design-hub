@@ -38,6 +38,7 @@ import { Face, Sign } from './Marks.tsx';
 import type { Act } from './Menu.tsx';
 import { News } from './News.tsx';
 import { Notice } from './Notice.tsx';
+import { Wait } from './PageFrame.tsx';
 import { Pictures } from './Pictures.tsx';
 import { SidePanel, setOpen, useOpen } from './panels.tsx';
 import { Settings } from './Settings.tsx';
@@ -103,6 +104,22 @@ function useLaunch({ readKnown, readChats }: Library, go: Desk['go'], { launched
       if (project) await go({ folder: project.folder, chat: null });
     })();
   }, [readKnown, readChats, go, open, takeLink]);
+}
+
+/** The most time the window waits for what it opens on. */
+const UP_MS = 1500;
+
+/** Whether the window has what it opens on. The list, the chat and the work then show together, once. */
+function useUp({ desk, library, unread, away }: Window) {
+  const [up, setUp] = useState(false);
+  const none = library.known?.length === 0;
+  const has = away || none || (desk.at !== null && !unread && library.shelves.length > 0);
+  useEffect(() => {
+    if (has) setUp(true);
+    const wait = setTimeout(() => setUp(true), UP_MS);
+    return () => clearTimeout(wait);
+  }, [has]);
+  return up;
 }
 
 /** How the work of each chat was left, by chat. */
@@ -247,11 +264,14 @@ function Starting({
   title,
   face,
   step,
+  stuck,
   first,
 }: {
   title: string;
   face: Parameters<typeof Face>[0]['of'];
   step: string | null;
+  /** It did not start: the chat says why. */
+  stuck: boolean;
   first: ReactNode;
 }) {
   return (
@@ -263,12 +283,13 @@ function Starting({
         </h2>
       </header>
       <div className="starting">
-        <Face of={face} className="work__face" />
-        {step && (
-          <p role="status">
-            <span className="live" />
-            {step}.{!first && ' You can write now.'}
-          </p>
+        {stuck ? (
+          <Face of={face} className="work__face" />
+        ) : (
+          <div className="cover">
+            <Face of={face} className="cover__face" />
+            {step && <Wait>{first ? step : `${step}. You can write now.`}</Wait>}
+          </div>
         )}
       </div>
     </section>
@@ -294,6 +315,8 @@ function useWindow() {
   const claude = useClaude(project ? folder : null);
   const line = lines.find((c) => c.id === at?.chat);
   const view = (at?.chat && chats.views[at.chat]) || (line ? { ...BLANK, ...told(line) } : BLANK);
+  // It has rows that are not read yet: it is not a new chat.
+  const unread = Boolean(at?.chat && !chats.views[at.chat] && !refused);
   const working = lines.find((c) => c.folder === folder && c.id !== at?.chat && c.state === 'working');
   const busy = view.running || lines.some((c) => c.folder === folder && isBusy(c));
   useFaces(project?.url && !step ? project.folder : null, busy);
@@ -407,6 +430,7 @@ function useWindow() {
     current,
     project,
     view,
+    unread,
     chat,
     folder,
     working: working !== undefined,
@@ -566,6 +590,7 @@ function Works({
           title={title}
           face={prototypeOf(library.shelves, folder ?? '', about)}
           step={desk.step}
+          stuck={w.refused !== null}
           first={first}
         />
       )}
@@ -638,6 +663,7 @@ function Talking({ w, onRail }: { w: Window; onRail: (rail: boolean) => void }) 
             id={chat}
             folder={folder}
             view={view}
+            unread={w.unread}
             known={known}
             about={name}
             claude={w.claude.claude}
@@ -677,6 +703,7 @@ function Talking({ w, onRail }: { w: Window; onRail: (rail: boolean) => void }) 
 export function App() {
   const w = useWindow();
   const { library, current, client, place, page, goPage } = w;
+  const up = useUp(w);
   const updating = useUpdate();
   const { known, shelves, chats } = library;
   const [folded, setFolded] = useState(false);
@@ -702,7 +729,7 @@ export function App() {
     onChat: w.goChat,
   };
   return (
-    <main className="window" aria-label="Design Hub">
+    <main className="window" aria-label="Design Hub" data-coming={!up || undefined}>
       <div className="frame" data-tauri-drag-region>
         <SidePanel id="list" name="the project list" held={held}>
           <List

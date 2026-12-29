@@ -7,7 +7,8 @@ GitHub says. A release without an entry does not build.
 ## 0.3.3
 
 - Opening a prototype no longer leaves a plain white page. It happened when Design Hub updated itself in a project that was already open: the app now notices and starts the project again by itself.
-- A prototype, a presentation, the hub and each size on the canvas say that they are loading until they show. One that does not come says so, with a Reload button.
+- A prototype, a presentation, the hub and each size on the canvas stay behind a loading screen until their styles, fonts and pictures are in, then fade in whole. The same goes for a page that loads itself again. One that does not come says so, with a Reload button.
+- The window opens with the list, the chat and the prototype together, and a chat that is still being read no longer says that it is new.
 
 ## 0.3.2
 

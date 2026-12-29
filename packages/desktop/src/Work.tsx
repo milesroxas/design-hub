@@ -351,7 +351,8 @@ function OwnPage({ work }: { work: Work }) {
       title={title}
       hidden={mode !== 'page'}
       onReload={work.reload}
-      of={proto}
+      // It is of the first variant's start.
+      of={look.variant === 1 && !look.at ? proto : undefined}
     />
   );
 }

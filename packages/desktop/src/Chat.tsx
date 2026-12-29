@@ -19,6 +19,8 @@ type Props = {
   id: string | null;
   folder: string;
   view: View;
+  /** It is still being read: what it holds is not known. */
+  unread: boolean;
   known: readonly Known[];
   /** The name of the prototype it is about. */
   about: string | null;
@@ -139,10 +141,24 @@ function Head({ view, known, folder, about, work, onPlace, onAbout, onShow }: Pr
 const isReady = (claude: Claude | null) => Boolean(claude?.installed && (claude.signed_in || claude.has_key));
 
 export function Chat(props: Props) {
-  const { id, folder, view, known, about, claude, offers, work, picks, draft, elsewhere, failed, refused } =
-    props;
+  const {
+    id,
+    folder,
+    view,
+    unread,
+    known,
+    about,
+    claude,
+    offers,
+    work,
+    picks,
+    draft,
+    elsewhere,
+    failed,
+    refused,
+  } = props;
   const { onClaude, onDraft, run, onSend, onProject, onAgain, onUpgrade } = props;
-  const empty = view.items.length === 0;
+  const empty = view.items.length === 0 && !unread;
   const ask = view.running ? askOf(view.items) : null;
   // The same ones each time, so a long chat is not drawn again for every letter typed.
   const onRevert = useCallback((turn: number) => run((chat) => call('chat_revert', { chat, turn })), [run]);
@@ -165,6 +181,7 @@ export function Chat(props: Props) {
         <Talk
           id={id ?? folder}
           view={view}
+          unread={unread}
           showCost={Boolean(claude?.has_key || (claude?.auth && claude.auth !== 'claude.ai'))}
           onRevert={onRevert}
           onOpen={onOpen}

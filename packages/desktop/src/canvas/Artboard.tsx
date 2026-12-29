@@ -3,7 +3,7 @@
 
 import { memo, type PointerEvent, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import type { Box } from '../contract.ts';
-import { Arriving } from '../PageFrame.tsx';
+import { Cover } from '../PageFrame.tsx';
 import { useArrival } from '../useArrival.ts';
 import type { Bridge, Hit } from '../useBridge.ts';
 import type { Stage, Tool } from '../useStage.ts';
@@ -150,7 +150,7 @@ export const Artboard = memo(function Artboard(props: Props) {
           {shown.width} × {shown.height}
         </span>
       </button>
-      <div className="artboard__page" data-coming={arrival !== 'here' || undefined}>
+      <div className="artboard__page">
         {props.live ? (
           <iframe
             key={load}
@@ -177,7 +177,8 @@ export const Artboard = memo(function Artboard(props: Props) {
         />
       )}
       {props.live && (
-        <Arriving
+        <Cover
+          key={load}
           arrival={arrival}
           title={title}
           onReload={() => setPage((had) => ({ ...had, loads: had.loads + 1 }))}

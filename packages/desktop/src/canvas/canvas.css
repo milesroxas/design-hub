@@ -103,16 +103,8 @@
   border: 0;
 }
 
-.artboard__page[data-coming] {
-  background: var(--bg);
-}
-
-.artboard__page[data-coming] iframe {
-  opacity: 0;
-}
-
 /* Said at the window's own size, whatever the zoom. */
-.artboard :is(.arriving, .stage__silent) {
+.artboard :is(.wait, .stage__silent) {
   zoom: calc(1 / var(--zoom));
 }
 

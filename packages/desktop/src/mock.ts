@@ -33,6 +33,17 @@ const heard = new Map<string, Set<(said: never) => void>>();
 const say = (name: string, said: unknown) => {
   for (const one of heard.get(name) ?? []) one(said as never);
 };
+// What `frame.js` says in the app, which a browser cannot run in the hub's frame: a page that listens is
+// drawn soon. A test that runs the script itself says it better.
+let scripted = false;
+addEventListener('message', ({ data, origin, source }) => {
+  scripted ||= data?.dh === 'frame';
+  if (scripted || data?.tell !== 'ready') return;
+  setTimeout(
+    () => dispatchEvent(new MessageEvent('message', { data: { dh: 'drawn' }, origin, source })),
+    400,
+  );
+});
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 const css =
