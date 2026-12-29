@@ -70,6 +70,8 @@ export const setOpen = (id: PanelId, open: boolean) => read()[id].open !== open 
 /** A panel that is on the page: the width it rests at, and how it takes to a new one. */
 type Mounted = { width: () => number; fit: () => void };
 const mounted = new Map<PanelId, Mounted>();
+/** The width each panel last stood open at, in the room it had. */
+const stood = new Map<PanelId, number>();
 
 /** The widest a panel can be with the page and the other panels beside it. */
 function roomFor(id: PanelId) {
@@ -100,6 +102,7 @@ function mount(id: PanelId, root: HTMLElement, held: boolean, closing: Closing) 
   let width = size.shut;
   const rest = () => {
     width = isOpen() ? clamp(read()[id].width, size.min, roomFor(id)) : size.shut;
+    if (isOpen()) stood.set(id, width);
     return width;
   };
 
@@ -117,7 +120,7 @@ function mount(id: PanelId, root: HTMLElement, held: boolean, closing: Closing) 
   } | null = null;
 
   /** The width it has open, or opens to. */
-  const opens = () => (isOpen() ? width : read()[id].width);
+  const opens = () => stood.get(id) ?? clamp(read()[id].width, size.min, roomFor(id));
   const draw = (at: number, ends = opens()) => {
     shown = at;
     end = ends;
@@ -162,8 +165,10 @@ function mount(id: PanelId, root: HTMLElement, held: boolean, closing: Closing) 
   };
   /** Follows what is kept, unless a hand has it. */
   const fit = () => {
-    if (hand || Math.abs((moving?.to ?? shown) - rest()) < 0.5) return;
-    go(FEEL.press);
+    if (hand) return;
+    if (Math.abs((moving?.to ?? shown) - rest()) >= 0.5) go(FEEL.press);
+    // The width a closed one opens to goes by the panels beside it.
+    else if (!moving) draw(shown);
   };
 
   const close = () => {
@@ -238,7 +243,13 @@ function mount(id: PanelId, root: HTMLElement, held: boolean, closing: Closing) 
     handle.addEventListener('keydown', key, on);
     handle.addEventListener('dblclick', () => isOpen() && keep(id, { width: size.first }), on);
   }
-  addEventListener('resize', () => (moving || hand ? undefined : draw(rest())), on);
+  const resized = () => {
+    if (moving || hand) return;
+    // Closed, the width it opens to is another one now.
+    stood.delete(id);
+    draw(rest());
+  };
+  addEventListener('resize', resized, on);
   heard.add(fit);
   mounted.set(id, { width: () => width, fit });
   return {
