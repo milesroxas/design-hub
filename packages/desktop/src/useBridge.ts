@@ -15,6 +15,8 @@ export type Hit = Extract<Tell, { tell: 'at' }>['hit'];
 export type Bridge = {
   /** The ref of a frame by its name. */
   attach: (id: string) => (frame: HTMLIFrameElement | null) => void;
+  /** Hear each time the page of a frame loaded and listens. It answers how to stop. */
+  onReady: (id: string, does: () => void) => () => void;
   tell: (id: string, ask: Exclude<Ask, Numbered>) => void;
   at: (id: string, x: number, y: number) => Promise<Hit>;
   pick: (id: string, x: number, y: number) => Promise<Picked | null>;
@@ -25,6 +27,7 @@ export function useBridge(origin: string, heard: (id: string, said: Tell) => voi
   const frames = useRef(new Map<string, HTMLIFrameElement>());
   const waiting = useRef(new Map<number, (answer: Answer | null) => void>());
   const last = useRef(0);
+  const readies = useRef(new Set<{ id: string; does: () => void }>());
   const hear = useRef(heard);
   hear.current = heard;
 
@@ -34,6 +37,7 @@ export function useBridge(origin: string, heard: (id: string, said: Tell) => voi
       const from = [...frames.current].find(([, frame]) => frame.contentWindow === event.source)?.[0];
       if (!from) return;
       const said = event.data as unknown as Tell;
+      if (said.tell === 'ready') for (const one of readies.current) if (one.id === from) one.does();
       if (!('n' in said)) return hear.current(from, said);
       waiting.current.get(said.n)?.(said);
       waiting.current.delete(said.n);
@@ -74,6 +78,11 @@ export function useBridge(origin: string, heard: (id: string, said: Tell) => voi
         };
         refs.set(id, ref);
         return ref;
+      },
+      onReady: (id, does) => {
+        const one = { id, does };
+        readies.current.add(one);
+        return () => readies.current.delete(one);
       },
       tell: post,
       at: async (id, x, y) => {

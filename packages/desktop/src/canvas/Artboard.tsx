@@ -3,7 +3,9 @@
 
 import { memo, type PointerEvent, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import type { Box } from '../contract.ts';
-import type { Hit } from '../useBridge.ts';
+import { Arriving } from '../PageFrame.tsx';
+import { useArrival } from '../useArrival.ts';
+import type { Bridge, Hit } from '../useBridge.ts';
 import type { Stage, Tool } from '../useStage.ts';
 import { type Board, LARGEST, type Rect, SMALLEST, sizeName, type View } from './layout.ts';
 
@@ -24,8 +26,9 @@ type Props = {
   marks: Mark[];
   touched: Box[];
   view: RefObject<View>;
-  attach: (frame: HTMLIFrameElement | null) => void;
-  at: (id: string, x: number, y: number) => Promise<Hit>;
+  bridge: Bridge;
+  /** How many times the dev server started again. */
+  starts: number;
   pick: Stage['pick'];
   type: Stage['type'];
   onActivate: (id: string) => void;
@@ -55,7 +58,7 @@ function draggedTo(board: Board, by: Edge | 'move', dx: number, dy: number): Par
 }
 
 export const Artboard = memo(function Artboard(props: Props) {
-  const { board, title, active, tool, typing, marks, touched, view, onActivate, onChange } = props;
+  const { board, title, active, tool, typing, marks, touched, view, bridge, onActivate, onChange } = props;
   const { id } = board;
   const [hover, setHover] = useState<Hit>(null);
   const [drag, setDrag] = useState<Partial<Rect> | null>(null);
@@ -72,6 +75,9 @@ export const Artboard = memo(function Artboard(props: Props) {
         : { variant: board.variant, src: board.variant, loads: page.loads + 1 },
     );
 
+  const load = `${page.loads} ${props.starts}`;
+  const arrival = useArrival(bridge, id, load, props.live);
+
   /** The point under the pointer, in the page's own pixels. */
   const pointOf = (event: { clientX: number; clientY: number; currentTarget: Element }) => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -84,7 +90,7 @@ export const Artboard = memo(function Artboard(props: Props) {
     // One question at a time: the page answers faster than the pointer moves.
     if (asking.current) return;
     asking.current = true;
-    const hit = await props.at(id, ...pointOf(event));
+    const hit = await bridge.at(id, ...pointOf(event));
     asking.current = false;
     setHover(inside.current ? hit : null);
   };
@@ -144,11 +150,11 @@ export const Artboard = memo(function Artboard(props: Props) {
           {shown.width} × {shown.height}
         </span>
       </button>
-      <div className="artboard__page">
+      <div className="artboard__page" data-coming={arrival !== 'here' || undefined}>
         {props.live ? (
           <iframe
-            key={page.loads}
-            ref={props.attach}
+            key={load}
+            ref={bridge.attach(id)}
             src={`${props.address}?v=${page.src}`}
             title={title}
             tabIndex={tool === 'use' ? 0 : -1}
@@ -168,6 +174,13 @@ export const Artboard = memo(function Artboard(props: Props) {
             if (event.detail < 2) void props.pick(id, ...pointOf(event), event.shiftKey);
           }}
           onDoubleClick={(event) => void props.type(id, ...pointOf(event))}
+        />
+      )}
+      {props.live && (
+        <Arriving
+          arrival={arrival}
+          title={title}
+          onReload={() => setPage((had) => ({ ...had, loads: had.loads + 1 }))}
         />
       )}
       <div className="artboard__marks" aria-hidden="true">

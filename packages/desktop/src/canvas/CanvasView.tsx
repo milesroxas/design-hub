@@ -49,6 +49,8 @@ type Props = {
   boards: Boards;
   stage: Stage;
   bridge: Bridge;
+  /** How many times the dev server started again: every page is loaded anew. */
+  starts: number;
   size: Size;
   root: RefObject<HTMLDivElement | null>;
 };
@@ -121,7 +123,18 @@ function useSpace(hidden: boolean): boolean {
   return held;
 }
 
-export function CanvasView({ url, title, hidden, covered, boards, stage, bridge, size, root }: Props) {
+export function CanvasView({
+  url,
+  title,
+  hidden,
+  covered,
+  boards,
+  stage,
+  bridge,
+  starts,
+  size,
+  root,
+}: Props) {
   const { canvas, setView, activate, change, fit } = boards;
   const space = useSpace(hidden || covered);
   const [panning, setPanning] = useState(false);
@@ -233,8 +246,8 @@ export function CanvasView({ url, title, hidden, covered, boards, stage, bridge,
               marks={marks[board.id] ?? NO_MARKS}
               touched={stage.touched[board.id] ?? NONE}
               view={view}
-              attach={bridge.attach(board.id)}
-              at={bridge.at}
+              bridge={bridge}
+              starts={starts}
               pick={stage.pick}
               type={stage.type}
               onActivate={onActivate}

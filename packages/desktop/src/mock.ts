@@ -2,6 +2,7 @@
 // server (`pnpm dev`, then http://localhost:3099). `?state=` picks what it shows: `gate`
 // (Claude Code signed out), `missing` (not installed), `empty` (no projects), `old` (a project
 // on an older Design Hub), `fresh` (a chat with no rows), `stopped` (its dev server ended),
+// `replaced` (Design Hub was updated under it),
 // `unseen` (no picture of a whole page can be taken), `lost` (a picture Claude took was
 // deleted), `long` (one of a page too tall for it), `many` (an export of many files), `flat` (no project is a client's). A
 // message with "screenshot" in it is answered with one. `?link=` is a link the app was
@@ -509,8 +510,8 @@ export const mock: Backend = {
       case 'chat_about':
         now(args?.chat).view = { ...now(args?.chat).view, about: args?.slug as string | null };
         return null;
-      case 'hub_lives':
-        return state !== 'stopped' || started;
+      case 'hub_standing':
+        return (state === 'stopped' || state === 'replaced') && !started ? state : 'runs';
       case 'restart_hub':
         await wait(900);
         started = true;

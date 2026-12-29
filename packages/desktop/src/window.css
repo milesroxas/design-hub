@@ -743,6 +743,30 @@ kbd {
   opacity: 0;
 }
 
+.arriving {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  max-width: calc(100% - 32px);
+  padding: 8px 12px;
+  border-radius: var(--corner-panel);
+  background: var(--sidebar);
+  color: var(--ink);
+  font: var(--type-support);
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+  /* A page that is there at once never flashes it. */
+  animation: whole-in 150ms 250ms backwards;
+}
+
+/* The words breathe, so a wait never looks stuck. */
+.arriving span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  animation: breathe 1.6s ease-in-out infinite;
+}
+
 .rail__head--plain {
   padding-right: 10px;
 }

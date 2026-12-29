@@ -18,7 +18,7 @@ From `packages/desktop`:
 ```bash
 pnpm app            # the app, on the window's dev server (port 3099)
 pnpm app -- -- /abs/project   # the same, opening that project at once
-pnpm dev            # the window alone in a browser, on mock.ts (?state=gate|missing|empty|old|fresh|stopped|flat, ?hub=<port>)
+pnpm dev            # the window alone in a browser, on mock.ts (?state=gate|missing|empty|old|fresh|stopped|replaced|flat, ?hub=<port>)
 pnpm check          # tsc, Biome, cargo fmt, clippy
 pnpm test           # node:test for src/, cargo test for the crates
 scripts/release.sh  # the release build; it uploads nothing
@@ -65,6 +65,7 @@ The signing secrets live in the repo's `release` environment, limited to `main` 
 - The window wears Surface's design system, as the hub's pages do. `surface.css` holds its values, a copy of `packages/design-hub/shell/surface.css` that a test holds equal; `tokens.css` points the app's own names at them. Yellow is the one next step on screen, or work that runs. A raised panel is Claude waiting on the person. Nothing inverts and nothing has a shadow. The canvas's marks stay blue, so they never read as the design under review.
 - Nothing in the window is the system's default: no native scrollbar, select, tooltip (`title`), disclosure triangle, page menu or title bar. A choice is `Pick.tsx`, a tip is `data-tip`, and the window's buttons sit over the headers (`in-app`). The folder and file choosers are the Mac's own, as in any Mac app.
 - Light or dark is the whole app's, set on the Mac's side (`theme` in `src/lib.rs`), so the pages in its frames follow it too and the stylesheets only ever read `prefers-color-scheme`. The pick is in `~/.design-hub/desktop/settings.json` (`appearance.rs`).
-- The window never goes blank: `Broken.tsx` catches a part that fails to draw.
+- The window never goes blank: `Broken.tsx` catches a part that fails to draw, and a frame shows its page only once the page has drawn (`useArrival.ts`): until then it says that it loads, and after 10 seconds of silence it offers Reload.
+- A new Claude session may update a project's Design Hub while its dev server runs, and pnpm then removes the files that server serves. `Hub::standing` tells, and `useServer.ts` starts the app's own server again. One from a terminal is the person's to stop.
 - WebKit, not Chrome: Tab skips buttons unless the person turned keyboard navigation on, so an action needs a key of its own when the keyboard must reach it (Esc stops a turn).
 - Signing identities and the updater's private key are named by the environment (`scripts/release.sh`), never written in the repo.
