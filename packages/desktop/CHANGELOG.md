@@ -11,12 +11,15 @@ GitHub says. A release without an entry does not build.
 - The window opens with the list, the chat and the prototype together, and a chat that is still being read no longer says that it is new.
 - Pick your project's tokens in Styles. A value that is a token shows its name, and a click lists the others of its kind. Unlink it to type a value of your own. Spacing, type sizes, line heights, weights and border colors can be tokens now, and each side of a padding or margin has its own.
 - Removing an artboard from the canvas asks you first.
-- Showing or hiding the project list no longer moves the chat and the prototype up or down. The window has one top bar, slimmer than before and always the same height, and everything else stays under it.
+<<<<<<< HEAD
+- Showing or hiding the project list no longer moves the chat and the prototype up or down. The window has one top bar, slimmer than before and always the same height, and everything else stays under it. The list's button, New chat and Search stay in their place too.
 - The menu of clients shows their names only, with no icons beside them. Show chat is words only too.
 - A project has one page, and the hub no longer opens inside the app with a menu, search and settings of its own. The page lists every milestone with its status, the question it answers, its guide and its prototypes, each with its date. What the client already saw is one click away under it.
 - The same page opens beside a chat: press the project's name above a prototype. Pick another prototype there and it opens in place, and the chat stays.
 - Guides open as the words alone. Show comments and Guide are in a prototype's menu. Open in the browser shows the project's hub, with its filters and the client's view.
 - A project's page uses the whole window. Sections with few prototypes stand side by side, with larger pictures, in line with the project's name.
+=======
+>>>>>>> pr26b
 
 ## 0.3.2
 

@@ -91,12 +91,12 @@ kbd {
   --edge-at: -8px;
 }
 
-/* The window's own buttons, level with the Mac's: they end where the list does while it is open, and follow the
-   Mac's once it is not (`leadAt` in fold.ts). */
+/* The window's own buttons, level with the Mac's: they end where the list does, and stay there while it is
+   closed (`leadAt` in fold.ts). */
 .lead {
   position: absolute;
   top: 0;
-  left: 100px;
+  left: 176px;
   z-index: 4;
   display: flex;
   align-items: center;
