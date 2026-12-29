@@ -974,9 +974,6 @@ kbd {
 
 .card__face {
   position: relative;
-  display: grid;
-  place-items: center;
-  color: var(--quiet);
   grid-column: 1 / -1;
   overflow: hidden;
   aspect-ratio: 16 / 10;

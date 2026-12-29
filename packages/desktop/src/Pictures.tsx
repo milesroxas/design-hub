@@ -2,7 +2,7 @@
 
 import type { CSSProperties } from 'react';
 import type { Framed, Known, Shelf } from './api.ts';
-import { Chevron, Folder, More } from './icons.tsx';
+import { Chevron, More } from './icons.tsx';
 import type { Place } from './List.tsx';
 import {
   ALL,
@@ -39,7 +39,7 @@ function Card({ proto, chats, onOpen }: { proto: Framed; chats: readonly Chat[];
   return (
     <button type="button" className="card" onClick={onOpen}>
       <span className="card__face">
-        <Face of={proto} none={<Folder />} />
+        <Face of={proto} />
       </span>
       <span className="card__title">{proto.title || proto.slug}</span>
       <span className="card__when">
