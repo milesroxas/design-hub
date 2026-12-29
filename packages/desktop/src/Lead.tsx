@@ -1,5 +1,5 @@
 // The window's own buttons, in its top bar with the Mac's: the project list, a new chat and search. They
-// end where the list does while it is open, and stand beside the Mac's once it is not.
+// end where the list does, and stay there once it is closed.
 
 import { useRefocus } from './focus.ts';
 import { NewChat, Search, Side } from './icons.tsx';

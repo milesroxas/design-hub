@@ -6,7 +6,7 @@ GitHub says. A release without an entry does not build.
 
 ## 0.3.3
 
-- Showing or hiding the project list no longer moves the chat and the prototype up or down. The window has one top bar, slimmer than before and always the same height, and everything else stays under it.
+- Showing or hiding the project list no longer moves the chat and the prototype up or down. The window has one top bar, slimmer than before and always the same height, and everything else stays under it. The list's button, New chat and Search stay in their place too.
 - The menu of clients shows their names only, with no icons beside them. Show chat is words only too.
 - A project's page uses the whole window. Sections with few prototypes stand side by side, with larger pictures, in line with the project's name.
 

@@ -6,6 +6,7 @@
 import { type ReactNode, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import {
   advance,
+  along,
   clamp,
   edge,
   FEEL,
@@ -103,6 +104,8 @@ function mount(id: PanelId, root: HTMLElement, held: boolean, closing: Closing) 
   };
 
   let shown = 0;
+  /** The width of the list that the window's buttons stand at the end of. */
+  let end = 0;
   let frame = 0;
   let moving: (Moving & { feel: Feel; time: number }) | null = null;
   let hand: {
@@ -113,8 +116,11 @@ function mount(id: PanelId, root: HTMLElement, held: boolean, closing: Closing) 
     samples: Sample[];
   } | null = null;
 
-  const draw = (at: number) => {
+  /** The width it has open, or opens to. */
+  const opens = () => (isOpen() ? width : read()[id].width);
+  const draw = (at: number, ends = opens()) => {
     shown = at;
+    end = ends;
     root.style.width = `${at}px`;
     if (id === 'chat') root.style.marginRight = `${Math.min(at, GAP)}px`;
     // Under its narrowest the contents keep that width, and go with the edge.
@@ -122,7 +128,7 @@ function mount(id: PanelId, root: HTMLElement, held: boolean, closing: Closing) 
     body.style.opacity = closing === 'never' ? '' : `${shows(size, at)}`;
     inside.toggleAttribute('data-cut', at < size.min);
     handle.setAttribute('aria-valuenow', `${Math.round(at)}`);
-    if (id === 'list') lead?.style.setProperty('left', `${leadAt(at)}px`);
+    if (id === 'list') lead?.style.setProperty('left', `${leadAt(ends)}px`);
   };
   const stop = () => {
     cancelAnimationFrame(frame);
@@ -134,10 +140,11 @@ function mount(id: PanelId, root: HTMLElement, held: boolean, closing: Closing) 
   };
   const step = (time: number) => {
     if (!moving) return;
+    const { at: was, to } = moving;
     const done = advance(moving, moving.feel, clamp((time - moving.time) / 1000, 0.001, 0.05));
     moving.time = time;
     // A throw goes a little past its end, but never past the window's edge.
-    draw(Math.max(moving.at, size.shut));
+    draw(Math.max(moving.at, size.shut), along(end, opens(), { was, at: moving.at, to }));
     if (done) settle();
     else frame = requestAnimationFrame(step);
   };
@@ -182,7 +189,8 @@ function mount(id: PanelId, root: HTMLElement, held: boolean, closing: Closing) 
     document.documentElement.toggleAttribute('data-resizing', true);
     handle.toggleAttribute('data-held', true);
     hand.samples = [...hand.samples.slice(-12), { time: event.timeStamp, at }];
-    draw(edge(size, at, hand.room));
+    const drawn = edge(size, at, hand.room);
+    draw(drawn, Math.max(drawn, size.min));
   };
   const up = (event: PointerEvent) => {
     if (!hand) return;
@@ -235,7 +243,8 @@ function mount(id: PanelId, root: HTMLElement, held: boolean, closing: Closing) 
   mounted.set(id, { width: () => width, fit });
   return {
     draw: (from: number | null) => {
-      draw(from ?? rest());
+      const to = rest();
+      draw(from ?? to);
       fit();
     },
     shown: () => shown,
