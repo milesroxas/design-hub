@@ -4,7 +4,7 @@
 import { memo } from 'react';
 import { version } from '../package.json';
 import type { Known, Shelf } from './api.ts';
-import { Chevron, Grid, Sliders } from './icons.tsx';
+import { Chevron, Sliders } from './icons.tsx';
 import {
   ALL,
   ago,
@@ -18,7 +18,7 @@ import {
   projectsOf,
   prototypeOf,
 } from './library.ts';
-import { Face, Stands } from './Marks.tsx';
+import { Stands } from './Marks.tsx';
 import { type Act, Menu } from './Menu.tsx';
 
 /** What a page of pictures is of: every client, one client, or one project by its folder. */
@@ -40,30 +40,15 @@ type Shown = {
   onChat: (chat: Chat) => void;
 };
 
-/** A client's latest work, small, so the menu shows whose list each one is before the name is read. */
-function Mark({ known, shelves, chats, client }: Pick<Shown, 'known' | 'shelves' | 'chats' | 'client'>) {
-  const last = [...ofClient(chats, known, client)].sort((a, b) => b.at - a.at);
-  const shown =
-    client === ALL
-      ? undefined
-      : last.map((c) => prototypeOf(shelves, c.folder, c.about)).find((p) => p?.face);
-  return (
-    <span className="client__mark">
-      <Face of={shown} none={<Grid />} />
-    </span>
-  );
-}
-
 /** The client the list is narrowed to. Picking one goes on where the person left it. */
 function Switch({
   known,
-  shelves,
   chats,
   client,
   clients,
   onClient,
   onFolder,
-}: Pick<Shown, 'known' | 'shelves' | 'chats' | 'client'> & {
+}: Pick<Shown, 'known' | 'chats' | 'client'> & {
   clients: Client[];
   onClient: (id: string) => void;
   onFolder: () => void;
@@ -72,7 +57,6 @@ function Switch({
     const count = id === ALL ? 0 : ofClient(chats, known, id).filter((c) => c.state === 'waiting').length;
     return {
       label: name,
-      mark: <Mark known={known} shelves={shelves} chats={chats} client={id} />,
       on: client === id,
       note: count > 0 ? `${count} ${count === 1 ? 'needs' : 'need'} you` : undefined,
       does: () => onClient(id),
@@ -128,7 +112,6 @@ export const List = memo(function List({
     <nav className="side" aria-label="Chats">
       <Switch
         known={known}
-        shelves={shelves}
         chats={chats}
         client={client}
         clients={clients}

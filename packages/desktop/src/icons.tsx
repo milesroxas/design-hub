@@ -115,14 +115,6 @@ export const Forward = () => (
     <path d="m6 3.5 4.5 4.5L6 12.5" />
   </Svg>
 );
-export const Grid = () => (
-  <Svg>
-    <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" />
-    <rect x="9" y="2.5" width="4.5" height="4.5" rx="1" />
-    <rect x="2.5" y="9" width="4.5" height="4.5" rx="1" />
-    <rect x="9" y="9" width="4.5" height="4.5" rx="1" />
-  </Svg>
-);
 export const Sort = () => (
   <Svg>
     <path d="m5.5 6.25 2.5-2.5 2.5 2.5M5.5 9.75l2.5 2.5 2.5-2.5" />
