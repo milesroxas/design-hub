@@ -3,7 +3,12 @@
 
 export type Rect = { x: number; y: number; width: number; height: number };
 /** One prototype's page, at one variant and one size. */
-export type Board = Rect & { id: string; variant: number };
+export type Board = Rect & {
+  id: string;
+  variant: number;
+  /** The height of its page's window, when the artboard is taller to show the whole page. */
+  window?: number;
+};
 export type View = { x: number; y: number; zoom: number };
 export type Size = { width: number; height: number };
 
@@ -13,6 +18,8 @@ export const GAP = 80;
 const ROW_GAP = 160;
 export const SMALLEST = 200;
 export const LARGEST = 4000;
+/** The tallest an artboard is made: a whole page is taller than any window. */
+export const TALLEST = 20000;
 const ZOOMS = { least: 0.05, most: 4 };
 /** The space around what a fit shows, in the window's pixels. */
 const MARGIN = 56;
@@ -59,7 +66,26 @@ export function changed(boards: readonly Board[], id: string, to: Partial<Rect>)
   return boards.map((b) => {
     if (b.id !== id) return b;
     const next = { ...b, ...to };
+    // A height someone gives is the window's.
+    if (to.height !== undefined) delete next.window;
     return { ...next, ...settle(next, others) };
+  });
+}
+
+/**
+ * The boards with one made as tall as its whole page. It stays where it is, and those under it
+ * move down together, only as far as it needs.
+ */
+export function wholePage(boards: readonly Board[], id: string, page: number): Board[] {
+  const board = boards.find((b) => b.id === id);
+  const height = Math.min(TALLEST, Math.ceil(page));
+  if (!board || height <= board.height) return [...boards];
+  const end = board.y + board.height;
+  const under = boards.filter((b) => b.y >= end);
+  const down = Math.max(0, board.y + height + ROW_GAP - Math.min(...under.map((b) => b.y)));
+  return boards.map((b) => {
+    if (b.id === id) return { ...b, height, window: b.window ?? b.height };
+    return under.includes(b) ? { ...b, y: b.y + down } : b;
   });
 }
 
@@ -158,7 +184,9 @@ const isBoard = (v: unknown): v is Board =>
   isObject(v) &&
   typeof v.id === 'string' &&
   [v.x, v.y, v.variant].every(isNumber) &&
-  [v.width, v.height].every((n) => isNumber(n) && n >= SMALLEST && n <= LARGEST);
+  [v.width, v.height, v.window ?? SMALLEST].every((n) => isNumber(n) && n >= SMALLEST) &&
+  Number(v.width) <= LARGEST &&
+  Number(v.height) <= TALLEST;
 
 const isView = (v: unknown): v is View =>
   isObject(v) && isNumber(v.x) && isNumber(v.y) && isNumber(v.zoom) && clampZoom(v.zoom) === v.zoom;

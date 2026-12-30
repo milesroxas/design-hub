@@ -3,7 +3,7 @@
 // (Claude Code signed out), `missing` (not installed), `empty` (no projects), `old` (a project
 // on an older Design Hub), `fresh` (a chat with no rows), `stopped` (its dev server ended),
 // `replaced` (Design Hub was updated under it),
-// `unseen` (no picture of a whole page can be taken), `lost` (a picture Claude took was
+// `lost` (a picture Claude took was
 // deleted), `long` (one of a page too tall for it), `many` (an export of many files), `flat` (no project is a client's). A
 // message with "screenshot" in it is answered with one. `?link=` is a link the app was
 // opened with (`design-hub://ask?...`), from a studio this Mac joined unless its host has `other` in
@@ -52,7 +52,7 @@ const css =
 /** The picture on a card: a page in bands, or a file that is gone with `lost`. */
 function shown(): Shown {
   return {
-    file: state === 'lost' ? '/gone.png' : `data:image/png;base64,${picture().png}`,
+    file: state === 'lost' ? '/gone.png' : picture(),
     title: state === 'long' ? 'Checkout with a long name that runs out of room' : 'Sample list',
     variant: state === 'long' ? 'Cards in two columns' : 'Cards',
     width: 1280,
@@ -421,8 +421,8 @@ function drawn(width: number, height: number, hue = 0): string {
 }
 
 /** A page of the laptop's width and many windows tall. */
-function picture(scale = 1) {
-  return { png: drawn(1280 * scale, 5213 * scale).split(',')[1], scale, page: null };
+function picture() {
+  return drawn(1280, 5213);
 }
 
 async function reply(one: Room, turn: number, asked: string) {
@@ -574,10 +574,6 @@ export const mock: Backend = {
           why: 'failed',
           message: 'pnpm add @milesroxas/design-hub@latest failed:\nERR_PNPM_FETCH_404',
         };
-      case 'page_picture':
-        await wait(1200);
-        if (state === 'unseen') throw 'The prototype never finished loading.';
-        return picture(Number(args?.density) > 1 ? 2 : 1);
       case 'open_file':
         if (state === 'lost') throw 'That file is no longer on this Mac. Ask Claude for it again.';
         throw args?.reveal

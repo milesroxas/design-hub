@@ -32,6 +32,9 @@ test("an artboard says its page's variant and the dials that moved", () => {
   assert.deepEqual([read.variant, read.address, read.moved], [2, state.url, { Space: { gap: 4 } }]);
   const loading = canvasBoard('sample-list', board, undefined, false);
   assert.deepEqual([loading.variant, loading.address, loading.dials], [null, '/sample-list/?v=2', null]);
+  // As tall as its whole page, it still has the window it had.
+  const whole = canvasBoard('sample-list', { ...board, height: 4310, window: 844 }, state, true);
+  assert.deepEqual(whole.viewport, { width: 390, height: 844 });
 });
 
 test('a selection is named by its line, its strongest rules and its artboard', () => {

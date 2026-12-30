@@ -76,7 +76,6 @@ pub fn draw(env: &Env, folder: &Path, port: u16, slug: &str) -> Result<(), Strin
             width: WIDTH,
             height: HEIGHT,
             full: false,
-            scale: 1,
             dials: serde_json::Value::Null,
             named: None,
         },

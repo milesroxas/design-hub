@@ -180,8 +180,6 @@ type Commands = {
   restart_hub: { args: undefined; answer: null };
   upgrade_project: { args: { folder: string }; answer: null };
   set_screen: { args: { screen: unknown }; answer: null };
-  /** The active artboard's whole page: a PNG in base64, and the height of a page too tall for it. */
-  page_picture: { args: { density: number }; answer: { png: string; scale: number; page: number | null } };
   /** Open the file on card `n` of a row in the Mac's own app for it, or show it in the Finder. */
   open_file: { args: { chat: string; id: string; n: number; reveal: boolean }; answer: null };
   /** Open a page of an open project's hub in the person's own browser. */
