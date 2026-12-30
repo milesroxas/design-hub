@@ -4,6 +4,7 @@ import type { Framed, Item, Known } from './api.ts';
 import {
   ALL,
   ago,
+  answersOf,
   askWords,
   type Chat,
   clientsOf,
@@ -14,6 +15,7 @@ import {
   ofClient,
   placeOf,
   projectsOf,
+  questionsOf,
   SCREENSHOT,
   sectionsOf,
   stepsWords,
@@ -217,4 +219,20 @@ test('an answer is named for what it does, and never for half of it', () => {
   assert.equal(asks(`${run} client add acme ${to}`), 'Add it to the studio?');
   assert.equal(asks(`${run} project new ${to} --client acme`), 'Create the project?');
   assert.equal(asks(`${run} github run ${to}`), 'Change who has access on GitHub?');
+});
+
+test('questions are answered by their own words, once each has an answer', () => {
+  const [one, many] = [
+    { question: 'Which format?', options: [{ label: 'Slides' }, { label: 'Pages' }] },
+    { question: 'Which parts?', multiSelect: true, options: [{ label: 'Agenda' }, { label: 'Pricing' }] },
+  ];
+  const input = { questions: [one, many] };
+  assert.deepEqual(questionsOf(tool(1, 'AskUserQuestion', input) as ToolItem), [one, many]);
+  assert.deepEqual(questionsOf(tool(1, 'Bash', input) as ToolItem), []);
+  const slides = { picked: ['Slides'], other: '' };
+  assert.equal(answersOf([one, many], [slides, { picked: [], other: '  ' }]), null);
+  assert.deepEqual(answersOf([one, many], [slides, { picked: ['Agenda', 'Pricing'], other: ' Team ' }]), {
+    'Which format?': 'Slides',
+    'Which parts?': 'Agenda, Pricing, Team',
+  });
 });

@@ -350,7 +350,7 @@ impl Chat {
                 changes.push(self.push(id, turn, false, local, ItemKind::Files { files }));
                 changes
             }
-            Event::Asked { id, ask } => {
+            Event::Asked { id, ask, answers } => {
                 let Some(item) = self.find(&id) else {
                     return vec![];
                 };
@@ -363,6 +363,10 @@ impl Chat {
                 } = &mut item.kind
                 {
                     *a = Some(ask);
+                    // The chat shows what they said to each question.
+                    if let (Some(answers), Some(asked)) = (answers, input.as_object_mut()) {
+                        asked.insert("answers".into(), answers);
+                    }
                     // It ran: the line says what it did, not what it asked to do.
                     if ask == Ask::Approved {
                         *s = summary(name, input, cwd);
@@ -1090,11 +1094,16 @@ impl Room {
         }
     }
 
-    /// The person's answer to a step that waits.
-    pub fn answer(&self, id: &str, allow: bool) -> Result<(), String> {
+    /// The person's answer to a step that waits, and to each question when it asks some.
+    pub fn answer(
+        &self,
+        id: &str,
+        allow: bool,
+        answers: Option<serde_json::Value>,
+    ) -> Result<(), String> {
         let control = self.control().ok_or("No turn is running.")?;
-        let event =
-            turn::answer(&control, id, allow).ok_or("That step no longer waits for an answer.")?;
+        let event = turn::answer(&control, id, allow, answers)
+            .ok_or("That step no longer waits for an answer.")?;
         let changes = self.chat().apply(0, event, &self.cwd(), false);
         (self.tell)(Told::Changes { changes });
         Ok(())
@@ -1177,6 +1186,7 @@ pub(crate) mod tests {
                     e.push(Event::Asked {
                         id,
                         ask: Ask::Declined,
+                        answers: None,
                     });
                     e
                 }
@@ -1328,6 +1338,7 @@ pub(crate) mod tests {
             Event::Asked {
                 id: "t1".into(),
                 ask: Ask::Approved,
+                answers: None,
             },
             "/w",
             false,

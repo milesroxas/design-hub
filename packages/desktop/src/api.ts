@@ -208,7 +208,11 @@ type Commands = {
     answer: null;
   };
   chat_stop: { args: { chat: string }; answer: null };
-  chat_answer: { args: { chat: string; id: string; allow: boolean }; answer: null };
+  /** `answers` is what the person said to each of Claude's questions, by its words. */
+  chat_answer: {
+    args: { chat: string; id: string; allow: boolean; answers?: Record<string, string> };
+    answer: null;
+  };
   chat_revert: { args: { chat: string; turn: number }; answer: number };
   chat_new: { args: undefined; answer: Tabs };
   chat_show: { args: { chat: string }; answer: Tabs };

@@ -8,6 +8,8 @@
 
 /// The name the app's MCP server has in a turn: its tools are `mcp__design-hub__<tool>`.
 pub const MCP_NAME: &str = "design-hub";
+/// The tool Claude Code asks the person questions with, each with a few options to pick from.
+pub const QUESTION: &str = "AskUserQuestion";
 /// The tool whose answer the chat shows as a picture.
 pub const SCREENSHOT: &str = "mcp__design-hub__screenshot";
 

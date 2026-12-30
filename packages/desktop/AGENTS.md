@@ -18,7 +18,7 @@ From `packages/desktop`:
 ```bash
 pnpm app            # the app, on the window's dev server (port 3099)
 pnpm app -- -- /abs/project   # the same, opening that project at once
-pnpm dev            # the window alone in a browser, on mock.ts (?state=gate|missing|empty|old|fresh|stopped|replaced|flat, ?hub=<port>)
+pnpm dev            # the window alone in a browser, on mock.ts (?state=gate|missing|empty|old|fresh|stopped|replaced|asks|flat, ?hub=<port>)
 pnpm check          # tsc, Biome, cargo fmt, clippy
 pnpm test           # node:test for src/, cargo test for the crates
 scripts/release.sh  # the release build; it uploads nothing
@@ -44,6 +44,7 @@ The signing secrets live in the repo's `release` environment, limited to `main` 
 - The app holds no Claude sign-in (D4). The optional API key lives in the Keychain and goes only to `claude` as `ANTHROPIC_API_KEY`: no command returns it and no tool takes it.
 - A hub's button that asks Claude for something comes here as an ask, never as words: from a frame of the project's, or as a `design-hub://ask` link from a studio page (`Info.plist`, `came` in `lib.rs`). The names and the words are the package's `core/asks.ts`, read by source. `useAsks.ts` checks every part, takes a studio only when this Mac joined it or holds its folder (`studio.rs`), and puts the words in the message box for the person to send. It never sends them, and the cursor stays out of the box, so a Return meant for another window cannot either. A message holds one request: the next one takes its place and keeps what the person wrote. Work that has no project yet runs in the Studio folder (`~/.design-hub/desktop/Studio`), which has chats and no hub.
 - What a turn may do without asking is `agent/rules.rs` (`ALLOWED`, `ASKED`). A rule that is wrong either way is a line there, with a test.
+- Claude's questions (`AskUserQuestion`) come as a step that waits, and are answered in the chat (`Questions.tsx`): Claude Code reads the answers from the tool's own input, by each question's words, so its input is kept whole (`cut_input`).
 - A project's Design Hub and the app meet at the desktop API number (D8): `DESKTOP_API` in `packages/design-hub/core/desktop.ts`, and the range the app takes, `DESKTOP_APIS` in `project.rs`. Change the number only when the bridge or an endpoint changes shape.
 - Two opens never run at once (`Desk.opening`): each would start a dev server on the same port.
 - The window is one page (`App.tsx`): the list of every project's chats (`List.tsx`), the chat (`Chat.tsx`) and the work beside it (`Work.tsx`), or a client's or project's prototypes as pictures (`Pictures.tsx`). A project's own page is the same one beside a chat (`ProjectPage.tsx`), where a pick opens in place and the chat stays; the project's name in the bar above a prototype or a guide leads to it. ⌘K finds any of it (`Find.tsx`). Two pages are the app's own, from the list's foot: Settings (`Settings.tsx`) and What's new (`News.tsx`, the changelog of this build). What the list says is worked out in `library.ts`, with tests.

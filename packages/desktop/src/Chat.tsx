@@ -6,9 +6,10 @@ import { ClaudeGate } from './ClaudeGate.tsx';
 import { Composer } from './Composer.tsx';
 import { useRefocus } from './focus.ts';
 import { Chevron, Close, More, Panel } from './icons.tsx';
-import { askOf, clientsOf, OTHERS, placeOf, UNNAMED } from './library.ts';
+import { askOf, clientsOf, OTHERS, placeOf, questionsOf, UNNAMED } from './library.ts';
 import { type Act, type Group, Menu } from './Menu.tsx';
 import { setOpen } from './panels.tsx';
+import { Questions } from './Questions.tsx';
 import { type Refusal, Refused } from './Refused.tsx';
 import { Asks, Talk } from './Talk.tsx';
 import type { Draft } from './useDrafts.ts';
@@ -197,13 +198,31 @@ export function Chat(props: Props) {
           </p>
         )}
         {/* One thing to do at a time: Claude is asked for first, or the project. */}
-        {ask && !gate && !refused && (
-          <Asks
-            key={ask.id}
-            ask={ask}
-            onAnswer={(one, allow) => run((chat) => call('chat_answer', { chat, id: one, allow }))}
-          />
-        )}
+        {ask &&
+          !gate &&
+          !refused &&
+          (questionsOf(ask).length > 0 ? (
+            <Questions
+              key={ask.id}
+              ask={ask}
+              onAnswer={(answers) =>
+                run((chat) =>
+                  call('chat_answer', {
+                    chat,
+                    id: ask.id,
+                    allow: answers !== null,
+                    answers: answers ?? undefined,
+                  }),
+                )
+              }
+            />
+          ) : (
+            <Asks
+              key={ask.id}
+              ask={ask}
+              onAnswer={(one, allow) => run((chat) => call('chat_answer', { chat, id: one, allow }))}
+            />
+          ))}
         <Composer
           id={id ?? folder}
           offers={offers}
