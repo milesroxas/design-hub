@@ -4,7 +4,7 @@
 // on an older Design Hub), `fresh` (a chat with no rows), `stopped` (its dev server ended),
 // `replaced` (Design Hub was updated under it),
 // `lost` (a picture Claude took was
-// deleted), `long` (one of a page too tall for it), `many` (an export of many files), `flat` (no project is a client's). A
+// deleted), `long` (one of a page too tall for it), `many` (an export of many files), `asks` (Claude asks two questions), `flat` (no project is a client's). A
 // message with "screenshot" in it is answered with one. `?link=` is a link the app was
 // opened with (`design-hub://ask?...`), from a studio this Mac joined unless its host has `other` in
 // it. A build never carries this file.
@@ -176,6 +176,46 @@ const items: Item[] = [
   },
 ];
 
+const asking: Item[] = [
+  { id: 'u1', turn: 1, at: 1, kind: 'user', text: '/miles-deck Set up a new presentation with me.' },
+  {
+    id: 'q1',
+    turn: 1,
+    at: 2,
+    kind: 'tool',
+    name: 'AskUserQuestion',
+    summary: 'Asked you 2 questions',
+    input: {
+      questions: [
+        {
+          question: 'Which format should it be? This is hard to change once slides exist.',
+          header: 'Format',
+          multiSelect: false,
+          options: [
+            {
+              label: '16:9 slides (Recommended)',
+              description: 'For presenting on a screen. Exports to PDF.',
+            },
+            { label: 'US Letter pages', description: 'For reading or printing. Exports to PDF.' },
+            {
+              label: 'Rich page',
+              description:
+                'One page of sections that scrolls and stacks on a phone. Shared as a link, no PDF.',
+            },
+          ],
+        },
+        {
+          question: 'Which parts should it have?',
+          header: 'Parts',
+          multiSelect: true,
+          options: [{ label: 'Agenda' }, { label: 'Timeline' }, { label: 'Pricing' }],
+        },
+      ],
+    },
+    ask: 'waiting',
+  },
+];
+
 // The canvases live as long as the page, by project.
 const canvases: Record<string, unknown> = {};
 const windows: (Window | null)[] = [];
@@ -237,7 +277,7 @@ const rooms: Room[] =
         room('acme-design-hub', 1, 0, {
           ...blank,
           title: state === 'fresh' ? 'New chat' : 'Tighten the cards',
-          items: state === 'fresh' ? [] : items,
+          items: state === 'fresh' ? [] : state === 'asks' ? asking : items,
           running: state !== 'fresh',
           checkpoints: [1, 2],
           about: state === 'fresh' ? null : 'sample-list',
@@ -651,10 +691,13 @@ export const mock: Backend = {
         const one = now(args?.chat);
         const ok = Boolean(args?.allow);
         const result = { ok, output: ok ? 'Everything up-to-date' : 'Declined.' };
+        const input = (had: unknown) => (args?.answers ? { ...(had as object), answers: args.answers } : had);
         show(one, {
           running: false,
           items: one.view.items.map((i) =>
-            i.id === args?.id && i.kind === 'tool' ? { ...i, ask: ok ? 'approved' : 'declined', result } : i,
+            i.id === args?.id && i.kind === 'tool'
+              ? { ...i, ask: ok ? 'approved' : 'declined', result, input: input(i.input) }
+              : i,
           ),
         });
         return null;

@@ -16,7 +16,9 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use super::rules::{ALLOWED, ASKED};
+use serde_json::Value;
+
+use super::rules::{ALLOWED, ASKED, QUESTION};
 use super::stream::{self, Parser, Request};
 use crate::env::Env;
 use crate::items::{Ask, Event};
@@ -54,8 +56,9 @@ pub struct Order {
 /// How a turn tells its chat what happened.
 pub type Say = Box<dyn Fn(Event) + Send>;
 
-/// The line an agent is told for the person's answer to one ask.
-pub type Reply = Box<dyn FnOnce(bool) -> String + Send>;
+/// The line an agent is told for the person's answer to one ask: whether it may, and what they
+/// said to its questions.
+pub type Reply = Box<dyn FnOnce(bool, Option<&Value>) -> String + Send>;
 
 /// A running turn's line to the outside: to stop it, and to answer what it asks.
 #[derive(Debug, Default)]
@@ -114,14 +117,14 @@ impl Control {
 
     /// The person's answer to an open ask. False when no ask of that id is open, as after the
     /// turn ended.
-    pub fn answer(&self, id: &str, allow: bool) -> bool {
+    pub fn answer(&self, id: &str, allow: bool, answers: Option<&Value>) -> bool {
         let Ok(mut a) = self.asks.lock() else {
             return false;
         };
         let Some(reply) = a.open.remove(id) else {
             return false;
         };
-        let line = reply(allow);
+        let line = reply(allow, answers);
         Control::write(&mut a, &line);
         true
     }
@@ -323,26 +326,28 @@ impl Agent for ClaudeCode {
 /// once.
 fn take_request(r: Request, parser: &Parser, control: &Control) -> Vec<Event> {
     match r {
-        // In print mode no one answers a question mid-turn: the reply asks it instead.
-        Request::Tool { request, name, .. } if name == "AskUserQuestion" => {
-            control.tell(&stream::deny(
-                &request,
-                "No one can answer a question mid-turn here: ask it in your reply, and end the turn.",
-            ));
-            vec![]
-        }
         Request::Tool {
             request,
             id,
             name,
-            input,
+            mut input,
         } => {
             let events = parser.asked(&id, &name, &input);
             control.hold(
                 &id,
-                Box::new(move |allow| match allow {
-                    true => stream::allow(&request, &input),
-                    false => stream::deny(&request, stream::DECLINED),
+                Box::new(move |allow, answers| {
+                    if !allow {
+                        let why = match name == QUESTION {
+                            true => stream::SKIPPED,
+                            false => stream::DECLINED,
+                        };
+                        return stream::deny(&request, why);
+                    }
+                    // Claude Code reads the answers from the tool's own input.
+                    if let Some(answers) = answers.filter(|_| name == QUESTION) {
+                        input["answers"] = answers.clone();
+                    }
+                    stream::allow(&request, &input)
                 }),
             );
             events
@@ -358,14 +363,17 @@ fn take_request(r: Request, parser: &Parser, control: &Control) -> Vec<Event> {
 }
 
 /// The person's answer to a step, for the agent and for the chat.
-pub fn answer(control: &Control, id: &str, allow: bool) -> Option<Event> {
-    control.answer(id, allow).then(|| Event::Asked {
-        id: id.to_string(),
-        ask: match allow {
-            true => Ask::Approved,
-            false => Ask::Declined,
-        },
-    })
+pub fn answer(control: &Control, id: &str, allow: bool, answers: Option<Value>) -> Option<Event> {
+    control
+        .answer(id, allow, answers.as_ref())
+        .then(|| Event::Asked {
+            id: id.to_string(),
+            ask: match allow {
+                true => Ask::Approved,
+                false => Ask::Declined,
+            },
+            answers,
+        })
 }
 
 /// The agent's run of the turn: started in a process group of its own, told the turn, its
@@ -558,7 +566,7 @@ case "$answer" in *'"behavior":"deny"'*) echo '{"type":"result","session_id":"de
         let c = control.clone();
         let answering = std::thread::spawn(move || {
             for _ in 0..200 {
-                if let Some(e) = answer(&c, "t1", false) {
+                if let Some(e) = answer(&c, "t1", false, None) {
                     return Some(e);
                 }
                 std::thread::sleep(Duration::from_millis(20));
@@ -570,7 +578,8 @@ case "$answer" in *'"behavior":"deny"'*) echo '{"type":"result","session_id":"de
             answering.join().unwrap(),
             Some(Event::Asked {
                 id: "t1".into(),
-                ask: Ask::Declined
+                ask: Ask::Declined,
+                answers: None,
             })
         );
         assert!(
@@ -579,9 +588,62 @@ case "$answer" in *'"behavior":"deny"'*) echo '{"type":"result","session_id":"de
         );
         assert!(got.contains(&Event::Session("denied".into())));
         assert!(
-            !answer(&control, "t1", true).is_some(),
+            answer(&control, "t1", true, None).is_none(),
             "an ask is answered once"
         );
+    }
+
+    #[test]
+    fn a_question_is_told_what_the_person_picked() {
+        let control: Arc<Control> = Arc::default();
+        let (tx, rx) = channel();
+        struct Told(std::sync::mpsc::Sender<u8>);
+        impl Write for Told {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                bytes.iter().for_each(|b| self.0.send(*b).unwrap());
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        control.speak_to(Box::new(Told(tx)));
+        let ask = |id: &str| Request::Tool {
+            request: "r1".into(),
+            id: id.into(),
+            name: QUESTION.into(),
+            input: serde_json::json!({"questions": [{"question": "Which format?"}]}),
+        };
+        let told = || -> Value {
+            let line: Vec<u8> = rx.try_iter().collect();
+            serde_json::from_slice::<Value>(&line).unwrap()["response"]["response"].clone()
+        };
+
+        let events = take_request(ask("q1"), &Parser::new("/w"), &control);
+        assert!(matches!(
+            &events[..],
+            [Event::Set {
+                kind: crate::items::ItemKind::Tool {
+                    ask: Some(Ask::Waiting),
+                    ..
+                },
+                ..
+            }]
+        ));
+        assert_eq!(rx.try_iter().count(), 0, "it waits for the person");
+        let answers = serde_json::json!({"Which format?": "Rich page"});
+        assert!(answer(&control, "q1", true, Some(answers.clone())).is_some());
+        let said = told();
+        assert_eq!(said["behavior"], "allow");
+        assert_eq!(said["updatedInput"]["answers"], answers);
+        assert_eq!(
+            said["updatedInput"]["questions"][0]["question"],
+            "Which format?"
+        );
+
+        take_request(ask("q2"), &Parser::new("/w"), &control);
+        assert!(answer(&control, "q2", false, None).is_some());
+        assert_eq!(told()["message"], stream::SKIPPED);
     }
 
     #[test]

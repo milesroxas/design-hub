@@ -8,6 +8,7 @@ GitHub says. A release without an entry does not build.
 
 - Show whole page makes the artboard itself as tall as its page, where it stands. It no longer opens a picture over the canvas. Pick its size again, or press ⌘Z, to go back.
 - ⌘Z undoes what you do on the canvas, one step at a time: moving, resizing, adding or removing an artboard, and changes to styles and words you have not kept. ⇧⌘Z does it again. What you kept, and changes in Controls, stay.
+- When Claude asks you something, such as while setting up a presentation, pick an answer in the chat or type your own. Before, the question showed as a failed step.
 
 ## 0.3.4
 

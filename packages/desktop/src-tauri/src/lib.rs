@@ -694,8 +694,14 @@ fn chat_stop(desk: State<'_, Desk>, chat: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn chat_answer(desk: State<'_, Desk>, chat: String, id: String, allow: bool) -> Result<(), String> {
-    desk.room(&chat)?.answer(&id, allow)
+fn chat_answer(
+    desk: State<'_, Desk>,
+    chat: String,
+    id: String,
+    allow: bool,
+    answers: Option<serde_json::Value>,
+) -> Result<(), String> {
+    desk.room(&chat)?.answer(&id, allow, answers)
 }
 
 #[tauri::command(async)]
