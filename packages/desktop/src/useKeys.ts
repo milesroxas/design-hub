@@ -17,13 +17,19 @@ export function useKeys(on: boolean, boards: Boards, stage: Stage, size: Size, r
       const keep = () => {
         if (stage.drafts.length > 0 && !running && !stage.keeping) void stage.keep();
       };
+      // While words are typed, ⌘Z is theirs. A value that is in takes no more of it.
+      if (event.key.toLowerCase() === 'z')
+        return typing && !typing.hasAttribute('data-settled')
+          ? undefined
+          : event.shiftKey
+            ? stage.redo
+            : stage.undo;
       return {
         '0': zoom((z) => 1 / z),
         '1': () => boards.fit(),
         '=': zoom(() => ZOOM_STEP),
         '-': zoom(() => 1 / ZOOM_STEP),
         s: keep,
-        ...(typing ? {} : { z: boards.putBack }),
       }[event.key];
     }
     // A key that a control under the focus takes is that control's.

@@ -62,7 +62,11 @@ export function ValueField({ label, prop, value, computed, changed, focus, onCha
       const by = (event.key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? 10 : 1);
       const next = stepped(prop, shown, computed, by);
       event.preventDefault();
-      if (next !== null) say(next);
+      if (next !== null) {
+        say(next);
+        // A whole value, with no words half typed.
+        if (reads(next)) setText(null);
+      }
     } else if (event.key === 'Enter') {
       commit();
       const { currentTarget } = event;
@@ -84,6 +88,7 @@ export function ValueField({ label, prop, value, computed, changed, focus, onCha
       aria-label={label}
       aria-invalid={bad || undefined}
       data-changed={changed || undefined}
+      data-settled={text === null || undefined}
       data-token={token ? '' : undefined}
       value={token?.slice(2) ?? shown}
       placeholder={computed}

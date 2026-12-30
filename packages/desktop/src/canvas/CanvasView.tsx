@@ -15,7 +15,7 @@ export const nameOf = (page: PageState | undefined, title: string) =>
 
 /** Below this zoom a name is taller than the space over its artboard. */
 const NAMES_FROM = 0.18;
-/** How long a removal offers to be undone. ⌘Z does for as long as the canvas is open. */
+/** How long a removal offers to be undone. ⌘Z does for as long as the project is open. */
 const UNDO_MS = 8000;
 
 function Removed({ onUndo }: { onUndo: () => void }) {

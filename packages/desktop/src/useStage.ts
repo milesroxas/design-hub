@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { call, words } from './api.ts';
+import { draftsIn, NO_STEPS, redrafted, stepped } from './canvas/history.ts';
 import type { Boards } from './canvas/useBoards.ts';
 import type { Box, PageState, Picked, Tell, Token } from './contract.ts';
 import { type Draft, keepPlan, previewsFor, withDraft, wordsDraft } from './inspect/drafts.ts';
@@ -24,7 +25,7 @@ const NO_DRAFTS: Draft[] = [];
 type Seek = { id: string; source: string };
 
 export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
-  const { canvas } = boards;
+  const { canvas, latest, histories, setHistory, record, put } = boards;
   const [tool, setTool] = useState<Tool>('select');
   const [pages, setPages] = useState<Record<string, PageState>>({});
   const [tokens, setTokens] = useState<Token[]>([]);
@@ -32,11 +33,25 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
   const [boxes, setBoxes] = useState<Record<string, Record<number, Box | null>>>({});
   // Each prototype's own: another one on the canvas loses none of them.
   const [allDrafts, setAllDrafts] = useState<Record<string, Draft[]>>({});
+  const latestDrafts = useRef(allDrafts);
   const slug = canvas?.slug ?? '';
   const drafts = allDrafts[slug] ?? NO_DRAFTS;
   const setDrafts = useCallback(
-    (to: (had: Draft[]) => Draft[]) => setAllDrafts((all) => ({ ...all, [slug]: to(all[slug] ?? []) })),
+    (to: (had: Draft[]) => Draft[]) => {
+      const all = latestDrafts.current;
+      latestDrafts.current = { ...all, [slug]: to(all[slug] ?? NO_DRAFTS) };
+      setAllDrafts(latestDrafts.current);
+    },
     [slug],
+  );
+  /** A change to the drafts that is a step to undo. */
+  const redraft = useCallback(
+    (to: (had: Draft[]) => Draft[], key?: string) => {
+      const was = latestDrafts.current[slug] ?? NO_DRAFTS;
+      setDrafts(to);
+      record(slug, { drafts: was }, { drafts: latestDrafts.current[slug] }, key);
+    },
+    [slug, setDrafts, record],
   );
   const [pointed, setPointed] = useState<number | null>(null);
   const [typing, setTyping] = useState<string | null>(null);
@@ -98,16 +113,23 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
           return picked ? [{ board: id, picked }] : [];
         }),
       );
-      const mineToo = await Promise.all(
-        drafts
-          .filter((d) => d.board === id)
-          .map(async (d) => [d.key, (await bridge.find(id, d.find))?.ref ?? 0] as const),
+      // Those a step back or forward brings again name the page's elements too.
+      const steps = draftsIn(histories.current[slug] ?? NO_STEPS);
+      const finds = new Map(
+        [...drafts, ...steps].filter((d) => d.board === id).map((d) => [JSON.stringify(d.find), d.find]),
       );
-      const refs = new Map(mineToo);
+      const refs = new Map(
+        await Promise.all(
+          [...finds].map(async ([key, find]) => [key, (await bridge.find(id, find))?.ref ?? 0] as const),
+        ),
+      );
+      const renamed = (had: Draft[]) =>
+        had.map((d) => (d.board === id ? { ...d, ref: refs.get(JSON.stringify(d.find)) ?? d.ref } : d));
       // The page shows them again once they name its new elements.
-      setDrafts((had) => had.map((d) => ({ ...d, ref: refs.get(d.key) ?? d.ref })));
+      setDrafts(renamed);
+      setHistory(slug, (history) => redrafted(history, renamed));
     },
-    [bridge, setDrafts],
+    [bridge, slug, histories, setHistory, setDrafts],
   );
 
   const { sized, shows } = boards;
@@ -149,7 +171,7 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
           typed.current = null;
           const from = on?.picked.text?.value;
           if (on && from !== undefined && said.to !== null)
-            setDrafts((had) => withDraft(had, wordsDraft(on, from, said.to ?? from)));
+            redraft((had) => withDraft(had, wordsDraft(on, from, said.to ?? from)));
           return;
         }
         case 'key':
@@ -161,7 +183,7 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
           if (now.current.running) flash(id, said.boxes);
       }
     },
-    [restore, seekIn, sized, shows, flash, setDrafts],
+    [restore, seekIn, sized, shows, flash, redraft],
   );
 
   // Another prototype's canvas: nothing of the last one is picked.
@@ -270,14 +292,31 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
           await Promise.race([shown, new Promise((done) => setTimeout(done, SHOWN_MS))]);
           onRead.current = null;
           setDrafts((had) => had.filter((d) => keepPlan([d]).ask !== null || !drafts.includes(d)));
+          setHistory(slug, (history) => redrafted(history, null));
         }
         if (plan.ask) {
           await send(plan.ask);
           setDrafts((had) => had.filter((d) => !drafts.includes(d)));
+          setHistory(slug, (history) => redrafted(history, null));
         }
       }),
-    [attempt, chat.id, drafts, send, setDrafts],
+    [attempt, chat.id, drafts, send, setDrafts, slug, setHistory],
   );
+
+  /** One step back (`past`) or forward (`next`) through what the person did on this canvas. */
+  const step = (to: 'past' | 'next') => {
+    const on = latest.current;
+    if (!on || on.slug !== slug || keeping) return;
+    const now = { boards: on.boards, drafts: latestDrafts.current[slug] ?? NO_DRAFTS };
+    const went = stepped(histories.current[slug] ?? NO_STEPS, now, to);
+    if (!went) return;
+    setHistory(slug, () => went.history);
+    const had = went.step;
+    if ('drafts' in had) return setDrafts(() => had.drafts);
+    put(had.boards);
+    // What it took away is no longer selected.
+    setSelected((all) => all.filter((s) => had.boards.some((b) => b.id === s.board)));
+  };
 
   // Back to selecting: the keys are the window's again, not the page's last used.
   useEffect(() => {
@@ -312,16 +351,18 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
     draft: useCallback(
       (one: Draft) => {
         setFailed(null);
-        setDrafts((had) => withDraft(had, one));
+        redraft((had) => withDraft(had, one), one.key);
       },
-      [setDrafts],
+      [redraft],
     ),
-    undraft: useCallback((key: string) => setDrafts((had) => had.filter((d) => d.key !== key)), [setDrafts]),
+    undraft: useCallback((key: string) => redraft((had) => had.filter((d) => d.key !== key), key), [redraft]),
     discard: useCallback(() => {
-      setDrafts(() => []);
+      redraft(() => []);
       setFailed(null);
-    }, [setDrafts]),
+    }, [redraft]),
     keep,
+    undo: () => step('past'),
+    redo: () => step('next'),
     ask: useCallback((text: string) => attempt(() => send(text)), [attempt, send]),
     setDial: useCallback(
       (id: string, panel: string, path: string, value: unknown) => {
