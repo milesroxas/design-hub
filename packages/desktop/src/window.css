@@ -583,6 +583,114 @@ kbd {
   gap: 12px 8px;
 }
 
+/* The questions scroll, and the buttons under them stay in view. */
+.asks__questions {
+  display: grid;
+  gap: 20px;
+  overflow-y: auto;
+  max-height: 50vh;
+  /* Room for a focus ring at the edge. */
+  margin: -4px;
+  padding: 4px;
+}
+
+.question {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.question legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font: var(--type-bar);
+  text-wrap: pretty;
+}
+
+.question__many {
+  margin-top: -6px;
+  color: var(--quiet);
+  font-size: var(--text-sm);
+}
+
+.question__option {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 16px;
+  column-gap: 12px;
+  align-items: center;
+  padding: 8px 12px;
+  border: 1px solid var(--claude-edge);
+  border-radius: var(--corner);
+  background: var(--claude-card);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-press) var(--ease-out),
+    border-color var(--dur-press) var(--ease-out);
+}
+
+.question__option:hover {
+  background: var(--claude-pick);
+}
+
+.question__option:has(:checked) {
+  border-color: var(--ink);
+}
+
+.question__option:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.question__option input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.question__label {
+  font-weight: var(--weight-medium);
+}
+
+.question__about {
+  grid-column: 1;
+  color: var(--quiet);
+  text-wrap: pretty;
+}
+
+.question__option svg {
+  grid-area: 1 / 2 / span 2;
+  width: 16px;
+  height: 16px;
+  visibility: hidden;
+}
+
+.question__option:has(:checked) svg {
+  visibility: visible;
+}
+
+.question__other {
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--claude-edge);
+  border-radius: var(--corner);
+  background: var(--claude-card);
+  color: var(--ink);
+  font-size: var(--text-sm);
+}
+
+.question__other::placeholder {
+  color: var(--quiet);
+  opacity: 1;
+}
+
 /* Once there are words, sending them is the one next step, and the answer over them is not. */
 .foot:has(.send:not(:disabled, .send--stop)) .asks .button--primary {
   border-color: var(--edge);

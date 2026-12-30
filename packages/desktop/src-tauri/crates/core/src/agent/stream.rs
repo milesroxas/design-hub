@@ -11,7 +11,7 @@ use std::collections::{HashMap, VecDeque};
 
 use serde_json::Value;
 
-use super::rules::MCP_NAME;
+use super::rules::{MCP_NAME, QUESTION};
 use crate::items::{Ask, Event, ItemKind, ToolResult};
 use crate::mcp::picture_in;
 
@@ -54,12 +54,13 @@ pub fn cut(text: &str, most: usize) -> String {
 }
 
 /// A tool's input as the chat keeps it. A file change is kept whole up to [`EDIT_MOST`], since
-/// its input is its diff; anything else at most [`TOOL_MOST`] as JSON: long strings in it are
+/// its input is its diff, and so are questions, since the answers name them word for word;
+/// anything else at most [`TOOL_MOST`] as JSON: long strings in it are
 /// cut first, and an input still too long becomes its JSON text, cut.
 pub fn cut_input(name: &str, input: &Value) -> Value {
     let size = |v: &Value| serde_json::to_string(v).map(|s| s.len()).unwrap_or(0);
     let most = match name {
-        "Edit" | "MultiEdit" | "Write" => EDIT_MOST,
+        "Edit" | "MultiEdit" | "Write" | QUESTION => EDIT_MOST,
         _ => TOOL_MOST,
     };
     if size(input) <= most {
@@ -115,6 +116,10 @@ pub fn summary(name: &str, input: &Value, cwd: &str) -> String {
         "Task" | "Agent" => format!("Started an agent: {}", line(s("description"))),
         "Skill" => format!("Used the {} skill", s("skill")),
         "TodoWrite" => "Updated the to-do list".into(),
+        QUESTION => match input["questions"].as_array().map_or(0, Vec::len) {
+            0 | 1 => "Asked you a question".into(),
+            n => format!("Asked you {n} questions"),
+        },
         n => match n.strip_prefix("mcp__").and_then(|r| r.split_once("__")) {
             Some((MCP_NAME, "canvas")) => "Looked at what is on screen".into(),
             Some((MCP_NAME, "selection")) => "Looked at what is selected".into(),
@@ -232,6 +237,8 @@ pub fn refuse(request: &str, why: &str) -> String {
 
 /// What Claude Code is told of a declined step.
 pub const DECLINED: &str = "The person declined this step";
+/// The same for questions they passed over.
+pub const SKIPPED: &str = "The person skipped these questions";
 
 /// Turns Claude Code's stream-json, a line at a time, into a chat's events.
 #[derive(Debug, Default)]

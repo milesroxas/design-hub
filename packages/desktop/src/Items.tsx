@@ -5,8 +5,9 @@ import { call, fileSrc, type Item } from './api.ts';
 import { FileCards, PictureCard } from './Cards.tsx';
 import { diffOf, type FileDiff, tally } from './diff.ts';
 import { Alert, Chevron, Undo } from './icons.tsx';
-import { SCREENSHOT, type ToolItem, took } from './library.ts';
+import { questionsOf, SCREENSHOT, type ToolItem, took } from './library.ts';
 import { render } from './markdown.ts';
+import { Answered } from './Questions.tsx';
 
 /** Whether a step is a picture that is here, or on its way. */
 const pictured = (item: ToolItem, cut: boolean) =>
@@ -72,7 +73,9 @@ function ToolRow({
   const [open, setOpen] = useState(false);
   const diff = useMemo(() => diffOf(item.name, item.input), [item.name, item.input]);
   const count = diff && tally(diff.lines);
-  const failed = !cut && item.result && !item.result.ok;
+  const asked = questionsOf(item).length > 0;
+  // A question no one answered did not fail.
+  const failed = !asked && !cut && item.result && !item.result.ok;
   const state = failed ? 'failed' : item.result ? 'done' : 'running';
   return (
     <div className="tool" data-state={state}>
@@ -90,9 +93,17 @@ function ToolRow({
         {state === 'running' && <span className="tool__busy" role="status" aria-label="Running" />}
         {failed && <span className="tool__flag">Failed</span>}
         {cut && <span className="tool__flag tool__flag--quiet">Stopped</span>}
-        {item.ask === 'declined' && <span className="tool__flag">Declined</span>}
+        {asked && !cut && item.result?.ok === false && (
+          <span className="tool__flag tool__flag--quiet">Not answered</span>
+        )}
+        {!asked && item.ask === 'declined' && <span className="tool__flag">Declined</span>}
       </button>
-      {open && (
+      {open && asked && (
+        <div className="tool__body">
+          <Answered item={item} />
+        </div>
+      )}
+      {open && !asked && (
         <div className="tool__body">
           {diff ? <Diff diff={diff} /> : <pre className="tool__input">{pretty(item.input)}</pre>}
           {item.result && item.result.output !== '' && (

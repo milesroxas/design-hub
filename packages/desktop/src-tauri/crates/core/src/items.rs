@@ -163,10 +163,12 @@ pub enum Event {
     },
     /// The turn's commands wrote these files.
     Made(Vec<MadeFile>),
-    /// A tool waits on the person, or they answered.
+    /// A tool waits on the person, or they answered. `answers` is what they said to each of the
+    /// agent's questions, when it asked some.
     Asked {
         id: String,
         ask: Ask,
+        answers: Option<Value>,
     },
     /// The turn ended as the agent says: the session's last line (`leaf`) marks what the app
     /// holds of it.

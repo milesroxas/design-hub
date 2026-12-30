@@ -173,6 +173,28 @@ export type ToolItem = Extract<Item, { kind: 'tool' }>;
 export const askOf = (items: readonly Item[]) =>
   items.find((i): i is ToolItem => i.kind === 'tool' && i.ask === 'waiting') ?? null;
 
+export type Question = {
+  question: string;
+  multiSelect?: boolean;
+  options: { label: string; description?: string }[];
+};
+/** The questions Claude asks with its own tool for it (`QUESTION` in `agent/rules.rs`). None: another step. */
+export function questionsOf(item: ToolItem): Question[] {
+  if (item.name !== 'AskUserQuestion') return [];
+  return (item.input as { questions?: Question[] } | null)?.questions ?? [];
+}
+
+/** What the person picked for one question, and what they typed. */
+export type Reply = { picked: string[]; other: string };
+/** Every answer by its question, as Claude Code takes them, or null while one is missing. */
+export function answersOf(questions: readonly Question[], replies: readonly Reply[]) {
+  const all = questions.map(({ question }, n) => {
+    const { picked, other } = replies[n];
+    return [question, [...picked, other.trim()].filter(Boolean).join(', ')];
+  });
+  return all.every(([, said]) => said) ? (Object.fromEntries(all) as Record<string, string>) : null;
+}
+
 /** What a step that waits asks, and each answer in its own words. The first that matches says it. */
 const ASKS: [RegExp, { asks: string; yes: string; no: string }][] = [
   [/\bshare\b/, { asks: 'Share with the client?', yes: 'Share it', no: 'Don’t share' }],
