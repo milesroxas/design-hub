@@ -23,6 +23,7 @@ import {
   WORDS_PATH,
 } from '../../core/desktop';
 import { isHarness, selectorFor } from '../review/selector';
+import { writtenIn } from './hold';
 import { prototypeOf } from './page';
 
 const WORDS_MOST = 80;
@@ -177,7 +178,7 @@ function inline(el: Element): Found[] {
     .filter((prop) => !prop.startsWith('--'))
     .map((prop) => ({
       prop,
-      value: style?.getPropertyValue(prop) ?? '',
+      value: style ? writtenIn(style, prop) : '',
       important: style?.getPropertyPriority(prop) === 'important',
       rule: null,
       specificity: [0, 0, 0] as const,

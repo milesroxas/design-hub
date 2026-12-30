@@ -254,6 +254,11 @@ export type PageState = {
 export type Ask =
   /** `comments` leaves the comments alone in view. A project from before it hides them too. */
   | { ask: 'harness'; show: boolean; comments?: boolean }
+  /**
+   * The frame is as tall as the whole page: what the page sizes by its window's height is as in a
+   * window this tall. Null: the frame is the window. A project from before it does not hear it.
+   */
+  | { ask: 'window'; height: number | null }
   /** Which element is at a point, in the page's own pixels. */
   | { ask: 'at'; n: number; x: number; y: number }
   /** The element's whole record. */

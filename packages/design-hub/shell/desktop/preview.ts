@@ -3,6 +3,7 @@
 // where no rule can take it, and words typed over.
 import type { Condition, Preview } from '../../core/desktop';
 import { elementOf, textNodeOf, typedOver } from './elements';
+import { writtenIn } from './hold';
 
 type Rule = Extract<Preview, { kind: 'rule' }>;
 
@@ -17,7 +18,7 @@ const ruleText = ({ match, conditions, prop, value, important }: Rule) =>
 function onElement(ref: number, prop: string, value: string): void {
   const el = elementOf(ref) as HTMLElement | null;
   if (!el) return;
-  const [was, priority] = [el.style.getPropertyValue(prop), el.style.getPropertyPriority(prop)];
+  const [was, priority] = [writtenIn(el.style, prop), el.style.getPropertyPriority(prop)];
   el.style.setProperty(prop, value, 'important');
   undo.push(() => el.style.setProperty(prop, was, priority));
 }
