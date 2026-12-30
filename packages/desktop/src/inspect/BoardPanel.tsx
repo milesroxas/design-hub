@@ -30,7 +30,8 @@ function Side({ board, side, boards }: Pick<Props, 'board' | 'boards'> & { side:
           changed={false}
           onChange={(to) => {
             const size = Math.round(Number.parseFloat(to?.match(/^\d+(\.\d+)?px$/)?.[0] ?? ''));
-            if (size >= SMALLEST && size <= most) boards.change(board.id, { [side]: size });
+            if (size >= SMALLEST && size <= most)
+              boards.change(board.id, { [side]: size }, `${side} ${board.id}`);
           }}
         />
       </div>
