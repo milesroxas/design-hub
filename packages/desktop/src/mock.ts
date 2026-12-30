@@ -485,6 +485,23 @@ async function reply(one: Room, turn: number, asked: string) {
     if (!one.view.running) return;
     said({ ...step, result: { ok: true, output: '', picture: shown() } });
   }
+  if (asked.startsWith('/miles-deck')) {
+    const step: Item = {
+      id: `d${turn}`,
+      turn,
+      at: Date.now(),
+      kind: 'tool',
+      name: 'Bash',
+      summary: 'Ran pnpm new demo-deck --deck client',
+      input: { command: 'pnpm new demo-deck --deck client' },
+    };
+    tell(one, { told: 'changes', changes: [{ change: 'item', item: step }] });
+    await wait(1800);
+    if (!one.view.running) return;
+    const made: Item = { ...step, result: { ok: true, output: '' } };
+    one.view = { ...one.view, items: [...one.view.items, made] };
+    tell(one, { told: 'changes', changes: [{ change: 'item', item: made }] });
+  }
   tell(one, {
     told: 'changes',
     changes: [

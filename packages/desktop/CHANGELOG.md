@@ -4,6 +4,10 @@ One entry per version, newest first, in plain words for the people who use the a
 is what the app shows under "What's new" when an update is ready, and what the release on
 GitHub says. A release without an entry does not build.
 
+## 0.3.6
+
+- When Claude makes a presentation, it opens by itself beside the chat, and the project list closes to give it room. ⌘B brings the list back.
+
 ## 0.3.5
 
 - Show whole page makes the artboard itself as tall as its page, where it stands. It no longer opens a picture over the canvas. Pick its size again, or press ⌘Z, to go back.

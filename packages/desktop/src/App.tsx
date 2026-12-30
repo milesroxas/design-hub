@@ -26,6 +26,7 @@ import {
   type Found,
   isStudio,
   type Chat as Line,
+  newDeckWords,
   ofClient,
   placeOf,
   prototypeOf,
@@ -166,6 +167,43 @@ function useShown(folder: string | null, current: string | null, chats: Chats, l
       }),
     [look, show],
   );
+}
+
+/** A presentation Claude makes opens beside its chat at once. The list closes for it, so only the two
+ * show, when the person is in that chat. */
+function useMadeDeck(
+  folder: string | null,
+  current: string | null,
+  away: boolean,
+  chats: Chats,
+  looks: Looks,
+  readShelves: Library['readShelves'],
+) {
+  const now = useRef({ folder, current, away });
+  now.current = { folder, current, away };
+  const { turnTo } = chats;
+  const { look, show } = looks;
+  useEffect(() => {
+    const open = async (chat: string, words: readonly string[]) => {
+      const { folder } = now.current;
+      if (!folder || !isBeside(chat, now.current.current)) return;
+      const { prototypes } = shelfOf(await readShelves(), folder);
+      const slug = words.find((w) => prototypes.some((p) => p.slug === w && p.context === 'deck'));
+      if (!slug) return;
+      look(chat, { ...LOOK, mode: undefined });
+      show(chat, true);
+      if (chat === now.current.current && !now.current.away) {
+        setOpen('chat', true);
+        setOpen('list', false);
+      }
+      await turnTo(chat, slug);
+    };
+    return on('chat://told', (said) => {
+      if (said.told !== 'changes') return;
+      const words = said.changes.flatMap((c) => (c.change === 'item' ? newDeckWords(c.item) : []));
+      if (words.length > 0) void open(said.chat, words).catch(() => null);
+    });
+  }, [look, show, turnTo, readShelves]);
 }
 
 /** A chat's id starts with its project's, which the current one of that project shares. */
@@ -319,6 +357,7 @@ function useWindow() {
   const busy = view.running || lines.some((c) => c.folder === folder && isBusy(c));
   useFaces(project?.url && !step ? project.folder : null, busy);
   useShown(folder, at?.chat ?? null, chats, looks);
+  useMadeDeck(folder, at?.chat ?? null, away, chats, looks, readShelves);
 
   // A project that just opened is new in the list, or has moved in it.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when a project opens
