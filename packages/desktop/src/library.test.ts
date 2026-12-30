@@ -11,6 +11,7 @@ import {
   dateWords,
   grouped,
   matching,
+  newDeckWords,
   OTHERS,
   ofClient,
   placeOf,
@@ -219,6 +220,18 @@ test('an answer is named for what it does, and never for half of it', () => {
   assert.equal(asks(`${run} client add acme ${to}`), 'Add it to the studio?');
   assert.equal(asks(`${run} project new ${to} --client acme`), 'Create the project?');
   assert.equal(asks(`${run} github run ${to}`), 'Change who has access on GitHub?');
+});
+
+test('a step that made a presentation gives its slug', () => {
+  const words = (command: string, ok = true) =>
+    newDeckWords({ ...(tool(1, 'Bash', { command }) as ToolItem), result: { ok, output: '' } });
+  assert.equal(words('pnpm new pitch --deck client --title "Pitch"')[0], 'pitch');
+  assert.ok(words('cd /a && pnpm new --deck blank "pitch" | tail -5').includes('pitch'));
+  assert.deepEqual(words('pnpm new pitch --deck client', false), [], 'it was refused');
+  assert.deepEqual(words('pnpm new list --app'), [], 'a prototype is no presentation');
+  assert.deepEqual(words('pnpm export pitch'), []);
+  const runs = tool(1, 'Bash', { command: 'pnpm new pitch --deck client' }) as ToolItem;
+  assert.deepEqual(newDeckWords({ ...runs, result: undefined }), [], 'it is not made yet');
 });
 
 test('questions are answered by their own words, once each has an answer', () => {

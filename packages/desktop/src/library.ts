@@ -227,6 +227,13 @@ export function askWords(ask: ToolItem) {
   return found.length === 1 ? found[0][1] : { asks: 'Go ahead?', yes: 'Go ahead', no: 'Don’t' };
 }
 
+/** What a step that made a presentation (`pnpm new <slug> --deck`) was given, its slug among it. None: another step. */
+export function newDeckWords(item: Item): string[] {
+  if (item.kind !== 'tool' || !item.result?.ok) return [];
+  const [, given = ''] = /\bnew\s(.*--deck\b.*)/s.exec(commandOf(item)) ?? [];
+  return given.split(/[\s'"]+/).filter(Boolean);
+}
+
 /** The app's own tool, whose picture is a card (`SCREENSHOT` in `agent/rules.rs`). */
 export const SCREENSHOT = 'mcp__design-hub__screenshot';
 
