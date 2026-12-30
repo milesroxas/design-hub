@@ -14,7 +14,7 @@ import {
   useState,
 } from 'react';
 import { call, type Framed, type Opened, type Prototype, type Selection, type Shelf } from './api.ts';
-import { CanvasView, nameOf } from './canvas/CanvasView.tsx';
+import { CanvasView } from './canvas/CanvasView.tsx';
 import { SIZES, type Size, zoomedAt } from './canvas/layout.ts';
 import { useBoards } from './canvas/useBoards.ts';
 import { featureTitle, type Tell } from './contract.ts';
@@ -33,10 +33,8 @@ import { useBridge } from './useBridge.ts';
 import type { Asked } from './useChats.ts';
 import { DECK, useDeck } from './useDeck.ts';
 import { useKeys } from './useKeys.ts';
-import { usePicture } from './usePicture.ts';
 import { useServer } from './useServer.ts';
 import { GUIDE, PAGE, useStage } from './useStage.ts';
-import { WholePage } from './WholePage.tsx';
 
 /** How the person, or Claude, left the work of a chat. */
 export type Look = {
@@ -221,16 +219,7 @@ function useWork({ project, name, shelf, front, shown, chat, slug, look, onLook,
   }, [wanted, mode, slug, canvas, activate, fit, add, seek]);
 
   const looked = mode === 'canvas' ? canvas?.boards.find((b) => b.id === canvas.active) : undefined;
-  const whole = usePicture(
-    looked ? [slug, looked.id, looked.variant, looked.width, looked.height].join() : '',
-    {
-      state: JSON.stringify([stage.edits, looked && pages[looked.id]?.moved, stage.drafts]),
-      unkept: stage.drafts.length > 0,
-    },
-  );
-  // Under the picture the canvas takes no keys.
-  const covered = Boolean(looked && whole.picture);
-  useKeys(front && shown && mode === 'canvas' && !covered, boards, stage, size, chat.running);
+  useKeys(front && shown && mode === 'canvas', boards, stage, size, chat.running);
 
   // What the prototype's page said, while it is still that page.
   const said = pages[PAGE];
@@ -250,8 +239,7 @@ function useWork({ project, name, shelf, front, shown, chat, slug, look, onLook,
   const own = mode === 'page' && slug ? has[slug] : undefined;
   const [dials, setDials] = useState(false);
   const covers = dials && Boolean(own?.panels);
-  const picks =
-    mode === 'canvas' && !covered && (selected.length > 0 || Boolean(looked) || stage.drafts.length > 0);
+  const picks = mode === 'canvas' && (selected.length > 0 || Boolean(looked) || stage.drafts.length > 0);
 
   // The canvas on the stage, without its view: a pan changes nothing the agent reads.
   const on = mode === 'canvas' && canvas?.slug === slug ? canvas : null;
@@ -316,9 +304,6 @@ function useWork({ project, name, shelf, front, shown, chat, slug, look, onLook,
     setDials,
     picks,
     selection,
-    looked,
-    whole,
-    covered,
     loads,
     reload: () => setLoads((n) => n + 1),
     starts,
@@ -421,7 +406,7 @@ function WorkView({
   shown: boolean;
   running: boolean;
 } & Pick<Props, 'shelf' | 'chats' | 'onLook'>) {
-  const { url, slug, mode, look, boards, bridge, stage, page, deck, whole, looked } = work;
+  const { url, slug, mode, look, boards, bridge, stage, page, deck } = work;
   return (
     <div className="work">
       <div className="stage__hold" ref={work.hold}>
@@ -448,15 +433,6 @@ function WorkView({
           />
         )}
         <Canvas work={work} />
-        {looked && whole.picture && (
-          <WholePage
-            picture={whole.picture}
-            title={nameOf(stage.pages[looked.id], work.title)}
-            old={whole.old}
-            onAgain={whole.take}
-            onClose={whole.close}
-          />
-        )}
         {front && (
           <Stopped
             onStarted={() => {
@@ -468,7 +444,7 @@ function WorkView({
       </div>
       {work.picks && boards.canvas && (
         <SidePanel id="rail" name="the properties" folds={shown} closing="never">
-          <Inspector stage={stage} boards={boards} running={running} onWhole={whole.take} />
+          <Inspector stage={stage} boards={boards} running={running} />
         </SidePanel>
       )}
       {work.dials && slug && (
@@ -503,7 +479,6 @@ function Canvas({ work }: { work: Work }) {
       url={work.url}
       title={work.title}
       hidden={work.mode !== 'canvas'}
-      covered={work.covered}
       boards={work.boards}
       stage={work.stage}
       bridge={work.bridge}

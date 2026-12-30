@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Ask } from '../Ask.tsx';
-import { type Board, LARGEST, SIZES, SMALLEST, sizeName } from '../canvas/layout.ts';
+import { type Board, LARGEST, SIZES, SMALLEST, sizeName, TALLEST } from '../canvas/layout.ts';
 import type { Boards } from '../canvas/useBoards.ts';
 import type { PageState } from '../contract.ts';
 import { Pick } from '../Pick.tsx';
@@ -12,12 +12,11 @@ type Props = {
   board: Board;
   page: PageState | undefined;
   boards: Boards;
-  /** Shows a picture of the whole page. */
-  onWhole: () => void;
 };
 
 function Side({ board, side, boards }: Pick<Props, 'board' | 'boards'> & { side: 'width' | 'height' }) {
   const label = side === 'width' ? 'Width' : 'Height';
+  const most = side === 'width' ? LARGEST : TALLEST;
   return (
     <div className="field">
       <span className="field__name">{label}</span>
@@ -31,7 +30,7 @@ function Side({ board, side, boards }: Pick<Props, 'board' | 'boards'> & { side:
           changed={false}
           onChange={(to) => {
             const size = Math.round(Number.parseFloat(to?.match(/^\d+(\.\d+)?px$/)?.[0] ?? ''));
-            if (size >= SMALLEST && size <= LARGEST)
+            if (size >= SMALLEST && size <= most)
               boards.change(board.id, { [side]: size }, `${side} ${board.id}`);
           }}
         />
@@ -40,7 +39,7 @@ function Side({ board, side, boards }: Pick<Props, 'board' | 'boards'> & { side:
   );
 }
 
-export function BoardPanel({ board, page, boards, onWhole }: Props) {
+export function BoardPanel({ board, page, boards }: Props) {
   const [asking, setAsking] = useState<Board | null>(null);
   const variants = page?.variants ?? [];
   const size = sizeName(board.width);
@@ -83,8 +82,8 @@ export function BoardPanel({ board, page, boards, onWhole }: Props) {
         <button
           type="button"
           className="button"
-          disabled={!page || page.height <= board.height}
-          onClick={onWhole}
+          disabled={!page || Math.min(page.height, TALLEST) <= board.height}
+          onClick={() => page && boards.showWhole(board.id, page.height)}
         >
           Show whole page
         </button>

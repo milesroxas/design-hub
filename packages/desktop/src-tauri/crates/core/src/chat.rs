@@ -1736,7 +1736,6 @@ pub(crate) mod tests {
             width: 1089,
             height: 700,
             full: true,
-            scale: 1,
             dials: serde_json::Value::Null,
             named: Some("Cards".into()),
         };

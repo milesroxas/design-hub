@@ -555,8 +555,6 @@ pub struct Shot {
     pub width: i64,
     pub height: i64,
     pub full: bool,
-    /// How many of the PNG's pixels a side go to one of the page's.
-    pub scale: i64,
     pub dials: Value,
     /// The variant as the person knows it: `Cards`.
     pub named: Option<String>,
@@ -579,9 +577,6 @@ fn shot_args(shot: &Shot, out: &Path) -> Vec<String> {
     }
     if shot.full {
         args.push("--full".into());
-    }
-    if shot.scale != 1 {
-        args.push(format!("--scale={}", shot.scale));
     }
     if shot.dials.as_object().is_some_and(|d| !d.is_empty()) {
         args.push(format!("--dials={}", shot.dials));
@@ -622,58 +617,11 @@ pub fn screenshot(env: &Env, folder: &Path, shot: &Shot) -> Result<Taken, String
     Ok(Taken::of(bytes?, &said))
 }
 
-/// The first Design Hub whose `screenshot` takes `--scale`; one before it refuses the flag.
-const SCALES_FROM: [u64; 3] = [0, 19, 5];
-
-/// The scale of a picture that is sharp on a screen with `density` of its pixels to one of the
-/// page's, as the project's Design Hub `version` can draw it. A Mac's screen has 1 or 2.
-pub fn scale_for(density: f64, version: &str) -> i64 {
-    let mut parts = version.split(['.', '-']).map(|n| n.parse().unwrap_or(0));
-    let version = [(); 3].map(|()| parts.next().unwrap_or(0));
-    match density > 1.0 && version >= SCALES_FROM {
-        true => 2,
-        false => 1,
-    }
-}
-
-/// A whole page as the window shows it: the PNG in base64, how many of its pixels a side go to
-/// one of the page's, and the height of a page too tall for the picture.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct PagePicture {
-    pub png: String,
-    pub scale: i64,
-    pub page: Option<i64>,
-}
-
 /// The JSON object a `design-hub` command printed, after any words of the app's own.
 fn printed(text: &str) -> Value {
     text.find('{')
         .and_then(|at| serde_json::from_str(&text[at..]).ok())
         .unwrap_or_default()
-}
-
-/// What `screenshot` answered, for a person: a refusal in the command's own words, without
-/// the JSON around them.
-pub fn page_picture(taken: Result<Taken, String>) -> Result<PagePicture, String> {
-    use base64::Engine;
-    match taken {
-        Ok(taken) => Ok(PagePicture {
-            png: base64::engine::general_purpose::STANDARD.encode(taken.png),
-            scale: taken.said["scale"].as_i64().unwrap_or(1),
-            page: taken.said["page"].as_i64(),
-        }),
-        Err(why) => {
-            let said = printed(&why);
-            let words: Vec<&str> = [&said["error"], &said["fix"]]
-                .iter()
-                .filter_map(|v| v.as_str())
-                .collect();
-            Err(match words.is_empty() {
-                true => why,
-                false => words.join(" "),
-            })
-        }
-    }
 }
 
 /// Why a project did not open.
@@ -1129,7 +1077,6 @@ mod tests {
             width: 390,
             height: 844,
             full: false,
-            scale: 1,
             dials: Value::Null,
             named: None,
         };
@@ -1148,7 +1095,6 @@ mod tests {
             variant: Some(2),
             path: "?q=1#/items/4".into(),
             full: true,
-            scale: 2,
             dials: serde_json::json!({"View": {"gap": 2}}),
             ..shot
         };
@@ -1158,49 +1104,15 @@ mod tests {
                 "--path=?q=1#/items/4",
                 "--variant=2",
                 "--full",
-                "--scale=2",
                 r#"--dials={"View":{"gap":2}}"#
             ]
         );
     }
 
     #[test]
-    fn a_picture_is_dense_for_a_dense_screen_when_the_project_can_draw_it() {
-        let cases = [
-            (2.0, "0.19.5", 2),
-            (2.0, "0.20.0-beta.1", 2),
-            (2.0, "1.0.0", 2),
-            (1.0, "0.19.5", 1),
-            (2.0, "0.19.4", 1),
-            (2.0, "0.9.10", 1),
-            (2.0, "", 1),
-        ];
-        for (density, version, scale) in cases {
-            assert_eq!(scale_for(density, version), scale, "{density} {version}");
-        }
-    }
-
-    #[test]
-    fn a_whole_page_says_its_height_when_cut_and_a_refusal_in_words() {
-        let page = |said: &str| page_picture(Ok(Taken::of(vec![1, 2, 3], said))).unwrap();
-        // The command's file is gone once it is read: no one is told where it was.
+    fn a_picture_never_says_where_its_file_was() {
         let taken = Taken::of(vec![], r#"{"ok":true,"file":"/tmp/a.png","width":390}"#);
         assert_eq!(taken.said, serde_json::json!({"ok": true, "width": 390}));
-        assert_eq!(page("{\n\"ok\": true,\n\"page\": 8246\n}").page, Some(8246));
-        assert_eq!(page("{\"ok\": true}").page, None);
-        assert_eq!(page("{}").png, "AQID");
-        assert_eq!((page("{}").scale, page("{\"scale\": 2}").scale), (1, 2));
-        let refused = |why: &str| page_picture(Err(why.into())).unwrap_err();
-        assert_eq!(
-            refused(
-                "design-hub screenshot failed.\n{\n\"ok\": false,\n\"error\": \"No Chrome.\",\n\"fix\": \"Install it.\"\n}"
-            ),
-            "No Chrome. Install it."
-        );
-        assert_eq!(
-            refused("design-hub screenshot did not finish."),
-            "design-hub screenshot did not finish."
-        );
     }
 
     #[test]

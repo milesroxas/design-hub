@@ -12,9 +12,9 @@ use design_hub_desktop_core::env::Env;
 use design_hub_desktop_core::faces;
 use design_hub_desktop_core::items::{Picture, now_ms};
 use design_hub_desktop_core::keychain;
-use design_hub_desktop_core::mcp::{Focus, Screen, Server, shot_of};
+use design_hub_desktop_core::mcp::{Focus, Screen, Server};
 use design_hub_desktop_core::project::{
-    self, Hub, Known, OpenError, PagePicture, Prototype, Shot, Standing, Taken,
+    self, Hub, Known, OpenError, Prototype, Shot, Standing, Taken,
 };
 use design_hub_desktop_core::studio;
 use serde::Serialize;
@@ -574,20 +574,6 @@ fn set_screen(desk: State<'_, Desk>, screen: Value) -> Result<(), String> {
     Ok(())
 }
 
-/// The whole page of the artboard the person works on: the picture Claude's `screenshot` tool
-/// takes of it with `full`, as dense as the screen the window is on.
-#[tauri::command(async)]
-fn page_picture(desk: State<'_, Desk>, density: f64) -> Result<PagePicture, String> {
-    let (window, version) = desk.shown(|_, s| (s.window.clone(), s.hub.version.clone()))?;
-    let mut shot = shot_of(
-        &json!({"full": true}),
-        &window.canvas(),
-        &window.prototypes(),
-    )?;
-    shot.scale = project::scale_for(density, &version);
-    project::page_picture(window.shoot(&shot))
-}
-
 /// Open the file on a chat's card in the Mac's own app for it, or show it in the Finder. The
 /// window names the row and which of its cards, never a file.
 #[tauri::command(async)]
@@ -880,7 +866,6 @@ pub fn run() {
             restart_hub,
             upgrade_project,
             set_screen,
-            page_picture,
             open_file,
             open_browser,
             canvas_read,

@@ -61,8 +61,6 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
   const [ready, setReady] = useState<readonly string[]>([]);
   /** Whether the comments show over the prototype's own page. */
   const [comments, setComments] = useState(false);
-  /** How many times the project's source changed under the pages. */
-  const [edits, setEdits] = useState(0);
 
   // What the message handler reads: it is one function for the life of the project.
   const now = useRef({ selected, drafts, running: chat.running, pages, comments });
@@ -179,7 +177,6 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
           dispatchEvent(new KeyboardEvent('keydown', { key: said.key, metaKey: said.meta }));
           return;
         case 'touched':
-          setEdits((n) => n + 1);
           if (now.current.running) flash(id, said.boxes);
       }
     },
@@ -211,6 +208,13 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
   useEffect(() => {
     for (const id of ready) bridge.tell(id, { ask: 'preview', previews: previewsFor(id, drafts) });
   }, [drafts, ready, bridge]);
+
+  // An artboard as tall as its whole page: the page still has the window it had.
+  const laid = canvas?.boards;
+  useEffect(() => {
+    for (const { id, window } of laid ?? [])
+      if (ready.includes(id)) bridge.tell(id, { ask: 'window', height: window ?? null });
+  }, [laid, ready, bridge]);
 
   useEffect(() => bridge.tell(PAGE, { ask: 'harness', show: false, comments }), [comments, bridge]);
 
@@ -334,7 +338,6 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
     drafts,
     typing,
     touched,
-    edits,
     comments,
     setComments,
     /** The selected element whose chip the person points at. */

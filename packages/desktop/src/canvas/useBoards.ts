@@ -17,6 +17,7 @@ import {
   type Size,
   settle,
   type View,
+  wholePage,
 } from './layout.ts';
 
 const SAVE_MS = 600;
@@ -161,6 +162,12 @@ export function useBoards(folder: string, window: Size) {
     change: useCallback(
       (id: string, to: Partial<Rect>, key?: string) =>
         arrange((c) => ({ boards: changed(c.boards, id, to), fresh: false }), key),
+      [arrange],
+    ),
+    /** Makes an artboard as tall as its page, `height` px. */
+    showWhole: useCallback(
+      (id: string, height: number) =>
+        arrange((c) => ({ boards: wholePage(c.boards, id, height), fresh: false })),
       [arrange],
     ),
     /** The variant an artboard's page shows. */

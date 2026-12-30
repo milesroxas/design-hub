@@ -13,6 +13,7 @@ import {
   read,
   readTokens,
 } from './elements';
+import { holdNew, holdWindow } from './hold';
 import { pageStateNow, pressDial, setDials, showHarness } from './page';
 import { preview, putBack } from './preview';
 import { typeOver } from './type';
@@ -46,8 +47,9 @@ const tellTokens = async () => {
 let sheets = -1;
 /** A prototype's styles arrive after the page, and with each part it loads later. */
 function look(): void {
-  tellState();
   const now = document.styleSheets.length;
+  holdNew(now !== sheets);
+  tellState();
   if (now === sheets) return;
   sheets = now;
   forgetRules();
@@ -91,6 +93,7 @@ let shown: Preview[] = [];
 function show(list: Preview[]): void {
   shown = list;
   preview(list);
+  holdNew();
 }
 
 async function tellPicked(n: number, el: Element | null): Promise<void> {
@@ -119,6 +122,10 @@ function type(ref: number): void {
 
 const answers: { [K in Ask['ask']]: (ask: Extract<Ask, { ask: K }>) => void } = {
   harness: (ask) => showHarness(ask.show, ask.comments),
+  window: ({ height }) => {
+    holdWindow(height);
+    tellState();
+  },
   at: ({ n, x, y }) => {
     const el = elementAt(x, y);
     const hit = el && { label: labelOf(el), box: boxOf(el), src: el.getAttribute('data-dh-src') };
@@ -151,9 +158,10 @@ const answers: { [K in Ask['ask']]: (ask: Extract<Ask, { ask: K }>) => void } = 
 /** After the source changed: what is selected is read again, and what changed is pointed at. */
 async function reread(paths: string[]): Promise<void> {
   forgetRules();
+  holdNew();
   await new Promise((resolve) => setTimeout(resolve, DRAWN_MS));
   // A preview that is still wanted goes back after the new sheets.
-  preview(shown);
+  show(shown);
   const { files, boxes } = await drawnFrom(paths);
   if (files.length > 0) tell({ tell: 'touched', files, boxes });
   const kept = tracked.map(elementOf).filter((el) => el !== null);

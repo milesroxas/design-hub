@@ -72,7 +72,7 @@ export function deckBoard(slug: string, state: PageState | undefined) {
 export const canvasBoard = (slug: string, board: Board, state: PageState | undefined, active: boolean) => ({
   prototype: slug,
   address: state?.url ?? `/${slug}/?v=${board.variant}`,
-  viewport: { width: board.width, height: board.height },
+  viewport: { width: board.width, height: board.window ?? board.height },
   active,
   ...pageOf(state),
 });

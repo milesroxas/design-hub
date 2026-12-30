@@ -1485,3 +1485,9 @@ kbd {
 .pictures__said {
   margin: 0 16px 12px;
 }
+
+@keyframes whole-in {
+  from {
+    opacity: 0;
+  }
+}

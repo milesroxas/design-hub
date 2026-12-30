@@ -10,8 +10,7 @@ import { running, type Size, type View, zoomedAt } from './layout.ts';
 import type { Boards } from './useBoards.ts';
 
 /** An artboard's name: its variant's, or the prototype's when it has none. */
-export const nameOf = (page: PageState | undefined, title: string) =>
-  page?.variants[page.variant - 1] || title;
+const nameOf = (page: PageState | undefined, title: string) => page?.variants[page.variant - 1] || title;
 
 /** Below this zoom a name is taller than the space over its artboard. */
 const NAMES_FROM = 0.18;
@@ -44,8 +43,6 @@ type Props = {
   url: string;
   title: string;
   hidden: boolean;
-  /** Something stands over it: nothing on it takes the pointer or the focus. */
-  covered: boolean;
   boards: Boards;
   stage: Stage;
   bridge: Bridge;
@@ -123,20 +120,9 @@ function useSpace(hidden: boolean): boolean {
   return held;
 }
 
-export function CanvasView({
-  url,
-  title,
-  hidden,
-  covered,
-  boards,
-  stage,
-  bridge,
-  starts,
-  size,
-  root,
-}: Props) {
+export function CanvasView({ url, title, hidden, boards, stage, bridge, starts, size, root }: Props) {
   const { canvas, setView, activate, change, fit } = boards;
-  const space = useSpace(hidden || covered);
+  const space = useSpace(hidden);
   const [panning, setPanning] = useState(false);
   const from = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const view = useRef<View>({ x: 0, y: 0, zoom: 1 });
@@ -212,7 +198,6 @@ export function CanvasView({
     <div
       className="canvas"
       ref={root}
-      inert={covered}
       data-hidden={hidden || undefined}
       data-hand={space || panning || undefined}
       data-panning={panning || undefined}

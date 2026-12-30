@@ -12,6 +12,8 @@ import {
   readKept,
   running,
   settle,
+  TALLEST,
+  wholePage,
   zoomedAt,
 } from './layout.ts';
 
@@ -119,4 +121,28 @@ test('a canvas file that does not read is left out, and boards it overlaps are s
   assert.equal(kept.prototypes.one.boards.length, 2);
   assert.ok(allApart(kept.prototypes.one.boards));
   assert.equal(kept.prototypes.one.view, null);
+});
+
+test('an artboard as tall as its page stays in its place, and those under it make room', () => {
+  const boards = laidOut(2, id);
+  const [one, two, phone, other] = wholePage(boards, boards[0].id, 3000.4);
+  assert.deepEqual(one, { ...boards[0], height: 3001, window: 800 });
+  assert.deepEqual(two, boards[1]);
+  assert.equal(phone.y, other.y, 'the row under it stays a row');
+  assert.ok(allApart([one, two, phone, other]));
+  // There is room already for one beside it.
+  const again = wholePage([one, two, phone, other], two.id, 2000);
+  assert.deepEqual([again[0], again[2], again[3]], [one, phone, other]);
+  // A page that grew since: its window is still the one it had.
+  assert.equal(wholePage(again, one.id, 4000)[0].window, 800);
+  assert.deepEqual(wholePage(boards, boards[0].id, 700), boards);
+  assert.equal(wholePage(boards, boards[0].id, 1e6)[0].height, TALLEST);
+});
+
+test('a height someone gives is the window’s, and a width leaves the page whole', () => {
+  const [whole] = wholePage([board(0, 0)], `b${n}`, 9000);
+  assert.equal(changed([whole], whole.id, { width: 500 })[0].window, 800);
+  assert.equal('window' in changed([whole], whole.id, { height: 844 })[0], false);
+  const file = { version: 1, prototypes: { a: { boards: [whole], view: null } } };
+  assert.deepEqual(readKept(JSON.parse(JSON.stringify(file))).prototypes.a.boards, [whole]);
 });

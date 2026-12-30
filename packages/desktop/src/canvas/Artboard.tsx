@@ -7,7 +7,7 @@ import { Cover } from '../PageFrame.tsx';
 import { useArrival } from '../useArrival.ts';
 import type { Bridge, Hit } from '../useBridge.ts';
 import type { Stage, Tool } from '../useStage.ts';
-import { type Board, LARGEST, type Rect, SMALLEST, sizeName, type View } from './layout.ts';
+import { type Board, LARGEST, type Rect, SMALLEST, sizeName, TALLEST, type View } from './layout.ts';
 
 export type Mark = { ref: number; label: string; box: Box; pointed: boolean };
 
@@ -46,14 +46,14 @@ type Edge = (typeof EDGES)[number];
 const place = ({ x, y, width, height }: Rect) => ({ left: x, top: y, width, height });
 const sameBox = (a: Box, b: Box) =>
   a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
-const limit = (n: number) => Math.round(Math.min(LARGEST, Math.max(SMALLEST, n)));
+const limit = (n: number, most: number) => Math.round(Math.min(most, Math.max(SMALLEST, n)));
 
 /** Where a drag has taken an artboard, before it is let go. */
 function draggedTo(board: Board, by: Edge | 'move', dx: number, dy: number): Partial<Rect> {
   if (by === 'move') return { x: board.x + dx, y: board.y + dy };
   return {
-    ...(by === 'bottom' ? {} : { width: limit(board.width + dx) }),
-    ...(by === 'right' ? {} : { height: limit(board.height + dy) }),
+    ...(by === 'bottom' ? {} : { width: limit(board.width + dx, LARGEST) }),
+    ...(by === 'right' ? {} : { height: limit(board.height + dy, TALLEST) }),
   };
 }
 
