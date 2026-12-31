@@ -269,6 +269,21 @@ export function around(places: readonly Place[]): Place {
   };
 }
 
+/** How much of the room beside its words a text leaves before them. */
+const BEFORE = { left: 0, center: 0.5, right: 1 };
+
+/** Sets which way a text's lines go, with its words, seen at `seen`, staying where they are. */
+export const alignText = (
+  doc: DeckDoc,
+  { id, width }: Place & { id: string },
+  seen: Place,
+  to: 'left' | 'center' | 'right',
+): DeckDoc =>
+  patchPart(doc, id, {
+    align: to === 'left' ? undefined : to,
+    x: Math.round(seen.x - (width - seen.width) * BEFORE[to]),
+  });
+
 export type Edge = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';
 
 const ALIGNED: Record<Edge, (p: Place, box: Place) => Partial<Place>> = {
@@ -282,15 +297,28 @@ const ALIGNED: Record<Edge, (p: Place, box: Place) => Partial<Place>> = {
 
 const placeOf = ({ x, y, width, height }: Place): Place => ({ x, y, width, height });
 
-/** Lines elements up: several with each other, one alone with its slide. */
-export function align(doc: DeckDoc, slideId: string, ids: readonly string[], edge: Edge): DeckDoc {
+/** `place` moved as far as what is seen of it goes, from `seen` to `to`: text is seen as its words alone. */
+export const movedAs = (place: Place, seen: Place, to: Place): Place =>
+  whole({ ...placeOf(place), x: place.x + to.x - seen.x, y: place.y + to.y - seen.y });
+
+/** Lines elements up by what is seen of them: several with each other, one alone with its slide. */
+export function align(
+  doc: DeckDoc,
+  slideId: string,
+  ids: readonly string[],
+  edge: Edge,
+  seen: (element: SlideElement) => Place = placeOf,
+): DeckDoc {
   const slide = doc.deck.slides.find((s) => s.id === slideId);
   const chosen = slide?.elements.filter((e) => ids.includes(e.id)) ?? [];
   if (!slide || !chosen.length) return doc;
-  const box = chosen.length > 1 ? around(chosen) : { x: 0, y: 0, ...sizeOf(doc.deck.format, slide) };
+  const places = chosen.map(seen);
+  const box = chosen.length > 1 ? around(places) : { x: 0, y: 0, ...sizeOf(doc.deck.format, slide) };
   return placeAll(
     doc,
-    new Map(chosen.map((e) => [e.id, whole({ ...placeOf(e), ...ALIGNED[edge](e, box) })])),
+    new Map(
+      chosen.map((e, i) => [e.id, movedAs(e, places[i], { ...places[i], ...ALIGNED[edge](places[i], box) })]),
+    ),
   );
 }
 

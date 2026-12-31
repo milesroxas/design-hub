@@ -2,7 +2,7 @@
 // over it. The slide itself is what the deck's own page draws and takes no
 // pointer; everything the person does lands on the layer over it, in the
 // window's pixels, and becomes places in the slide's.
-import { domId, SlideView, useFit } from '@kit/Slide';
+import { SlideView, useFit } from '@kit/Slide';
 import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
@@ -19,6 +19,7 @@ import {
   type Guide,
   gridOf,
   type Handle,
+  movedAs,
   patchPart,
   placeAll,
   resizedTo,
@@ -26,9 +27,12 @@ import {
   snapped,
 } from '../../../core/deck-edit';
 import { addText } from './make';
+import { drawnPlace, shownPlace } from './shown';
 import type { Editor } from './useEditor';
 
 const HANDLES: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+/** Text is as tall as its lines: only its width is set. */
+const TEXT_HANDLES: Handle[] = ['e', 'w'];
 /** How near a line pulls what is dragged, in the window's pixels. */
 const REACH = 6;
 /** How far a press moves before it is a drag and not a click. */
@@ -36,33 +40,18 @@ const SLACK = 3;
 
 type Point = { x: number; y: number };
 
-/** Where a part is drawn, in the window's pixels from the slide's corner. For a grid's cell, which has no place of its own. */
-function drawnBox(frame: HTMLElement, id: string): Place | null {
-  const drawn = frame.querySelector(`#${domId(id)}`)?.getBoundingClientRect();
-  if (!drawn) return null;
-  const [outer, zoomed] = [frame.getBoundingClientRect(), frame.firstElementChild?.getBoundingClientRect()];
-  // Some WebKit engines answer in the zoomed element's own pixels.
-  const by = zoomed?.width ? outer.width / zoomed.width : 1;
-  return {
-    x: drawn.left * by - outer.left,
-    y: drawn.top * by - outer.top,
-    width: drawn.width * by,
-    height: drawn.height * by,
-  };
-}
-
-/** The deck's part at a point of the frame: the cell of a grid when the grid is already selected. */
-function partAt(frame: HTMLElement, { slide, selected }: Editor, fit: number, at: Point): string | null {
+/** The deck's part at a point of the slide: the cell of a grid when the grid is already selected. */
+function partAt(editor: Editor, fit: number, at: Point): string | null {
+  const { slide, selected } = editor;
+  const slack = SLACK / fit;
   const inside = ({ x, y, width, height }: Place) =>
-    at.x >= x - SLACK && at.x <= x + width + SLACK && at.y >= y - SLACK && at.y <= y + height + SLACK;
+    at.x >= x - slack && at.x <= x + width + slack && at.y >= y - slack && at.y <= y + height + slack;
   // The last is drawn on top.
-  const element = slide.elements.findLast(({ x, y, width, height }) =>
-    inside({ x: x * fit, y: y * fit, width: width * fit, height: height * fit }),
-  );
+  const element = slide.elements.findLast((e) => inside(shownPlace(editor, e)));
   if (element?.type !== 'grid') return element?.id ?? null;
   const open = [element.id, ...element.items.map((cell) => cell.id)].some((id) => selected.includes(id));
   const cell = element.items.find(({ id }) => {
-    const box = drawnBox(frame, id);
+    const box = drawnPlace(editor, id);
     return box && inside(box);
   });
   return cell && open ? cell.id : element.id;
@@ -74,24 +63,6 @@ const boxCss = ({ x, y, width, height }: Place, scale = 1): CSSProperties => ({
   width: width * scale,
   height: height * scale,
 });
-
-/** The outline of a selected cell, measured after the slide is drawn. */
-function CellOutline({
-  frame,
-  id,
-  fit,
-  of,
-}: {
-  frame: RefObject<HTMLElement | null>;
-  id: string;
-  fit: number;
-  of: unknown;
-}) {
-  const [box, setBox] = useState<Place | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: measured again whenever the slide or its size changes
-  useLayoutEffect(() => setBox(frame.current && drawnBox(frame.current, id)), [frame, id, fit, of]);
-  return box ? <div className="ed-outline" style={boxCss(box)} /> : null;
-}
 
 /** The margins and grid, drawn while something is dragged and while they are being set (editor.css). */
 function LayoutGrid({
@@ -133,32 +104,47 @@ const Guides = ({ guides, fit }: { guides: readonly Guide[]; fit: number }) =>
     />
   ));
 
-/** The outline of each selected element, and on one alone the handles that size it. */
-function Outlines({
-  elements,
+/** The outline of what is selected, and on one element alone the handles that size it. */
+function Outline({
+  editor,
+  id,
   fit,
   onHandle,
 }: {
-  elements: readonly SlideElement[];
+  editor: Editor;
+  id: string;
   fit: number;
-  onHandle: (press: ReactPointerEvent, element: SlideElement, handle: Handle) => void;
+  /** Left out where it has no handles: one of several, or a grid's cell. */
+  onHandle?: (press: ReactPointerEvent, element: SlideElement, handle: Handle) => void;
 }) {
-  const handles = elements.length === 1 ? HANDLES : [];
-  return elements.map((e) => (
-    <div key={e.id} className="ed-outline" style={boxCss(e, fit)}>
-      {handles.map((handle) => (
-        <i
-          key={handle}
-          className="ed-handle"
-          data-handle={handle}
-          onPointerDown={(press) => {
-            press.stopPropagation();
-            onHandle(press, e, handle);
-          }}
-        />
-      ))}
+  const { deck, slide } = editor;
+  const element = slide.elements.find((e) => e.id === id);
+  const [place, setPlace] = useState<Place | null>(null);
+  // Measured after the slide is drawn, and again whenever the deck or the size changes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what the deck draws, and its size, are what is measured
+  useLayoutEffect(
+    () => setPlace(element ? shownPlace(editor, element) : drawnPlace(editor, id)),
+    [deck, id, fit],
+  );
+  if (!place) return null;
+  const handles = element?.type === 'text' ? TEXT_HANDLES : HANDLES;
+  return (
+    <div className="ed-outline" style={boxCss(place, fit)}>
+      {element && onHandle
+        ? handles.map((handle) => (
+            <i
+              key={handle}
+              className="ed-handle"
+              data-handle={handle}
+              onPointerDown={(press) => {
+                press.stopPropagation();
+                onHandle(press, element, handle);
+              }}
+            />
+          ))
+        : null}
     </div>
-  ));
+  );
 }
 
 type Drag = {
@@ -166,6 +152,9 @@ type Drag = {
   /** Null moves the selection; a handle resizes the one selected. */
   handle: Handle | null;
   elements: readonly SlideElement[];
+  /** Where each was seen when the drag began, in the same order. */
+  seen: readonly Place[];
+  lines: ReturnType<typeof snapLines>;
   moved: boolean;
   key: string;
 };
@@ -174,13 +163,7 @@ type Drag = {
 let drags = 0;
 
 /** The pointer on the slide: a press selects, a drag moves or resizes what is selected. */
-function useDrag(
-  editor: Editor,
-  fit: number,
-  grid: boolean,
-  layer: RefObject<HTMLElement | null>,
-  frame: typeof layer,
-) {
+function useDrag(editor: Editor, fit: number, grid: boolean, layer: RefObject<HTMLElement | null>) {
   // Null when nothing is dragged.
   const [guides, setGuides] = useState<Guide[] | null>(null);
   const drag = useRef<Drag | null>(null);
@@ -189,10 +172,17 @@ function useDrag(
   const begin = (e: ReactPointerEvent, elements: readonly SlideElement[], handle: Handle | null = null) => {
     layer.current?.setPointerCapture(e.pointerId);
     drags += 1;
+    const others = slide.elements.filter((one) => !elements.some(({ id }) => id === one.id));
     drag.current = {
       start: { x: e.clientX, y: e.clientY },
       handle,
       elements,
+      seen: elements.map((one) => shownPlace(editor, one)),
+      lines: snapLines(
+        deck,
+        slide,
+        others.map((one) => shownPlace(editor, one)),
+      ),
       moved: false,
       key: `drag ${drags}`,
     };
@@ -200,9 +190,12 @@ function useDrag(
 
   /** What a press lands on is selected, and with Shift added to or taken from the selection. */
   const press = (e: ReactPointerEvent) => {
-    if (e.button !== 0 || !frame.current) return;
+    if (e.button !== 0) return;
     const corner = e.currentTarget.getBoundingClientRect();
-    const id = partAt(frame.current, editor, fit, { x: e.clientX - corner.left, y: e.clientY - corner.top });
+    const id = partAt(editor, fit, {
+      x: (e.clientX - corner.left) / fit,
+      y: (e.clientY - corner.top) / fit,
+    });
     const next = nextSelection(selected, id, e.shiftKey);
     editor.select(next);
     begin(
@@ -218,27 +211,22 @@ function useDrag(
     now.moved ||= Math.hypot(by.x, by.y) > SLACK;
     if (!now.moved) return;
     const [dx, dy] = [by.x / fit, by.y / fit];
-    const others = slide.elements.filter((one) => !now.elements.some((m) => m.id === one.id));
-    const lines = snapLines(deck, slide, others);
+    const { seen, lines } = now;
     // Option lets it go anywhere, as the grid switched off does for good.
     const reach = e.altKey || !grid ? 0 : REACH / fit;
     if (now.handle) {
       const [one] = now.elements;
       // A picture keeps its shape by a corner; Shift does the other of the two.
       const keeps = (one.type === 'image' || one.type === 'video') !== e.shiftKey;
-      const { place, guides } = resizedTo(one, now.handle, dx, dy, keeps, lines, reach);
+      const { place, guides } = resizedTo(seen[0], now.handle, dx, dy, keeps, lines, reach);
       setGuides(guides);
-      return editor.change((doc) => placeAll(doc, new Map([[one.id, place]])), now.key);
+      const patch = one.type === 'text' ? { ...place, fixed: true } : place;
+      return editor.change((doc) => patchPart(doc, one.id, patch), now.key);
     }
-    const box = around(now.elements);
+    const box = around(seen);
     const to = snapped({ ...box, x: box.x + dx, y: box.y + dy }, lines, reach);
     setGuides(to.guides);
-    const places = new Map(
-      now.elements.map(({ id, x, y, width, height }) => [
-        id,
-        { x: Math.round(x + to.place.x - box.x), y: Math.round(y + to.place.y - box.y), width, height },
-      ]),
-    );
+    const places = new Map(now.elements.map((one) => [one.id, movedAs(one, box, to.place)]));
     editor.change((doc) => placeAll(doc, places), now.key);
   };
 
@@ -278,16 +266,23 @@ function TypeOver({ editor, id, onDone }: { editor: Editor; id: string; onDone: 
         e.stopPropagation();
         if (e.key === 'Escape') e.currentTarget.blur();
       }}
-      style={{
-        ...boxCss(element),
-        fontSize: style.size,
-        lineHeight: `${style.line}px`,
-        fontWeight: style.weight,
-        letterSpacing: style.tracking && `${style.tracking}em`,
-        fontFamily: style.font && `var(${style.font})`,
-        color: color && `var(${color})`,
-        textAlign: part.align,
-      }}
+      data-align={part.align}
+      data-fixed={part.fixed || undefined}
+      style={
+        {
+          '--width': `${element.width}px`,
+          '--height': `${element.height}px`,
+          left: element.x,
+          top: element.y,
+          fontSize: style.size,
+          lineHeight: `${style.line}px`,
+          fontWeight: style.weight,
+          letterSpacing: style.tracking && `${style.tracking}em`,
+          fontFamily: style.font && `var(${style.font})`,
+          color: color && `var(${color})`,
+          textAlign: part.align,
+        } as CSSProperties
+      }
     />
   );
 }
@@ -304,14 +299,13 @@ type Props = {
 };
 
 export function Canvas({ editor, grid, placing, onPlaced, typing, onType }: Props) {
-  const { deck, slide, materials, selected, elements } = editor;
+  const { deck, slide, materials, selected, elements, frame } = editor;
   const stage = useRef<HTMLDivElement>(null);
-  const frame = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const { width, height } = sizeOf(deck.format, slide);
   const fit = useFit(stage, width, height);
-  const { guides, gridShown, press, move, end, begin } = useDrag(editor, fit, grid, layer, frame);
-  const cells = selected.filter((id) => !elements.some((e) => e.id === id));
+  const { guides, gridShown, press, move, end, begin } = useDrag(editor, fit, grid, layer);
+  const alone = elements.length === 1;
   const drawn = typing ? { ...slide, elements: slide.elements.filter((e) => e.id !== typing) } : slide;
 
   const onPress = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -357,13 +351,14 @@ export function Canvas({ editor, grid, placing, onPlaced, typing, onType }: Prop
           >
             <LayoutGrid editor={editor} fit={fit} shown={gridShown} />
             <Guides guides={guides} fit={fit} />
-            <Outlines
-              elements={elements}
-              fit={fit}
-              onHandle={(press, e, handle) => begin(press, [e], handle)}
-            />
-            {cells.map((id) => (
-              <CellOutline key={id} frame={frame} id={id} fit={fit} of={slide} />
+            {selected.map((id) => (
+              <Outline
+                key={id}
+                editor={editor}
+                id={id}
+                fit={fit}
+                onHandle={alone ? (press, e, handle) => begin(press, [e], handle) : undefined}
+              />
             ))}
           </div>
         )}

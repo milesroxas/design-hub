@@ -28,6 +28,8 @@ export type TextPart = {
   list?: 'bullet' | 'number';
   align?: 'left' | 'center' | 'right';
   color?: string;
+  /** Its width was set by hand, so the editor's box shows all of it and not the words alone. */
+  fixed?: boolean;
 };
 export type ImagePart = {
   id: string;
@@ -194,6 +196,7 @@ const PARTS: Record<string, Rules> = {
     list: maybe(oneOf('bullet', 'number')),
     align: maybe(oneOf('left', 'center', 'right')),
     color: maybe(token),
+    fixed: maybe(yesNo),
   },
   image: { src: media, alt: text, fit: maybe(oneOf('cover', 'contain')) },
   video: {

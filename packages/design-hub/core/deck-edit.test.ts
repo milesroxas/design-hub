@@ -5,6 +5,7 @@ import {
   addElements,
   addSlide,
   align,
+  alignText,
   changed,
   copyElements,
   type DeckDoc,
@@ -145,6 +146,16 @@ test('one element lines up with its slide, several with each other', () => {
   assert.equal(align(doc, 'one', [], 'left'), doc);
   const placed = placeAll(doc, new Map([['a', { x: 1, y: 2, width: 3, height: 4 }]]));
   assert.equal(placed.deck.slides[0].elements[0].height, 4);
+});
+
+test('text lines up by its words, and stays where they are when its lines turn', () => {
+  const [a] = doc.deck.slides[0].elements;
+  const seen = { x: a.x + 10, y: a.y, width: 40, height: 20 };
+  const x = (next: typeof doc) => next.deck.slides[0].elements[0].x;
+  assert.equal(x(align(doc, 'one', ['a'], 'left', () => seen)), -10);
+  assert.equal(x(align(doc, 'one', ['a'], 'right', () => seen)), 1920 - 40 - 10);
+  assert.equal(x(alignText(doc, a, seen, 'left')), seen.x);
+  assert.equal(x(alignText(doc, a, seen, 'right')), seen.x + 40 - a.width);
 });
 
 test('a moved element snaps to the nearest line in reach, and to none out of it', () => {
