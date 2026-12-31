@@ -83,6 +83,8 @@ npm create @milesroxas/design-hub@latest -- --path <path> --visibility private|p
   --track <track> [--track <track> ...] [--platform webflow|payload|wordpress|emdash] [--frontend astro|next] [--blank]
 ```
 
+For a project `design-hub project new` just made in a studio, with no comp and no platform to record, `design-hub project setup --studio <address> --client <slug> --project <slug> --track <track>` does all of this, the push to its repo and the link in one command. Give it ten minutes.
+
 One `--track` per track picked; `--blank` with a Blank or comp start, which archives the kept samples, so the hub starts empty while they stay on disk as Claude's reference. It copies the template, pins the `@milesroxas/design-hub` package, installs, puts the `miles-*` skills in `.claude/skills/`, records the tracks and platform in `.design-hub/project.json`, keeps only the picked tracks' samples, makes the first commit, and with `private` or `public` creates the GitHub repo and pushes. It prints one JSON object; `ok: false` names the fix. A second run finds the project and changes nothing, so rerun it after a fix instead of finishing by hand.
 
 ## 4. Run the setup

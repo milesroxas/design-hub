@@ -116,8 +116,8 @@ export const STARTS: Start[] = [
     who: 'Anyone in the studio',
     steps: [
       'Open the client and press New project.',
-      'Send it to Claude and name the project.',
-      'Claude makes it, or asks the owner to.',
+      'Name it in the Mac app, or send the prompt to Claude.',
+      'It is made and opens on your Mac, or the owner is asked.',
     ],
   },
   {

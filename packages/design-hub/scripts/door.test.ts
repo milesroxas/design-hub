@@ -420,6 +420,8 @@ test('project link --repo: from a copy of that repo only; set where none is, kep
           name: 'Rebrand',
           repo,
           request: undefined,
+          track: [],
+          into: undefined,
         },
       },
       { ...m.deps, home, mac: mac.mac },
@@ -443,7 +445,16 @@ test('project link --repo: from a copy of that repo only; set where none is, kep
     project(
       {
         positionals: ['link'],
-        flags: { studio: ADDRESS, client: 'acme', project: slug, name: slug, repo, request: undefined },
+        flags: {
+          studio: ADDRESS,
+          client: 'acme',
+          project: slug,
+          name: slug,
+          repo,
+          request: undefined,
+          track: [],
+          into: undefined,
+        },
       },
       { ...m.deps, root: slug === 'atlas' ? atlasRoot : tmp(slug) },
     );
@@ -478,6 +489,8 @@ test('project link reads what the site answered: a site that drops the repo need
         name: 'Rebrand',
         repo: 'acme/rebrand',
         request: undefined,
+        track: [],
+        into: undefined,
       },
     },
     { ...m.deps, mac: { ...m.deps.mac, fetch: dropping } },

@@ -57,8 +57,8 @@ export const useAskWith = () => useSyncExternalStore(subscribe, () => kept);
 /** The first press: where asks go from now on, or null when the person closed the question. */
 async function pick(): Promise<AskWith | null> {
   const picked = await openDialog({
-    title: 'Where should Claude do this?',
-    body: 'The Design Hub app for Mac opens with the request ready to send. Without the app, copy a prompt and paste it into Claude. You can change this in Settings.',
+    title: 'Where should this be done?',
+    body: 'The Design Hub app for Mac opens with the request ready to start. Without the app, copy a prompt and paste it into Claude. You can change this in Settings.',
     actions: [
       { label: 'Copy a prompt', value: 'copy' },
       { label: 'Open the app', value: 'app', kind: 'primary' },
