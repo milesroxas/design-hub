@@ -24,7 +24,8 @@ export {
   type Token,
 } from '../../design-hub/core/desktop.ts';
 export { featureTitle } from '../../design-hub/core/feature.ts';
-export { INTERNAL_SPACE } from '../../design-hub/core/review/model.ts';
+export { INTERNAL_SPACE, isStudioClient } from '../../design-hub/core/review/model.ts';
+export { slugOf } from '../../design-hub/core/review/requests.ts';
 export {
   byOrder,
   dateOf,

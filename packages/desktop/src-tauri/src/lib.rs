@@ -507,7 +507,11 @@ fn studio(desk: State<'_, Desk>, host: String) -> Result<Studio, String> {
 /// One step of what a studio page asked for, once the person said yes to it.
 #[tauri::command(async)]
 fn studio_step(desk: State<'_, Desk>, host: String, step: Step) -> Result<Value, Stopped> {
-    steps::run(&desk.env, &host, &step)
+    let answer = steps::run(&desk.env, &host, &step)?;
+    if let Some(page) = steps::sign_in_page(&step, &answer) {
+        let _ = tauri_plugin_opener::open_url(page, None::<&str>);
+    }
+    Ok(answer)
 }
 
 /// The chats of every project this Mac knows, newest first.

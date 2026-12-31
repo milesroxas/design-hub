@@ -230,6 +230,23 @@ textarea {
   margin-bottom: var(--space-2);
 }
 
+.steps__field > p {
+  margin: 0;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.steps__says code {
+  display: block;
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-code);
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 .steps__field > input {
   height: 32px;
   padding: 0 10px;

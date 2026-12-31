@@ -17,6 +17,9 @@ use crate::studio;
 /// How long one step may take: a new project installs its packages.
 const WITHIN: Duration = Duration::from_secs(600);
 
+/// How many seconds a sign-in page has to be approved.
+const SIGN_IN_WAIT: &str = "300";
+
 /// One command, by what it does. The window names a step and its parts, never a command.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "step", rename_all = "kebab-case")]
@@ -38,6 +41,16 @@ pub enum Step {
     },
     /// The GitHub access the studio waits for.
     Access,
+    /// This Mac signed in to Vercel, which holds the studio's site. Not signed in, it answers a
+    /// page to approve that in; with `wait`, it waits for the yes.
+    SignIn { wait: bool },
+    /// A client added to the studio, its first person's sign-in link on the clipboard.
+    Client {
+        client: String,
+        name: String,
+        person: String,
+        host: String,
+    },
 }
 
 impl Step {
@@ -71,6 +84,27 @@ impl Step {
                 (&["project", "setup"], rest)
             }
             Step::Access => (&["github", "run"], vec![]),
+            Step::SignIn { wait } => {
+                let mut args = vec!["signin".to_string()];
+                args.extend(wait.then(|| flag("wait", SIGN_IN_WAIT)));
+                return args;
+            }
+            Step::Client {
+                client,
+                name,
+                person,
+                host,
+            } => (
+                &["client", "add"],
+                vec![
+                    flag("name", name),
+                    flag("person", person),
+                    flag("host", host),
+                    "--copy".into(),
+                    "--".into(),
+                    client.clone(),
+                ],
+            ),
         };
         let mut args: Vec<String> = command.iter().map(|c| c.to_string()).collect();
         args.push(flag("studio", host));
@@ -84,12 +118,22 @@ impl Step {
 pub struct Stopped {
     pub error: String,
     pub fix: Option<String>,
+    /// DNS records the person adds at their provider first.
+    pub records: Vec<String>,
+}
+
+/// The page a sign-in waits on, for the person's own browser: Vercel's, and no other.
+pub fn sign_in_page<'a>(step: &Step, answer: &'a Value) -> Option<&'a str> {
+    let url = answer["url"].as_str()?;
+    let asks = matches!(step, Step::SignIn { wait: false });
+    (asks && url.starts_with("https://vercel.com/")).then_some(url)
 }
 
 fn stopped(error: impl Into<String>) -> Stopped {
     Stopped {
         error: error.into(),
         fix: None,
+        records: vec![],
     }
 }
 
@@ -155,7 +199,16 @@ fn answer(said: &str) -> Option<Result<Value, Stopped>> {
     Some(Err(Stopped {
         error: text("error").unwrap_or_else(|| "It stopped and did not say why.".into()),
         fix: text("fix"),
+        records: records(&said),
     }))
+}
+
+/// The DNS records a stop names: one, or several.
+fn records(said: &Value) -> Vec<String> {
+    let all = said["records"].as_array().into_iter().flatten();
+    all.chain([&said["record"]])
+        .filter_map(|r| r.as_str().map(str::to_string))
+        .collect()
 }
 
 #[cfg(test)]
@@ -189,6 +242,16 @@ mod tests {
             args(serde_json::json!({"step": "access"})),
             "github run --studio=studio.north.test"
         );
+        assert_eq!(
+            args(serde_json::json!({"step": "sign-in", "wait": true})),
+            "signin --wait=300"
+        );
+        assert_eq!(
+            args(
+                serde_json::json!({"step": "client", "client": "acme", "name": "Acme", "person": "Jo", "host": "atlas"})
+            ),
+            "client add --studio=studio.north.test --name=Acme --person=Jo --host=atlas --copy -- acme"
+        );
     }
 
     #[test]
@@ -199,11 +262,25 @@ mod tests {
             answer(r#"{"ok":false,"error":"No.","code":"x","fix":"Do this."}"#),
             Some(Err(Stopped {
                 error: "No.".into(),
-                fix: Some("Do this.".into())
+                fix: Some("Do this.".into()),
+                records: vec![],
             }))
         );
+        let dns = answer(r#"{"ok":false,"error":"No.","record":"CNAME a b"}"#);
+        assert_eq!(dns.unwrap().unwrap_err().records, ["CNAME a b"]);
         assert_eq!(answer("npm error 404"), None);
         assert_eq!(answer("[]"), None);
+    }
+
+    #[test]
+    fn only_vercels_page_opens_and_only_when_asked_for() {
+        let page = |wait, url| {
+            let answer = serde_json::json!({"signedIn": false, "url": url});
+            sign_in_page(&Step::SignIn { wait }, &answer).is_some()
+        };
+        assert!(page(false, "https://vercel.com/oauth/device?user_code=A"));
+        assert!(!page(true, "https://vercel.com/oauth/device?user_code=A"));
+        assert!(!page(false, "https://vercel.com.evil.test/"));
     }
 
     #[test]

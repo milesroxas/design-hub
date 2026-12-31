@@ -6,7 +6,7 @@ GitHub says. A release without an entry does not build.
 
 ## 0.3.7
 
-- Work on this and New project on a studio page no longer need Claude, so they use none of its tokens. The app asks you first, shows each step, and opens the project. If a step stops, it says why, and Ask Claude hands it over. You can also ask Claude from the start.
+- Work on this, New project and New client on a studio page no longer need Claude, so they use none of its tokens. The app asks you first, shows each step, and opens the project. If a step stops, it says why, and Ask Claude hands it over. You can also ask Claude from the start.
 
 ## 0.3.6
 

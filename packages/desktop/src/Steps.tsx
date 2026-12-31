@@ -1,36 +1,105 @@
 // A studio page's request, done by the app: what it will do and what it needs to know, then how
 // far it is, then the project, or why it stopped. Claude can take it at any point but the middle.
 
-import { type FormEvent, useId, useLayoutEffect, useRef, useState } from 'react';
+import { type ComponentProps, type FormEvent, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { call, pickFolder } from './api.ts';
 import { INTERNAL_SPACE } from './contract.ts';
 import { Wait } from './PageFrame.tsx';
-import { askWords, type Doable, doSteps, type End, type Given, type Track } from './steps.ts';
+import {
+  askWords,
+  clientOf,
+  type Doable,
+  doSteps,
+  type End,
+  type Given,
+  ready,
+  remembering,
+  type Track,
+} from './steps.ts';
 
 const TRACKS: [Track, string, string][] = [
   ['product', 'Product', 'App screens'],
   ['website', 'Website', 'Pages on a CMS'],
   ['brand', 'Brand', 'Posts, slides and print'],
 ];
-const NOTHING: Given = { name: '', tracks: [], into: null };
+const NOTHING: Given = { name: '', tracks: [], into: null, client: '', person: '', address: '' };
 
 const whose = (client: string) => (client === INTERNAL_SPACE ? 'the studio’s own work' : client);
 
-const titleOf = (ask: Doable) =>
-  ask.do === 'work' ? `Work on ${ask.project}?` : `New project for ${whose(ask.client)}`;
+function titleOf(ask: Doable) {
+  if (ask.do === 'new-client') return 'New client';
+  return ask.do === 'work' ? `Work on ${ask.project}?` : `New project for ${whose(ask.client)}`;
+}
 
 const MAKES =
   'This makes a private GitHub repo and the project’s folder on this Mac, and makes the GitHub access changes the studio is waiting for. If only the studio’s owner can make projects, it asks them instead.';
 
+const ADDS =
+  'This adds the client to the studio with an address of its own, a DNS record included, and puts its first person’s sign-in link on your clipboard. Then it makes their first project: a private GitHub repo and a folder on this Mac, with the GitHub access changes the studio is waiting for.';
+
 /** What it will do, before anything is done. */
-const wordsOf = (ask: Doable) =>
-  ask.do === 'work'
+function wordsOf(ask: Doable) {
+  if (ask.do === 'new-client') return ADDS;
+  return ask.do === 'work'
     ? `The app gets the latest of ${ask.project}, for ${whose(ask.client)}, and opens it. If it is not on this Mac yet, it is copied to Developer in your home folder.`
     : MAKES;
+}
+
+function Field({
+  label,
+  note,
+  ...input
+}: { label: string; note?: string } & Omit<ComponentProps<'input'>, 'id'>) {
+  const id = useId();
+  return (
+    <div className="steps__field">
+      <label htmlFor={id}>{label}</label>
+      <input id={id} autoComplete="off" aria-describedby={note ? `${id}-note` : undefined} {...input} />
+      {note && <p id={`${id}-note`}>{note}</p>}
+    </div>
+  );
+}
+
+/** A new client's own: its name, its first person and its address. */
+function ClientFields({
+  apex,
+  given,
+  onGiven,
+}: {
+  apex: string;
+  given: Given;
+  onGiven: (to: Given) => void;
+}) {
+  const { host } = clientOf(given);
+  return (
+    <>
+      <Field
+        label="Client’s name"
+        value={given.client}
+        maxLength={80}
+        onChange={(event) => onGiven({ ...given, client: event.target.value })}
+      />
+      <Field
+        label="Their first person"
+        value={given.person}
+        maxLength={80}
+        onChange={(event) => onGiven({ ...given, person: event.target.value })}
+      />
+      <Field
+        label="Address"
+        value={given.address}
+        placeholder={host}
+        spellCheck={false}
+        maxLength={63}
+        note={`${host || 'name'}.${apex}. It can be seen in public certificate lists, so use a code name if the client is secret.`}
+        onChange={(event) => onGiven({ ...given, address: event.target.value })}
+      />
+    </>
+  );
+}
 
 function Fields({ ask, given, onGiven }: { ask: Doable; given: Given; onGiven: (to: Given) => void }) {
-  const id = useId();
   const pick = async () => {
     const into = await pickFolder();
     if (into) onGiven({ ...given, into });
@@ -44,17 +113,16 @@ function Fields({ ask, given, onGiven }: { ask: Doable; given: Given; onGiven: (
     });
   return (
     <>
-      {ask.do === 'new-project' && (
-        <div className="steps__field">
-          <label htmlFor={id}>Name</label>
-          <input
-            id={id}
-            value={given.name}
-            maxLength={80}
-            autoComplete="off"
-            onChange={(event) => onGiven({ ...given, name: event.target.value })}
-          />
-        </div>
+      {ask.do === 'new-client' && (
+        <ClientFields apex={ask.studio.replace(/^studio\./, '')} given={given} onGiven={onGiven} />
+      )}
+      {ask.do !== 'create-project' && (
+        <Field
+          label={ask.do === 'new-client' ? 'First project’s name' : 'Name'}
+          value={given.name}
+          maxLength={80}
+          onChange={(event) => onGiven({ ...given, name: event.target.value })}
+        />
       )}
       <fieldset className="steps__field">
         <legend>What is it? Pick all that apply.</legend>
@@ -77,14 +145,19 @@ function Fields({ ask, given, onGiven }: { ask: Doable; given: Given; onGiven: (
   );
 }
 
-const ready = (ask: Doable, given: Given) =>
-  ask.do === 'work' || (given.tracks.length > 0 && (ask.do !== 'new-project' || given.name.trim() !== ''));
-
 /** The words under the title, once it has ended. */
 const Ended = ({ end }: { end: Exclude<End, { end: 'open' }> }) => (
-  <p className="steps__says" role={end.end === 'stopped' ? 'alert' : 'status'}>
-    {end.says}
-  </p>
+  <div className="steps__says" role={end.end === 'stopped' ? 'alert' : 'status'}>
+    <p>{end.says}</p>
+    {end.end === 'stopped' && end.records.length > 0 && (
+      <>
+        <p>Add this at your DNS provider, then try again:</p>
+        {end.records.map((record) => (
+          <code key={record}>{record}</code>
+        ))}
+      </>
+    )}
+  </div>
 );
 
 export function Steps({
@@ -107,6 +180,8 @@ export function Steps({
   /** What it does now, or null while it does nothing. */
   const [says, setSays] = useState<string | null>(null);
   const [end, setEnd] = useState<Exclude<End, { end: 'open' }> | null>(null);
+  /** Kept while the dialog is open: another try goes on from what this one made. */
+  const [run] = useState(() => remembering((step) => call('studio_step', { host: ask.studio, step })));
   useLayoutEffect(() => dialog.current?.showModal(), []);
 
   const start = async (event: FormEvent) => {
@@ -115,18 +190,13 @@ export function Steps({
     setEnd(null);
     setSays('Starting');
     onBusy(true);
-    const ended = await doSteps(
-      ask,
-      given,
-      (step) => call('studio_step', { host: ask.studio, step }),
-      setSays,
-    );
+    const ended = await doSteps(ask, given, run, setSays);
     onBusy(false);
     setSays(null);
     if (ended.end === 'open') onOpen(ended.folder);
     else setEnd(ended);
   };
-  const folder = end?.end === 'stopped' ? end.folder : null;
+  const folder = end?.folder ?? null;
   return createPortal(
     <dialog
       ref={dialog}
@@ -176,19 +246,24 @@ function Foot({
   onClaude,
   onClose,
 }: {
-  ended: 'asked' | 'stopped' | null;
+  ended: 'told' | 'stopped' | null;
   off: boolean;
   work: boolean;
   onOpen: (() => void) | null;
   onClaude: () => void;
   onClose: () => void;
 }) {
-  if (ended === 'asked')
+  if (ended === 'told')
     return (
       <div className="ask__foot">
         <button type="button" className="button" onClick={onClose}>
           Done
         </button>
+        {onOpen && (
+          <button type="button" className="button button--primary" onClick={onOpen}>
+            Open the project
+          </button>
+        )}
       </div>
     );
   return (

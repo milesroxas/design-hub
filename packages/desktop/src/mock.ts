@@ -228,10 +228,18 @@ let link = new URLSearchParams(location.search).get('link');
 const FIRST = `${HOME}/acme-design-hub`;
 const PORT = new URLSearchParams(location.search).get('hub') ?? 3100;
 
-/** A studio page's step: `?state=asked` has no right to make projects, `?state=stuck` stops at the folder. */
+/** A studio page's step: `?state=asked` has no right to make projects, `?state=stuck` stops at the
+ * folder, `?state=dns` at a client's DNS record. */
 async function stepped(step: Step): Promise<Answer> {
   await wait(1500);
   if (step.step === 'work') return { state: 'found', folder: FIRST };
+  if (step.step === 'sign-in') return step.wait ? { signedIn: true } : { signedIn: false, code: 'ABCD-EFGH' };
+  if (step.step === 'client') {
+    const record = `CNAME ${step.host}.north.test cname.vercel-dns.com`;
+    if (state === 'dns')
+      throw { error: 'The address does not answer yet.', fix: 'Add it.', records: [record] };
+    return { copied: true };
+  }
   if (step.step === 'access') return { failed: [] };
   if (step.step === 'setup') {
     if (state !== 'stuck') return { folder: `${HOME}/new-thing` };
