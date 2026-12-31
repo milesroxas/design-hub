@@ -27,7 +27,7 @@ const problems = (value: unknown) => {
 
 test('a deck with every kind of element reads back as it was written', () => {
   const value = deck([
-    words('a', { list: 'bullet', align: 'center', color: '--text-primary' }),
+    words('a', { list: 'bullet', align: 'center', color: '--text-primary', fixed: true }),
     { id: 'b', type: 'image', src: '', alt: '', fit: 'contain', ...place },
     { id: 'c', type: 'video', src: 'tour.mp4', title: 'Tour', poster: 'tour.jpg', play: 'modal', ...place },
     { id: 'v', type: 'video', src: '', title: 'Talk', autoplay: false, loop: false, ...place },

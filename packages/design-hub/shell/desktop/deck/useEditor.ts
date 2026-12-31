@@ -169,6 +169,7 @@ export function useEditor(prototype: string, loaded: Loaded, again: () => Promis
     setHistory((had) => to(had) ?? had);
   }, []);
 
+  const frame = useRef<HTMLDivElement>(null);
   const { kept, elements } = useSelection(prototype, deck, slide, selected);
   const materials = useMaterials(deck, loaded);
 
@@ -186,6 +187,8 @@ export function useEditor(prototype: string, loaded: Loaded, again: () => Promis
     /** The selected elements that have a place of their own on the slide. */
     elements,
     select: setSelected,
+    /** The slide on the canvas, where what is drawn is measured (shown.ts). */
+    frame,
     change,
     undo: history.past.length ? () => step(undone) : null,
     redo: history.next.length ? () => step(redone) : null,

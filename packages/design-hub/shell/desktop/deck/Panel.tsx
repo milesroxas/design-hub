@@ -9,12 +9,14 @@ import {
   type Place,
   type PrototypePart,
   type ShapePart,
+  type SlideElement,
   stylesOf,
   type TextPart,
   type VideoPart,
 } from '../../../core/deck';
 import {
   align,
+  alignText,
   type Edge,
   findPart,
   type Layer,
@@ -26,6 +28,7 @@ import {
 import { copySelected } from './Canvas';
 import { Choice, ColorField, Group, NumberField, styleLabel, TextField } from './Fields';
 import { AlignGlyph, GlyphButton } from './glyphs';
+import { shownPlace } from './shown';
 import type { Tokens } from './tokens';
 import type { Editor } from './useEditor';
 
@@ -37,6 +40,8 @@ const own = <T,>(value: T, usual: T) => (value === usual ? undefined : value);
 
 function TextLook({ part, set, editor, tokens }: Shown<TextPart>) {
   const styles = stylesOf(editor.deck);
+  // None for text in a grid, which stays in its cell.
+  const element = editor.elements.find((e) => e.id === part.id);
   return (
     <Group title="Text">
       <Choice
@@ -56,7 +61,11 @@ function TextLook({ part, set, editor, tokens }: Shown<TextPart>) {
           { value: 'center', label: 'Centre' },
           { value: 'right', label: 'Right' },
         ]}
-        onChange={(align) => set({ align: own(align, 'left') })}
+        onChange={(align) =>
+          element
+            ? editor.change((doc) => alignText(doc, element, shownPlace(editor, element), align))
+            : set({ align: own(align, 'left') })
+        }
       />
       <Choice
         label="List"
@@ -256,16 +265,19 @@ const PLACES = [
   ['height', 'Height'],
 ] as const;
 
-const PlaceFields = ({ place, set }: { place: Place; set: Set<Place> }) => (
+/** Text is as tall as its lines, so it has no height to set, and a width typed in is one set by hand. */
+const PlaceFields = ({ place, set }: { place: SlideElement; set: Set<Place & Pick<TextPart, 'fixed'>> }) => (
   <Group title="Place">
     <div className="ed-pairs">
-      {PLACES.map(([field, label]) => (
+      {PLACES.filter(([field]) => place.type !== 'text' || field !== 'height').map(([field, label]) => (
         <NumberField
           key={field}
           label={label}
           value={place[field]}
           min={field === 'width' || field === 'height' ? 1 : undefined}
-          onChange={(value) => set({ [field]: value }, field)}
+          onChange={(value) =>
+            set({ [field]: value, ...(place.type === 'text' && field === 'width' && { fixed: true }) }, field)
+          }
         />
       ))}
     </div>
@@ -370,7 +382,7 @@ function Selected({ editor, tokens, tab }: { editor: Editor; tokens: Tokens; tab
           <Holds {...shown} />
         </Group>
       ) : null}
-      {inCell ? null : <PlaceFields place={element} set={set as Set<Place>} />}
+      {inCell ? null : <PlaceFields place={element} set={set as Set<Place & Pick<TextPart, 'fixed'>>} />}
       <Actions editor={editor} inCell={inCell} />
     </>
   );
@@ -415,7 +427,9 @@ function Align({ editor }: { editor: Editor }) {
         <GlyphButton
           key={edge}
           label={label}
-          onClick={() => editor.change((doc) => align(doc, slide.id, ids, edge))}
+          onClick={() =>
+            editor.change((doc) => align(doc, slide.id, ids, edge, (e) => shownPlace(editor, e)))
+          }
         >
           <AlignGlyph edge={edge} />
         </GlyphButton>

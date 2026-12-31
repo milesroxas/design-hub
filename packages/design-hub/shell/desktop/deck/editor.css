@@ -92,9 +92,15 @@
 .ed-guide { position: absolute; background: #ff3d8b; pointer-events: none; }
 .ed-guide[data-axis='x'] { top: 0; bottom: 0; width: 1px; }
 .ed-guide[data-axis='y'] { left: 0; right: 0; height: 1px; }
-.ed-type { position: absolute; min-height: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; font-family: var(--font); resize: none; overflow: hidden; field-sizing: content; }
+/* As large as its words, in a browser that can size a field by them. */
+.ed-type { position: absolute; width: var(--width); height: var(--height); margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; font-family: var(--font); resize: none; overflow: hidden; }
 .ed-type:focus-visible { outline: 3px solid #1f6fff; box-shadow: none; }
-.ed-type { min-height: 0; }
+@supports (field-sizing: content) {
+  .ed-type { height: auto; field-sizing: content; }
+  .ed-type:not([data-fixed]) { width: auto; min-width: 2px; max-width: var(--width); }
+  .ed-type:not([data-fixed])[data-align='center'] { translate: calc((var(--width) - 100%) / 2); }
+  .ed-type:not([data-fixed])[data-align='right'] { translate: calc(var(--width) - 100%); }
+}
 
 .ed-notes { flex: none; display: grid; gap: 4px; padding: 8px 16px 12px; background: var(--bg-primary); border-top: 1px solid var(--border-secondary); font: var(--type-heading); color: var(--text-tertiary); }
 .ed-notes textarea { height: 60px; padding: 0; border: 0; background: none; font: var(--type-body); color: var(--text-primary); resize: vertical; }

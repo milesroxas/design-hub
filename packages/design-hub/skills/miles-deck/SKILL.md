@@ -54,7 +54,7 @@ pnpm new <slug> --deck client --title "Title"   # or --deck blank; --format lett
 
 | `type` | Fields |
 | --- | --- |
-| `text` | `style`, `text` (a new line starts a line, or an item with `list`); optional `list` (`bullet`, `number`), `align` (`left`, `center`, `right`), `color` |
+| `text` | `style`, `text` (a new line starts a line, or an item with `list`); optional `list` (`bullet`, `number`), `align` (`left`, `center`, `right`), `color`, `fixed` (the editor sets it when the person drags the text's width: keep it, never add it) |
 | `image` | `src`, `alt`; optional `fit` (`cover`, `contain`) |
 | `video` | `src`, `title`; optional `poster`, `play` (`inline` in its place, `modal` large over the slide), `autoplay` and `loop` (both on when left out; `false` turns one off) |
 | `prototype` | `prototype` (its folder in this project), `title`; optional `path`, what it opens at: `?v=2`, `#/items/42` |
