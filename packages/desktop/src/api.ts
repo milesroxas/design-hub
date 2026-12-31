@@ -7,6 +7,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import type { Kept } from './canvas/layout.ts';
 import type { DeckDo, DeckDone, Edit, Listing } from './contract.ts';
+import type { Answer, Step } from './steps.ts';
 
 export type Ask = 'waiting' | 'approved' | 'declined';
 
@@ -227,6 +228,8 @@ type Commands = {
   link_take: { args: undefined; answer: string | null };
   /** The folder whose chats are of no project, and whether `host` is a studio of this Mac's. */
   studio: { args: { host: string }; answer: { folder: string; known: boolean } };
+  /** One step of what a studio page asked for. A refusal is a `Stopped`. */
+  studio_step: { args: { host: string; step: Step }; answer: Answer };
   open_web: { args: { url: string }; answer: null };
 };
 

@@ -25,6 +25,7 @@ import type {
   View,
 } from './api.ts';
 import { DECK_PATH } from './contract.ts';
+import type { Answer, Step } from './steps.ts';
 
 const state = new URLSearchParams(location.search).get('state') ?? '';
 // With `stopped`, the dev server is gone until it is started again.
@@ -226,6 +227,23 @@ const STUDIO = '/Users/you/.design-hub/desktop/Studio';
 let link = new URLSearchParams(location.search).get('link');
 const FIRST = `${HOME}/acme-design-hub`;
 const PORT = new URLSearchParams(location.search).get('hub') ?? 3100;
+
+/** A studio page's step: `?state=asked` has no right to make projects, `?state=stuck` stops at the folder. */
+async function stepped(step: Step): Promise<Answer> {
+  await wait(1500);
+  if (step.step === 'work') return { state: 'found', folder: FIRST };
+  if (step.step === 'access') return { failed: [] };
+  if (step.step === 'setup') {
+    if (state !== 'stuck') return { folder: `${HOME}/new-thing` };
+    const error = 'The project’s folder could not be made. pnpm is not installed.';
+    throw { error, fix: 'corepack enable. Then run the same command again.' };
+  }
+  return {
+    state: state === 'asked' ? 'requested' : 'created',
+    project: { slug: 'new-thing', name: step.name ?? 'Spring site' },
+    waiting: ['jo-example gets write access to north/acme-new-thing'],
+  };
+}
 
 const known: Known[] = [
   { name: 'acme-design-hub', client: 'Acme', label: 'Design Hub', hours: 1 },
@@ -559,6 +577,8 @@ export const mock: Backend = {
       }
       case 'studio':
         return { folder: STUDIO, known: !String(args?.host).includes('other') };
+      case 'studio_step':
+        return stepped(args?.step as Step);
       case 'claude_offers':
         return {
           models: [

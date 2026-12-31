@@ -75,6 +75,8 @@ pub const ASKED: &[&str] = &[
     "Bash(*design-hub client *)",
     "Bash(*design-hub@* project new *)",
     "Bash(*design-hub project new *)",
+    "Bash(*design-hub@* project setup *)",
+    "Bash(*design-hub project setup *)",
     "Bash(*design-hub@* github run *)",
     "Bash(*design-hub github run *)",
     // Deleting. `git clean` deletes nothing without `-f`, so all of it asks.
@@ -155,6 +157,7 @@ mod tests {
             "pnpm exec design-hub client add acme",
             "npx -y @milesroxas/design-hub@latest project new --studio s --client c --name x",
             "design-hub project new --client c",
+            "npx -y @milesroxas/design-hub@latest project setup --studio s --client c --project p",
             "npx -y @milesroxas/design-hub@latest github run --studio studio.north.test",
         ] {
             assert!(asks_command(cmd), "{cmd} asks");

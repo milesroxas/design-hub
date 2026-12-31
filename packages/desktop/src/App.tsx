@@ -43,6 +43,7 @@ import { Wait } from './PageFrame.tsx';
 import { Pictures } from './Pictures.tsx';
 import { SidePanel, setOpen, useOpen } from './panels.tsx';
 import { Settings } from './Settings.tsx';
+import { Steps } from './Steps.tsx';
 import { leadsTo } from './screen.ts';
 import { Update } from './Update.tsx';
 import { type Asks, useAsks } from './useAsks.ts';
@@ -754,6 +755,25 @@ function Talking({ w, onRail }: { w: Window; onRail: (rail: boolean) => void }) 
   );
 }
 
+/** The dialog of a studio page's request that the app does itself. */
+function Doing({ w }: { w: Window }) {
+  const { doing, close, setBusy, toClaude } = w.asks;
+  if (!doing) return null;
+  return (
+    <Steps
+      key={JSON.stringify(doing)}
+      ask={doing}
+      onBusy={setBusy}
+      onClose={close}
+      onClaude={(text) => void toClaude(doing, text)}
+      onOpen={(folder) => {
+        close();
+        void w.goTo({ folder, chat: null });
+      }}
+    />
+  );
+}
+
 export function App() {
   const w = useWindow();
   const { library, current, client, place, page, goPage } = w;
@@ -826,6 +846,7 @@ export function App() {
       />
       {finding && <Search w={w} onClose={() => setFinding(false)} />}
       <Update updating={updating} />
+      <Doing w={w} />
       {w.asks.refused && <Notice text={w.asks.refused} onClose={w.asks.dismiss} />}
     </main>
   );

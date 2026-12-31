@@ -4,6 +4,10 @@ One entry per version, newest first, in plain words for the people who use the a
 is what the app shows under "What's new" when an update is ready, and what the release on
 GitHub says. A release without an entry does not build.
 
+## 0.3.7
+
+- Work on this and New project on a studio page no longer need Claude, so they use none of its tokens. The app asks you first, shows each step, and opens the project. If a step stops, it says why, and Ask Claude hands it over. You can also ask Claude from the start.
+
 ## 0.3.6
 
 - When Claude makes a presentation, it opens by itself beside the chat, and the project list closes to give it room. ⌘B brings the list back.

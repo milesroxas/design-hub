@@ -16,6 +16,7 @@ use design_hub_desktop_core::mcp::{Focus, Screen, Server};
 use design_hub_desktop_core::project::{
     self, Hub, Known, OpenError, Prototype, Shot, Standing, Taken,
 };
+use design_hub_desktop_core::steps::{self, Step, Stopped};
 use design_hub_desktop_core::studio;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -503,6 +504,12 @@ fn studio(desk: State<'_, Desk>, host: String) -> Result<Studio, String> {
     })
 }
 
+/// One step of what a studio page asked for, once the person said yes to it.
+#[tauri::command(async)]
+fn studio_step(desk: State<'_, Desk>, host: String, step: Step) -> Result<Value, Stopped> {
+    steps::run(&desk.env, &host, &step)
+}
+
 /// The chats of every project this Mac knows, newest first.
 #[tauri::command(async)]
 fn chats_everywhere(desk: State<'_, Desk>) -> Vec<Listed> {
@@ -856,6 +863,7 @@ pub fn run() {
             launch_folder,
             link_take,
             studio,
+            studio_step,
             projects,
             forget_project,
             open_project,
