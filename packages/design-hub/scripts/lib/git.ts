@@ -14,7 +14,8 @@
 // and no fix offers to repoint or add a remote. The fetch always uses the
 // copy's own origin.
 import { spawnSync } from 'node:child_process';
-import { realpathSync } from 'node:fs';
+import { existsSync, readdirSync, realpathSync } from 'node:fs';
+import { basename } from 'node:path';
 import { type Repo, repoName, repoOf, sameRepo } from '../../core/review/model.ts';
 import { CliError } from './cli.ts';
 
@@ -435,4 +436,62 @@ function forward(git: Git, name: string, tip: string): Latest {
       `commit or set aside those changes with the user, then get the latest of ${say}`,
     );
   return { state: 'found' };
+}
+
+/** The first commit create-design-hub makes in a project it made. */
+const firstCommit = (folder: string) => `${basename(folder)}: a Design Hub project`;
+
+/**
+ * What `project setup` finds where the project goes: nothing, a start of
+ * its own (origin is the repo, or a project just made with no origin yet), or
+ * something else, which it never touches.
+ */
+export function startAt(folder: string, repo: Repo): 'nothing' | 'ours' | 'other' {
+  if (!existsSync(folder) || !readdirSync(folder).length) return 'nothing';
+  const git = gitIn(folder);
+  const at = originIn(git);
+  if (!at.top || real(at.top) !== real(folder)) return 'other';
+  if (at.url) return at.repo && sameRepo(at.repo, repo) ? 'ours' : 'other';
+  return git(['log', '--format=%s']).out === firstCommit(folder) ? 'ours' : 'other';
+}
+
+/** Points a project `project setup` just made at its new repo; one that points there already is left. */
+export function setOrigin(folder: string, repo: Repo): void {
+  const git = gitIn(folder);
+  if (originIn(git).url) return;
+  if (!git(['remote', 'add', 'origin', `https://github.com/${repoName(repo)}.git`]).ok)
+    throw notPushed(folder, repo);
+}
+
+/** gh answers git's sign-in for GitHub, for this push alone: the person's own git may have none. */
+const GH_SIGNS_IN = [
+  '-c',
+  'credential.https://github.com.helper=',
+  '-c',
+  'credential.https://github.com.helper=!gh auth git-credential',
+];
+
+const notPushed = (folder: string, repo: Repo) =>
+  new CliError(`The project is in ${folder}, but it could not be sent to ${repoName(repo)} on GitHub.`, {
+    code: 'push_failed',
+    fix: 'Check this Mac is online and gh is signed in (gh auth status), then run the same command again: it carries on from the folder.',
+  });
+
+/** Commits these files of a project just made, and sends it to its empty repo. */
+export function firstPush(folder: string, repo: Repo, files: string[]): void {
+  const git = gitIn(folder);
+  const there = files.filter((f) => existsSync(`${folder}/${f}`));
+  const changed = git(['status', '--porcelain', '--', ...there]);
+  if (changed.out) {
+    const as = ['-c', 'user.name=Design Hub', '-c', 'user.email=hub@localhost'];
+    const kept =
+      git(['add', '--', ...there]).ok &&
+      git([...as, 'commit', '-q', '-m', 'Link the project to its studio', '--', ...there]).ok;
+    if (!kept)
+      throw new CliError(`Git could not commit the project’s link in ${folder}.`, {
+        code: 'commit_failed',
+        fix: `Run git status in ${folder} and fix what it names, then run the same command again.`,
+      });
+  }
+  if (!git([...GH_SIGNS_IN, 'push', '--quiet', '-u', 'origin', 'HEAD']).ok) throw notPushed(folder, repo);
 }

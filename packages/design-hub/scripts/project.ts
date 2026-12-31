@@ -19,12 +19,17 @@
 // owner, and nothing is made. `project drop` removes a request. The free-text
 // name never reaches gh: only the slug it makes, checked, does.
 //
+// `project setup` puts a project `new` made on this Mac: its folder, its
+// first push to its empty repo, and its link. It only ever starts a folder
+// that is not there, or carries on with one it started.
+//
 // `project rename` changes a project's name in the studio and on its
 // client's hub (`projects.rename`), from any Mac that joined the studio. The
 // slug, and so the address, the repo and the link file, stay as they are.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { SLUG } from '../core/feature.ts';
 import { isProjectSlug, RESERVED } from '../core/prototype.ts';
 import { changeId, changeText, checkHome, checkPending } from '../core/review/github.ts';
@@ -44,7 +49,7 @@ import { newRepoName, type Plan, slugOf } from '../core/review/requests.ts';
 import { fencedOrg, wrongAccount } from './github.ts';
 import { type Args, CliError, type CommandSpec } from './lib/cli.ts';
 import { acceptOrgInvite, type Gh, ghApi, githubDown, realGh, signedInAsSelf } from './lib/gh.ts';
-import { mustLinkFrom } from './lib/git.ts';
+import { firstPush, mustHaveGit, mustLinkFrom, setOrigin, startAt } from './lib/git.ts';
 import {
   LINK_FILE,
   type ProjectDeps,
@@ -56,18 +61,19 @@ import {
 } from './lib/linked.ts';
 import { siteTooOld, studioAddress } from './lib/mac.ts';
 import { type DoorCall, openDoor } from './lib/review.ts';
+import { realScaffold, type Scaffold } from './lib/scaffold.ts';
 import { findStudio, joinedAt, joinedOf, listedById } from './lib/studios.ts';
 
 export const spec = {
   name: 'project',
   summary:
-    'A studio’s projects. link: link this project to a client of a studio, which makes the project in the studio and writes .design-hub/studio.json, which share, people and comments then act through. new: New project for a client, from the studio page: makes its GitHub repo and the project, or asks the studio’s owner for it. drop: removes a project someone asked for. rename: changes a project’s name; its slug and address stay.',
+    'A studio’s projects. link: link this project to a client of a studio, which makes the project in the studio and writes .design-hub/studio.json, which share, people and comments then act through. new: New project for a client, from the studio page: makes its GitHub repo and the project, or asks the studio’s owner for it. setup: puts a project new made on this Mac: makes its folder, sends it to its empty repo and links it. drop: removes a project someone asked for. rename: changes a project’s name; its slug and address stay.',
   positionals: [
     {
       name: 'action',
       required: true,
       description:
-        'link: the project in the studio under --client, and .design-hub/studio.json naming it. Run again with the same flags, on any Mac that joined the studio, it keeps both. new: with --name, or --request; the studio says what this person may do. The owner, or a member on an org GitHub home whose members may create repos, gets a private repo named <client>-<project> in the studio’s home, made with their own gh, and the project recorded with it; on an org the studio’s team gets write. Anyone else leaves a request on the studio page, and nothing is made. Run again after a stop, new carries on from what it made. drop: with --request, removes a request; the person who asked or the owner may. rename: with --project and --name, gives the project that name in the studio and on its client’s hub, at once, with no share; any Studio person may. Its slug, its address and its repo stay as they are.',
+        'link: the project in the studio under --client, and .design-hub/studio.json naming it. Run again with the same flags, on any Mac that joined the studio, it keeps both. new: with --name, or --request; the studio says what this person may do. The owner, or a member on an org GitHub home whose members may create repos, gets a private repo named <client>-<project> in the studio’s home, made with their own gh, and the project recorded with it; on an org the studio’s team gets write. Anyone else leaves a request on the studio page, and nothing is made. Run again after a stop, new carries on from what it made. setup: with --project and --track, after new. Makes the project’s folder, named after its slug, starting blank with those tracks, commits its link and pushes it to its repo, which must be empty. It installs packages, so give it ten minutes. Run again after a stop, it carries on. drop: with --request, removes a request; the person who asked or the owner may. rename: with --project and --name, gives the project that name in the studio and on its client’s hub, at once, with no share; any Studio person may. Its slug, its address and its repo stay as they are.',
     },
   ],
   flags: {
@@ -92,6 +98,15 @@ export const spec = {
       description:
         'For new: the id of the request this answers, from Create it on the studio page; the name comes from the request, and the request goes once the project is made. For drop: the request to remove.',
     },
+    track: {
+      type: 'list',
+      description:
+        'For setup: a track the project has, product, website or brand, repeated for several. Its samples are archived, so the hub starts empty. Absent, every sample stays.',
+    },
+    into: {
+      type: 'string',
+      description: 'For setup: the folder the project’s own folder goes in. Absent, ~/Developer.',
+    },
     repo: {
       type: 'string',
       description:
@@ -99,7 +114,7 @@ export const spec = {
     },
   },
   output:
-    'link: { ok, studio, client, project: { slug, name, repo (<owner>/<name> or null) }, record: created | kept, repo?: set | kept (with --repo), file, gitignore: added | kept | unknown | ignored, fix? (with ignored: the .gitignore rule to change), address, next }; studio is the slug the link names. On a Mac that has not joined the studio: { ok: false, code: not_joined, join?, fix }. A --repo that is not <owner>/<name> by GitHub’s rules: { ok: false, code: repo_invalid, fix }, nothing sent. new: { ok, studio (its address), client, state: created | requested (created again, the same, when run again after a stop), project: { slug, name }, repo (created only), request ({ id, name }, requested only), created (what was made, in words), access (who got access now, in words), waiting (access github run gives next, in words), next }. drop: { ok, studio, client, removed: { id, name }, next }. rename: { ok, studio (its address), client, project: { slug, name }, record: renamed | kept (it had that name already), was (the name before), address, next }; a name that cannot be one: { ok: false, code: bad_name, problems, fix }, nothing sent. A stop: { ok: false, error, code, fix, created? (what was made before it stopped; the same command run again carries on) }, code one of bad_name, not_joined, no_home, project_exists, repo_exists, github_refused, gh_missing, gh_signed_out, gh_wrong_account, org_base_permission, github_down, request_unknown, already_asked, too_many_requests, not_owner, client_unknown, mac_refused, studio_down.',
+    'link: { ok, studio, client, project: { slug, name, repo (<owner>/<name> or null) }, record: created | kept, repo?: set | kept (with --repo), file, gitignore: added | kept | unknown | ignored, fix? (with ignored: the .gitignore rule to change), address, next }; studio is the slug the link names. On a Mac that has not joined the studio: { ok: false, code: not_joined, join?, fix }. A --repo that is not <owner>/<name> by GitHub’s rules: { ok: false, code: repo_invalid, fix }, nothing sent. new: { ok, studio (its address), client, state: created | requested (created again, the same, when run again after a stop), project: { slug, name }, repo (created only), request ({ id, name }, requested only), created (what was made, in words), access (who got access now, in words), waiting (access github run gives next, in words), next }. setup: { ok, studio (its address), client, project (its slug), repo, folder, state: made | kept (this Mac had it, pushed and linked), next }. drop: { ok, studio, client, removed: { id, name }, next }. rename: { ok, studio (its address), client, project: { slug, name }, record: renamed | kept (it had that name already), was (the name before), address, next }; a name that cannot be one: { ok: false, code: bad_name, problems, fix }, nothing sent. A stop: { ok: false, error, code, fix, created? (what was made before it stopped; the same command run again carries on) }, code one of bad_name, not_joined, no_home, project_exists, repo_exists, github_refused, gh_missing, gh_signed_out, gh_wrong_account, org_base_permission, github_down, request_unknown, already_asked, too_many_requests, not_owner, client_unknown, mac_refused, studio_down; for setup also no_repo, project_unknown, already_started (its repo has work in it: work gets it), folder_exists, scaffold_failed, commit_failed, push_failed, no_git.',
 } as const satisfies CommandSpec;
 
 const PROJECT_SLUG = `project: kebab-case, and not ${RESERVED.join(', ')}`;
@@ -620,6 +635,80 @@ export async function newProject(flags: Flags, deps: ProjectCommandDeps) {
   return requested(run);
 }
 
+/** What setup reaches as well: where projects go, and what makes a folder. */
+export type SetupDeps = ProjectCommandDeps & { userHome: string; scaffold: Scaffold };
+
+const TRACKS = ['product', 'website', 'brand'];
+
+/** The project's repo, as the studio records it. */
+async function recordedRepo(call: DoorCall, slug: string): Promise<Repo> {
+  const project = (await call('projects.get')).project as { repo?: unknown } | null;
+  const repo = repoOf(project?.repo);
+  if (repo) return repo;
+  throw new CliError(`The project ${slug} has no GitHub repo yet.`, {
+    code: 'no_repo',
+    fix: 'Run design-hub project new for it first, then run this again.',
+  });
+}
+
+/** The folder made, unless a run before did. What a failed run left there goes: it was not there before. */
+function makeFolder(folder: string, repo: Repo, tracks: string[], scaffold: Scaffold): void {
+  if (startAt(folder, repo) === 'nothing') {
+    try {
+      scaffold(folder, tracks);
+    } catch (error) {
+      rmSync(folder, { recursive: true, force: true });
+      throw error;
+    }
+  }
+  setOrigin(folder, repo);
+}
+
+/** A project new made, put on this Mac: its folder, its link and its first push. */
+export async function setup(flags: Flags, deps: SetupDeps) {
+  const slug = flags.project;
+  if (!isStudioClient(flags.client) || !isProjectSlug(slug) || flags.track.some((t) => !TRACKS.includes(t)))
+    throw badName(
+      'That is not a client, a project or a track.',
+      [STUDIO_CLIENT_SLUG, PROJECT_SLUG, `track: ${TRACKS.join(', ')}`],
+      'Give --client and --project the slugs project new answered, and --track one of the three.',
+    );
+  const studio = named(flags.studio, null, deps);
+  const door = openDoor(deps, studio.id, { client: flags.client, project: slug });
+  const repo = await recordedRepo(door.call, slug);
+  const gh = deps.gh ?? realGh;
+  const into = resolve(deps.cwd, flags.into ?? join(deps.userHome, 'Developer'));
+  const folder = join(into, slug);
+  mustHaveGit(deps.cwd);
+  signedInAsSelf(gh);
+  const fresh = isEmpty(gh, repo);
+  const at = startAt(folder, repo);
+  if (!fresh && at !== 'ours')
+    throw new CliError(`${repoName(repo)} has work in it already, so it was not started again.`, {
+      code: 'already_started',
+      fix: `Run design-hub work --studio ${door.address} --client ${flags.client} --project ${slug}: it gets the project onto this Mac.`,
+    });
+  if (at === 'other')
+    throw new CliError(`There is already a folder named ${slug} in ${into}, and it is not this project.`, {
+      code: 'folder_exists',
+      fix: 'Leave that folder as it is. Ask the user where else the project can go, then run this again with --into <that folder>.',
+    });
+  if (fresh) {
+    makeFolder(folder, repo, flags.track, deps.scaffold);
+    await link({ ...flags, name: undefined, repo: undefined }, { ...deps, root: folder });
+    firstPush(folder, repo, ['.gitignore', LINK_FILE]);
+  }
+  return {
+    studio: door.address,
+    client: flags.client,
+    project: slug,
+    repo: repoName(repo),
+    folder,
+    state: fresh ? 'made' : 'kept',
+    next: `The project is in ${folder}, pushed and linked. Run design-hub work --studio ${door.address} --client ${flags.client} --project ${slug} and do what it says next: it carries on in a session in that folder.`,
+  };
+}
+
 /** A request removed, by its id: by the person who asked, or the owner. */
 export async function drop(flags: Flags, deps: ProjectDeps) {
   if (!isStudioClient(flags.client))
@@ -684,10 +773,10 @@ export async function rename(flags: Flags, deps: ProjectDeps) {
   };
 }
 
-/** project link; new, drop and rename answer in shapes of their own, which main runs. */
+/** project link; new, setup, drop and rename answer in shapes of their own, which main runs. */
 export async function run({ positionals: [action], flags }: Args<typeof spec>, deps: ProjectDeps) {
   if (action !== 'link')
-    throw new CliError(`Unknown action ${action}.`, { fix: 'link, new, drop or rename' });
+    throw new CliError(`Unknown action ${action}.`, { fix: 'link, new, setup, drop or rename' });
   return link(flags, deps);
 }
 
@@ -695,6 +784,7 @@ export const main = (args: Args<typeof spec>) => {
   const deps = { ...realProjectDeps(), gh: realGh };
   const [action] = args.positionals;
   if (action === 'new') return newProject(args.flags, deps);
+  if (action === 'setup') return setup(args.flags, { ...deps, userHome: homedir(), scaffold: realScaffold });
   if (action === 'drop') return drop(args.flags, deps);
   if (action === 'rename') return rename(args.flags, deps);
   return run(args, deps);

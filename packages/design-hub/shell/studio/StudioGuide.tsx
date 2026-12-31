@@ -124,7 +124,7 @@ export function StudioGuide({ host }: { host: string }) {
 
         <Section
           id="start"
-          lede="New project, New client and Work on this each ask Claude: in the Mac app, or by a prompt you paste."
+          lede="New project, New client and Work on this each start in the Mac app, or by a prompt you paste to Claude."
         >
           <More label="See the steps">
             <ul className="sg-cards">

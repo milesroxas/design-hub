@@ -244,6 +244,7 @@ test('cloned: a Mac with no copy clones the repo into --into with gh, records th
       project: 'rebrand',
       folder,
       state: 'cloned',
+      linked: true,
       session: undefined,
       next: undefined,
     },
@@ -300,7 +301,10 @@ test('found but not updated: a change git would touch, another branch, or a copy
   writeFileSync(join(folder, 'NEW.md'), 'mine');
   r.push('NEW.md', 'theirs');
   const dirty = await s.run();
-  assert.deepEqual([dirty.folder, dirty.state, dirty.why], [folder, 'not_updated', undefined]);
+  assert.deepEqual(
+    [dirty.folder, dirty.state, dirty.why],
+    [folder, 'not_updated', 'This copy has changes of its own that the latest of main would touch.'],
+  );
   assert.match(
     String(dirty.next),
     /^It was left as it was: This copy has changes of its own that the latest of main would touch\. .*offer to commit or set aside those changes with the user, then get the latest of main\. Then: Run pnpm install/,
@@ -566,6 +570,8 @@ test('project link records its folder in projects.json too', async () => {
         name: undefined,
         repo: undefined,
         request: undefined,
+        track: [],
+        into: undefined,
       },
     },
     { ...s.deps, root, cwd: root } as ProjectDeps,

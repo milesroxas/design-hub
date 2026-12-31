@@ -3,7 +3,8 @@
 // Mac door, run in this process; gh is a fake GitHub with a personal home and
 // an org home, so nothing here reaches GitHub or the network.
 import assert from 'node:assert/strict';
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -13,7 +14,8 @@ import { keyOf, memoryKV } from '../core/review/store.ts';
 import type { Args } from './lib/cli.ts';
 import { fakeMac } from './lib/fake-host.ts';
 import type { Gh, GhRan } from './lib/gh.ts';
-import { drop, newProject, type ProjectCommandDeps, type spec } from './project.ts';
+import { LINK_FILE, readLink, recordedFolder } from './lib/linked.ts';
+import { drop, newProject, type ProjectCommandDeps, setup, type spec } from './project.ts';
 
 const tmp = (name: string) => realpathSync(mkdtempSync(join(tmpdir(), `${name}-`)));
 const NORTH = 'b'.repeat(32);
@@ -56,6 +58,9 @@ type World = {
   refused: Set<string>;
   calls: string[][];
 };
+
+// Git as a fresh Mac has it: no settings, and no name to commit with.
+Object.assign(process.env, { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' });
 
 const answer = (status: number, body: unknown = { message: 'Not Found' }): GhRan => ({
   missing: false,
@@ -181,6 +186,8 @@ async function aStudio(home: typeof PERSONAL | typeof ORG = PERSONAL) {
     name: undefined,
     repo: undefined,
     request: undefined,
+    track: [],
+    into: undefined,
     ...given,
   });
   const make = (who: keyof typeof macs, given: Partial<Flags>) =>
@@ -494,4 +501,118 @@ test('no GitHub home yet: everyone stops, nothing is asked for or made', async (
   await assert.rejects(s.make('miles', { name: 'Rebrand' }), code('no_home'));
   assert.deepEqual(await s.requests(), []);
   assert.deepEqual(s.w.calls, []);
+});
+
+/** One git run for a test's own steps. */
+function git(cwd: string, ...args: string[]): string {
+  const ran = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
+  if (ran.status !== 0) throw new Error(`git ${args.join(' ')}: ${ran.stderr}`);
+  return ran.stdout.trim();
+}
+
+/** Miles's project spring, made by new, and what setup puts it on the Mac with: git sends its pushes to a local bare repo. */
+async function toSetUp() {
+  const s = await aStudio(PERSONAL);
+  await s.make('miles', { name: 'Spring' });
+  const repo = 'miles-example/acme-spring';
+  const bare = tmp('origin');
+  git(bare, 'init', '-q', '--bare', '-b', 'main');
+  const into = tmp('into');
+  const folder = join(into, 'spring');
+  const world = { offline: false, scaffolds: [] as string[][] };
+  const scaffold = (at: string, tracks: string[]) => {
+    world.scaffolds.push([at, ...tracks]);
+    mkdirSync(at);
+    writeFileSync(join(at, 'package.json'), '{}');
+    // As the template: everything of .design-hub but what is named.
+    writeFileSync(join(at, '.gitignore'), '.design-hub/*\n!.design-hub/studio.json\n');
+    git(at, 'init', '-q', '-b', 'main');
+    git(at, 'config', `url.${world.offline ? '/nowhere' : bare}.insteadOf`, `https://github.com/${repo}.git`);
+    git(at, 'add', '-A');
+    git(
+      at,
+      '-c',
+      'user.name=A',
+      '-c',
+      'user.email=a@a.test',
+      'commit',
+      '-q',
+      '-m',
+      'spring: a Design Hub project',
+    );
+  };
+  const run = (given: Partial<Args<typeof spec>['flags']> = {}, make = scaffold) =>
+    setup(
+      {
+        studio: ADDRESS,
+        client: 'acme',
+        project: 'spring',
+        name: undefined,
+        request: undefined,
+        track: ['product'],
+        into,
+        repo: undefined,
+        ...given,
+      },
+      { ...s.macs.miles, userHome: into, scaffold: make },
+    );
+  return { s, repo, bare, into, folder, world, run };
+}
+
+test('setup: the folder made with its tracks, linked, and sent to its empty repo in one push', async () => {
+  const t = await toSetUp();
+  const out = await t.run();
+  assert.deepEqual([out.state, out.folder, out.repo], ['made', t.folder, t.repo]);
+  assert.deepEqual(t.world.scaffolds, [[t.folder, 'product']]);
+  assert.deepEqual(readLink(t.folder), { studio: 'north', id: NORTH, client: 'acme', project: 'spring' });
+  assert.equal(git(t.folder, 'config', '--get', 'remote.origin.url'), `https://github.com/${t.repo}.git`);
+  assert.equal(git(t.folder, 'status', '--porcelain'), '');
+  assert.equal(git(t.bare, 'rev-parse', 'main'), git(t.folder, 'rev-parse', 'HEAD'));
+  assert.match(git(t.bare, 'ls-tree', '-r', '--name-only', 'main'), new RegExp(LINK_FILE));
+  assert.equal(
+    recordedFolder(t.s.macs.miles.home, { id: NORTH, client: 'acme', project: 'spring' }),
+    t.folder,
+  );
+  // Its name is a person's: setup keeps it.
+  assert.equal((await t.s.projectAt('spring'))?.name, 'Spring');
+  // Run again once GitHub has it: nothing is made, committed or pushed.
+  t.s.w.pushed.add(t.repo);
+  writeFileSync(join(t.folder, 'draft.md'), 'mine');
+  const again = await t.run();
+  assert.deepEqual([again.state, again.folder], ['kept', t.folder]);
+  assert.equal(git(t.folder, 'status', '--porcelain'), '?? draft.md');
+  assert.equal(t.world.scaffolds.length, 1);
+});
+
+test('setup after a stop: a push that failed is carried on with, and a folder that could not be made is gone', async () => {
+  const t = await toSetUp();
+  const half = (at: string) => {
+    mkdirSync(at);
+    writeFileSync(join(at, 'package.json'), '{}');
+    throw new Error('no network');
+  };
+  await assert.rejects(t.run({}, half), /no network/);
+  assert.equal(existsSync(t.folder), false);
+  t.world.offline = true;
+  await assert.rejects(t.run(), code('push_failed'));
+  git(t.folder, 'config', '--unset', 'url./nowhere.insteadOf');
+  git(t.folder, 'config', `url.${t.bare}.insteadOf`, `https://github.com/${t.repo}.git`);
+  assert.equal((await t.run()).state, 'made');
+  assert.equal(t.world.scaffolds.length, 1);
+  assert.equal(git(t.bare, 'rev-parse', 'main'), git(t.folder, 'rev-parse', 'HEAD'));
+});
+
+test('setup never touches another folder, a repo with work in it, or a name that fails a check', async () => {
+  const t = await toSetUp();
+  mkdirSync(t.folder);
+  writeFileSync(join(t.folder, 'mine.txt'), 'mine');
+  await assert.rejects(t.run(), code('folder_exists'));
+  git(t.folder, 'init', '-q');
+  git(t.folder, 'remote', 'add', 'origin', 'https://github.com/someone/else.git');
+  await assert.rejects(t.run(), code('folder_exists'));
+  t.s.w.pushed.add(t.repo);
+  await assert.rejects(t.run({ into: tmp('other') }), code('already_started'));
+  await assert.rejects(t.run({ track: ['--link'] }), code('bad_name'));
+  await assert.rejects(t.run({ project: '../spring' }), code('bad_name'));
+  assert.deepEqual(t.world.scaffolds, []);
 });

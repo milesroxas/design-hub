@@ -59,7 +59,11 @@ export const spec = {
   ],
   flags: {
     copy: COPY_FLAG,
-    studio: { type: 'string', description: 'The studio’s slug. Absent, the studio folder this runs in.' },
+    studio: {
+      type: 'string',
+      description:
+        'The studio’s slug, or its own host (studio.<apex>). Absent, the studio folder this runs in.',
+    },
     name: { type: 'string', description: 'For add: the client’s name. For add internal, absent, Internal.' },
     host: {
       type: 'string',

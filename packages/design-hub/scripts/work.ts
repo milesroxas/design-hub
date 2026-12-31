@@ -48,7 +48,7 @@ export const spec = {
     },
   },
   output:
-    '{ ok, studio, client, project, folder (the project’s folder: where its link file is), state: found (it was here and is up to date) | not_updated (it was here and is left as it was; next says why and what to offer) | cloned, session: { how: here (this session is already in the folder) | app (the Design Hub app: the project is in its list) | t3 (a new T3 Code thread) | desktop (a claude:// link for the Claude app) | terminal (a claude-cli:// link for a new terminal window) | by_hand (no link for this app: the user opens the folder), url (desktop and terminal), prompt (what the new session is given) }, next }. A stop: { ok: false, error, code, fix }, code one of bad_name, not_joined, no_repo, no_repo_access, folder_exists, clone_failed, no_git, gh_missing, gh_signed_out, github_down, studio_outdated, studio_down, mac_refused, client_unknown, project_unknown.',
+    '{ ok, studio, client, project, folder (the project’s folder: where its link file is), state: found (it was here and is up to date) | not_updated (it was here and is left as it was; next says why and what to offer) | cloned, why (not_updated only, in words), linked (cloned only: whether the repo holds its link to the project), session: { how: here (this session is already in the folder) | app (the Design Hub app: the project is in its list) | t3 (a new T3 Code thread) | desktop (a claude:// link for the Claude app) | terminal (a claude-cli:// link for a new terminal window) | by_hand (no link for this app: the user opens the folder), url (desktop and terminal), prompt (what the new session is given) }, next }. A stop: { ok: false, error, code, fix }, code one of bad_name, not_joined, no_repo, no_repo_access, folder_exists, clone_failed, no_git, gh_missing, gh_signed_out, github_down, studio_outdated, studio_down, mac_refused, client_unknown, project_unknown.',
 } as const satisfies CommandSpec;
 
 /**
@@ -285,6 +285,7 @@ function updated(deps: WorkDeps, folder: string, repo: Repo, w: Where) {
   return {
     folder,
     state: 'not_updated',
+    why: latest.why,
     session,
     next: `It was left as it was: ${latest.why} Tell the user in plain words, and offer to ${latest.offer}. Then: ${next}`,
   };
@@ -315,6 +316,7 @@ export async function run({ flags }: Args<typeof spec>, deps: WorkDeps) {
     ...where,
     folder: folder ?? clone,
     state: 'cloned',
+    linked: folder !== null,
     session,
     next: folder
       ? next

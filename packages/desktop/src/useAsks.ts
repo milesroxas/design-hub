@@ -1,11 +1,13 @@
 // What a hub's button asks Claude for (packages/design-hub/core/asks.ts), from the hub in the
 // window or by a link from a studio page. The app writes the words itself and puts them in the
-// message box: the person reads them and sends them. A link is anyone's to open, so one that names a
+// message box: the person reads them and sends them. What the app can do itself (steps.ts) it does,
+// once the person said yes in its dialog (Steps.tsx). A link is anyone's to open, so one that names a
 // studio this Mac does not know is not taken.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { call, type Opened, on, words } from './api.ts';
 import { askText, checkAsk, type Request, readAskLink } from './contract.ts';
+import { type Doable, doable } from './steps.ts';
 
 /** Goes to a new chat in a folder with these words in its message box. */
 type Start = (folder: string, text: string) => Promise<unknown>;
@@ -13,6 +15,9 @@ type Start = (folder: string, text: string) => Promise<unknown>;
 export function useAsks(opened: readonly Opened[], start: Start) {
   /** Why the last ask was not taken. */
   const [refused, setRefused] = useState<string | null>(null);
+  /** The request the app's dialog is about, and whether it is at it now: another one then waits. */
+  const [doing, setDoing] = useState<Doable | null>(null);
+  const busy = useRef(false);
   /** The app opens where the person left it before a later link moves it. */
   const launched = useRef<Promise<unknown>>(Promise.resolve());
 
@@ -29,6 +34,16 @@ export function useAsks(opened: readonly Opened[], start: Start) {
           return false;
         }
         folder = studio.folder;
+      }
+      if (busy.current) {
+        setRefused('The app is still at the last request. Press the button again once it is done.');
+        return false;
+      }
+      // One dialog at a time: a newer request takes the place of one not started.
+      setDoing(null);
+      if (doable(ask)) {
+        setDoing(ask);
+        return false;
       }
       if (folder) await start(folder, askText(ask));
       return folder !== null;
@@ -70,6 +85,30 @@ export function useAsks(opened: readonly Opened[], start: Start) {
     return () => removeEventListener('message', heard);
   }, [opened, take]);
 
-  return { refused, dismiss: useCallback(() => setRefused(null), []), launched, takeLink };
+  return {
+    refused,
+    dismiss: useCallback(() => setRefused(null), []),
+    launched,
+    takeLink,
+    doing,
+    /** The dialog says when it starts and ends. */
+    setBusy: useCallback((now: boolean) => {
+      busy.current = now;
+    }, []),
+    close: useCallback(() => setDoing(null), []),
+    /** Claude takes the request on, in a chat of no project. */
+    toClaude: useCallback(
+      async (ask: Doable, text: string) => {
+        setDoing(null);
+        try {
+          const { folder } = await call('studio', { host: ask.studio });
+          await start(folder, text);
+        } catch (why) {
+          setRefused(words(why));
+        }
+      },
+      [start],
+    ),
+  };
 }
 export type Asks = ReturnType<typeof useAsks>;
