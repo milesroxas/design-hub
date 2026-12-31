@@ -279,16 +279,29 @@ export function recordPending(home: string, address: string, entry: Pending | nu
 
 export type Studio = { dir: string; config: StudioConfig };
 
+/** The slug of the listed studio whose own host is `host`, or the host as given, which no studio is listed under. */
+function slugAt(studios: Record<string, { dir: string }>, host: string): string {
+  const at = Object.entries(studios).find(([, { dir }]) => {
+    try {
+      return studioHost(readStudio(dir).apex) === host;
+    } catch {
+      return false;
+    }
+  });
+  return at ? at[0] : host;
+}
+
 /**
  * The studio a command acts on: the one `--studio` names, else the studio
  * folder the command runs in, which must be listed under its own slug. Its
  * folder's studio.json must name the same slug, so a moved or copied folder
- * never stands in for another studio.
+ * never stands in for another studio. It may be named by its own host too
+ * (`studio.<apex>`), which is all a request from the studio page holds.
  */
 export function findStudio(home: string, named: string | undefined, cwd: string): Studio {
   const list = readList(home);
   const known = Object.keys(list.studios).sort();
-  let slug = named;
+  let slug = named?.includes('.') ? slugAt(list.studios, named) : named;
   if (!slug) {
     if (!existsSync(join(cwd, STUDIO_FILE)))
       throw new CliError('Name the studio: --studio <slug>, or run this in its folder.', { studios: known });

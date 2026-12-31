@@ -125,7 +125,7 @@ export const STARTS: Start[] = [
     who: 'The owner',
     steps: [
       'Press New client on Clients.',
-      'Send it to Claude and answer its questions.',
+      'Name the client, their first person and the project in the Mac app, or send the prompt to Claude.',
       'Send the one link you get to the client’s first person.',
     ],
   },

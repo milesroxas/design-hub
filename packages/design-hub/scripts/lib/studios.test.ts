@@ -53,6 +53,9 @@ test('a studio is found by its slug or by the folder a command runs in, never by
   );
   assert.equal(findStudio(home, 'north', elsewhere).config.slug, 'north');
   assert.equal(findStudio(home, undefined, north).dir, findStudio(home, 'north', elsewhere).dir);
+  // By its own host, as the studio page names it; never by a client's.
+  assert.equal(findStudio(home, 'studio.example.com', elsewhere).config.slug, 'north');
+  assert.throws(() => findStudio(home, 'acme.example.com', elsewhere), /No studio acme\.example\.com/);
   assert.throws(() => findStudio(home, 'south', elsewhere), /No studio south/);
   assert.throws(() => findStudio(home, '__proto__', elsewhere), /No studio __proto__/);
 });
