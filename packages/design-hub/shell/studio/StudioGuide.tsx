@@ -182,7 +182,7 @@ export function StudioGuide({ host }: { host: string }) {
             </div>
             <div className="sg-lane">
               <h4>The owner updates the studio</h4>
-              <AgentPrompt ask={{ do: 'update', studio: location.host }} label="Update with Claude" />
+              <AgentPrompt ask={{ do: 'update', studio: location.host }} label="Update it" />
             </div>
           </More>
         </Section>

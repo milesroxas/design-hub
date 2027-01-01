@@ -390,7 +390,7 @@
   --bg-hover: var(--claude-pick);
   --bg-raised: var(--claude-card);
   --bg-side: var(--claude-card);
-  border-color: var(--claude-edge);
+  border-color: transparent;
   background: var(--claude);
 }
 

@@ -240,12 +240,36 @@ async function stepped(step: Step): Promise<Answer> {
       throw { error: 'The address does not answer yet.', fix: 'Add it.', records: [record] };
     return { copied: true };
   }
-  if (step.step === 'access') return { failed: [] };
+  if (step.step === 'access')
+    return {
+      failed: [],
+      done: [
+        { change: 'jo-example gets write access to north/acme-site', state: 'added' },
+        { change: 'sam-example gets write access to north/acme-site', state: 'invited' },
+      ],
+    };
+  if (step.step === 'finish') return { client: { name: 'Acme' }, copied: true };
+  if (step.step === 'internal') return { host: 'internal.north.test' };
+  if (step.step === 'update') return { package: '0.20.13', studioHost: { state: 'ready' } };
+  if (step.step === 'email') {
+    const records = [
+      'TXT resend._domainkey.mail.north.test p=MIGfMA0GCSqGSIb3DQEB',
+      'MX send.mail.north.test 10 feedback-smtp.example.net',
+    ];
+    if (state === 'dns')
+      throw {
+        error: 'Add the records listed at the DNS provider; nothing was set.',
+        fix: 'Add them.',
+        records,
+      };
+    return { test: 'sent' };
+  }
   if (step.step === 'setup') {
     if (state !== 'stuck') return { folder: `${HOME}/new-thing` };
     const error = 'The project’s folder could not be made. pnpm is not installed.';
     throw { error, fix: 'corepack enable. Then run the same command again.' };
   }
+  if (step.step !== 'new') throw { error: 'The sample does not do this step.', fix: null };
   return {
     state: state === 'asked' ? 'requested' : 'created',
     project: { slug: 'new-thing', name: step.name ?? 'Spring site' },
@@ -566,6 +590,7 @@ export const mock: Backend = {
   pick: async () => FIRST,
   // A browser gives no file's path, so nothing is added to a deck here.
   pickMedia: async () => [],
+  pickFile: async () => '/Users/jo/Desktop/resend-key.txt',
   dropped: () => () => {},
   file: (path) => path,
   call: (async (name: string, args?: Record<string, unknown>) => {

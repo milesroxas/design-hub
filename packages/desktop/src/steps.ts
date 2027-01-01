@@ -1,7 +1,7 @@
 // What a studio page asks for that the app does itself, with no Claude: which steps it takes
 // (src-tauri/crates/core/src/steps.rs), in what order, and where it ends.
 
-import { askText, isStudioClient, type Request, slugOf } from './contract.ts';
+import { askText, emailOf, isStudioClient, type Request, slugOf } from './contract.ts';
 
 export type Track = 'product' | 'website' | 'brand';
 /** What the person says before it starts. `into` is the folder a new project goes in, null for the usual one. */
@@ -13,6 +13,11 @@ export type Given = {
   client: string;
   person: string;
   address: string;
+  /** For email sign-in: who mail is from, the file that holds the Resend key, and where the test mail goes. */
+  sender: string;
+  from: string;
+  keyFile: string | null;
+  test: string;
 };
 
 export type Step =
@@ -21,17 +26,19 @@ export type Step =
   | { step: 'setup'; client: string; project: string; tracks: Track[]; into: string | null }
   | { step: 'access' }
   | { step: 'sign-in'; wait: boolean }
-  | { step: 'client'; client: string; name: string; person: string; host: string };
+  | { step: 'client'; client: string; name: string; person: string; host: string }
+  | { step: 'finish'; client: string; person: string }
+  | { step: 'internal' | 'update' }
+  | { step: 'email'; from: string; test: string; key: string | null };
 /** The one JSON object a step's command answers. */
 export type Answer = Record<string, unknown>;
 export type Stopped = { error: string; fix: string | null; records?: string[] };
 
-const DOES = ['work', 'new-project', 'create-project', 'new-client'] as const;
-/** An ask the app does itself. Any other goes to Claude. */
+/** An ask the app does itself. Any other goes to Claude: design work, and the studio's name and logo, which its Settings has. */
 export type Doable =
-  | Extract<Request, { do: 'work' | 'new-project' | 'create-project' }>
-  | { do: 'new-client'; studio: string };
-export const doable = (ask: Request): ask is Doable => (DOES as readonly string[]).includes(ask.do);
+  | Extract<Request, { client: string } | { do: 'update' }>
+  | { do: 'new-client' | 'internal' | 'finish-internal' | 'email' | 'github'; studio: string };
+export const doable = (ask: Request): ask is Doable => ask.do !== 'first' && ask.do !== 'brand';
 
 /** Where it ended: a project to open, or why it stopped, with the project when there is one to open anyway. */
 export type End =
@@ -124,6 +131,12 @@ export const clientOf = (given: Given) => {
   return { client, host: given.address.trim().toLowerCase() || client };
 };
 
+/** What to do with the link a step put on the clipboard, or how to get one when it could not. */
+const linkOf = (copied: unknown, person: string) =>
+  copied === true
+    ? `${person}’s sign-in link is on your clipboard: paste it into a message to them, and do not open it. It works once.`
+    : `Make ${person} a sign-in link under People on the client’s page.`;
+
 async function signIn(run: Run, say: Say) {
   say('Checking this Mac’s Vercel sign-in');
   const { signedIn, code } = await run({ step: 'sign-in', wait: false });
@@ -139,10 +152,7 @@ async function newClient(given: Given, run: Run, say: Say): Promise<End> {
   await signIn(run, say);
   say(`Adding ${name} and its address. This can take a few minutes`);
   const { copied } = await run({ step: 'client', client, name, person, host });
-  const added =
-    copied === true
-      ? `${name} is added. ${person}’s sign-in link is on your clipboard: paste it into a message to them, and do not open it. It works once.`
-      : `${name} is added. Make ${person} a sign-in link under People on the client’s page.`;
+  const added = `${name} is added. ${linkOf(copied, person)}`;
   const end = await attempt(() => create({ client, request: null }, given, run, say));
   if (end.end === 'stopped') return { ...end, says: `${added} Then the project stopped: ${end.says}` };
   return {
@@ -150,6 +160,77 @@ async function newClient(given: Given, run: Run, say: Say): Promise<End> {
     says: `${added} Their address is empty until you share something.`,
     folder: end.folder,
   };
+}
+
+const told = (says: string): End => ({ end: 'told', says, folder: null });
+
+async function finishClient(client: string, given: Given, run: Run, say: Say): Promise<End> {
+  const person = given.person.trim();
+  await signIn(run, say);
+  say('Checking its address. This can take a few minutes');
+  const done = await run({ step: 'finish', client, person });
+  const name = text((done.client as Answer | undefined)?.name) || client;
+  return told(`${name} is added. ${linkOf(done.copied, person)}`);
+}
+
+async function internal(run: Run, say: Say): Promise<End> {
+  await signIn(run, say);
+  say('Setting up Internal and its address. This can take a few minutes');
+  await run({ step: 'internal' });
+  return told('Internal is ready. Open it from the studio page; only the studio’s people can.');
+}
+
+/** An invite GitHub sent is not access yet. */
+const changed = ({ change, state }: Answer) =>
+  state === 'invited' || state === 'open'
+    ? `${text(change)}, once they accept GitHub’s invite`
+    : text(change);
+
+async function github(run: Run, say: Say): Promise<End> {
+  say('Making the GitHub access changes');
+  const { done, failed } = await run({ step: 'access' });
+  const [all, refused] = [done, failed].map((list) => (Array.isArray(list) ? (list as Answer[]) : []));
+  const made = all.map(changed).join('. ');
+  if (refused.length)
+    return stop({
+      error: `GitHub refused this: ${text(refused[0].change)}.${made && ` These are done: ${made}.`}`,
+      fix: text(refused[0].fix),
+    });
+  return told(made ? `Done. ${made}.` : 'No GitHub access changes were waiting.');
+}
+
+async function update(run: Run, say: Say): Promise<End> {
+  await signIn(run, say);
+  say('Updating the studio. This can take several minutes');
+  const done = await run({ step: 'update' });
+  const now = `The studio is on Design Hub ${text(done.package)}.`;
+  // The deploy is done whatever these say; each that waits says what on.
+  const waits = [done.studioHost, done.owner, done.macDoor].find(
+    (part) => (part as Answer | undefined)?.state === 'waiting',
+  ) as Answer | undefined;
+  if (waits)
+    return stop({
+      error: `${now} One thing is left: ${text(waits.error)}`,
+      fix: text(waits.fix),
+      records: waits.record ? [text(waits.record)] : [],
+    });
+  const link =
+    done.copied === true ? ' Your own sign-in link is on your clipboard: open it in your browser.' : '';
+  return told(`${now} Reload the studio page to see it.${link}`);
+}
+
+/** The address mail is from when none was typed. */
+export const senderOf = (studio: string, given: Given) =>
+  given.from.trim() || `signin@mail.${studio.replace(/^studio\./, '')}`;
+
+async function email(studio: string, given: Given, run: Run, say: Say): Promise<End> {
+  await signIn(run, say);
+  say('Turning on email sign-in. This can take several minutes');
+  const from = `${given.sender.trim()} <${senderOf(studio, given)}>`;
+  await run({ step: 'email', from, test: given.test.trim(), key: given.keyFile });
+  return told(
+    `Email sign-in is on. A test mail went to ${given.test.trim()}.${given.keyFile ? ' You can delete the key file now.' : ''}`,
+  );
 }
 
 async function attempt(does: () => Promise<End>): Promise<End> {
@@ -161,7 +242,7 @@ async function attempt(does: () => Promise<End>): Promise<End> {
 }
 
 /** Steps that make something once: another try after a stop does not ask for them again. */
-const ONCE: readonly Step['step'][] = ['client', 'new'];
+const ONCE: readonly Step['step'][] = ['client', 'finish', 'new'];
 
 /** `run`, with what a try before it already made remembered. */
 export function remembering(run: Run): Run {
@@ -184,16 +265,44 @@ function start(ask: Doable, given: Given, run: Run, say: Say): Promise<End> {
       return create({ client: ask.client, request: null }, given, run, say);
     case 'create-project':
       return create(ask, given, run, say);
+    case 'finish-client':
+      return finishClient(ask.client, given, run, say);
+    case 'internal':
+    case 'finish-internal':
+      return internal(run, say);
+    case 'github':
+      return github(run, say);
+    case 'update':
+      return update(run, say);
+    case 'email':
+      return email(ask.studio, given, run, say);
   }
 }
 
 /** Whether the person said all it needs. */
 export function ready(ask: Doable, given: Given): boolean {
-  if (ask.do === 'work') return true;
-  const named = ask.do === 'create-project' || given.name.trim() !== '';
-  const client =
-    ask.do !== 'new-client' || (given.person.trim() !== '' && isStudioClient(clientOf(given).client));
-  return named && client && given.tracks.length > 0;
+  const [named, person, kind] = [
+    given.name.trim() !== '',
+    given.person.trim() !== '',
+    given.tracks.length > 0,
+  ];
+  switch (ask.do) {
+    case 'new-client':
+      return named && person && kind && isStudioClient(clientOf(given).client);
+    case 'new-project':
+      return named && kind;
+    case 'create-project':
+      return kind;
+    case 'finish-client':
+      return person;
+    case 'email':
+      return (
+        given.sender.trim() !== '' &&
+        [senderOf(ask.studio, given), given.test].every((a) => emailOf(a) !== null)
+      );
+    default:
+      return true;
+  }
 }
 
 /** Do what was asked, to its end. It never throws. */
@@ -210,6 +319,9 @@ export function askWords(ask: Doable, given: Given, end: End | null): string {
     given.name.trim() ? `The project’s name: ${given.name.trim()}` : '',
     given.tracks.length ? `What it is: ${given.tracks.join(', ')}` : '',
     given.into ? `Its folder goes in: ${given.into}` : '',
+    given.sender.trim() ? `Mail is from: ${given.sender.trim()} ${given.from.trim()}`.trim() : '',
+    given.keyFile ? `The file that holds the Resend key, which you must not read: ${given.keyFile}` : '',
+    given.test.trim() ? `The test mail goes to: ${given.test.trim()}` : '',
   ];
   const stood =
     end?.end === 'stopped'

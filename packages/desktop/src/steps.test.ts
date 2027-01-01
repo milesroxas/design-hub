@@ -22,6 +22,10 @@ const GIVEN: Given = {
   client: '',
   person: '',
   address: '',
+  sender: '',
+  from: '',
+  keyFile: null,
+  test: '',
 };
 const MADE = { state: 'created', project: { slug: 'spring', name: 'Spring' }, waiting: [] };
 
@@ -42,12 +46,12 @@ async function done(ask: Doable, answers: Record<string, Answer | (() => unknown
   return { end, ran };
 }
 
-test('the app does work, new project and create it; the rest go to Claude', () => {
+test('the app does every studio request but the name and logo; design work goes to Claude', () => {
   assert.ok(doable(WORK) && doable(NEW));
   assert.ok(doable({ do: 'create-project', studio: STUDIO, client: 'acme', request: 'a' }));
   assert.ok(
     doable({ do: 'new-client', studio: STUDIO }) &&
-      !doable({ do: 'github', studio: STUDIO }) &&
+      !doable({ do: 'brand', studio: STUDIO }) &&
       !doable({ do: 'first', kind: 'tool' }),
   );
 });
@@ -151,4 +155,73 @@ test('another try goes on from the client a try before it added, and says it is 
   assert.match(first.says, /^Acme & Co is added\. .*Then the project stopped: No pnpm\.$/);
   assert.equal((await doSteps(CLIENT, ACME, run, () => {})).end, 'told');
   assert.deepEqual(counts, { client: 1, setup: 2 });
+});
+
+const IN = { 'sign-in': { signedIn: true } };
+const says = ({ end }: { end: { end: string; says?: string } }) => `${end.end}: ${end.says}`;
+
+test('a waiting client is finished by its first person, and another try does not add it twice', async () => {
+  const ask: Doable = { do: 'finish-client', studio: STUDIO, client: 'acme' };
+  const { end, ran } = await done(ask, { ...IN, finish: { client: { name: 'Acme' }, copied: false } });
+  assert.match(says({ end }), /^told: Acme is added\. Make .* under People/);
+  assert.equal(ran[1].step, 'finish');
+  assert.ok(!ready(ask, GIVEN) && ready(ask, { ...GIVEN, person: 'Jo' }));
+});
+
+test('GitHub changes are named; an invite is not access yet, and a refusal says what was done', async () => {
+  const ask: Doable = { do: 'github', studio: STUDIO };
+  const made = [
+    { change: 'jo gets a', state: 'added' },
+    { change: 'sam gets b', state: 'invited' },
+  ];
+  assert.equal(
+    says(await done(ask, { access: { done: made, failed: [] } })),
+    'told: Done. jo gets a. sam gets b, once they accept GitHub’s invite.',
+  );
+  assert.match(says(await done(ask, { access: { done: [], failed: [] } })), /No GitHub access changes/);
+  const refused = await done(ask, {
+    access: { done: [made[0]], failed: [{ change: 'al gets c', fix: 'Ask.' }] },
+  });
+  assert.equal(says(refused), 'stopped: GitHub refused this: al gets c. These are done: jo gets a.');
+});
+
+test('an updated studio says its version, and what it still waits on with the record to add', async () => {
+  const ask: Doable = { do: 'update', studio: STUDIO };
+  assert.match(
+    says(await done(ask, { ...IN, update: { package: '1.2.3' } })),
+    /^told: .* Design Hub 1\.2\.3/,
+  );
+  const { end } = await done(ask, {
+    ...IN,
+    update: {
+      package: '1.2.3',
+      studioHost: { state: 'waiting', error: 'No DNS.', fix: 'Add it.', record: 'CNAME a b' },
+    },
+  });
+  assert.ok(end.end === 'stopped' && end.says.includes('One thing is left: No DNS.'));
+  assert.deepEqual(end.end === 'stopped' && end.records, ['CNAME a b']);
+});
+
+test('Internal needs nothing said; email needs a sender and a test address, and names the key only by its file', async () => {
+  assert.match(
+    says(await done({ do: 'finish-internal', studio: STUDIO }, { ...IN, internal: {} })),
+    /^told: Internal is ready/,
+  );
+  const ask: Doable = { do: 'email', studio: STUDIO };
+  const given = { ...GIVEN, sender: 'North', test: 'jo@north.test', keyFile: '/a/key.txt' };
+  assert.ok(ready(ask, given) && !ready(ask, { ...given, test: 'jo' }) && !ready(ask, GIVEN));
+  const ran: Step[] = [];
+  const run = async (step: Step) => {
+    ran.push(step);
+    return { signedIn: true };
+  };
+  const end = await doSteps(ask, given, run, () => {});
+  assert.match(says({ end }), /delete the key file/);
+  assert.deepEqual(ran[1], {
+    step: 'email',
+    from: 'North <signin@mail.north.test>',
+    test: 'jo@north.test',
+    key: '/a/key.txt',
+  });
+  assert.match(askWords(ask, given, null), /must not read: \/a\/key\.txt/);
 });

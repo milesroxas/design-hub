@@ -78,6 +78,7 @@ import {
   studioProblems,
   writeStudio,
 } from './lib/studios.ts';
+import { newer } from './lib/update.ts';
 
 export const spec = {
   name: 'studio',
@@ -150,11 +151,17 @@ export const spec = {
     package: {
       type: 'string',
       description:
-        'For create and deploy: a .tgz of @milesroxas/design-hub (pnpm pack in a checkout), copied into the studio folder and installed in place of the package it named, even one packed again at the same version. Without it, deploy installs what the folder’s package.json names: to move to a newer published version, pnpm add @milesroxas/design-hub@<version> in the folder first.',
+        'For create and deploy: a .tgz of @milesroxas/design-hub (pnpm pack in a checkout), copied into the studio folder and installed in place of the package it named, even one packed again at the same version. Without it, deploy installs what the folder’s package.json names: to move to the newest published version, --latest.',
+    },
+    latest: {
+      type: 'boolean',
+      description:
+        'For deploy: move the studio to the Design Hub version this command runs, before it is deployed. Run it from npm’s newest: npx -y @milesroxas/design-hub@latest studio deploy --latest. A folder on a newer version, or given --package, is refused.',
     },
     studio: {
       type: 'string',
-      description: 'For deploy, email and brand: the studio’s slug. Absent, the studio folder this runs in.',
+      description:
+        'For deploy, email and brand: the studio’s slug, or its own host (studio.<apex>). Absent, the studio folder this runs in.',
     },
     from: {
       type: 'string',
@@ -876,10 +883,25 @@ async function create(flags: Flags, deps: StudioDeps) {
   };
 }
 
+/** Names this command's own version in the studio folder, never an older one than it has: that would take a live site back. */
+function toLatest(dir: string, tgz: string | undefined): void {
+  if (tgz) throw new CliError('studio deploy takes --latest or --package, not both.');
+  const has = (manifestOf(dir).dependencies[HUB] ?? '').replace(/^[\^~]/, '');
+  if (newer(has, ownVersion()))
+    throw new CliError(
+      `The studio is on Design Hub ${has}, newer than this ${ownVersion()}; nothing was changed.`,
+      {
+        fix: 'Run it from npm’s newest: npx -y @milesroxas/design-hub@latest studio deploy --latest.',
+      },
+    );
+  namePackage(dir, undefined);
+}
+
 async function deploy(flags: Flags, deps: StudioDeps) {
   const { dir, config } = findStudio(deps.home, flags.studio, deps.cwd);
   const tgz = packFile(flags.package);
-  if (tgz) namePackage(dir, tgz);
+  if (flags.latest) toLatest(dir, tgz);
+  else if (tgz) namePackage(dir, tgz);
   const pkg = installAndBuild(dir, deps);
   // After the install: what the installed package has decides the Mac door.
   const mac = macDoorFor(dir, config.slug);
