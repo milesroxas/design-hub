@@ -4,6 +4,10 @@ One entry per version, newest first, in plain words for the people who use the a
 is what the app shows under "What's new" when an update is ready, and what the release on
 GitHub says. A release without an entry does not build.
 
+## 0.3.9
+
+- Opening a project from the project list closes the list, so the project gets its room. ⌘B, or the button at the top left, brings it back.
+
 ## 0.3.8
 
 - The studio page's other buttons no longer need Claude either: finish adding a client, set up Internal, make the GitHub access changes, update the studio, and turn on email sign-in. As before, the app asks you first, shows each step, and Ask Claude can take it over.
