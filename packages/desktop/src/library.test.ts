@@ -125,6 +125,7 @@ test('clients stand by their newest chat, and projects that are no client’s co
   );
   assert.equal(placeOf(all, '/a'), 'Harbor · App');
   assert.equal(placeOf(all, '/new/folder'), 'folder');
+  assert.equal(placeOf(all, '/Users/jo/.design-hub/desktop/Studio'), 'No project');
 });
 
 test('what needs the person leads the list, and the rest goes by day', () => {

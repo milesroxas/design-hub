@@ -52,6 +52,7 @@ import { useCommandKey } from './useCommandKey.ts';
 import { type Desk, useDesk } from './useDesk.ts';
 import { NEW, useDrafts, withRequest } from './useDrafts.ts';
 import { type Library, useFaces, useLibrary } from './useLibrary.ts';
+import { type Switch, useSwitch } from './useSwitch.ts';
 import { useUpdate } from './useUpdate.ts';
 import { LOOK, type Look, type Picks, WorkPanel } from './Work.tsx';
 
@@ -283,15 +284,23 @@ function ShowChat({ state }: { state: State | undefined }) {
   );
 }
 
-const Welcome = ({ onFolder }: { onFolder: () => void }) => (
+const Welcome = ({ onFolder, onChat }: { onFolder: () => void; onChat: () => void }) => (
   <section className="panel" aria-label="Welcome">
     <header className="bar" data-tauri-drag-region />
     <div className="welcome">
       <h1>Open a Design Hub project</h1>
-      <p>Choose a project’s folder. Its prototypes show here, beside a chat with your own Claude Code.</p>
-      <button type="button" className="button button--primary" onClick={onFolder}>
-        Open a folder
-      </button>
+      <p>
+        Choose a project’s folder. Its prototypes show here, beside a chat with your own Claude Code. No
+        project yet? Start a chat, and Claude sets one up with you.
+      </p>
+      <div className="welcome__ways">
+        <button type="button" className="button button--primary" onClick={onFolder}>
+          Open a folder
+        </button>
+        <button type="button" className="button" onClick={onChat}>
+          Start a chat
+        </button>
+      </div>
     </div>
   </section>
 );
@@ -436,9 +445,19 @@ function useWindow() {
     const [last] = ofClient(lines, all, wanted).sort((a, b) => b.at - a.at);
     return last?.folder ?? all.find((k) => wanted === ALL || clientId(k) === wanted)?.folder ?? folder;
   }, [place, folder, lines, known]);
+  /** A new chat of no project. */
+  const freshLoose = useCallback(async () => {
+    try {
+      // No studio is asked about: only the folder those chats run in.
+      const { folder } = await call('studio', { host: '' });
+      await goTo({ folder, chat: null, fresh: { about: null } });
+    } catch (why) {
+      setFailed({ chat: null, text: words(why) });
+    }
+  }, [goTo]);
   const fresh = useCallback(() => {
-    if (target) void goTo({ folder: target, chat: null, fresh: { about: null } });
-  }, [target, goTo]);
+    void (target ? goTo({ folder: target, chat: null, fresh: { about: null } }) : freshLoose());
+  }, [target, goTo, freshLoose]);
   const openFolder = useCallback(async () => {
     const picked = await pickFolder();
     if (picked) void goTo({ folder: picked, chat: null });
@@ -467,6 +486,24 @@ function useWindow() {
     },
     [change, goTo],
   );
+  const { views } = chats;
+  /** Goes on in a project with what Claude passed on. What could not be sent stands in the message box. */
+  const switchTo = useCallback(
+    async ({ chat: from, folder, message }: Switch) => {
+      if (!message) return goProject(folder);
+      const { model, effort } = views[from] ?? BLANK;
+      const chat = await goTo({ folder, chat: null, fresh: { about: null } });
+      try {
+        if (!chat) throw null;
+        await call('chat_send', { chat, text: message, images: [], model, effort, selection: null });
+      } catch (why) {
+        change(NEW, (had) => withRequest(had, message));
+        if (chat) setFailed({ chat, text: words(why) });
+      }
+    },
+    [views, goProject, goTo, change],
+  );
+  useSwitch(current, view, !unread && !view.running && !(line && isBusy(line)), switchTo);
   const asks = useAsks(opened, start);
   useLaunch(library, go, asks);
 
@@ -513,6 +550,7 @@ function useWindow() {
     goGuide,
     goClient,
     fresh,
+    freshLoose,
     openFolder,
     asks,
   };
@@ -679,6 +717,7 @@ function Search({ w, onClose }: { w: Window; onClose: () => void }) {
   const { places, chats } = usePlaces(w.library, go);
   const actions: Found[] = [
     { id: 'a-new', group: 'Actions', label: 'New chat', note: '', does: w.fresh },
+    { id: 'a-loose', group: 'Actions', label: 'New chat without a project', note: '', does: w.freshLoose },
     { id: 'a-open', group: 'Actions', label: 'Open a folder…', note: '', does: w.openFolder },
     {
       id: 'a-list',
@@ -754,6 +793,7 @@ function Talking({ w, onRail }: { w: Window; onRail: (rail: boolean) => void }) 
               w.goPlace(isStudio(folder) ? { client: ALL, project: '' } : { client, project: folder });
             }}
             onProject={(to) => void w.goTo({ folder: to, chat: null, fresh: { about: null } })}
+            onLoose={() => void w.freshLoose()}
             onAbout={() => void w.goTo({ folder, chat: null, fresh: { about: view.about } })}
             onShow={() => {
               // The chat was the page: it stays, with the work beside it.
@@ -849,14 +889,16 @@ export function App() {
             acts={place.project ? actsOf(w, place.project) : []}
           />
         )}
-        {!w.away && lost && all.length === 0 && <Welcome onFolder={w.openFolder} />}
+        {!w.away && lost && all.length === 0 && (
+          <Welcome onFolder={w.openFolder} onChat={() => void w.freshLoose()} />
+        )}
         <Talking w={w} onRail={setRail} />
       </div>
       <Lead
         list={list}
         held={held}
         needs={chats.some((c) => c.state === 'waiting' && c.id !== current)}
-        onNew={all.length > 0 ? w.fresh : undefined}
+        onNew={w.fresh}
         onFind={find}
       />
       {finding && <Search w={w} onClose={() => setFinding(false)} />}

@@ -6,7 +6,7 @@ import { ClaudeGate } from './ClaudeGate.tsx';
 import { Composer } from './Composer.tsx';
 import { useRefocus } from './focus.ts';
 import { Chevron, Close, More, Panel } from './icons.tsx';
-import { askOf, clientsOf, OTHERS, placeOf, questionsOf, UNNAMED } from './library.ts';
+import { askOf, clientsOf, isStudio, LOOSE, OTHERS, placeOf, questionsOf, UNNAMED } from './library.ts';
 import { type Act, type Group, Menu } from './Menu.tsx';
 import { setOpen } from './panels.tsx';
 import { Questions } from './Questions.tsx';
@@ -41,31 +41,40 @@ type Props = {
   onSend: (model: string | null, effort: string | null) => void;
   onPlace: () => void;
   onProject: (folder: string) => void;
+  /** Start over in a chat of no project. */
+  onLoose: () => void;
   onAbout: () => void;
   onShow: () => void;
   onAgain: () => void;
   onUpgrade: () => void;
 };
 
-/** The project of a new chat, under its client's name. */
-function ProjectMenu({ known, folder, onProject }: Pick<Props, 'known' | 'folder' | 'onProject'>) {
+/** The project of a new chat, under its client's name, or none. */
+function ProjectMenu({
+  known,
+  folder,
+  onProject,
+  onLoose,
+}: Pick<Props, 'known' | 'folder' | 'onProject' | 'onLoose'>) {
   const clients = clientsOf(known, []);
-  const act = (k: Known): Act => ({
-    label: k.label,
-    on: k.folder === folder,
+  const pick = (label: string, on: boolean, goes: () => void): Act => ({
+    label,
+    on,
     does: () => {
-      onProject(k.folder);
+      goes();
       // The next thing is the message, so the cursor goes back to it.
       document.getElementById('ask')?.focus();
     },
   });
-  const groups: Group[] =
+  const act = (k: Known) => pick(k.label, k.folder === folder, () => onProject(k.folder));
+  const projects: Group[] =
     clients.length === 0
       ? [{ acts: known.map(act) }]
       : clients.map((c) => ({
           name: c.name,
           acts: known.filter((k) => (k.client ?? OTHERS.id) === c.id).map(act),
         }));
+  const groups = [{ acts: [pick(LOOSE, isStudio(folder), onLoose)] }, ...projects];
   return (
     <Menu label="Project" side="over" align="start" className="which" groups={groups}>
       <span>{placeOf(known, folder)}</span>
@@ -88,11 +97,11 @@ function Head({ view, known, folder, about, work, onPlace, onAbout, onShow }: Pr
   // A chat with nothing said in it has no name yet, so its project stands there. One of no client's has only
   // its folder's name, which says nothing under a title: the list and the menu have it.
   const named = view.title !== UNNAMED;
-  const loose = named && !client;
+  const loose = named && !client && !work.none;
   return (
     <header className="bar" data-tauri-drag-region>
       <div className="named" data-tauri-drag-region>
-        <h1 data-tauri-drag-region>{named ? view.title : open}</h1>
+        <h1 data-tauri-drag-region>{named ? view.title : work.none ? UNNAMED : open}</h1>
         {named && client && open}
       </div>
       {(about || work.shown || loose) && (
@@ -158,7 +167,7 @@ export function Chat(props: Props) {
     failed,
     refused,
   } = props;
-  const { onClaude, onDraft, run, onSend, onProject, onAgain, onUpgrade } = props;
+  const { onClaude, onDraft, run, onSend, onProject, onLoose, onAgain, onUpgrade } = props;
   const empty = view.items.length === 0 && !unread;
   const ask = view.running ? askOf(view.items) : null;
   // The same ones each time, so a long chat is not drawn again for every letter typed.
@@ -187,7 +196,7 @@ export function Chat(props: Props) {
           onRevert={onRevert}
           onOpen={onOpen}
           about={about}
-          place={work.none ? 'your studio' : placeOf(known, folder)}
+          place={work.none ? null : placeOf(known, folder)}
         />
       )}
       <div className="foot">
@@ -229,6 +238,7 @@ export function Chat(props: Props) {
           view={view}
           asked={ask !== null}
           disabled={!isReady(claude)}
+          loose={work.none}
           elsewhere={elsewhere}
           draft={draft}
           onDraft={onDraft}
@@ -237,7 +247,10 @@ export function Chat(props: Props) {
           onPoint={(n) => picks?.point(n)}
           onSend={onSend}
           onStop={() => run((chat) => call('chat_stop', { chat }))}
-          beside={empty && !about && <ProjectMenu known={known} folder={folder} onProject={onProject} />}
+          beside={
+            empty &&
+            !about && <ProjectMenu known={known} folder={folder} onProject={onProject} onLoose={onLoose} />
+          }
         />
       </div>
     </section>

@@ -17,6 +17,7 @@ use design_hub_desktop_core::env::Env;
 use design_hub_desktop_core::items::{Ask, ItemKind, Picture};
 use design_hub_desktop_core::mcp::{Focus, Screen, Server};
 use design_hub_desktop_core::project::{self, Shot, Taken};
+use design_hub_desktop_core::studio::{self, Loose, Switch};
 use serde_json::{Value, json};
 
 #[derive(Default)]
@@ -216,6 +217,61 @@ fn a_real_turn_reads_the_canvas_asks_before_a_push_and_resumes() {
     assert!(
         answer.is_some_and(|t| t.contains("no")),
         "a revert of the first turn starts the agent over"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+#[ignore = "runs this computer's claude"]
+fn a_real_chat_of_no_project_moves_to_the_one_the_work_is_in() {
+    let root = std::env::temp_dir().join(format!("dh-loose-{}", std::process::id()));
+    let home = root.join("home");
+    for name in ["site", "shop"] {
+        let project = root.join("clients/acme").join(name);
+        std::fs::create_dir_all(project.join("prototypes/landing")).unwrap();
+        let package = r#"{"dependencies":{"@milesroxas/design-hub":"1"}}"#;
+        std::fs::write(project.join("package.json"), package).unwrap();
+        let page = format!("<h1>The {name} title</h1>\n");
+        std::fs::write(project.join("prototypes/landing/index.tsx"), page).unwrap();
+        project::remember(&home, &project, 1).unwrap();
+    }
+    let moved: Arc<Mutex<Vec<Switch>>> = Arc::default();
+    let to = moved.clone();
+    let loose = Loose::new(&home, move |s| {
+        to.lock().unwrap().push(s);
+        Ok(())
+    });
+    let server = Server::start(Arc::new(loose)).unwrap();
+    let config = server.write_config(&home, "mcp.json").unwrap();
+    let mut env = Env::read();
+    env.home = home.clone();
+    let room = room_in(
+        env,
+        &studio::folder(&home).unwrap(),
+        Some(config),
+        Arc::new(|_| {}),
+    );
+    let say = |text: &str| {
+        let haiku = Some("haiku".to_string());
+        room.send(text, &[], haiku, None, Default::default())
+            .unwrap();
+        wait(&room, Some(false));
+    };
+    say("What does the title on the Acme shop's landing page say?");
+    assert!(moved.lock().unwrap().is_empty(), "a question needs no move");
+    say("Change the title on the Acme site's landing page to Hello.");
+    for item in &room.view().items {
+        eprintln!("{}", serde_json::to_string(item).unwrap());
+    }
+    let moved = moved.lock().unwrap();
+    assert_eq!(moved.len(), 1);
+    assert!(moved[0].folder.ends_with("clients/acme/site"));
+    assert!(moved[0].message.as_ref().unwrap().contains("Hello"));
+    let page = root.join("clients/acme/site/prototypes/landing/index.tsx");
+    assert!(
+        std::fs::read_to_string(page)
+            .unwrap()
+            .contains("The site title")
     );
     let _ = std::fs::remove_dir_all(root);
 }

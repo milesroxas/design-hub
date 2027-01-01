@@ -40,6 +40,8 @@ type Props = {
   onStop: () => void;
   /** What stands by the plus, such as the project of a new chat. */
   beside?: ReactNode;
+  /** The chat is of no project, so there is nothing to change. */
+  loose: boolean;
 };
 
 // The core's limits (crates/core/src/chat.rs), said before a turn is sent.
@@ -196,7 +198,7 @@ const titled = (word: string) => `${word.charAt(0).toUpperCase()}${word.slice(1)
 export function Composer(props: Props) {
   const { id, offers, view, asked, disabled, elsewhere, draft, onDraft, selection, onUnpick, onPoint } =
     props;
-  const { onSend, onStop, beside } = props;
+  const { onSend, onStop, beside, loose } = props;
   const { text, images, waits, asked: request } = draft;
   const [note, setNote] = useState<string | null>(null);
   const [chosen, setChosen] = useState(0);
@@ -402,7 +404,9 @@ export function Composer(props: Props) {
               ? 'Or say what to do instead'
               : selected.length > 0
                 ? 'What should change here?'
-                : 'Ask for a change'
+                : loose
+                  ? 'Ask Claude'
+                  : 'Ask for a change'
         }
         role="combobox"
         aria-expanded={menuOpen}

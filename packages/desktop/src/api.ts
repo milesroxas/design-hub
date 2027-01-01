@@ -8,6 +8,7 @@ import { getCurrentWebview } from '@tauri-apps/api/webview';
 import type { Kept } from './canvas/layout.ts';
 import type { DeckDo, DeckDone, Edit, Listing } from './contract.ts';
 import type { Answer, Step } from './steps.ts';
+import type { Switch } from './useSwitch.ts';
 
 export type Ask = 'waiting' | 'approved' | 'declined';
 
@@ -235,6 +236,8 @@ type Commands = {
 
 type Events = {
   'chat://told': ChatTold;
+  /** Claude in a chat of no project moves the person to a project. */
+  'chat://switch': Switch;
   'open://progress': string;
   /** The app was opened with a link, which `link_take` gives. */
   'link://came': null;

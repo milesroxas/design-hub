@@ -49,8 +49,12 @@ export const isStudio = (folder: string | null) => folder?.endsWith('/.design-hu
 /** What the core calls a chat with nothing said in it (`Chat::title`). */
 export const UNNAMED = 'New chat';
 
+/** What the place of a chat of no project is called. */
+export const LOOSE = 'No project';
+
 /** Where a chat is, in words. */
 export function placeOf(known: readonly Known[], folder: string): string {
+  if (isStudio(folder)) return LOOSE;
   const project = known.find((k) => k.folder === folder);
   if (!project) return nameOf(folder);
   return project.client ? `${project.client} · ${project.label}` : project.label;

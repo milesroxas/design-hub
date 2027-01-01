@@ -88,7 +88,8 @@ export const Talk = memo(function Talk({
   showCost: boolean;
   /** What a chat with nothing in it says. */
   about: string | null;
-  place: string;
+  /** Null for a chat of no project. */
+  place: string | null;
 }) {
   const { items, running, checkpoints } = view;
   const turns = useMemo(() => turnsOf(items), [items]);
@@ -138,7 +139,14 @@ export const Talk = memo(function Talk({
         {turns.length === 0 && !unread && (
           <div className="start">
             <h2>{about ? `A new chat about ${about}` : 'What do you want to make?'}</h2>
-            <p>For {place}, with your own Claude Code. It asks before it pushes, shares or deletes.</p>
+            {place ? (
+              <p>For {place}, with your own Claude Code. It asks before it pushes, shares or deletes.</p>
+            ) : (
+              <p>
+                Start a project, bring in a repo, or ask about a project you have. Claude opens the right
+                project when the work needs one.
+              </p>
+            )}
           </div>
         )}
         {turns.map((turn, n) => (

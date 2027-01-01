@@ -1461,7 +1461,7 @@ kbd {
   text-wrap: pretty;
 }
 
-/* No projects yet: one thing to do. */
+/* No projects yet: open one, or have Claude make one. */
 .welcome {
   display: grid;
   align-content: center;
@@ -1477,7 +1477,9 @@ kbd {
   font: var(--type-question);
 }
 
-.welcome .button {
+.welcome__ways {
+  display: flex;
+  gap: 8px;
   margin-top: 12px;
 }
 
