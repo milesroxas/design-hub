@@ -550,7 +550,7 @@ kbd {
   padding: 0 16px 16px;
 }
 
-/* The one raised panel is Claude's, while it waits on the person. */
+/* The one filled panel is Claude's, while it waits on the person. */
 .asks {
   --bg-raised: var(--claude-card);
   --bg-hover: var(--claude-pick);
@@ -559,7 +559,6 @@ kbd {
   padding: 16px;
   border-radius: var(--corner-panel);
   background: var(--claude);
-  box-shadow: inset 0 0 0 1px var(--claude-edge);
 }
 
 .asks h2 {
@@ -623,9 +622,9 @@ kbd {
   column-gap: 12px;
   align-items: center;
   padding: 8px 12px;
-  border: 1px solid var(--claude-edge);
+  border: 1px solid transparent;
   border-radius: var(--corner);
-  background: var(--claude-card);
+  background: var(--claude-pick);
   font-size: var(--text-sm);
   cursor: pointer;
   transition:
@@ -634,7 +633,7 @@ kbd {
 }
 
 .question__option:hover {
-  background: var(--claude-pick);
+  background: color-mix(in oklch, var(--claude-pick), var(--ink) 5%);
 }
 
 .question__option:has(:checked) {
@@ -679,7 +678,7 @@ kbd {
   min-width: 0;
   height: 36px;
   padding: 0 12px;
-  border: 1px solid var(--claude-edge);
+  border: 1px solid var(--edge);
   border-radius: var(--corner);
   background: var(--claude-card);
   color: var(--ink);
@@ -705,7 +704,7 @@ kbd {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--edge);
-  border-radius: var(--corner-panel);
+  border-radius: var(--corner-field);
   background: var(--card);
   transition: border-color var(--dur-hover) var(--ease-hover);
 }
