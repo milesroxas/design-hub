@@ -3,10 +3,12 @@
 # archive and latest.json an installed app updates itself from. A manual run is a rehearsal:
 # it builds the same files, keeps them as workflow artifacts and publishes nothing.
 #
-# The build is packages/desktop/scripts/release.sh, the same script a person can run on a Mac.
+# The app is compiled for each kind of Mac on a runner of its own, while another one tests it.
+# Once all three pass, packages/desktop/scripts/release.sh joins the two, signs and packs them:
+# the same script a person can run on a Mac.
 #
 # The signing secrets live in the `release` environment, which is limited to `main` and
-# `desktop-v*` tags, so no run from another branch can read them:
+# `desktop-v*` tags, so no run from another branch can read them. Only the package job has it:
 #   APPLE_CERTIFICATE           the Developer ID Application certificate with its key, a .p12 in base64
 #   APPLE_CERTIFICATE_PASSWORD  the password of that .p12
 #   APPLE_SIGNING_IDENTITY      the certificate's name, "Developer ID Application: <name> (<team>)"
@@ -28,26 +30,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  check:
     runs-on: macos-latest
-    timeout-minutes: 60
-    environment: release
+    timeout-minutes: 30
     outputs:
       version: ${{ steps.version.outputs.version }}
-    env:
-      SIGNED: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_SIGNING_IDENTITY != '' && secrets.APPLE_API_KEY != '' && secrets.APPLE_API_KEY_ID != '' && secrets.APPLE_API_ISSUER != '' }}
-      HAS_UPDATER_KEY: ${{ secrets.UPDATER_KEY != '' }}
     steps:
-      - name: Refuse to release an unsigned app
-        if: github.ref_type == 'tag' && env.SIGNED != 'true'
-        run: |
-          echo "::error::The release environment is missing signing secrets. See the top of .github/workflows/desktop.yml."
-          exit 1
-      - name: Refuse to build without the updater's key
-        if: env.HAS_UPDATER_KEY != 'true'
-        run: |
-          echo "::error::The release environment has no UPDATER_KEY: no installed app could take this build as an update."
-          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -72,14 +60,71 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME is not on main."
             exit 1
           fi
-      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      # No dependency cache in this workflow: what it builds is what people install.
       - run: pnpm install --frozen-lockfile
       - name: Check and test the app
         run: |
           pnpm --filter design-hub-desktop check
           pnpm --filter design-hub-desktop test
-      - name: Build, sign and notarize
+
+  compile:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: rustup target add ${{ matrix.target }}
+      # No dependency cache in this workflow: what it builds is what people install.
+      - run: pnpm install --frozen-lockfile
+      - name: Compile the app
+        working-directory: packages/desktop
+        run: pnpm exec tauri build --target ${{ matrix.target }} --no-bundle
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.target }}
+          path: packages/desktop/src-tauri/target/${{ matrix.target }}/release/design-hub-desktop
+          if-no-files-found: error
+          retention-days: 1
+
+  package:
+    needs: [check, compile]
+    runs-on: macos-latest
+    timeout-minutes: 30
+    environment: release
+    env:
+      SIGNED: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_SIGNING_IDENTITY != '' && secrets.APPLE_API_KEY != '' && secrets.APPLE_API_KEY_ID != '' && secrets.APPLE_API_ISSUER != '' }}
+      HAS_UPDATER_KEY: ${{ secrets.UPDATER_KEY != '' }}
+    steps:
+      - name: Refuse to release an unsigned app
+        if: github.ref_type == 'tag' && env.SIGNED != 'true'
+        run: |
+          echo "::error::The release environment is missing signing secrets. See the top of .github/workflows/desktop.yml."
+          exit 1
+      - name: Refuse to build without the updater's key
+        if: env.HAS_UPDATER_KEY != 'true'
+        run: |
+          echo "::error::The release environment has no UPDATER_KEY: no installed app could take this build as an update."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: '*-apple-darwin'
+          path: ${{ runner.temp }}/compiled
+      - name: Join, sign and notarize
         if: env.SIGNED == 'true'
         working-directory: packages/desktop
         env:
@@ -96,7 +141,7 @@ jobs:
           umask 077
           printf '%s\n' "$NOTARY_KEY" > "$RUNNER_TEMP/AuthKey.p8"
           printf '%s' "$UPDATER_KEY" > "$RUNNER_TEMP/updater.key"
-          DESIGN_HUB_NOTARY_KEY="$RUNNER_TEMP/AuthKey.p8" DESIGN_HUB_UPDATER_KEY="$RUNNER_TEMP/updater.key" scripts/release.sh
+          DESIGN_HUB_NOTARY_KEY="$RUNNER_TEMP/AuthKey.p8" DESIGN_HUB_UPDATER_KEY="$RUNNER_TEMP/updater.key" scripts/release.sh --compiled "$RUNNER_TEMP/compiled"
           rm "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/updater.key"
       - name: Check the app is signed and the DMG carries a notarization ticket
         if: env.SIGNED == 'true'
@@ -104,7 +149,7 @@ jobs:
         run: |
           codesign --verify --deep --strict "universal-apple-darwin/release/bundle/macos/Design Hub.app"
           xcrun stapler validate release-out/*.dmg
-      - name: Build unsigned, for a rehearsal
+      - name: Join unsigned, for a rehearsal
         if: env.SIGNED != 'true'
         working-directory: packages/desktop
         env:
@@ -112,7 +157,7 @@ jobs:
         run: |
           umask 077
           printf '%s' "$UPDATER_KEY" > "$RUNNER_TEMP/updater.key"
-          DESIGN_HUB_UPDATER_KEY="$RUNNER_TEMP/updater.key" scripts/release.sh
+          DESIGN_HUB_UPDATER_KEY="$RUNNER_TEMP/updater.key" scripts/release.sh --compiled "$RUNNER_TEMP/compiled"
           rm "$RUNNER_TEMP/updater.key"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -125,7 +170,7 @@ jobs:
 
   publish:
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [check, package]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -138,7 +183,7 @@ jobs:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.build.outputs.version }}
+          VERSION: ${{ needs.check.outputs.version }}
         run: |
           gh release create "$GITHUB_REF_NAME" out/release-out/* \
             --repo "$GITHUB_REPOSITORY" \

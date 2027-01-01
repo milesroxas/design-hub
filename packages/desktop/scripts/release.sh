@@ -2,7 +2,10 @@
 # Build the Mac app for release: a universal Design Hub.app, its DMG, the archive the updater
 # installs, and latest.json, the file the updater reads.
 #
-#   scripts/release.sh
+#   scripts/release.sh                      compiles the app for both kinds of Mac, then packs it
+#   scripts/release.sh --compiled <folder>  packs the two already compiled, by
+#                                           `tauri build --target <target> --no-bundle`:
+#                                           <folder>/<target>/design-hub-desktop
 #
 # Everything lands in src-tauri/target/release-out/, and the version's CHANGELOG.md entry in
 # src-tauri/target/release-notes.md. Nothing is uploaded. A release is a `desktop-v<version>` tag
@@ -32,6 +35,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 TAURI="$HERE/src-tauri"
 TARGET="universal-apple-darwin"
+BIN="design-hub-desktop"
 BUNDLE="$TAURI/target/$TARGET/release/bundle"
 OUT="$TAURI/target/release-out"
 REPO="milesroxas/design-hub"
@@ -40,9 +44,18 @@ say() { printf 'desktop: %s\n' "$*" >&2; }
 die() { say "$*"; exit 1; }
 
 [ "$(uname -s)" = Darwin ] || die "the Mac app builds on a Mac only"
+compiled=""
+if [ $# -gt 0 ]; then
+  [ "$1" = --compiled ] && [ $# -eq 2 ] || die "usage: scripts/release.sh [--compiled <folder>]"
+  compiled="$2"
+fi
 installed="$(rustup target list --installed 2>/dev/null || true)"
 for t in aarch64-apple-darwin x86_64-apple-darwin; do
-  grep -qx "$t" <<<"$installed" || die "the Rust target $t is missing: rustup target add $t"
+  if [ -n "$compiled" ]; then
+    [ -f "$compiled/$t/$BIN" ] || die "$compiled has no $t/$BIN"
+  else
+    grep -qx "$t" <<<"$installed" || die "the Rust target $t is missing: rustup target add $t"
+  fi
 done
 
 sign="${DESIGN_HUB_SIGN_APP:-}"
@@ -76,7 +89,18 @@ else
 fi
 
 say "building Design Hub $version ($TARGET)"
-(cd "$HERE" && pnpm exec tauri build --target "$TARGET" >&2)
+if [ -n "$compiled" ]; then
+  # What `tauri build` does for a universal app once it has compiled both.
+  app="$TAURI/target/$TARGET/release/$BIN"
+  mkdir -p "$(dirname "$app")"
+  lipo -create -output "$app" "$compiled/aarch64-apple-darwin/$BIN" "$compiled/x86_64-apple-darwin/$BIN"
+  chmod 755 "$app"
+  (cd "$HERE" && pnpm exec tauri bundle --target "$TARGET" >&2)
+else
+  (cd "$HERE" && pnpm exec tauri build --target "$TARGET" >&2)
+fi
+lipo "$BUNDLE/macos/Design Hub.app/Contents/MacOS/$BIN" -verify_arch arm64 x86_64 ||
+  die "the app does not run on both kinds of Mac"
 
 dmg="$(ls "$BUNDLE"/dmg/*.dmg | head -1)"
 archive="$BUNDLE/macos/Design Hub.app.tar.gz"
