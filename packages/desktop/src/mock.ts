@@ -185,6 +185,7 @@ const items: Item[] = [
     summary: 'Ran git push origin main',
     input: { command: 'git push origin main' },
     ask: 'waiting',
+    always: ['push'],
   },
 ];
 
@@ -231,6 +232,7 @@ const asking: Item[] = [
 // The canvases live as long as the page, by project.
 const canvases: Record<string, unknown> = {};
 const windows: (Window | null)[] = [];
+const allowed: Record<string, string[]> = {};
 
 const HOUR = 3_600_000;
 const HOME = '/Users/you/Developer';
@@ -700,6 +702,13 @@ export const mock: Backend = {
             },
           ],
         };
+      case 'allowed':
+        return { ...allowed };
+      case 'allowed_remove': {
+        const folder = String(args?.folder);
+        allowed[folder] = allowed[folder].filter((r) => r !== args?.rule);
+        return null;
+      }
       case 'appearance':
         return 'mac';
       case 'projects':
@@ -829,6 +838,9 @@ export const mock: Backend = {
       case 'chat_answer': {
         const one = now(args?.chat);
         const ok = Boolean(args?.allow);
+        const step = one.view.items.find((i) => i.id === args?.id);
+        if (args?.always && step?.kind === 'tool')
+          allowed[one.folder] = [...new Set([...(allowed[one.folder] ?? []), ...(step.always ?? [])])];
         const result = { ok, output: ok ? 'Everything up-to-date' : 'Declined.' };
         const input = (had: unknown) => (args?.answers ? { ...(had as object), answers: args.answers } : had);
         show(one, {

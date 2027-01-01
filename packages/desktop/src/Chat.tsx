@@ -6,7 +6,17 @@ import { ClaudeGate } from './ClaudeGate.tsx';
 import { Composer } from './Composer.tsx';
 import { useRefocus } from './focus.ts';
 import { Chevron, Close, More, Panel } from './icons.tsx';
-import { askOf, clientId, clientsOf, isStudio, LOOSE, placeOf, questionsOf, UNNAMED } from './library.ts';
+import {
+  allowedWhere,
+  askOf,
+  clientId,
+  clientsOf,
+  isStudio,
+  LOOSE,
+  placeOf,
+  questionsOf,
+  UNNAMED,
+} from './library.ts';
 import { type Act, type Group, Menu } from './Menu.tsx';
 import { setOpen } from './panels.tsx';
 import { Questions } from './Questions.tsx';
@@ -232,7 +242,10 @@ export function Chat(props: Props) {
             <Asks
               key={ask.id}
               ask={ask}
-              onAnswer={(one, allow) => run((chat) => call('chat_answer', { chat, id: one, allow }))}
+              where={allowedWhere(folder)}
+              onAnswer={(one, allow, always) =>
+                run((chat) => call('chat_answer', { chat, id: one, allow, always }))
+              }
             />
           ))}
         <Composer

@@ -6,6 +6,8 @@
 //! `Bash(x:*)` matches a command that is `x`, or starts with `x` and a space; `*` in the middle
 //! matches any words.
 
+use serde_json::Value;
+
 /// The name the app's MCP server has in a turn: its tools are `mcp__design-hub__<tool>`.
 pub const MCP_NAME: &str = "design-hub";
 /// The tool Claude Code asks the person questions with, each with a few options to pick from.
@@ -34,70 +36,232 @@ pub const ALLOWED: &[&str] = &[
 
 /// The steps a turn asks the person before: shipping, sharing and deleting. A rule that is
 /// wrong either way is a line here, with a test.
-pub const ASKED: &[&str] = &[
+///
+/// Each is under the kind of step it is, which is what the person allows for good
+/// ([`always`]). Under [`DELETES`] they never can.
+pub const ASKED: &[(&str, &[&str])] = &[
     // Shipping: a push in any form, a merge, deploys and releases.
-    "Bash(git push:*)",
-    "Bash(git * push)",
-    "Bash(git * push *)",
-    "Bash(gh pr merge:*)",
-    "Bash(vercel deploy:*)",
-    "Bash(vercel --prod:*)",
-    "Bash(npx vercel deploy:*)",
-    "Bash(npx vercel --prod:*)",
-    "Bash(npm publish:*)",
-    "Bash(pnpm publish:*)",
-    // Design Hub's own: a share reaches the client, and a studio command makes or deploys a
-    // site. Each way a project runs its CLI.
-    "Bash(design-hub share:*)",
-    "Bash(pnpm share:*)",
-    "Bash(pnpm run share:*)",
-    "Bash(pnpm exec design-hub share:*)",
-    "Bash(pnpm design-hub share:*)",
-    "Bash(npx design-hub share:*)",
-    "Bash(npm run share:*)",
-    "Bash(design-hub studio:*)",
-    "Bash(pnpm studio:*)",
-    "Bash(pnpm run studio:*)",
-    "Bash(pnpm exec design-hub studio:*)",
-    "Bash(pnpm design-hub studio:*)",
-    "Bash(npx design-hub studio:*)",
-    "Bash(npm run studio:*)",
-    // The same by its package name, as the studio page's requests run it, and the commands that
-    // add a client, make a project or change who has access on GitHub, however they are run.
-    // Claude Code reads a `*` in the middle only in a rule that does not end in `:*`.
-    "Bash(*design-hub@* share)",
-    "Bash(*design-hub@* share *)",
-    "Bash(*@milesroxas/design-hub share)",
-    "Bash(*@milesroxas/design-hub share *)",
-    "Bash(*design-hub@* studio *)",
-    "Bash(*@milesroxas/design-hub studio *)",
-    "Bash(*design-hub@* client *)",
-    "Bash(*design-hub client *)",
-    "Bash(*design-hub@* project new *)",
-    "Bash(*design-hub project new *)",
-    "Bash(*design-hub@* project setup *)",
-    "Bash(*design-hub project setup *)",
-    "Bash(*design-hub@* github run *)",
-    "Bash(*design-hub github run *)",
-    // Deleting. `git clean` deletes nothing without `-f`, so all of it asks.
-    "Bash(rm -r:*)",
-    "Bash(rm -rf:*)",
-    "Bash(rm -fr:*)",
-    "Bash(rm -R:*)",
-    "Bash(rm -Rf:*)",
-    "Bash(git branch -D:*)",
-    "Bash(git reset --hard:*)",
-    "Bash(git clean:*)",
+    (
+        "push",
+        &["Bash(git push:*)", "Bash(git * push)", "Bash(git * push *)"],
+    ),
+    ("merge", &["Bash(gh pr merge:*)"]),
+    (
+        "online",
+        &[
+            "Bash(vercel deploy:*)",
+            "Bash(vercel --prod:*)",
+            "Bash(npx vercel deploy:*)",
+            "Bash(npx vercel --prod:*)",
+            "Bash(npm publish:*)",
+            "Bash(pnpm publish:*)",
+            // Design Hub's own: a studio command makes or deploys a site, and a share reaches the
+            // client. Each way a project runs its CLI, and the same by its package name, as the studio
+            // page's requests run it. Claude Code reads a `*` in the middle only in a rule that does
+            // not end in `:*`.
+            "Bash(design-hub studio:*)",
+            "Bash(pnpm studio:*)",
+            "Bash(pnpm run studio:*)",
+            "Bash(pnpm exec design-hub studio:*)",
+            "Bash(pnpm design-hub studio:*)",
+            "Bash(npx design-hub studio:*)",
+            "Bash(npm run studio:*)",
+            "Bash(*design-hub@* studio *)",
+            "Bash(*@milesroxas/design-hub studio *)",
+        ],
+    ),
+    (
+        "share",
+        &[
+            "Bash(design-hub share:*)",
+            "Bash(pnpm share:*)",
+            "Bash(pnpm run share:*)",
+            "Bash(pnpm exec design-hub share:*)",
+            "Bash(pnpm design-hub share:*)",
+            "Bash(npx design-hub share:*)",
+            "Bash(npm run share:*)",
+            "Bash(*design-hub@* share)",
+            "Bash(*design-hub@* share *)",
+            "Bash(*@milesroxas/design-hub share)",
+            "Bash(*@milesroxas/design-hub share *)",
+        ],
+    ),
+    // The commands that add a client, make a project or change who has access on GitHub.
+    (
+        "client",
+        &["Bash(*design-hub@* client *)", "Bash(*design-hub client *)"],
+    ),
+    (
+        "project",
+        &[
+            "Bash(*design-hub@* project new *)",
+            "Bash(*design-hub project new *)",
+            "Bash(*design-hub@* project setup *)",
+            "Bash(*design-hub project setup *)",
+        ],
+    ),
+    (
+        "access",
+        &[
+            "Bash(*design-hub@* github run *)",
+            "Bash(*design-hub github run *)",
+        ],
+    ),
+    // `git clean` deletes nothing without `-f`, so all of it asks.
+    (
+        DELETES,
+        &[
+            "Bash(rm -r:*)",
+            "Bash(rm -rf:*)",
+            "Bash(rm -fr:*)",
+            "Bash(rm -R:*)",
+            "Bash(rm -Rf:*)",
+            "Bash(git branch -D:*)",
+            "Bash(git reset --hard:*)",
+            "Bash(git clean:*)",
+        ],
+    ),
 ];
+
+/// The kind of step that asks every time.
+const DELETES: &str = "delete";
+
+/// Every rule of [`ASKED`], as Claude Code takes them.
+pub fn asked() -> Vec<&'static str> {
+    ASKED
+        .iter()
+        .flat_map(|(_, rules)| rules.iter().copied())
+        .collect()
+}
 
 /// Whether one command, its words joined by one space, matches a `Bash(...)` rule of
 /// [`ASKED`], read as Claude Code reads it. For tests and for an agent that does not read the
 /// rules itself.
 pub fn asks_command(cmd: &str) -> bool {
+    kinds_of(cmd).next().is_some()
+}
+
+/// The kinds of [`ASKED`] one command is.
+fn kinds_of(cmd: &str) -> impl Iterator<Item = &'static str> {
     ASKED
         .iter()
-        .filter_map(|r| r.strip_prefix("Bash(")?.strip_suffix(')'))
-        .any(|rule| rule_matches(rule, cmd))
+        .filter(move |(_, rules)| {
+            rules
+                .iter()
+                .filter_map(|r| r.strip_prefix("Bash(")?.strip_suffix(')'))
+                .any(|rule| rule_matches(rule, cmd))
+        })
+        .map(|(kind, _)| *kind)
+}
+
+/// What the person allows when they always allow this step: each a kind of [`ASKED`], or the one
+/// tool, file or command it is. A later step runs without asking when all of its own are
+/// allowed. Empty: it deletes, or it is a question, and asks every time.
+///
+/// `outside` is whether Claude Code asks for a path the step may not touch. That is then no
+/// matter of its kind, so only the same command again is allowed.
+pub fn always(name: &str, input: &Value, outside: bool) -> Vec<String> {
+    let text = |key: &str| input[key].as_str().unwrap_or("");
+    match name {
+        QUESTION => vec![],
+        "Bash" => always_command(text("command"), outside),
+        "Edit" | "Write" => vec![format!("edit:{}", text("file_path"))],
+        "NotebookEdit" => vec![format!("edit:{}", text("notebook_path"))],
+        "Read" => vec![format!("read:{}", text("file_path"))],
+        _ if says_delete(name) || input_deletes(input) => vec![],
+        _ => vec![format!("tool:{name}")],
+    }
+}
+
+fn always_command(command: &str, outside: bool) -> Vec<String> {
+    let command = command.replace("\\\n", " ");
+    if command_deletes(&command) {
+        return vec![];
+    }
+    let mut kinds: Vec<&str> = vec![];
+    for step in command.split(['\n', ';', '&', '|', '(', ')', '`', '{', '}']) {
+        // `NAME=value git push` is a push.
+        let words: Vec<&str> = step
+            .split_whitespace()
+            .skip_while(|w| w.contains('=') && !w.starts_with('-'))
+            .collect();
+        let found: Vec<&str> = kinds_of(&words.join(" ")).collect();
+        if !found.is_empty() && words.iter().any(|w| takes_away(w)) {
+            return vec![];
+        }
+        kinds.extend(found);
+    }
+    kinds.sort_unstable();
+    kinds.dedup();
+    if kinds.contains(&DELETES) {
+        return vec![];
+    }
+    if !kinds.is_empty() && !outside {
+        return kinds.into_iter().map(String::from).collect();
+    }
+    match says_delete(&command) {
+        true => vec![],
+        false => vec![format!("command:{}", command.trim())],
+    }
+}
+
+/// Whether a command deletes anywhere in it, in a script it is given too.
+fn command_deletes(command: &str) -> bool {
+    let words: Vec<&str> = command
+        .split(|c: char| !c.is_alphanumeric() && !"-_./".contains(c))
+        .filter(|w| !w.is_empty())
+        .collect();
+    words.iter().any(|w| {
+        let program = w.rsplit('/').next().unwrap_or(w);
+        matches!(program, "rm" | "rmdir" | "unlink" | "shred" | "-delete")
+    }) || words
+        .windows(2)
+        .any(|w| matches!(w, ["branch", "-D"] | ["reset", "--hard"] | ["git", "clean"]))
+}
+
+/// Whether a word of a step that ships or shares makes it take something away: a branch, work
+/// that is already there, or a client with all it has.
+fn takes_away(word: &str) -> bool {
+    let word = word.trim_matches(['"', '\'']);
+    let short = word.starts_with('-') && !word.starts_with("--");
+    (short && word.contains(['d', 'f']))
+        || [
+            "--delete",
+            "--force",
+            "--mirror",
+            "--prune",
+            "--remove",
+            "--replace",
+            "+",
+            ":",
+        ]
+        .iter()
+        .any(|start| word.starts_with(start))
+        || matches!(word, "archive" | "remove" | "delete" | "rm")
+}
+
+/// Whether a name or a command has a word for deleting in it.
+fn says_delete(text: &str) -> bool {
+    let text = text.to_lowercase();
+    [
+        "delete", "remove", "trash", "destroy", "purge", "erase", "archive", "unlink",
+    ]
+    .iter()
+    .any(|word| text.contains(word))
+}
+
+/// Whether a tool is told to delete, as one that does many things is by an action it is given.
+/// Only names are read, never what a person would read.
+fn input_deletes(input: &Value) -> bool {
+    match input {
+        Value::String(s) => !s.contains(char::is_whitespace) && says_delete(s),
+        Value::Array(all) => all.iter().any(input_deletes),
+        Value::Object(all) => all.iter().any(|(k, v)| {
+            // `delete: false` deletes nothing.
+            (says_delete(k) && v != &Value::Bool(false)) || input_deletes(v)
+        }),
+        _ => false,
+    }
 }
 
 /// `x:*` is `x`, or `x` then a space and anything; `*` elsewhere matches anything.
@@ -185,9 +349,95 @@ mod tests {
         }
     }
 
+    fn bash(command: &str) -> Vec<String> {
+        always("Bash", &serde_json::json!({ "command": command }), false)
+    }
+
+    #[test]
+    fn a_step_is_allowed_for_good_by_its_kind() {
+        for (cmd, kinds) in [
+            ("git push -u origin main", vec!["push"]),
+            (
+                "git add -A && git commit -m \"$(cat <<'EOF'\nRemove the old hero, share the rest\n\nCo-Authored-By: C <c@c.test>\nEOF\n)\" && git push",
+                vec!["push"],
+            ),
+            ("GIT_TRACE=1 git push", vec!["push"]),
+            ("git push \\\n  origin main", vec!["push"]),
+            ("git push && pnpm share home", vec!["push", "share"]),
+            ("gh pr merge 12 --squash", vec!["merge"]),
+            ("pnpm studio deploy", vec!["online"]),
+            (
+                "npx -y @milesroxas/design-hub@latest client add acme --studio s",
+                vec!["client"],
+            ),
+            (
+                "npx -y @milesroxas/design-hub@latest project new --studio s",
+                vec!["project"],
+            ),
+            (
+                "npx -y @milesroxas/design-hub@latest github run --studio s",
+                vec!["access"],
+            ),
+            (
+                "make thing > ~/out.txt",
+                vec!["command:make thing > ~/out.txt"],
+            ),
+        ] {
+            assert_eq!(bash(cmd), kinds, "{cmd}");
+        }
+        let push = serde_json::json!({"command": "git push > /out.txt"});
+        assert_eq!(always("Bash", &push, true), ["command:git push > /out.txt"]);
+    }
+
+    #[test]
+    fn deleting_is_never_allowed_for_good() {
+        for cmd in [
+            "rm -rf dist",
+            "rm -rf dist && git push",
+            "git push && (rm old.txt)",
+            "git push; bash -c \"/bin/rm -r x\"",
+            "git push && find . -name x -delete",
+            "git push origin --delete old",
+            "git push -d origin old",
+            "git push origin :old",
+            "git push --force-with-lease",
+            "git push -uf origin main",
+            "git push origin +main",
+            "git reset --hard HEAD~1 && git push",
+            "git branch -D old",
+            "pnpm share --replace 1a2b3c",
+            "npx -y @milesroxas/design-hub@latest client archive acme --studio s",
+            "pnpm studio brand --remove-logo",
+            "trash ~/old",
+        ] {
+            assert!(bash(cmd).is_empty(), "{cmd} asks every time");
+        }
+    }
+
+    #[test]
+    fn a_tool_is_allowed_by_name_and_a_file_by_its_path() {
+        let of = |name: &str, input: Value| always(name, &input, false);
+        let none = serde_json::json!({});
+        assert_eq!(
+            of("mcp__board__list", none.clone()),
+            ["tool:mcp__board__list"]
+        );
+        assert!(of("mcp__board__delete_item", none.clone()).is_empty());
+        let act = |a: &str| serde_json::json!({"actions": [{ a: {"id": 1}}], "note": "delete it"});
+        assert_eq!(
+            of("mcp__site__pages", act("update_page")),
+            ["tool:mcp__site__pages"]
+        );
+        assert!(of("mcp__site__pages", act("delete_page")).is_empty());
+        let file = serde_json::json!({"file_path": "/p/.claude/settings.json"});
+        assert_eq!(of("Write", file.clone()), ["edit:/p/.claude/settings.json"]);
+        assert_eq!(of("Edit", file), ["edit:/p/.claude/settings.json"]);
+        assert!(of(QUESTION, none).is_empty());
+    }
+
     #[test]
     fn every_rule_is_one_claude_code_reads() {
-        for rule in ASKED {
+        for rule in asked() {
             let inner = rule.strip_prefix("Bash(").and_then(|r| r.strip_suffix(')'));
             assert!(inner.is_some_and(|r| !r.is_empty()), "{rule}");
         }

@@ -19,6 +19,7 @@ use crate::agent::rules::SCREENSHOT;
 use crate::agent::session;
 use crate::agent::stream::{TEXT_MOST, cut, summary};
 use crate::agent::turn::{self, Agent, ClaudeCode, Control, Order, Say};
+use crate::allowed;
 use crate::checkpoint::Repo;
 use crate::env::Env;
 use crate::items::{Ask, Change, Event, Item, ItemKind, Picture, now_ms};
@@ -542,6 +543,7 @@ fn merged(old: &ItemKind, new: ItemKind) -> ItemKind {
                 result: old_result,
                 ask: old_ask,
                 summary: old_summary,
+                always: old_always,
                 ..
             },
             ItemKind::Tool {
@@ -550,6 +552,7 @@ fn merged(old: &ItemKind, new: ItemKind) -> ItemKind {
                 input,
                 result,
                 ask,
+                always,
             },
         ) => {
             let ask = ask.or(*old_ask);
@@ -562,6 +565,10 @@ fn merged(old: &ItemKind, new: ItemKind) -> ItemKind {
                 input,
                 result: result.or_else(|| old_result.clone()),
                 ask,
+                always: match always.is_empty() {
+                    true => old_always.clone(),
+                    false => always,
+                },
             }
         }
         (_, new) => new,
@@ -811,7 +818,7 @@ impl Room {
         if busy.as_ref().is_some_and(|c| !c.done()) {
             return Err(if self.running() { here } else { elsewhere }.into());
         }
-        let control = Arc::new(Control::default());
+        let control = Arc::new(Control::of(&self.place.env.home, &self.place.folder));
         *busy = Some(control.clone());
         *self.running.lock().unwrap_or_else(|p| p.into_inner()) = Some(control.clone());
         Ok(control)
@@ -1118,18 +1125,37 @@ impl Room {
     }
 
     /// The person's answer to a step that waits, and to each question when it asks some.
+    /// `always` allows its like in this project from now on, and the others that wait with it.
     pub fn answer(
         &self,
         id: &str,
         allow: bool,
+        always: bool,
         answers: Option<serde_json::Value>,
     ) -> Result<(), String> {
         let control = self.control().ok_or("No turn is running.")?;
+        let rules = match allow && always {
+            true => control.always(id),
+            false => vec![],
+        };
         let event = turn::answer(&control, id, allow, answers)
             .ok_or("That step no longer waits for an answer.")?;
-        let changes = self.chat().apply(0, event, &self.cwd(), false);
+        let mut events = vec![event];
+        let kept = allowed::add(&self.place.env.home, &self.place.folder, &rules);
+        if !rules.is_empty() {
+            let others = control.allowed();
+            events.extend(
+                others
+                    .iter()
+                    .filter_map(|id| turn::answer(&control, id, true, None)),
+            );
+        }
+        let changes = events
+            .into_iter()
+            .flat_map(|event| self.chat().apply(0, event, &self.cwd(), false))
+            .collect();
         (self.tell)(Told::Changes { changes });
-        Ok(())
+        kept.map_err(|why| format!("This step runs, but the next one will ask again: {why}"))
     }
 
     /// Revert the project's files to before `turn`, and the chat with them. Answers how many
@@ -1205,7 +1231,7 @@ pub(crate) mod tests {
                 Some(Request::Tool {
                     id, name, input, ..
                 }) => {
-                    let mut e = p.asked(&id, &name, &input);
+                    let mut e = p.asked(&id, &name, &input, vec![]);
                     e.push(Event::Asked {
                         id,
                         ask: Ask::Declined,
@@ -1339,7 +1365,7 @@ pub(crate) mod tests {
         let mut chat = Chat::default();
         let p = Parser::new("/w");
         let input = serde_json::json!({"command": "git push"});
-        for e in p.asked("t1", "Bash", &input) {
+        for e in p.asked("t1", "Bash", &input, vec![]) {
             chat.apply(1, e, "/w", false);
         }
         assert_eq!(kinds(&chat), ["tool:Run git push:Some(Waiting):None"]);
@@ -1352,6 +1378,7 @@ pub(crate) mod tests {
                 input,
                 result: None,
                 ask: None,
+                always: vec![],
             },
         };
         chat.apply(1, late, "/w", false);
@@ -1399,6 +1426,7 @@ pub(crate) mod tests {
                 input,
                 result: None,
                 ask: None,
+                always: vec![],
             },
         };
         let at = |path: &str| serde_json::json!({"file_path": path});
@@ -1470,8 +1498,12 @@ pub(crate) mod tests {
             "/w",
             false,
         );
-        for e in Parser::new("/w").asked("t1", "Bash", &serde_json::json!({"command": "rm -rf x"}))
-        {
+        for e in Parser::new("/w").asked(
+            "t1",
+            "Bash",
+            &serde_json::json!({"command": "rm -rf x"}),
+            vec![],
+        ) {
             chat.apply(1, e, "/w", false);
         }
         chat.leaf = Some("old".into());
@@ -1809,6 +1841,7 @@ pub(crate) mod tests {
                     input: serde_json::Value::Null,
                     result: None,
                     ask: None,
+                    always: vec![],
                 },
             };
             let answered = Event::Answered {
