@@ -81,7 +81,7 @@ fn wait(room: &Room, answer: Option<bool>) {
                 _ => None,
             });
             if let Some(id) = waiting {
-                let _ = room.answer(&id, allow, None);
+                let _ = room.answer(&id, allow, false, None);
             }
         }
         std::thread::sleep(Duration::from_millis(40));

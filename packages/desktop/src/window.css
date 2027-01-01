@@ -588,6 +588,12 @@ kbd {
   user-select: text;
 }
 
+.asks .asks__always {
+  color: var(--quiet);
+  font: var(--type-support);
+  overflow-wrap: anywhere;
+}
+
 .asks__answers {
   display: flex;
   flex-wrap: wrap;
@@ -1027,6 +1033,7 @@ kbd {
 
 .setting p {
   min-width: 0;
+  overflow-wrap: anywhere;
   font: var(--type-body);
 }
 

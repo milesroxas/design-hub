@@ -98,6 +98,10 @@ pub enum ItemKind {
         result: Option<ToolResult>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ask: Option<Ask>,
+        /// What the person allows when they always allow a step that waits. Empty: it asks
+        /// every time.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        always: Vec<String>,
     },
     /// The files the turn's commands wrote.
     Files { files: Vec<MadeFile> },

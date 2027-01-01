@@ -49,6 +49,8 @@ export type ItemKind =
       input: unknown;
       result?: { ok: boolean; output: string; picture?: Shown };
       ask?: Ask;
+      /** What Always allow would allow, for `allowedWords`. None: it asks every time. */
+      always?: string[];
     }
   | { kind: 'files'; files: MadeFile[] }
   | { kind: 'result'; ok: boolean; duration_ms: number; cost_usd_micros?: number }
@@ -226,7 +228,7 @@ type Commands = {
   chat_stop: { args: { chat: string }; answer: null };
   /** `answers` is what the person said to each of Claude's questions, by its words. */
   chat_answer: {
-    args: { chat: string; id: string; allow: boolean; answers?: Record<string, string> };
+    args: { chat: string; id: string; allow: boolean; always?: boolean; answers?: Record<string, string> };
     answer: null;
   };
   chat_revert: { args: { chat: string; turn: number }; answer: number };
@@ -236,6 +238,9 @@ type Commands = {
   chat_peek: { args: { folder: string; chat: string }; answer: View | null };
   /** The window shows this prototype beside the chat from now on. */
   chat_about: { args: { chat: string; slug: string | null }; answer: null };
+  /** What the person always allows Claude, by a project's folder. */
+  allowed: { args: undefined; answer: Record<string, string[]> };
+  allowed_remove: { args: { folder: string; rule: string }; answer: null };
   appearance: { args: undefined; answer: Appearance };
   appearance_set: { args: { appearance: Appearance }; answer: null };
   /** Keep an API key in the Keychain. No command gives it back. */

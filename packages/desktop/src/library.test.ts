@@ -4,6 +4,7 @@ import type { Framed, Item, Known } from './api.ts';
 import {
   ALL,
   ago,
+  allowedWords,
   answersOf,
   askWords,
   besideOf,
@@ -269,6 +270,13 @@ test('an answer is named for what it does, and never for half of it', () => {
   assert.equal(asks(`${run} client add acme ${to}`), 'Add it to the studio?');
   assert.equal(asks(`${run} project new ${to} --client acme`), 'Create the project?');
   assert.equal(asks(`${run} github run ${to}`), 'Change who has access on GitHub?');
+});
+
+test('what is always allowed is said in plain words', () => {
+  assert.equal(allowedWords('push'), 'Push to GitHub');
+  assert.equal(allowedWords('tool:mcp__surface__list_items'), 'Use list items in surface');
+  assert.equal(allowedWords('command:make a:b'), 'Run make a:b');
+  assert.equal(allowedWords('edit:/p/.claude/settings.json'), 'Edit /p/.claude/settings.json');
 });
 
 test('a step that made a presentation gives its slug', () => {

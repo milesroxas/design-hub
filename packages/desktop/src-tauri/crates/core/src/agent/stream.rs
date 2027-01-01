@@ -183,6 +183,8 @@ pub enum Request {
         id: String,
         name: String,
         input: Value,
+        /// It asks for a path the step may not touch.
+        outside: bool,
     },
     /// Anything else, which this program does not take: answered with [`refuse`].
     Other { request: String, subtype: String },
@@ -203,6 +205,7 @@ pub fn request(line: &str) -> Option<Request> {
             id: r["tool_use_id"].as_str().unwrap_or("").to_string(),
             name: r["tool_name"].as_str().unwrap_or("").to_string(),
             input: r.get("input").cloned().unwrap_or(Value::Null),
+            outside: r["blocked_path"].is_string(),
         },
         _ => Request::Other { request, subtype },
     })
@@ -409,6 +412,7 @@ impl Parser {
                             name,
                             result: None,
                             ask: None,
+                            always: vec![],
                         },
                     });
                 }
@@ -444,7 +448,8 @@ impl Parser {
     }
 
     /// A step that asks: the tool it is, made if its message has not come yet, then waiting.
-    pub fn asked(&self, id: &str, name: &str, input: &Value) -> Vec<Event> {
+    /// `always` is what the person allows when they always allow it ([`super::rules::always`]).
+    pub fn asked(&self, id: &str, name: &str, input: &Value, always: Vec<String>) -> Vec<Event> {
         vec![Event::Set {
             id: id.to_string(),
             kind: ItemKind::Tool {
@@ -453,6 +458,7 @@ impl Parser {
                 input: cut_input(name, input),
                 result: None,
                 ask: Some(Ask::Waiting),
+                always,
             },
         }]
     }
@@ -511,7 +517,7 @@ mod tests {
             match request(line) {
                 Some(Request::Tool {
                     id, name, input, ..
-                }) => all.extend(p.asked(&id, &name, &input)),
+                }) => all.extend(p.asked(&id, &name, &input, vec![])),
                 Some(Request::Other { .. }) => {}
                 None => all.extend(p.line(line)),
             }
@@ -724,6 +730,7 @@ mod tests {
                 id: "t1".into(),
                 name: "Bash".into(),
                 input: serde_json::json!({"command": "git push"}),
+                outside: false,
             })
         );
         let a: Value =

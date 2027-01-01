@@ -7,6 +7,7 @@
 //! `src-tauri/src` is the window around it.
 
 pub mod agent;
+pub mod allowed;
 pub mod appearance;
 pub mod chat;
 pub mod chats;
