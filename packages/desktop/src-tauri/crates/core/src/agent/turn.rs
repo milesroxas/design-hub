@@ -374,9 +374,9 @@ fn take_request(r: Request, parser: &Parser, control: &Control) -> Vec<Event> {
             id,
             name,
             mut input,
-            outside,
+            blocked,
         } => {
-            let always = rules::always(&name, &input, outside);
+            let always = rules::always(&name, &input, blocked.as_deref(), Path::new(&parser.cwd));
             if control.allows(&always) {
                 control.tell(&stream::allow(&request, &input));
                 return vec![];
@@ -663,7 +663,7 @@ case "$answer" in *'"behavior":"deny"'*) echo '{"type":"result","session_id":"de
             id: id.into(),
             name: QUESTION.into(),
             input: serde_json::json!({"questions": [{"question": "Which format?"}]}),
-            outside: false,
+            blocked: None,
         };
         let told = || -> Value {
             let line: Vec<u8> = rx.try_iter().collect();
@@ -708,7 +708,7 @@ case "$answer" in *'"behavior":"deny"'*) echo '{"type":"result","session_id":"de
             id: id.into(),
             name: "Bash".into(),
             input: serde_json::json!({"command": command}),
-            outside: false,
+            blocked: None,
         };
         let asks = |id: &str, command: &str| {
             !take_request(ask(id, command), &Parser::new("/w"), &control).is_empty()

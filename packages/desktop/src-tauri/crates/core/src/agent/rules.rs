@@ -6,7 +6,11 @@
 //! `Bash(x:*)` matches a command that is `x`, or starts with `x` and a space; `*` in the middle
 //! matches any words.
 
+use std::path::Path;
+
 use serde_json::Value;
+
+use super::shell::{self, Deletes};
 
 /// The name the app's MCP server has in a turn: its tools are `mcp__design-hub__<tool>`.
 pub const MCP_NAME: &str = "design-hub";
@@ -38,7 +42,7 @@ pub const ALLOWED: &[&str] = &[
 /// wrong either way is a line here, with a test.
 ///
 /// Each is under the kind of step it is, which is what the person allows for good
-/// ([`always`]). Under [`DELETES`] they never can.
+/// ([`always`]).
 pub const ASKED: &[(&str, &[&str])] = &[
     // Shipping: a push in any form, a merge, deploys and releases.
     (
@@ -123,7 +127,7 @@ pub const ASKED: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// The kind of step that asks every time.
+/// The kind a step is that deletes only files of the project and temporary ones.
 const DELETES: &str = "delete";
 
 /// Every rule of [`ASKED`], as Claude Code takes them.
@@ -156,15 +160,19 @@ fn kinds_of(cmd: &str) -> impl Iterator<Item = &'static str> {
 
 /// What the person allows when they always allow this step: each a kind of [`ASKED`], or the one
 /// tool, file or command it is. A later step runs without asking when all of its own are
-/// allowed. Empty: it deletes, or it is a question, and asks every time.
+/// allowed. Empty: it asks every time, as a question does, and deleting anything but files of
+/// the project at `folder` and temporary ones ([`shell::deletes`]).
 ///
-/// `outside` is whether Claude Code asks for a path the step may not touch. That is then no
-/// matter of its kind, so only the same command again is allowed.
-pub fn always(name: &str, input: &Value, outside: bool) -> Vec<String> {
+/// `blocked` is the path Claude Code asks for when the step may not touch it. Outside the
+/// project that is no matter of the step's kind, so only the same command again is allowed.
+pub fn always(name: &str, input: &Value, blocked: Option<&str>, folder: &Path) -> Vec<String> {
     let text = |key: &str| input[key].as_str().unwrap_or("");
     match name {
         QUESTION => vec![],
-        "Bash" => always_command(text("command"), outside),
+        "Bash" => {
+            let outside = blocked.is_some_and(|p| !shell::within(&folder.join(p), folder));
+            always_command(text("command"), outside, folder)
+        }
         "Edit" | "Write" => vec![format!("edit:{}", text("file_path"))],
         "NotebookEdit" => vec![format!("edit:{}", text("notebook_path"))],
         "Read" => vec![format!("read:{}", text("file_path"))],
@@ -173,50 +181,42 @@ pub fn always(name: &str, input: &Value, outside: bool) -> Vec<String> {
     }
 }
 
-fn always_command(command: &str, outside: bool) -> Vec<String> {
-    let command = command.replace("\\\n", " ");
-    if command_deletes(&command) {
+fn always_command(command: &str, outside: bool, folder: &Path) -> Vec<String> {
+    let Some(steps) = shell::steps(command) else {
+        return vec![];
+    };
+    let deletes = shell::deletes(&steps, folder);
+    if deletes == Deletes::Unknown {
         return vec![];
     }
     let mut kinds: Vec<&str> = vec![];
-    for step in command.split(['\n', ';', '&', '|', '(', ')', '`', '{', '}']) {
+    for step in &steps {
         // `NAME=value git push` is a push.
         let words: Vec<&str> = step
-            .split_whitespace()
+            .iter()
+            .map(String::as_str)
             .skip_while(|w| w.contains('=') && !w.starts_with('-'))
             .collect();
-        let found: Vec<&str> = kinds_of(&words.join(" ")).collect();
+        let found: Vec<&str> = kinds_of(&words.join(" "))
+            .filter(|kind| *kind != DELETES)
+            .collect();
         if !found.is_empty() && words.iter().any(|w| takes_away(w)) {
             return vec![];
         }
         kinds.extend(found);
     }
+    if deletes == Deletes::Here {
+        kinds.push(DELETES);
+    }
     kinds.sort_unstable();
     kinds.dedup();
-    if kinds.contains(&DELETES) {
-        return vec![];
-    }
     if !kinds.is_empty() && !outside {
         return kinds.into_iter().map(String::from).collect();
     }
-    match says_delete(&command) {
+    match deletes == Deletes::Here || says_delete(command) {
         true => vec![],
         false => vec![format!("command:{}", command.trim())],
     }
-}
-
-/// Whether a command deletes anywhere in it, in a script it is given too.
-fn command_deletes(command: &str) -> bool {
-    let words: Vec<&str> = command
-        .split(|c: char| !c.is_alphanumeric() && !"-_./".contains(c))
-        .filter(|w| !w.is_empty())
-        .collect();
-    words.iter().any(|w| {
-        let program = w.rsplit('/').next().unwrap_or(w);
-        matches!(program, "rm" | "rmdir" | "unlink" | "shred" | "-delete")
-    }) || words
-        .windows(2)
-        .any(|w| matches!(w, ["branch", "-D"] | ["reset", "--hard"] | ["git", "clean"]))
 }
 
 /// Whether a word of a step that ships or shares makes it take something away: a branch, work
@@ -350,7 +350,12 @@ mod tests {
     }
 
     fn bash(command: &str) -> Vec<String> {
-        always("Bash", &serde_json::json!({ "command": command }), false)
+        always(
+            "Bash",
+            &serde_json::json!({ "command": command }),
+            None,
+            Path::new("/work/site"),
+        )
     }
 
     #[test]
@@ -362,6 +367,9 @@ mod tests {
                 vec!["push"],
             ),
             ("GIT_TRACE=1 git push", vec!["push"]),
+            ("rm -rf dist", vec!["delete"]),
+            ("rm -rf dist && git push", vec!["delete", "push"]),
+            ("git push && (rm old.txt)", vec!["delete", "push"]),
             ("git push \\\n  origin main", vec!["push"]),
             ("git push && pnpm share home", vec!["push", "share"]),
             ("gh pr merge 12 --squash", vec!["merge"]),
@@ -386,16 +394,17 @@ mod tests {
             assert_eq!(bash(cmd), kinds, "{cmd}");
         }
         let push = serde_json::json!({"command": "git push > /out.txt"});
-        assert_eq!(always("Bash", &push, true), ["command:git push > /out.txt"]);
+        assert_eq!(
+            always("Bash", &push, Some("/out.txt"), Path::new("/work/site")),
+            ["command:git push > /out.txt"]
+        );
     }
 
     #[test]
-    fn deleting_is_never_allowed_for_good() {
+    fn what_cannot_be_brought_back_is_never_allowed_for_good() {
         for cmd in [
-            "rm -rf dist",
-            "rm -rf dist && git push",
-            "git push && (rm old.txt)",
-            "git push; bash -c \"/bin/rm -r x\"",
+            "rm -rf ~/old",
+            "rm -rf ../other && git push",
             "git push && find . -name x -delete",
             "git push origin --delete old",
             "git push -d origin old",
@@ -416,7 +425,7 @@ mod tests {
 
     #[test]
     fn a_tool_is_allowed_by_name_and_a_file_by_its_path() {
-        let of = |name: &str, input: Value| always(name, &input, false);
+        let of = |name: &str, input: Value| always(name, &input, None, Path::new("/work/site"));
         let none = serde_json::json!({});
         assert_eq!(
             of("mcp__board__list", none.clone()),

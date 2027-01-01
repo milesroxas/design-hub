@@ -193,7 +193,7 @@ textarea {
 
 /* --- A studio page's request, done by the app --- */
 
-.steps {
+.ask--steps {
   width: min(472px, calc(100vw - 32px));
 }
 

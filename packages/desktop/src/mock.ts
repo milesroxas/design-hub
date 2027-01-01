@@ -4,7 +4,7 @@
 // on an older Design Hub), `fresh` (a chat with no rows), `stopped` (its dev server ended),
 // `replaced` (Design Hub was updated under it),
 // `lost` (a picture Claude took was
-// deleted), `long` (one of a page too tall for it), `many` (an export of many files), `asks` (Claude asks two questions), `flat` (no project is a client's). A
+// deleted), `long` (one of a page too tall for it), `many` (an export of many files), `asks` (Claude asks two questions), `deletes` (a script that ends by deleting its temporary files), `flat` (no project is a client's). A
 // message with "screenshot" in it is answered with one, and "switch" in a chat of no project goes to one. `?link=` is a link the app was
 // opened with (`design-hub://ask?...`), from a studio this Mac joined unless its host has `other` in
 // it. A build never carries this file.
@@ -189,6 +189,19 @@ const items: Item[] = [
   },
 ];
 
+const deleting: Item[] = items.map((i) =>
+  i.id === 'k4' && i.kind === 'tool'
+    ? {
+        ...i,
+        input: {
+          command:
+            "python3 - <<'E'\np='prototypes/sample-list/index.tsx'; s=open(p).read()\ns=s.replace('--space-4','--space-3',1)\nopen(p,'w').write(s)\nE\npnpm check; D=$(mktemp -d); node /tmp/look.mjs $D; rm -rf $D /tmp/look.mjs",
+        },
+        always: ['delete'],
+      }
+    : i,
+);
+
 const asking: Item[] = [
   { id: 'u1', turn: 1, at: 1, kind: 'user', text: '/miles-deck Set up a new presentation with me.' },
   {
@@ -363,7 +376,7 @@ const rooms: Room[] =
         room('acme-design-hub', 1, 0, {
           ...blank,
           title: state === 'fresh' ? 'New chat' : 'Tighten the cards',
-          items: state === 'fresh' ? [] : state === 'asks' ? asking : items,
+          items: state === 'fresh' ? [] : state === 'asks' ? asking : state === 'deletes' ? deleting : items,
           running: state !== 'fresh',
           checkpoints: [1, 2],
           about: state === 'fresh' ? null : 'sample-list',
@@ -638,7 +651,29 @@ export const mock: Backend = {
   // A browser gives no file's path, so nothing is added to a deck here.
   pickMedia: async () => [],
   pickFile: async () => '/Users/jo/Desktop/resend-key.txt',
-  dropped: () => () => {},
+  // A browser gives no file's path, so its address stands in, with the name at its end.
+  dropped: (heard, held) => {
+    const off = new AbortController();
+    const { signal } = off;
+    const at = (event: DragEvent) => document.elementFromPoint(event.clientX, event.clientY);
+    const over = (event: DragEvent) => {
+      event.preventDefault();
+      held?.(at(event));
+    };
+    const drop = (event: DragEvent) => {
+      event.preventDefault();
+      held?.(null);
+      const files = [...(event.dataTransfer?.files ?? [])];
+      heard(
+        files.map((file) => `${URL.createObjectURL(file)}#/${file.name}`),
+        at(event),
+      );
+    };
+    window.addEventListener('dragover', over, { signal });
+    window.addEventListener('drop', drop, { signal });
+    window.addEventListener('dragleave', (event) => event.relatedTarget ?? held?.(null), { signal });
+    return () => off.abort();
+  },
   file: (path) => path,
   call: (async (name: string, args?: Record<string, unknown>) => {
     switch (name) {
