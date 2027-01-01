@@ -329,7 +329,7 @@ export function Steps({
   return createPortal(
     <dialog
       ref={dialog}
-      className="ask steps"
+      className="ask ask--steps"
       aria-labelledby={id}
       onCancel={(event) => says !== null && event.preventDefault()}
       // A second Escape closes a dialog whatever its cancel says: at work, it opens again.
