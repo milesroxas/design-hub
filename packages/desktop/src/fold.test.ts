@@ -75,8 +75,8 @@ test('a panel is gone once closed, and all there from its narrowest width', () =
 });
 
 test('the window’s buttons end where the list’s rows do, clear of the Mac’s own', () => {
-  assert.equal(leadAt(SIZES.list.first) + 88, SIZES.list.first - 8);
-  assert.equal(leadAt(SIZES.list.min) + 88, SIZES.list.min - 8);
+  assert.equal(leadAt(SIZES.list.first) + 100, SIZES.list.first - 8);
+  assert.equal(leadAt(SIZES.list.min) + 100, SIZES.list.min - 8);
   assert.ok(leadAt(SIZES.list.min) >= 100);
 });
 

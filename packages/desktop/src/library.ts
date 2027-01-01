@@ -392,6 +392,17 @@ export function turnsOf(items: readonly Item[]): Turn[] {
   });
 }
 
+/** `claude-opus-5-6` as a person says it: Opus 5.6. */
+export function modelName(id: string): string {
+  const parts = id.replace(/^claude-|\[.*\]$|-\d{8}$/g, '').split('-');
+  const words = parts.filter((p) => !/^\d/.test(p)).map((p) => `${p.charAt(0).toUpperCase()}${p.slice(1)}`);
+  return [...words, parts.filter((p) => /^\d/.test(p)).join('.')].filter(Boolean).join(' ');
+}
+
+/** The model and effort a turn runs on, in a few words. `default` names no model. */
+export const howWords = (model?: string | null, effort?: string | null) =>
+  [model && model !== 'default' && modelName(model), effort && `${effort} effort`].filter(Boolean).join(', ');
+
 const WRITES = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'];
 /** What a turn's steps came to, in a few words. */
 export function stepsWords(steps: readonly Item[]): string {

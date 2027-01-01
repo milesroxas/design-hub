@@ -244,6 +244,35 @@ pub fn refuse(request: &str, why: &str) -> String {
     .to_string()
 }
 
+/// The id of [`ask_runs`], which its answer carries.
+const RUNS: &str = "runs";
+
+/// A control request of this program's to Claude Code.
+pub fn control(id: &str, request: Value) -> String {
+    serde_json::json!({"type": "control_request", "request_id": id, "request": request}).to_string()
+}
+
+/// Asks which model and effort the turn runs on: a pick of "default" does not say, and only this
+/// answer names the effort.
+pub fn ask_runs() -> String {
+    control(RUNS, serde_json::json!({"subtype": "get_settings"}))
+}
+
+/// The model and effort a line names, if it names either. `<synthetic>` is Claude Code's own
+/// words, from no model.
+fn runs(model: &Value, effort: &Value) -> Vec<Event> {
+    let named = |v: &Value| {
+        v.as_str()
+            .filter(|s| !s.is_empty() && !s.starts_with('<'))
+            .map(str::to_string)
+    };
+    let (model, effort) = (named(model), named(effort));
+    match model.is_some() || effort.is_some() {
+        true => vec![Event::Runs { model, effort }],
+        false => vec![],
+    }
+}
+
 /// What Claude Code is told of a declined step.
 pub const DECLINED: &str = "The person declined this step";
 /// The same for questions they passed over.
@@ -292,8 +321,16 @@ impl Parser {
         }
         match v["type"].as_str() {
             Some("system") if v["subtype"] == "init" => self.init(&v),
+            Some("control_response") if v["response"]["request_id"] == RUNS => {
+                let applied = &v["response"]["response"]["applied"];
+                runs(&applied["model"], &applied["effort"])
+            }
             Some("stream_event") => self.stream(&v),
-            Some("assistant") => self.assistant(&v["message"]),
+            Some("assistant") => {
+                let mut out = runs(&v["message"]["model"], &v["perTurnEffort"]);
+                out.extend(self.assistant(&v["message"]));
+                out
+            }
             Some("user") => tool_results(&v["message"]["content"]),
             Some("result") => self.result(&v),
             _ => vec![],
@@ -302,10 +339,13 @@ impl Parser {
 
     fn init(&mut self, v: &Value) -> Vec<Event> {
         self.version = v["claude_code_version"].as_str().map(str::to_string);
-        v["session_id"]
+        let session = v["session_id"]
             .as_str()
-            .map(|s| vec![Event::Session(s.to_string())])
-            .unwrap_or_default()
+            .map(|s| Event::Session(s.to_string()));
+        session
+            .into_iter()
+            .chain(runs(&v["model"], &Value::Null))
+            .collect()
     }
 
     /// A partial message: a block opens, or more of its text arrives.
@@ -629,6 +669,44 @@ mod tests {
         assert!(p.line(r#"{"type":"rate_limit_event"}"#).is_empty());
         assert!(p.line("not json").is_empty());
         assert_eq!(p.leaf, None);
+    }
+
+    #[test]
+    fn a_turn_names_its_model_and_effort() {
+        let runs = |model: Option<&str>, effort: Option<&str>| Event::Runs {
+            model: model.map(str::to_string),
+            effort: effort.map(str::to_string),
+        };
+        let mut p = Parser::new("/w");
+        assert_eq!(
+            p.line(
+                r#"{"type":"system","subtype":"init","session_id":"s","model":"claude-opus-5-6"}"#
+            ),
+            [
+                Event::Session("s".into()),
+                runs(Some("claude-opus-5-6"), None)
+            ]
+        );
+        assert_eq!(
+            p.line(r#"{"type":"control_response","response":{"subtype":"success","request_id":"runs","response":{"applied":{"model":"claude-opus-5-6","effort":"medium"}}}}"#),
+            [runs(Some("claude-opus-5-6"), Some("medium"))]
+        );
+        // A Claude Code that does not know the question, and its own words from no model.
+        assert!(
+            p.line(r#"{"type":"control_response","response":{"subtype":"error","request_id":"runs","error":"unknown"}}"#)
+                .is_empty()
+        );
+        assert!(
+            p.line(
+                r#"{"type":"assistant","message":{"id":"m","model":"<synthetic>","content":[]}}"#
+            )
+            .is_empty()
+        );
+        // A line of a session file, as what came from a terminal is read.
+        assert_eq!(
+            p.line(r#"{"type":"assistant","perTurnEffort":"high","message":{"id":"m","model":"claude-sonnet-5-6","content":[]}}"#),
+            [runs(Some("claude-sonnet-5-6"), Some("high"))]
+        );
     }
 
     #[test]

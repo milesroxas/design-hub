@@ -16,6 +16,7 @@ import {
 import type { Offers, Selection, SlashCommand, View } from './api.ts';
 import { refocus } from './focus.ts';
 import { ArrowUp, Close, Plus, Stop } from './icons.tsx';
+import { howWords } from './library.ts';
 import { type Group, Menu } from './Menu.tsx';
 import type { Attached, Draft } from './useDrafts.ts';
 
@@ -352,10 +353,7 @@ export function Composer(props: Props) {
         ]
       : []),
   ];
-  // Said only when it is not what Claude Code does by itself.
-  const how = [picked && !picked.default && picked.name, effort && `${titled(effort)} effort`]
-    .filter(Boolean)
-    .join(', ');
+  const how = howWords(picked?.runs ?? picked?.id ?? view.model, effort ?? picked?.effort);
 
   return (
     <form

@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::stream::control;
 use crate::env::Env;
 
 /// How long one `claude` call may take before it counts as not answering.
@@ -33,7 +34,11 @@ pub struct Model {
     pub id: String,
     pub name: String,
     pub description: Option<String>,
+    /// The model this runs now, by its full id: `default` and `opus` name none.
+    pub runs: Option<String>,
     pub efforts: Vec<String>,
+    /// The effort it runs at when the person picks none.
+    pub effort: Option<String>,
     pub default: bool,
 }
 
@@ -105,29 +110,21 @@ pub fn auth_status(out: &str) -> Option<(bool, Option<String>)> {
 
 /// What Claude Code offers in `folder`: its answer to the `initialize` control request of a
 /// print-mode session that never takes a turn. Run in the project's folder, so the commands
-/// are the project's own skills too.
+/// are the project's own skills too. Each model is then set in that session, which alone tells
+/// the effort it runs at by itself.
 pub fn offers(env: &Env, folder: &Path) -> Option<Offers> {
-    let ask = json!({"type": "control_request", "request_id": "offers",
-        "request": {"subtype": "initialize"}});
-    let answer = ask_json(
-        env,
-        folder,
-        &[
-            "-p",
-            "--input-format",
-            "stream-json",
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--strict-mcp-config",
-        ],
-        &ask.to_string(),
-        |v| v["type"] == "control_response" && v["response"]["request_id"] == "offers",
-    )?;
-    let said = &answer["response"]["response"];
-    Some(Offers {
-        models: model_list(&said["models"]),
-        commands: command_list(&said["commands"]),
+    converse(env, folder, |ask| {
+        let said = ask(json!({"subtype": "initialize"}))?;
+        let mut models = model_list(&said["models"]);
+        for m in models.iter_mut().filter(|m| !m.efforts.is_empty()) {
+            m.effort = ask(json!({"subtype": "set_model", "model": m.id}))
+                .and_then(|_| ask(json!({"subtype": "get_settings"})))
+                .and_then(|s| s["applied"]["effort"].as_str().map(str::to_string));
+        }
+        Some(Offers {
+            models,
+            commands: command_list(&said["commands"]),
+        })
     })
 }
 
@@ -162,6 +159,8 @@ pub fn model_list(models: &Value) -> Vec<Model> {
                     .filter(|d| !d.is_empty())
                     .map(str::to_string),
                 efforts,
+                runs: m["resolvedModel"].as_str().map(str::to_string),
+                effort: None,
                 default: id == "default",
                 id,
             })
@@ -193,18 +192,24 @@ pub fn command_list(commands: &Value) -> Vec<SlashCommand> {
         .collect()
 }
 
-/// Start `claude` in `folder`, tell it `line`, and answer the first JSON line it prints that
-/// `wanted` picks; then end it.
-fn ask_json(
+/// Start a print-mode `claude` in `folder`, let `talk` ask it control requests one after the
+/// other, then end it. An ask it refuses, or does not answer in time, is none.
+fn converse<T>(
     env: &Env,
     folder: &Path,
-    args: &[&str],
-    line: &str,
-    wanted: impl Fn(&Value) -> bool,
-) -> Option<Value> {
+    talk: impl FnOnce(&mut dyn FnMut(Value) -> Option<Value>) -> Option<T>,
+) -> Option<T> {
     let mut child = env
         .command("claude")
-        .args(args)
+        .args([
+            "-p",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--strict-mcp-config",
+        ])
         .current_dir(folder)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -223,22 +228,26 @@ fn ask_json(
             }
         }
     });
-    // Its stdin stays open until it answers: it may end at the end of its input before it
+    // Its stdin stays open until the talk is over: it may end at the end of its input before it
     // says anything.
-    let mut stdin = child.stdin.take();
-    if let Some(i) = stdin.as_mut() {
-        let _ = writeln!(i, "{line}");
-        let _ = i.flush();
-    }
+    let mut stdin = child.stdin.take()?;
     let started = Instant::now();
-    let found = loop {
-        let left = WAIT.saturating_sub(started.elapsed());
-        match rx.recv_timeout(left) {
-            Ok(v) if wanted(&v) => break Some(v),
-            Ok(_) => {}
-            Err(_) => break None,
+    let mut asked = 0;
+    let found = talk(&mut |request| {
+        asked += 1;
+        let id = format!("ask-{asked}");
+        writeln!(stdin, "{}", control(&id, request)).ok()?;
+        stdin.flush().ok()?;
+        loop {
+            let v = rx
+                .recv_timeout(WAIT.saturating_sub(started.elapsed()))
+                .ok()?;
+            let answer = &v["response"];
+            if v["type"] == "control_response" && answer["request_id"] == id.as_str() {
+                return (answer["subtype"] == "success").then(|| answer["response"].clone());
+            }
         }
-    };
+    });
     drop(stdin);
     let _ = child.kill();
     let _ = child.wait();
@@ -327,7 +336,7 @@ mod tests {
     fn reads_the_models_and_leaves_out_the_older_ones() {
         let said = json!([
             {"value": "default", "displayName": "Default (recommended)", "description": "Opus",
-             "supportsEffort": true, "supportedEffortLevels": ["low", "high"]},
+             "resolvedModel": "claude-opus-5-6", "supportsEffort": true, "supportedEffortLevels": ["low", "high"]},
             {"value": "claude-haiku-4-5", "displayName": "Haiku 4.5", "overflow": true},
             {"value": "haiku", "displayName": "Haiku 5.5", "description": ""},
             {"displayName": "No value"}
@@ -337,6 +346,8 @@ mod tests {
         assert_eq!(ids, ["default", "haiku"]);
         assert!(models[0].default && !models[1].default);
         assert_eq!(models[0].efforts, ["low", "high"]);
+        assert_eq!(models[0].runs.as_deref(), Some("claude-opus-5-6"));
+        assert_eq!(models[1].runs, None);
         assert_eq!(models[1].description, None);
         assert!(model_list(&json!(null)).is_empty());
     }
@@ -364,5 +375,8 @@ mod tests {
         let o = offers(&env, &std::env::temp_dir()).expect("claude answered initialize");
         eprintln!("{} models, {} commands", o.models.len(), o.commands.len());
         assert!(o.models.iter().any(|m| m.default));
+        for m in o.models.iter().filter(|m| !m.efforts.is_empty()) {
+            assert!(m.runs.is_some() && m.effort.is_some(), "{m:?}");
+        }
     }
 }

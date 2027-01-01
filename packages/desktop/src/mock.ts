@@ -93,6 +93,8 @@ const items: Item[] = [
     at: 1,
     kind: 'user',
     text: 'Tighten the card padding on the list, and make the title a step smaller.',
+    model: 'claude-opus-5-6',
+    effort: 'medium',
   },
   {
     id: 't0',
@@ -165,7 +167,15 @@ const items: Item[] = [
   },
   { id: 'f1', turn: 1, at: 8, kind: 'files', files: made() },
   { id: 'r1', turn: 1, at: 8, kind: 'result', ok: true, duration_ms: 42_000, cost_usd_micros: 61_000 },
-  { id: 'u2', turn: 2, at: 9, kind: 'user', text: 'Good. Push it.' },
+  {
+    id: 'u2',
+    turn: 2,
+    at: 9,
+    kind: 'user',
+    text: 'Good. Push it.',
+    model: 'claude-haiku-5-5',
+    effort: 'low',
+  },
   {
     id: 'k4',
     turn: 2,
@@ -332,7 +342,7 @@ const said = (title: string, about: string | null, answer: string): View => ({
   about,
   checkpoints: [1],
   items: [
-    { id: 'u', turn: 1, at: 1, kind: 'user', text: title },
+    { id: 'u', turn: 1, at: 1, kind: 'user', text: title, model: 'claude-opus-5-6', effort: 'medium' },
     { id: 'a', turn: 1, at: 2, kind: 'text', text: answer },
     { id: 'r', turn: 1, at: 3, kind: 'result', ok: true, duration_ms: 18_000 },
   ],
@@ -663,10 +673,20 @@ export const mock: Backend = {
               id: 'default',
               name: 'Default (recommended)',
               description: null,
+              runs: 'claude-opus-5-6',
               efforts: ['low', 'medium', 'high'],
+              effort: 'medium',
               default: true,
             },
-            { id: 'haiku', name: 'Haiku', description: null, efforts: [], default: false },
+            {
+              id: 'haiku',
+              name: 'Haiku',
+              description: null,
+              runs: 'claude-haiku-5-5',
+              efforts: [],
+              effort: null,
+              default: false,
+            },
           ],
           commands: [
             {
@@ -793,6 +813,8 @@ export const mock: Backend = {
           at: Date.now(),
           kind: 'user',
           text: String(args?.text ?? ''),
+          model: args?.model === 'haiku' ? 'claude-haiku-5-5' : 'claude-opus-5-6',
+          effort: args?.model === 'haiku' ? undefined : String(args?.effort ?? 'medium'),
           selected: (args?.selection as { labels: string[] } | null)?.labels ?? [],
         };
         show(one, {

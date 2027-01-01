@@ -347,7 +347,10 @@ impl Agent for ClaudeCode {
 
     fn open(&mut self, order: &Order) -> Vec<String> {
         self.parser = Parser::new(&order.cwd.to_string_lossy());
-        vec![stream::user_message(&order.text, &order.images)]
+        vec![
+            stream::user_message(&order.text, &order.images),
+            stream::ask_runs(),
+        ]
     }
 
     fn line(&mut self, line: &str, control: &Control) -> Vec<Event> {

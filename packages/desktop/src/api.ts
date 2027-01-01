@@ -116,7 +116,11 @@ export type Model = {
   id: string;
   name: string;
   description: string | null;
+  /** The model this runs now, by its full id: `default` and `opus` name none. */
+  runs: string | null;
   efforts: string[];
+  /** The effort it runs at when the person picks none. */
+  effort: string | null;
   default: boolean;
 };
 export type SlashCommand = { name: string; description: string; hint: string };
