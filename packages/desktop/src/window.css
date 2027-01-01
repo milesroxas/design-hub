@@ -472,7 +472,7 @@ kbd {
   margin-top: 0;
 }
 
-/* Its row is held for Revert, which shows on hover: over the gap, not in it. */
+/* Revert shows on hover: alone, its row is over the gap, not in it. */
 .talk .said__meta {
   position: absolute;
   top: calc(100% + 2px);
@@ -480,8 +480,15 @@ kbd {
   white-space: nowrap;
 }
 
-.talk .said__meta:has(.said__confirm) {
+.talk .said__meta:has(> span) {
   position: static;
+}
+
+/* The question takes the row, and the model and effort go under it. */
+.talk .said__meta:has(.said__confirm) {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  white-space: normal;
 }
 
 .steps__line {
@@ -763,8 +770,10 @@ kbd {
   flex: 1;
 }
 
+/* In a narrow box the project's name is cut before these words are, which take a second line. */
 .box__how {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 108px;
   padding: 0 6px;
   color: var(--quiet);
   font: var(--type-control);

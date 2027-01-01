@@ -5,7 +5,7 @@ import { call, fileSrc, type Item } from './api.ts';
 import { FileCards, PictureCard } from './Cards.tsx';
 import { diffOf, type FileDiff, tally } from './diff.ts';
 import { Alert, Chevron, Undo } from './icons.tsx';
-import { questionsOf, SCREENSHOT, type ToolItem, took } from './library.ts';
+import { howWords, questionsOf, SCREENSHOT, type ToolItem, took } from './library.ts';
 import { render } from './markdown.ts';
 import { Answered } from './Questions.tsx';
 
@@ -150,6 +150,7 @@ function Revert({ before, onRevert }: { before: string; onRevert: () => void }) 
 type Said = { canRevert: boolean; onRevert: () => void };
 
 function UserRow({ item, canRevert, onRevert }: Said & { item: Extract<Item, { kind: 'user' }> }) {
+  const how = howWords(item.model, item.effort);
   return (
     <div className="said">
       <div className="said__bubble">
@@ -166,8 +167,9 @@ function UserRow({ item, canRevert, onRevert }: Said & { item: Extract<Item, { k
         {item.text && <p>{item.text}</p>}
       </div>
       <div className="said__meta">
-        {item.local && <span>From Terminal</span>}
         {canRevert && <Revert before="this message" onRevert={onRevert} />}
+        {item.local && <span>From Terminal</span>}
+        {how && <span>{how}</span>}
       </div>
     </div>
   );

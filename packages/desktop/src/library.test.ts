@@ -11,6 +11,7 @@ import {
   clientsOf,
   dateWords,
   firstOf,
+  howWords,
   listOf,
   matching,
   newDeckWords,
@@ -297,4 +298,13 @@ test('questions are answered by their own words, once each has an answer', () =>
     'Which format?': 'Slides',
     'Which parts?': 'Agenda, Pricing, Team',
   });
+});
+
+test('a turn says its model and effort by name, and leaves out what is not known', () => {
+  assert.equal(howWords('claude-opus-5-6', 'medium'), 'Opus 5.6, medium effort');
+  assert.equal(howWords('claude-haiku-4-5-20251001'), 'Haiku 4.5');
+  assert.equal(howWords('claude-sonnet-5[1m]', 'high'), 'Sonnet 5, high effort');
+  assert.equal(howWords('sonnet', null), 'Sonnet');
+  assert.equal(howWords('default', 'low'), 'low effort');
+  assert.equal(howWords(null, null), '');
 });

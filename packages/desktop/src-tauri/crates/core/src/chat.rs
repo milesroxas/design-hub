@@ -279,6 +279,29 @@ impl Chat {
                 self.session = Some(s);
                 vec![]
             }
+            Event::Runs { model, effort } => {
+                let asked = self.items.iter_mut().rev().find_map(|i| match i.kind {
+                    ItemKind::User { .. } if i.turn == turn => Some(i),
+                    _ => None,
+                });
+                let Some(item) = asked else {
+                    return vec![];
+                };
+                let before = item.kind.clone();
+                if let ItemKind::User {
+                    model: m,
+                    effort: e,
+                    ..
+                } = &mut item.kind
+                {
+                    *m = model.or(m.take());
+                    *e = effort.or(e.take());
+                }
+                match item.kind == before {
+                    true => vec![],
+                    false => vec![Change::Item { item: item.clone() }],
+                }
+            }
             Event::Open { id, kind } => vec![self.push(id, turn, true, local, kind)],
             Event::Delta { id, text } => {
                 let Some(item) = self.find(&id) else {
@@ -1395,6 +1418,33 @@ pub(crate) mod tests {
         assert_eq!(chat.line(false).unwrap().about.as_deref(), Some("page"));
         // A chat kept by an older app has no such field, and an older app reads one that has.
         assert_eq!(Chat::read(r#"{"items":[]}"#).unwrap().about, None);
+    }
+
+    #[test]
+    fn a_turn_keeps_the_model_and_effort_it_ran_on() {
+        let mut chat = Chat::default();
+        for (turn, effort) in [(1, None), (2, Some("high".to_string()))] {
+            let kind = ItemKind::User {
+                text: "x".into(),
+                images: vec![],
+                model: Some("default".into()),
+                effort,
+                selected: vec![],
+            };
+            chat.push(format!("u{turn}"), turn, false, false, kind);
+        }
+        let named = Event::Runs {
+            model: Some("claude-opus-5-6".into()),
+            effort: None,
+        };
+        assert_eq!(chat.apply(2, named.clone(), "/w", false).len(), 1);
+        assert!(chat.apply(2, named, "/w", false).is_empty());
+        let ran = |i: usize| match &chat.items[i].kind {
+            ItemKind::User { model, effort, .. } => (model.as_deref(), effort.as_deref()),
+            _ => (None, None),
+        };
+        assert_eq!(ran(0), (Some("default"), None));
+        assert_eq!(ran(1), (Some("claude-opus-5-6"), Some("high")));
     }
 
     #[test]

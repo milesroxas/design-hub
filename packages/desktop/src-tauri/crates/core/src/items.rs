@@ -65,7 +65,7 @@ pub struct ToolResult {
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum ItemKind {
     /// The person's turn: their words, the images they attached (files beside the chat), and
-    /// the model and effort they picked for it.
+    /// the model and effort it ran on: what they picked, until the agent names them.
     User {
         text: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -141,6 +141,11 @@ pub struct Item {
 pub enum Event {
     /// The agent's session for this chat, to resume next turn.
     Session(String),
+    /// The model and effort the turn runs on, as far as the agent named them.
+    Runs {
+        model: Option<String>,
+        effort: Option<String>,
+    },
     /// A new item that streams.
     Open {
         id: String,
