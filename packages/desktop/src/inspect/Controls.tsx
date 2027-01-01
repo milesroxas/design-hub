@@ -356,7 +356,7 @@ export function Controls({ id, page, stage, folds }: Props & { folds: Folds }) {
   if (!panels && some)
     return (
       <p className="rail__empty">
-        This project’s Design Hub is too old to show its controls here. Ask Claude to update it.
+        This project’s Design Hub is too old to show its controls here. Update it in Settings.
       </p>
     );
   if (!panels?.length)
