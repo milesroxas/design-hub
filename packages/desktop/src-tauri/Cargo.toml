@@ -1,6 +1,6 @@
 [package]
 name = "design-hub-desktop"
-version = "0.3.8"
+version = "0.3.9"
 description = "Design Hub desktop app"
 authors = ["Miles Roxas"]
 edition = "2024"
