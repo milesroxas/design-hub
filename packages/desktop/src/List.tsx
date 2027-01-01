@@ -20,6 +20,7 @@ import {
 } from './library.ts';
 import { Stands } from './Marks.tsx';
 import { type Act, Menu } from './Menu.tsx';
+import { setOpen } from './panels.tsx';
 
 /** What a page of pictures is of: every client, one client, or one project by its folder. */
 export type Place = { client: string; project: string };
@@ -143,7 +144,11 @@ export const List = memo(function List({
                 type="button"
                 className="side__row"
                 aria-current={place?.project === p.folder ? 'page' : undefined}
-                onClick={() => onPlace({ client: clients.length > 0 ? clientId(p) : ALL, project: p.folder })}
+                onClick={() => {
+                  onPlace({ client: clients.length > 0 ? clientId(p) : ALL, project: p.folder });
+                  // The project gets the list's room.
+                  setOpen('list', false);
+                }}
               >
                 <span>{p.label}</span>
                 {client === ALL && p.client && <span className="side__note">{p.client}</span>}
