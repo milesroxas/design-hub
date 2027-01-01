@@ -279,7 +279,7 @@ function UpdatePrompt({ latest }: { latest: string }) {
           kind="tertiary"
           size="sm"
           label={said}
-          aria-label={asked === 'no' ? 'Update with Claude' : said}
+          aria-label={asked === 'no' ? 'Update the studio' : said}
           title={hint}
           aria-description={hint}
           onClick={press}

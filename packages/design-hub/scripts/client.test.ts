@@ -639,6 +639,20 @@ test('client add run again on a waiting client refuses another --name, and finis
   assert.deepEqual(out.client, { slug: 'acme', name: 'Acme' });
 });
 
+test('client add finishes a waiting client by its slug and first person: its name and codename are kept', async () => {
+  const s = await aStudio('manual');
+  s.fake.up = new Set();
+  await assert.rejects(s.add('acme', { name: 'Acme Co', host: 'atlas' }), /no sign-in link was made/);
+  s.fake.up = 'all';
+  const out = (await s.add('acme', { name: undefined, host: undefined, team: undefined })) as Record<
+    string,
+    any
+  >;
+  assert.deepEqual([out.client.name, out.host], ['Acme Co', 'atlas.example.com']);
+  const [first] = await s.review.listPeople({ client: 'acme' }, localStudio('cli', 'CLI'));
+  assert.equal(first.team, 'Acme Co');
+});
+
 test('client add run again on an add that stopped before its host entry says to archive it, and the add after the archive finishes', async () => {
   const s = await aStudio('cloudflare');
   // The add stopped inside addClient: its claims and its record are in, its host entry is not.

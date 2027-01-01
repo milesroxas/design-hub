@@ -465,7 +465,7 @@ function InternalSetup({ waiting, owner }: { waiting: boolean; owner: boolean })
         <AgentPrompt
           ask={{ do: waiting ? 'finish-internal' : 'internal', studio: location.host }}
           kind="primary"
-          label={waiting ? 'Finish it with Claude' : 'Set it up with Claude'}
+          label={waiting ? 'Finish it' : 'Set it up'}
         />
       ) : null}
     </section>
