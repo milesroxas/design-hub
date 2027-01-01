@@ -329,9 +329,18 @@ impl Chats {
         Ok(self.keep(&open))
     }
 
+    /// The chat Claude works in.
+    pub fn working(&self) -> Option<String> {
+        let open = self.lock();
+        open.rooms
+            .iter()
+            .find(|r| r.running())
+            .map(|r| r.id.clone())
+    }
+
     /// Whether Claude works in one of the chats.
     pub fn running(&self) -> bool {
-        self.lock().rooms.iter().any(|r| r.running())
+        self.working().is_some()
     }
 
     /// Stop whatever runs.
@@ -454,6 +463,7 @@ mod tests {
         say(&b, &second, "second").unwrap();
         wait(&b.room(&second).unwrap());
         assert!(a.running() && !b.running());
+        assert_eq!(a.working(), Some(first.clone()));
         let said = |t: &str, s| (t.to_string(), s);
         assert_eq!(
             list(&[a.clone(), b.clone()]),

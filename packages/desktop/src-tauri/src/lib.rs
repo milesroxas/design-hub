@@ -17,7 +17,7 @@ use design_hub_desktop_core::project::{
     self, Hub, Known, OpenError, Prototype, Shot, Standing, Taken,
 };
 use design_hub_desktop_core::steps::{self, Step, Stopped};
-use design_hub_desktop_core::studio;
+use design_hub_desktop_core::studio::{self, Loose, Switch};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::{
@@ -106,13 +106,14 @@ struct Open {
     folder: PathBuf,
     chats: Arc<Chats>,
     shows: Option<Shows>,
+    /// What its turns reach the app through.
+    _mcp: Server,
 }
 
-/// A project's hub, and the MCP server its turns read the window through.
+/// A project's hub, and the window as its turns read it.
 struct Shows {
     hub: Hub,
     window: Arc<Window>,
-    _mcp: Server,
 }
 
 impl Open {
@@ -381,6 +382,14 @@ struct Opened {
     chats: Tabs,
 }
 
+/// Claude in the chat `chat`, of no project, moves the person to one.
+#[derive(Clone, Serialize)]
+struct Moved {
+    chat: String,
+    #[serde(flatten)]
+    to: Switch,
+}
+
 fn failed(message: impl Into<String>) -> OpenError {
     OpenError::Failed {
         message: message.into(),
@@ -415,20 +424,34 @@ fn open_project(
     let tell: TellChat = Arc::new(move |told| {
         let _ = teller.emit("chat://told", &told);
     });
-    let keep = |shows: Option<Shows>, config: Option<PathBuf>| {
-        let place = Place::new(desk.env.clone(), &folder, config);
+    let keep = |shows: Option<Shows>, mcp: Server| {
+        let config = mcp
+            .write_config(
+                &project::state_dir(&desk.env.home).join("mcp"),
+                &format!("{}.json", project::project_id(&folder)),
+            )
+            .map_err(|e| failed(format!("The app could not write its MCP config: {e}")))?;
+        let place = Place::new(desk.env.clone(), &folder, Some(config));
         let chats = Arc::new(Chats::open(place, tell));
         if let Ok(mut open) = desk.open.lock() {
             open.push(Open {
                 folder: folder.clone(),
                 chats,
                 shows,
+                _mcp: mcp,
             });
         }
         front(&folder).map_err(failed)
     };
     if studio::folder(&desk.env.home).map_err(failed)? == folder {
-        return keep(None, None);
+        let (app, from) = (app.clone(), folder.clone());
+        let loose = Loose::new(&desk.env.home, move |to| {
+            let working = app.state::<Desk>().at(&from, |o| o.chats.working())?;
+            let chat = working.ok_or("The chat ended, so the app stays here.")?;
+            app.emit("chat://switch", Moved { chat, to })
+                .map_err(|e| format!("The app's window did not take it: {e}"))
+        });
+        return keep(None, Server::start(Arc::new(loose)).map_err(failed)?);
     }
     // The project's dev server reads the token when an edit comes.
     project::edit_token(&desk.env.home).map_err(failed)?;
@@ -445,19 +468,8 @@ fn open_project(
         front: desk.front.clone(),
     });
     let mcp = Server::start(window.clone()).map_err(failed)?;
-    let config = mcp
-        .write_config(
-            &project::state_dir(&desk.env.home).join("mcp"),
-            &format!("{}.json", project::project_id(&folder)),
-        )
-        .map_err(|e| failed(format!("The app could not write its MCP config: {e}")))?;
     let _ = project::remember(&desk.env.home, &folder, now_ms());
-    let shows = Shows {
-        hub,
-        window,
-        _mcp: mcp,
-    };
-    keep(Some(shows), Some(config))
+    keep(Some(Shows { hub, window }), mcp)
 }
 
 /// The scheme of a link into the app (`core/asks.ts` in the package, `Info.plist` here).

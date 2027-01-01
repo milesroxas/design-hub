@@ -17,8 +17,7 @@ export function Lead({
   held: boolean;
   /** A chat the person does not look at waits on them. */
   needs: boolean;
-  /** Nothing without a project. */
-  onNew: (() => void) | undefined;
+  onNew: () => void;
   onFind: () => void;
 }) {
   useRefocus(list, 'list');
@@ -45,7 +44,6 @@ export function Lead({
         type="button"
         className="icon-button"
         onClick={onNew}
-        disabled={!onNew}
         aria-label="New chat"
         data-tip="New chat"
         data-tip-align="start"

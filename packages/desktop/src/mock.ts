@@ -5,7 +5,7 @@
 // `replaced` (Design Hub was updated under it),
 // `lost` (a picture Claude took was
 // deleted), `long` (one of a page too tall for it), `many` (an export of many files), `asks` (Claude asks two questions), `flat` (no project is a client's). A
-// message with "screenshot" in it is answered with one. `?link=` is a link the app was
+// message with "screenshot" in it is answered with one, and "switch" in a chat of no project goes to one. `?link=` is a link the app was
 // opened with (`design-hub://ask?...`), from a studio this Mac joined unless its host has `other` in
 // it. A build never carries this file.
 
@@ -552,6 +552,12 @@ async function reply(one: Room, turn: number, asked: string) {
     one.view = { ...one.view, items: [...one.view.items, made] };
     tell(one, { told: 'changes', changes: [{ change: 'item', item: made }] });
   }
+  if (/switch/i.test(asked) && one.folder === STUDIO)
+    say('chat://switch', {
+      chat: one.id,
+      folder: `${HOME}/acme-mobile`,
+      message: 'Make the sign-in title smaller.',
+    });
   tell(one, {
     told: 'changes',
     changes: [
