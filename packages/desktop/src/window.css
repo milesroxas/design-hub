@@ -750,6 +750,12 @@ kbd {
   border-color: color-mix(in oklch, var(--ink) 55%, transparent);
 }
 
+/* Files held over the chat: this is where they go. */
+.box[data-dragging] {
+  border-color: var(--ink);
+  outline: 1px solid var(--ink);
+}
+
 .box textarea {
   display: block;
   width: 100%;
@@ -794,8 +800,10 @@ kbd {
 .box__with {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 8px 8px 0;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 10px 0;
+  list-style: none;
 }
 
 .box__image {
@@ -810,6 +818,37 @@ kbd {
   object-fit: cover;
   outline: 1px solid var(--image-edge);
   outline-offset: -1px;
+}
+
+/* On the image's corner, with a larger area to press than it shows. */
+.box__remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--quiet);
+}
+
+.box__remove::before {
+  position: absolute;
+  inset: -4px;
+  content: "";
+}
+
+.box__remove:hover {
+  color: var(--ink);
+}
+
+.box__remove svg {
+  width: 10px;
+  height: 10px;
 }
 
 .box .slash {

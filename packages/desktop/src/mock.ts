@@ -651,7 +651,29 @@ export const mock: Backend = {
   // A browser gives no file's path, so nothing is added to a deck here.
   pickMedia: async () => [],
   pickFile: async () => '/Users/jo/Desktop/resend-key.txt',
-  dropped: () => () => {},
+  // A browser gives no file's path, so its address stands in, with the name at its end.
+  dropped: (heard, held) => {
+    const off = new AbortController();
+    const { signal } = off;
+    const at = (event: DragEvent) => document.elementFromPoint(event.clientX, event.clientY);
+    const over = (event: DragEvent) => {
+      event.preventDefault();
+      held?.(at(event));
+    };
+    const drop = (event: DragEvent) => {
+      event.preventDefault();
+      held?.(null);
+      const files = [...(event.dataTransfer?.files ?? [])];
+      heard(
+        files.map((file) => `${URL.createObjectURL(file)}#/${file.name}`),
+        at(event),
+      );
+    };
+    window.addEventListener('dragover', over, { signal });
+    window.addEventListener('drop', drop, { signal });
+    window.addEventListener('dragleave', (event) => event.relatedTarget ?? held?.(null), { signal });
+    return () => off.abort();
+  },
   file: (path) => path,
   call: (async (name: string, args?: Record<string, unknown>) => {
     switch (name) {
