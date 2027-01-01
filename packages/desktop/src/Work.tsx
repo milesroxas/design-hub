@@ -27,7 +27,7 @@ import { type Act, type Group, Menu } from './Menu.tsx';
 import { PageFrame } from './PageFrame.tsx';
 import { Pick as Choice } from './Pick.tsx';
 import { ProjectPage } from './ProjectPage.tsx';
-import { SidePanel } from './panels.tsx';
+import { giveRoom, SidePanel } from './panels.tsx';
 import { canvasBoard, deckBoard, guideBoard, leadsTo, pageBoard, selectionFor } from './screen.ts';
 import { useBridge } from './useBridge.ts';
 import type { Asked } from './useChats.ts';
@@ -414,8 +414,14 @@ function WorkView({
           <ProjectPage
             shelf={shelf}
             chats={chats}
-            onPrototype={(one) => void work.openPrototype(one).catch(() => null)}
-            onGuide={(guide) => onLook({ mode: 'guide', guide })}
+            onPrototype={(one) => {
+              giveRoom();
+              void work.openPrototype(one).catch(() => null);
+            }}
+            onGuide={(guide) => {
+              giveRoom();
+              onLook({ mode: 'guide', guide });
+            }}
           />
         )}
         {mode === 'guide' && look.guide && <GuideFrame work={work} feature={look.guide} />}
