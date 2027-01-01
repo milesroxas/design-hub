@@ -242,10 +242,12 @@ const FIRST = `${HOME}/acme-design-hub`;
 const PORT = new URLSearchParams(location.search).get('hub') ?? 3100;
 
 /** A studio page's step: `?state=asked` has no right to make projects, `?state=stuck` stops at the
- * folder, `?state=dns` at a client's DNS record. */
+ * folder or at a studio's update, `?state=dns` at a client's DNS record. */
 async function stepped(step: Step): Promise<Answer> {
   await wait(1500);
   if (step.step === 'work') return { state: 'found', folder: FIRST };
+  if (step.step === 'update' && state === 'stuck')
+    throw { error: 'The site did not build, so it stays as it was.', fix: null };
   if (step.step === 'sign-in') return step.wait ? { signedIn: true } : { signedIn: false, code: 'ABCD-EFGH' };
   if (step.step === 'client') {
     const record = `CNAME ${step.host}.north.test cname.vercel-dns.com`;
@@ -323,6 +325,7 @@ const known: Known[] = [
           client: String(client).toLowerCase(),
           project: label.toLowerCase(),
         },
+  studio: null,
   version: name === 'acme-mobile' || name === 'northwind-shop' ? '0.19.0' : NEWEST,
 }));
 
@@ -713,6 +716,11 @@ export const mock: Backend = {
         return 'mac';
       case 'projects':
         return state === 'empty' ? [] : known.map((k) => ({ ...k }));
+      case 'put_in_studio': {
+        const one = known.find((k) => k.folder === args?.folder);
+        if (one) one.studio = args?.studio as string | null;
+        return null;
+      }
       case 'forget_project':
         if (rooms.some((r) => r.folder === args?.folder && r.view.running))
           throw 'Claude is working in this project. Stop it first.';

@@ -1,5 +1,5 @@
 // A studio page's request, done by the app: what it will do and what it needs to know, then how
-// far it is, then the project, or why it stopped. Claude can take it at any point but the middle.
+// far it is, then the project, or why it stopped. Claude can take it on from there.
 
 import { type ComponentProps, type FormEvent, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -371,7 +371,8 @@ export function Steps({
             off={!ready(ask, given)}
             go={go}
             onOpen={folder ? () => onOpen(folder) : null}
-            onClaude={() => onClaude(askWords(ask, given, end))}
+            // The app does it all itself, so Claude is the way on only from where it stopped.
+            onClaude={!end ? null : () => onClaude(askWords(ask, given, end))}
             onClose={onClose}
           />
         )}
@@ -395,7 +396,7 @@ function Foot({
   /** The button that starts it. */
   go: string;
   onOpen: (() => void) | null;
-  onClaude: () => void;
+  onClaude: (() => void) | null;
   onClose: () => void;
 }) {
   if (ended === 'told')
@@ -416,9 +417,11 @@ function Foot({
       <button type="button" className="button" onClick={onClose}>
         {ended ? 'Close' : 'Cancel'}
       </button>
-      <button type="button" className={ended ? 'button button--primary' : 'button'} onClick={onClaude}>
-        Ask Claude
-      </button>
+      {onClaude && (
+        <button type="button" className={ended ? 'button button--primary' : 'button'} onClick={onClaude}>
+          Ask Claude
+        </button>
+      )}
       {onOpen && (
         <button type="button" className="button" onClick={onOpen}>
           Open it

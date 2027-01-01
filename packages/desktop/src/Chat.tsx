@@ -209,7 +209,7 @@ export function Chat(props: Props) {
           onRevert={onRevert}
           onOpen={onOpen}
           about={about}
-          place={work.none ? null : placeOf(known, folder)}
+          loose={work.none}
         />
       )}
       <div className="foot">

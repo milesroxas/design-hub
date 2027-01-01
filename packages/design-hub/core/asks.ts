@@ -93,6 +93,7 @@ const WORDS: { [D in Ask['do']]: (ask: Of<D>) => string[] } = {
     'Tell me in one line what changed, naming each username. If it stops, tell me what it says to fix.',
     SKILL,
   ],
+  // The studio page sets these itself now. Studios on an older Design Hub still have the button.
   brand: ({ studio }) => [
     `Set the name and logo of my Design Hub studio at ${studio}. Use the miles-deploy skill (design-hub studio brand).`,
     'Ask me with the question tool for the name, and for the logo file on this Mac: a PNG, JPEG or SVG. Shrink a PNG over 40 KB before you set it.',

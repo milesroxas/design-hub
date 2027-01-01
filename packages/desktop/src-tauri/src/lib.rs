@@ -309,6 +309,16 @@ fn projects(desk: State<'_, Desk>) -> Vec<Known> {
 }
 
 #[tauri::command(async)]
+fn put_in_studio(
+    desk: State<'_, Desk>,
+    folder: String,
+    studio: Option<String>,
+) -> Result<(), String> {
+    let _one = desk.opening.lock().unwrap_or_else(|p| p.into_inner());
+    project::put_in_studio(&desk.env.home, &folder, studio)
+}
+
+#[tauri::command(async)]
 fn forget_project(desk: State<'_, Desk>, folder: String) -> Result<(), String> {
     let _one = desk.opening.lock().unwrap_or_else(|p| p.into_inner());
     let at = PathBuf::from(&folder);
@@ -930,6 +940,7 @@ pub fn run() {
             newest_hub,
             studio_step,
             projects,
+            put_in_studio,
             forget_project,
             open_project,
             chats_everywhere,

@@ -7,9 +7,11 @@ import {
   type ReactNode,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
+import { clamp } from './fold.ts';
 import { Check } from './icons.tsx';
 
 export type Act = {
@@ -22,6 +24,11 @@ export type Act = {
   does: () => void;
 };
 export type Group = { name?: string; acts: Act[] };
+
+/** The nearest a menu comes to the window's sides. */
+const EDGE = 8;
+/** Between a menu and its button. */
+const GAP = 6;
 
 export function Menu({
   label,
@@ -50,6 +57,27 @@ export function Menu({
   const list = useRef<HTMLDivElement>(null);
   const id = useId();
 
+  // Placed once its width is known and before it is painted: level with one edge of its button, or with the
+  // other where it would come too near the window's side, and growing from the button either way.
+  useLayoutEffect(() => {
+    const at = button.current?.getBoundingClientRect();
+    if (!open || !at || !list.current) return;
+    const width = list.current.offsetWidth;
+    const last = innerWidth - width - EDGE;
+    const fits = (left: number) => left >= EDGE && left <= last;
+    const [wanted, other] = align === 'end' ? [at.right - width, at.left] : [at.left, at.right - width];
+    // In a window too narrow for either, it is at least whole.
+    const left = fits(wanted) ? wanted : fits(other) ? other : clamp(wanted, EDGE, last);
+    const under = side === 'under';
+    setPlace((was) => ({
+      ...was,
+      left,
+      ...(under ? { top: at.bottom + GAP } : { bottom: innerHeight - at.top + GAP }),
+      maxHeight: (under ? innerHeight - at.bottom : at.top) - 24,
+      transformOrigin: `${at.left + at.width / 2 - left}px ${under ? `${-GAP}px` : `calc(100% + ${GAP}px)`}`,
+    }));
+  }, [open, side, align]);
+
   useEffect(() => {
     if (!open) return;
     const now = select && list.current?.querySelector<HTMLElement>('[aria-checked="true"]');
@@ -72,13 +100,8 @@ export function Menu({
   const show = () => {
     const at = button.current?.getBoundingClientRect();
     if (!at) return;
-    setPlace({
-      ...(side === 'under' ? { top: at.bottom + 6 } : { bottom: innerHeight - at.top + 6 }),
-      ...(align === 'end' ? { right: innerWidth - at.right } : { left: at.left }),
-      ...(select ? { width: at.width } : {}),
-      maxHeight: (side === 'under' ? innerHeight - at.bottom : at.top) - 24,
-      transformOrigin: `${side === 'under' ? 'top' : 'bottom'} ${align === 'end' ? 'right' : 'left'}`,
-    });
+    // At the window's side its words have all the room there is, so its width is the one it keeps.
+    setPlace({ left: 0, ...(select ? { width: at.width } : {}) });
     setOpen(true);
   };
   const onKey = (event: KeyboardEvent) => {

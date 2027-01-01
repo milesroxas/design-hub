@@ -11,7 +11,9 @@ export type Chat = Omit<Listed, 'stands' | 'about'> & { about: string | null; st
 /** Whose projects are: a client of one studio, or a name their folders share. */
 export type Client = { id: string; name: string };
 /** The projects that are no client's, beside those that are. */
-export const OTHERS: Client = { id: ' ', name: 'Other projects' };
+export const OTHERS: Client = { id: ' ', name: 'No client' };
+/** The projects that are in no studio of this Mac's, which the list shows as it does a studio's. */
+export const LEFT = { id: ' left', name: 'Other projects' };
 export const ALL = '';
 
 /** Two studios can each have a client of the same name, as Internal: they are not one. */
@@ -42,12 +44,16 @@ export function projectsOf(known: readonly Known[], chats: readonly Chat[], clie
   return known.filter((k) => client === ALL || clientId(k) === client).sort((a, b) => last(b) - last(a));
 }
 
-/** The studio of this Mac's that a project is in. */
-export const studioOf = (known: Known | undefined, studios: readonly Studio[]) =>
+/** The studio of this Mac's that a project is linked to. */
+export const linkedTo = (known: Known | undefined, studios: readonly Studio[]) =>
   studios.find((s) => s.id === known?.link?.id);
 
-/** The list's projects under whose they are: the studio's clients, then what is in no studio of this
- * Mac's, which every studio's list has. On a Mac with no studio, the folders say whose they are. */
+/** The studio of this Mac's that a project is in: by its link, or else where the person put it. */
+export const studioOf = (known: Known | undefined, studios: readonly Studio[]) =>
+  linkedTo(known, studios) ?? studios.find((s) => s.id === known?.studio);
+
+/** The list's projects under whose they are: a studio's clients, then those the person put in it. With no
+ * studio, what is in none of this Mac's, and the folders say whose they are. */
 export function listOf(
   known: readonly Known[],
   chats: readonly Chat[],
@@ -56,11 +62,18 @@ export function listOf(
 ): (Client & { projects: Known[] })[] {
   const by = (some: readonly Known[]) =>
     clientsOf(some, chats).map((c) => ({ ...c, projects: projectsOf(some, chats, c.id) }));
-  const loose = known.filter((k) => !studioOf(k, studios));
-  const rest = (name: string) =>
-    loose.length > 0 ? [{ id: OTHERS.id, name, projects: projectsOf(loose, chats, ALL) }] : [];
-  if (!studio) return loose.some((k) => k.client) ? by(loose) : rest('Projects');
-  return [...by(known.filter((k) => k.link?.id === studio.id)), ...rest('Other projects')];
+  const rest = (name: string, some: readonly Known[]) =>
+    some.length > 0 ? [{ id: OTHERS.id, name, projects: projectsOf(some, chats, ALL) }] : [];
+  const mine = known.filter((k) => studioOf(k, studios) === studio);
+  if (!studio) return mine.some((k) => k.client) ? by(mine) : rest('Projects', mine);
+  const linked = mine.filter((k) => k.link?.id === studio.id);
+  return [
+    ...by(linked),
+    ...rest(
+      OTHERS.name,
+      mine.filter((k) => !linked.includes(k)),
+    ),
+  ];
 }
 
 /** A project's own page, as a place to go. */

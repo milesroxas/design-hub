@@ -806,7 +806,7 @@ label.segments__one input {
 @keyframes rise {
   from {
     opacity: 0;
-    transform: scale(0.97);
+    transform: scale(0.95);
   }
 }
 

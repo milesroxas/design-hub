@@ -199,6 +199,7 @@
 .ix-facts .ix-status { color: var(--text-primary); }
 
 .ix-modal-foot { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--border-secondary); }
+.ix-modal-foot:empty { display: none; }
 .ix-modal-foot .btn-tertiary { margin-right: auto; }
 .ix-open { padding-right: 8px; }
 .ix-foot-note { font: var(--type-support); color: var(--text-quaternary); }

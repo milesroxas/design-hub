@@ -4,7 +4,7 @@ import type { Framed, Known, Shelf } from './api.ts';
 import { Chevron, More } from './icons.tsx';
 import type { Place } from './List.tsx';
 import { ALL, type Chat, clientId, clientsOf, newest, ofClient, prototypesOf, shelfOf } from './library.ts';
-import { type Act, Menu } from './Menu.tsx';
+import { type Group, Menu } from './Menu.tsx';
 import { Card, Part, ProjectPage } from './ProjectPage.tsx';
 
 type Props = {
@@ -19,7 +19,7 @@ type Props = {
   onPrototype: (folder: string, slug: string) => void;
   onGuide: (folder: string, guide: string, slug: string) => void;
   /** What else can be done with the project. */
-  acts: Act[];
+  acts: Group[];
 };
 
 type Of = { id: string; name: string; at: number; to: Place; from: [Known, Framed[]][] };
@@ -49,7 +49,7 @@ function partsOf({ place, known, shelves, chats }: Props): Of[] {
   return parts.sort((a, b) => b.at - a.at);
 }
 
-function Group({ part: { name, to, from }, chats, onPlace, onPrototype }: { part: Of } & Props) {
+function Section({ part: { name, to, from }, chats, onPlace, onPrototype }: { part: Of } & Props) {
   const cards = from.flatMap(([k, prototypes]) => {
     const mine = chats.filter((c) => c.folder === k.folder);
     return prototypes.map((p) => (
@@ -101,7 +101,7 @@ export function Pictures(props: Props) {
             (project?.label ?? client?.name ?? (clients.length > 0 ? 'All clients' : 'All projects'))
           )}
         </h1>
-        {project && acts.length > 0 && <Menu label="More" icon={<More />} groups={[{ acts }]} />}
+        {project && acts.length > 0 && <Menu label="More" icon={<More />} groups={acts} />}
         <button type="button" className="button" onClick={onNew}>
           New chat
         </button>
@@ -125,7 +125,7 @@ export function Pictures(props: Props) {
             {none && (
               <p className="pictures__none">No prototypes yet. Ask Claude for one, and it shows here.</p>
             )}
-            {!none && parts.map((part) => <Group key={part.id} part={part} {...props} />)}
+            {!none && parts.map((part) => <Section key={part.id} part={part} {...props} />)}
           </div>
         </div>
       )}
