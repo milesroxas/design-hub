@@ -49,7 +49,11 @@ export function useLibrary(current: string | null) {
   const [listed, setListed] = useState<Listed[] | null>(null);
   const unread = useUnread(listed, current);
 
-  const readKnown = useCallback(() => call('projects').then(setKnown), []);
+  const readKnown = useCallback(async () => {
+    const all = await call('projects');
+    setKnown(all);
+    return all;
+  }, []);
   const readShelves = useCallback(async () => {
     const all = await call('prototypes_everywhere');
     setShelves(all);
