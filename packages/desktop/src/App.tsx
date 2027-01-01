@@ -44,7 +44,7 @@ import { News } from './News.tsx';
 import { Notice } from './Notice.tsx';
 import { Wait } from './PageFrame.tsx';
 import { Pictures } from './Pictures.tsx';
-import { SidePanel, setOpen, useOpen } from './panels.tsx';
+import { giveRoom, SidePanel, setOpen, useOpen } from './panels.tsx';
 import { Settings } from './Settings.tsx';
 import { Steps } from './Steps.tsx';
 import { leadsTo } from './screen.ts';
@@ -389,6 +389,7 @@ function useWindow() {
       setPlace(to);
       setPage(null);
       showStudio((k) => (to.project ? k.folder === to.project : clientId(k) === to.client));
+      if (to.project) giveRoom();
     },
     [showStudio],
   );
@@ -405,6 +406,7 @@ function useWindow() {
   const { looks: left, look, show } = looks;
   const goPrototype = useCallback(
     (folder: string, slug: string) => {
+      giveRoom();
       const [one] = lines.filter((c) => c.folder === folder && c.about === slug).sort(byNeed);
       // It may have been left at the project's page or a guide.
       const mode = one && left[one.id]?.mode;
@@ -438,13 +440,16 @@ function useWindow() {
   }, [target, goTo]);
   const openFolder = useCallback(async () => {
     const picked = await pickFolder();
-    if (picked) void goTo({ folder: picked, chat: null });
+    if (!picked) return;
+    giveRoom();
+    void goTo({ folder: picked, chat: null });
   }, [goTo]);
 
   /** A project's own page, never the chat it was left at. One new to this Mac opens first: the page
    * is for its work, and with none yet it starts at a new chat. */
   const goProject = useCallback(
     async (folder: string) => {
+      giveRoom();
       const isNew = !known?.some((k) => k.folder === folder);
       if (isNew && !(await goTo({ folder, chat: null }))) return;
       const [all, shelves] = await Promise.all([readKnown(), readShelves()]);

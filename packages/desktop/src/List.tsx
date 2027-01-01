@@ -23,7 +23,6 @@ import {
 } from './library.ts';
 import { Sign, Stands } from './Marks.tsx';
 import { type Group, Menu } from './Menu.tsx';
-import { setOpen } from './panels.tsx';
 import type { Doable } from './steps.ts';
 import type { Tree } from './useTree.ts';
 
@@ -221,11 +220,7 @@ function Project({ of, other, ...props }: Props & { of: Known; other: boolean })
           type="button"
           className="side__row"
           aria-current={place?.project === folder ? 'page' : inside && !open ? 'true' : undefined}
-          onClick={() => {
-            onPlace(pageOf(known, of));
-            // The project gets the list's room.
-            setOpen('list', false);
-          }}
+          onClick={() => onPlace(pageOf(known, of))}
         >
           <span>{label}</span>
           {other && of.client && <span className="side__note">{of.client}</span>}

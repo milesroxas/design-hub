@@ -4,6 +4,10 @@ One entry per version, newest first, in plain words for the people who use the a
 is what the app shows under "What's new" when an update is ready, and what the release on
 GitHub says. A release without an entry does not build.
 
+## 0.3.10
+
+- The project list now closes whenever you open a project, a prototype, a presentation or a guide, from any page or from Search. Before, only a click on a project in the list closed it. Going to a chat leaves the list as it is.
+
 ## 0.3.9
 
 - Opening a project from the project list closes the list, so the project gets its room. ⌘B, or the button at the top left, brings it back.
