@@ -6,10 +6,12 @@ import {
   ago,
   answersOf,
   askWords,
+  besideOf,
   type Chat,
   clientsOf,
   dateWords,
-  grouped,
+  firstOf,
+  listOf,
   matching,
   newDeckWords,
   OTHERS,
@@ -22,6 +24,7 @@ import {
   stepsWords,
   type ToolItem,
   turnsOf,
+  workOf,
 } from './library.ts';
 
 const HOUR = 3_600_000;
@@ -33,6 +36,8 @@ const known = (folder: string, client: string | null, label: string): Known => (
   opened: 0,
   client,
   label,
+  link: null,
+  version: null,
 });
 const chat = (id: string, folder: string, at: number, state: Chat['state'] = 'quiet'): Chat => ({
   id,
@@ -128,24 +133,67 @@ test('clients stand by their newest chat, and projects that are no client’s co
   assert.equal(placeOf(all, '/Users/jo/.design-hub/desktop/Studio'), 'No project');
 });
 
-test('what needs the person leads the list, and the rest goes by day', () => {
-  const groups = grouped(
-    [
-      chat('old', '/a', NOON - 400 * HOUR),
-      chat('yesterday', '/a', NOON - 13 * HOUR),
-      chat('now', '/a', NOON),
-      chat('asks', '/a', NOON - 300 * HOUR, 'waiting'),
+test('two studios’ clients of one name are two clients, and the list is of one studio', () => {
+  const studios = ['s1', 's2'].map((id) => ({ id, name: id, host: id, owned: true, version: null }));
+  const inStudio = (folder: string, id: string): Known => ({
+    ...known(folder, 'Internal', folder),
+    link: { id, client: 'internal', project: folder },
+  });
+  const some = [inStudio('/a', 's1'), inStudio('/b', 's2'), known('/c', null, 'c'), inStudio('/d', 'gone')];
+  assert.equal(clientsOf(some, []).length, 4, 'three studios’ own and what is no client’s');
+  const shown = (studio?: (typeof studios)[0]) =>
+    listOf(some, [], studios, studio).map((g) => [g.name, g.projects.map((p) => p.folder).join()]);
+  assert.deepEqual(shown(studios[0]), [
+    ['Internal', '/a'],
+    ['Other projects', '/c,/d'],
+  ]);
+  assert.deepEqual(
+    listOf([some[2]], [], [], undefined).map((g) => g.name),
+    ['Projects'],
+  );
+});
+
+test('a project’s prototypes stand by what was last said of them, each with its chat that needs most', () => {
+  const made = (slug: string, more: Partial<Framed> = {}) =>
+    ({ slug, title: slug, status: 'exploring', kind: 'prototype', created: '2026-01-01', ...more }) as Framed;
+  const shelf = {
+    folder: '/a',
+    guides: [],
+    prototypes: [
+      made('home'),
+      made('fresh', { created: '2026-06-09' }),
+      made('seen', { status: 'presented' }),
+      made('gone', { status: 'archived' }),
+      made('tool', { kind: 'tool' }),
     ],
-    NOON,
+  };
+  const about = (c: Chat, slug: string | null): Chat => ({ ...c, about: slug });
+  const chats = [
+    about(chat('1', '/a', NOON - HOUR), 'home'),
+    about(chat('2', '/a', NOON - 9 * HOUR, 'waiting'), 'home'),
+    about(chat('3', '/a', NOON - 400 * HOUR), null),
+    about(chat('4', '/a', NOON - 500 * HOUR, 'working'), 'gone'),
+    about(chat('5', '/b', NOON), null),
+  ];
+  const here = { folder: '/a', chat: '3', about: null };
+  const work = workOf(shelf, chats, here);
+  assert.deepEqual(
+    work.map((w) => [w.id, w.state, w.on]),
+    [
+      ['home', 'waiting', false],
+      ['fresh', 'quiet', false],
+      ['3', 'quiet', true],
+      ['gone', 'working', false],
+    ],
   );
   assert.deepEqual(
-    groups.map((g) => [g.name, g.chats.map((c) => c.id).join()]),
-    [
-      ['Needs you', 'asks'],
-      ['Today', 'now'],
-      ['This week', 'yesterday'],
-      ['Earlier', 'old'],
-    ],
+    besideOf(chats, { folder: '/a', chat: '1', about: 'home' }).map((c) => c.id),
+    ['2'],
+  );
+  const many = Array.from({ length: 8 }, (_, n) => ({ ...work[1], id: `${n}`, on: n === 7 }));
+  assert.deepEqual(
+    firstOf(many).map((w) => w.id),
+    ['0', '1', '2', '3', '4', '7'],
   );
   assert.equal(ago(NOON - 90_000, NOON), '1m');
   assert.equal(ago(NOON - 50 * HOUR, NOON), '2d');

@@ -6,7 +6,7 @@ import { ClaudeGate } from './ClaudeGate.tsx';
 import { Composer } from './Composer.tsx';
 import { useRefocus } from './focus.ts';
 import { Chevron, Close, More, Panel } from './icons.tsx';
-import { askOf, clientsOf, isStudio, LOOSE, OTHERS, placeOf, questionsOf, UNNAMED } from './library.ts';
+import { askOf, clientId, clientsOf, isStudio, LOOSE, placeOf, questionsOf, UNNAMED } from './library.ts';
 import { type Act, type Group, Menu } from './Menu.tsx';
 import { setOpen } from './panels.tsx';
 import { Questions } from './Questions.tsx';
@@ -39,6 +39,8 @@ type Props = {
   /** Do this to the chat once its project runs, and say why when it was not done. */
   run: (does: (chat: string) => Promise<unknown>) => void;
   onSend: (model: string | null, effort: string | null) => void;
+  /** The other chats about the same work. */
+  others: Act[];
   onPlace: () => void;
   onProject: (folder: string) => void;
   /** Start over in a chat of no project. */
@@ -72,7 +74,7 @@ function ProjectMenu({
       ? [{ acts: known.map(act) }]
       : clients.map((c) => ({
           name: c.name,
-          acts: known.filter((k) => (k.client ?? OTHERS.id) === c.id).map(act),
+          acts: known.filter((k) => clientId(k) === c.id).map(act),
         }));
   const groups = [{ acts: [pick(LOOSE, isStudio(folder), onLoose)] }, ...projects];
   return (
@@ -85,7 +87,7 @@ function ProjectMenu({
 
 const hide = () => setOpen('chat', false);
 
-function Head({ view, known, folder, about, work, onPlace, onAbout, onShow }: Props) {
+function Head({ view, known, folder, about, work, others, onPlace, onAbout, onShow }: Props) {
   useRefocus(work.shown, 'beside');
   const place = placeOf(known, folder);
   const client = known.find((k) => k.folder === folder)?.client;
@@ -104,7 +106,7 @@ function Head({ view, known, folder, about, work, onPlace, onAbout, onShow }: Pr
         <h1 data-tauri-drag-region>{named ? view.title : work.none ? UNNAMED : open}</h1>
         {named && client && open}
       </div>
-      {(about || work.shown || loose) && (
+      {(about || work.shown || loose || others.length > 0) && (
         <Menu
           label="More"
           icon={<More />}
@@ -116,7 +118,8 @@ function Head({ view, known, folder, about, work, onPlace, onAbout, onShow }: Pr
                 ...(work.shown ? [{ label: 'Hide the chat', note: '⌘J', does: hide }] : []),
               ],
             },
-          ]}
+            ...(others.length > 0 ? [{ name: 'Other chats', acts: others }] : []),
+          ].filter((group) => group.acts.length > 0)}
         />
       )}
       {work.shown ? (

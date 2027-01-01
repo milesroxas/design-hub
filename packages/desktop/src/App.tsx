@@ -1,6 +1,6 @@
 // The app's one window. It opens on the last chat of any project. The list is the window's own paper,
-// and the chat and the work are panels set into it. A client narrows the list and is never a step on
-// the way to a chat; pictures are a client's or a project's own page; the search holds all of it.
+// and the chat and the work are panels set into it. Pictures are a client's or a project's own page; the
+// search holds all of it.
 
 import {
   type ReactNode,
@@ -16,10 +16,11 @@ import { Chat } from './Chat.tsx';
 import { Find } from './Find.tsx';
 import { useRefocus } from './focus.ts';
 import { Lead } from './Lead.tsx';
-import { List, type Page, type Place } from './List.tsx';
+import { addsTo, clientsIn, List, type Page, type Place } from './List.tsx';
 import {
   ALL,
   ago,
+  besideOf,
   byNeed,
   clientId,
   clientsOf,
@@ -28,11 +29,13 @@ import {
   type Chat as Line,
   newDeckWords,
   ofClient,
+  pageOf,
   placeOf,
   prototypeOf,
   prototypesOf,
   type State,
   shelfOf,
+  studioOf,
   UNNAMED,
 } from './library.ts';
 import { Face, Sign } from './Marks.tsx';
@@ -51,8 +54,10 @@ import { type Chats, useChats } from './useChats.ts';
 import { useCommandKey } from './useCommandKey.ts';
 import { type Desk, useDesk } from './useDesk.ts';
 import { NEW, useDrafts, withRequest } from './useDrafts.ts';
+import { useHubs } from './useHubs.ts';
 import { type Library, useFaces, useLibrary } from './useLibrary.ts';
 import { type Switch, useSwitch } from './useSwitch.ts';
+import { useTree } from './useTree.ts';
 import { useUpdate } from './useUpdate.ts';
 import { LOOK, type Look, type Picks, WorkPanel } from './Work.tsx';
 
@@ -247,7 +252,7 @@ function usePlaces(
         label: k.label,
         note: k.client ?? '',
         words: k.name,
-        does: () => go.place({ client: clients.length > 0 ? clientId(k) : ALL, project: k.folder }),
+        does: () => go.place(pageOf(all, k)),
       })),
       ...all.flatMap((k) =>
         prototypesOf(shelves, k.folder).map((p) => ({
@@ -350,10 +355,11 @@ function useWindow() {
   const [place, setPlace] = useState<Place | null>(null);
   const [page, setPage] = useState<Page | null>(null);
   const away = place !== null || page !== null;
-  const [client, setClient] = useState(ALL);
   const current = away ? null : (at?.chat ?? null);
   const library = useLibrary(current);
-  const { known, chats: lines, readKnown, readShelves, readChats } = library;
+  const { known, studios, chats: lines, readKnown, readShelves, readChats } = library;
+  const tree = useTree(known, studios, place?.project || folder);
+  const { show: showStudio } = tree;
   const looks = useLooks();
   const drafts = useDrafts();
   const [failed, setFailed] = useState<{ chat: string | null; text: string } | null>(null);
@@ -377,25 +383,25 @@ function useWindow() {
     void readChats();
   }, [opened, readKnown, readShelves, readChats]);
 
-  // A list that would not show the chat opens up again.
   const goTo = useCallback(
     (to: Parameters<Desk['go']>[0]) => {
       setPlace(null);
       setPage(null);
       setFailed(null);
-      const its = known?.find((k) => k.folder === to.folder);
-      setClient((had) => (had !== ALL && its && clientId(its) !== had ? ALL : had));
+      showStudio((k) => k.folder === to.folder);
       return go(to);
     },
-    [known, go],
+    [showStudio, go],
   );
-  const goPlace = useCallback((to: Place) => {
-    setPlace(to);
-    setPage(null);
-    // The list follows to a client's page, so its projects stand beside it.
-    setClient(to.client);
-    if (to.project) giveRoom();
-  }, []);
+  const goPlace = useCallback(
+    (to: Place) => {
+      setPlace(to);
+      setPage(null);
+      showStudio((k) => (to.project ? k.folder === to.project : clientId(k) === to.client));
+      if (to.project) giveRoom();
+    },
+    [showStudio],
+  );
   /** Pressed again, the button goes back to what the page was opened over. */
   const goPage = useCallback((to: Page) => setPage((had) => (had === to ? null : to)), []);
   const goChat = useCallback(
@@ -428,15 +434,6 @@ function useWindow() {
     },
     [goPrototype, look, show],
   );
-  const goClient = (id: string) => {
-    setClient(id);
-    if (away) return goPlace({ client: id, project: '' });
-    const mine = known?.filter((k) => clientId(k) === id) ?? [];
-    if (id === ALL || mine.some((k) => k.folder === folder)) return;
-    const [last] = ofClient(lines, known ?? [], id).sort((a, b) => b.at - a.at);
-    if (last) void go({ folder: last.folder, chat: last.id });
-    else if (mine[0]) goPlace({ client: id, project: '' });
-  };
   // Where the person is, or was last in the client they look at.
   const target = useMemo(() => {
     const wanted = place?.client ?? ALL;
@@ -477,7 +474,7 @@ function useWindow() {
       const [all, shelves] = await Promise.all([readKnown(), readShelves()]);
       const its = all.find((k) => k.folder === folder);
       if (!its || (isNew && shelfOf(shelves, folder).prototypes.length === 0)) return;
-      goPlace({ client: clientsOf(all, []).length > 0 ? clientId(its) : ALL, project: folder });
+      goPlace(pageOf(all, its));
     },
     [known, goTo, goPlace, readKnown, readShelves],
   );
@@ -533,7 +530,7 @@ function useWindow() {
     place,
     page,
     away,
-    client,
+    tree,
     current,
     project,
     view,
@@ -553,7 +550,6 @@ function useWindow() {
     goChat,
     goPrototype,
     goGuide,
-    goClient,
     fresh,
     freshLoose,
     openFolder,
@@ -587,6 +583,9 @@ async function send(w: Window, model: string | null, effort: string | null, sele
 
 function actsOf(w: Window, folder: string): Act[] {
   const runs = w.desk.opened.some((o) => o.folder === folder);
+  const known = w.library.known?.find((k) => k.folder === folder);
+  const link = known?.link;
+  const studio = studioOf(known, w.library.studios);
   return [
     {
       label: 'New presentation',
@@ -604,6 +603,15 @@ function actsOf(w: Window, folder: string): Act[] {
       note: runs ? undefined : 'Open a chat in it first',
       does: () => void call('open_browser', { folder, path: '/' }),
     },
+    ...(link && studio
+      ? [
+          {
+            label: 'Get the latest from GitHub',
+            does: () =>
+              w.asks.ask({ do: 'work', studio: studio.host, client: link.client, project: link.project }),
+          },
+        ]
+      : []),
     {
       label: 'Remove from the list',
       does: async () => {
@@ -745,6 +753,9 @@ function Search({ w, onClose }: { w: Window; onClose: () => void }) {
   return <Find all={[...chats, ...places, ...actions]} first={[...recent, ...actions]} onClose={onClose} />;
 }
 
+/** As many of a prototype's other chats as its chat's menu lists. The search has them all. */
+const OTHERS_SHOWN = 10;
+
 /** The chat and the work beside it. */
 function Talking({ w, onRail }: { w: Window; onRail: (rail: boolean) => void }) {
   const { library, desk, looks, drafts, view, chat, folder, away } = w;
@@ -761,6 +772,9 @@ function Talking({ w, onRail }: { w: Window; onRail: (rail: boolean) => void }) 
   const key = view.items.length === 0 ? NEW : (chat ?? NEW);
   const title = name ?? known.find((k) => k.folder === folder)?.label ?? 'the project';
   const state = library.chats.find((c) => c.id === chat)?.state;
+  const others = besideOf(library.chats, { folder: folder ?? '', chat, about: view.about })
+    .slice(0, OTHERS_SHOWN)
+    .map((c) => ({ label: c.title, note: ago(c.at), does: () => void w.goChat(c) }));
   const first = useMemo(() => (chatOpen ? null : <ShowChat state={state} />), [chatOpen, state]);
   useRefocus(chatOpen, 'chat');
   useCommandKey('j', () => shown && setOpen('chat', !chatOpen));
@@ -792,10 +806,10 @@ function Talking({ w, onRail }: { w: Window; onRail: (rail: boolean) => void }) 
             onDraft={(to) => drafts.change(key, to)}
             run={w.run}
             onSend={(model, effort) => void send(w, model, effort, mine?.selection ?? null)}
+            others={others}
             onPlace={() => {
               const one = known.find((k) => k.folder === folder);
-              const client = clientsOf(known, []).length > 0 && one ? clientId(one) : ALL;
-              w.goPlace(isStudio(folder) ? { client: ALL, project: '' } : { client, project: folder });
+              w.goPlace(one ? pageOf(known, one) : { client: ALL, project: isStudio(folder) ? '' : folder });
             }}
             onProject={(to) => void w.goTo({ folder: to, chat: null, fresh: { about: null } })}
             onLoose={() => void w.freshLoose()}
@@ -817,12 +831,21 @@ function Talking({ w, onRail }: { w: Window; onRail: (rail: boolean) => void }) 
 
 /** The dialog of a studio page's request that the app does itself. */
 function Doing({ w }: { w: Window }) {
-  const { doing, close, setBusy, toClaude } = w.asks;
+  const { doing, own, setBusy, toClaude } = w.asks;
   if (!doing) return null;
+  const close = () => {
+    w.asks.close();
+    // What was done may be a new project, or a newer Design Hub.
+    void w.library.readKnown();
+  };
+  const { known, studios } = w.library;
+  const studio = studios.find((s) => s.host === doing.studio);
+  const ownClients = own && studio ? clientsIn(known ?? [], studio) : [];
   return (
     <Steps
       key={JSON.stringify(doing)}
       ask={doing}
+      clients={ownClients}
       onBusy={setBusy}
       onClose={close}
       onClaude={(text) => void toClaude(doing, text)}
@@ -834,13 +857,15 @@ function Doing({ w }: { w: Window }) {
   );
 }
 
+const NONE: readonly Known[] = [];
+
 export function App() {
   const w = useWindow();
-  const { library, current, client, place, page, goPage } = w;
+  const { library, current, place, page, goPage, tree } = w;
   const up = useUp(w);
   const updating = useUpdate();
-  const { known, shelves, chats } = library;
-  const [folded, setFolded] = useState(false);
+  const hubs = useHubs(library);
+  const { known, studios, shelves, chats } = library;
   const [finding, setFinding] = useState(false);
   const [rail, setRail] = useState(false);
   // In a narrow window the properties need the list's room, and give it back.
@@ -850,34 +875,48 @@ export function App() {
   useCommandKey('k', () => setFinding((f) => !f));
   useCommandKey(',', () => goPage('settings'));
   const find = useCallback(() => setFinding(true), []);
-  const all: readonly Known[] = known ?? [];
+  const all = known ?? NONE;
   const lost = known !== null && w.folder === null;
-  const shared = {
-    known: all,
-    shelves,
-    chats,
-    current,
-    client,
-    page,
-    onPage: goPage,
-    onChat: w.goChat,
-  };
+  const { ask } = w.asks;
+  const acts = useMemo(
+    () => (tree.studio ? addsTo(tree.studio, clientsIn(all, tree.studio), tree.at, ask) : null),
+    [tree.studio, tree.at, all, ask],
+  );
+  const { folder, view } = w;
+  const here = useMemo(
+    () => (folder && !w.away ? { folder, chat: current, about: view.about } : null),
+    [folder, w.away, current, view.about],
+  );
   return (
     <main className="window" aria-label="Design Hub" data-coming={!up || undefined}>
       <div className="frame" data-tauri-drag-region>
         <SidePanel id="list" name="the project list" held={held}>
           <List
-            {...shared}
+            known={all}
+            studios={studios}
+            shelves={shelves}
+            chats={chats}
+            tree={tree}
+            here={here}
             place={page ? null : place}
-            folded={folded}
-            onFold={setFolded}
-            onClient={w.goClient}
+            page={page}
+            behind={hubs.behind}
+            adds={acts}
+            onPage={goPage}
+            onChat={w.goChat}
             onPlace={w.goPlace}
+            onPrototype={w.goPrototype}
             onFolder={w.openFolder}
           />
         </SidePanel>
         {page === 'settings' && (
-          <Settings updating={updating} claude={w.claude.claude} onClaude={w.claude.read} />
+          <Settings
+            updating={updating}
+            hubs={hubs}
+            onStudio={(s) => ask({ do: 'update', studio: s.host })}
+            claude={w.claude.claude}
+            onClaude={w.claude.read}
+          />
         )}
         {page === 'news' && <News />}
         {place && !page && (

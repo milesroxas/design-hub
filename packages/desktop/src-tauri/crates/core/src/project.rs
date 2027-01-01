@@ -66,12 +66,29 @@ pub struct Known {
     pub label: String,
     /// When the app last opened it, in ms since the epoch; 0 for one it never opened.
     pub opened: i64,
+    /// Its place in a studio, or none for a project that is linked to none.
+    pub link: Option<Link>,
+    /// The Design Hub it has from npm, or none: not installed yet, or on a checkout of its own.
+    pub version: Option<String>,
+}
+
+/// Where a project stands in its studio, by short names (`.design-hub/studio.json`, which
+/// `design-hub project link` writes).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Link {
+    /// The studio's id: two studios can share a name, and both can have an Internal.
+    pub id: String,
+    pub client: String,
+    pub project: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Recent {
     folder: String,
     opened: i64,
+    /// The person took it off the list. Kept, since the CLI's own record would bring it back.
+    #[serde(default)]
+    hidden: bool,
 }
 
 fn recents_file(home: &Path) -> PathBuf {
@@ -110,18 +127,20 @@ fn words(slug: &str) -> String {
     all.map(word).collect::<Vec<_>>().join(" ")
 }
 
+/// A project's link to a studio, or none when it has none that is whole.
+fn link_of(folder: &Path) -> Option<Link> {
+    let text = std::fs::read_to_string(folder.join(".design-hub/studio.json")).ok()?;
+    let link: Link = serde_json::from_str(&text).ok()?;
+    let whole = [&link.id, &link.client, &link.project];
+    whole.iter().all(|part| !part.is_empty()).then_some(link)
+}
+
 /// The client a project is for, and what the project is called beside that name. Its link to a
-/// studio says both (`.design-hub/studio.json`, which `design-hub project link` writes); without
-/// one, a folder kept under `clients/<client>/` says the first.
-fn client_of(folder: &Path) -> (Option<String>, String) {
+/// studio says both; without one, a folder kept under `clients/<client>/` says the first.
+fn client_of(folder: &Path, link: Option<&Link>) -> (Option<String>, String) {
     let name = name_of(folder);
-    let link = std::fs::read_to_string(folder.join(".design-hub/studio.json"))
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .unwrap_or_default();
-    let said = |key: &str| link[key].as_str().filter(|s| !s.is_empty());
-    if let (Some(client), Some(project)) = (said("client"), said("project")) {
-        return (Some(words(client)), words(project));
+    if let Some(link) = link {
+        return (Some(words(&link.client)), words(&link.project));
     }
     let parts: Vec<_> = folder
         .iter()
@@ -146,7 +165,7 @@ fn client_of(folder: &Path) -> (Option<String>, String) {
 
 /// The projects on this Mac: those the app opened, newest first, then those the CLI recorded
 /// in `~/.design-hub/projects.json` (`design-hub work` and `project link`). A folder that is
-/// gone is left out.
+/// gone is left out, and so is one the person took off the list.
 pub fn known(home: &Path) -> Vec<Known> {
     let mut recents = read_recents(home);
     recents.sort_by_key(|r| std::cmp::Reverse(r.opened));
@@ -162,25 +181,38 @@ pub fn known(home: &Path) -> Vec<Known> {
                     .collect()
             })
             .unwrap_or_default();
+    let hidden: Vec<String> = recents
+        .iter()
+        .filter(|r| r.hidden)
+        .map(|r| r.folder.clone())
+        .collect();
     let mut out: Vec<Known> = Vec::new();
-    let all = recents.into_iter().chain(
-        linked
-            .into_iter()
-            .map(|folder| Recent { folder, opened: 0 }),
-    );
+    let all = recents
+        .into_iter()
+        .chain(linked.into_iter().map(|folder| Recent {
+            folder,
+            opened: 0,
+            hidden: false,
+        }));
     for r in all {
         let folder = PathBuf::from(&r.folder);
-        if !folder.is_dir() || out.iter().any(|k| k.folder == r.folder) {
+        if !folder.is_dir()
+            || hidden.contains(&r.folder)
+            || out.iter().any(|k| k.folder == r.folder)
+        {
             continue;
         }
-        let (client, label) = client_of(&folder);
+        let link = link_of(&folder);
+        let (client, label) = client_of(&folder, link.as_ref());
         out.push(Known {
             id: project_id(&folder),
             name: name_of(&folder),
             client,
             label,
+            version: npm_version(&folder),
             folder: r.folder,
             opened: r.opened,
+            link,
         });
     }
     out
@@ -194,14 +226,20 @@ pub fn remember(home: &Path, folder: &Path, now: i64) -> Result<(), String> {
     list.push(Recent {
         folder,
         opened: now,
+        hidden: false,
     });
     write_recents(home, &list)
 }
 
-/// Take `folder` off the app's own list. The folder itself is not touched.
+/// Take `folder` off the list until the app opens it again. The folder itself is not touched.
 pub fn forget(home: &Path, folder: &str) -> Result<(), String> {
     let mut list = read_recents(home);
     list.retain(|r| r.folder != folder);
+    list.push(Recent {
+        folder: folder.into(),
+        opened: 0,
+        hidden: true,
+    });
     write_recents(home, &list)
 }
 
@@ -636,6 +674,10 @@ pub enum OpenError {
     UpdateApp {
         version: String,
     },
+    /// The folder is no Design Hub project: another try changes nothing.
+    NotAProject {
+        message: String,
+    },
     Failed {
         message: String,
     },
@@ -794,6 +836,35 @@ fn version_in(dir: &Path) -> Option<String> {
     package["version"].as_str().map(str::to_string)
 }
 
+/// The Design Hub `dir` has from npm. None for one on a checkout, which no update moves
+/// (`decide` in the package's `scripts/lib/update.ts`).
+pub fn npm_version(dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(dir.join("package.json")).ok()?;
+    let package: Value = serde_json::from_str(&text).ok()?;
+    let spec = ["dependencies", "devDependencies"]
+        .iter()
+        .find_map(|k| package[k]["@milesroxas/design-hub"].as_str())?;
+    let own = ["workspace:", "link:", "file:", "portal:"];
+    if own.iter().any(|kind| spec.starts_with(kind)) {
+        return None;
+    }
+    version_in(&package_of(dir))
+}
+
+/// The newest Design Hub on npm, or none when npm does not answer.
+pub fn newest(env: &Env) -> Option<String> {
+    let mut cmd = env.command("npm");
+    cmd.args(["view", "@milesroxas/design-hub", "version"])
+        .current_dir(&env.home);
+    let said = step(cmd, "npm view").ok()?;
+    let version = said.trim();
+    let whole = version.split('.').count() == 3
+        && version
+            .split('.')
+            .all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    whole.then(|| version.to_string())
+}
+
 /// Install the project's packages when it has none yet.
 fn install(env: &Env, folder: &Path) -> Result<(), OpenError> {
     if env.find("node").is_none() {
@@ -854,7 +925,7 @@ pub type Progress<'a> = &'a dyn Fn(&str);
 /// Open the project: install it if it never was, claim its port, check nothing else holds it,
 /// start `design-hub dev`, and read its desktop API number.
 pub fn open(env: &Env, folder: &Path, say: Progress) -> Result<Hub, OpenError> {
-    check(folder).map_err(failed)?;
+    check(folder).map_err(|message| OpenError::NotAProject { message })?;
     if !cli(folder).exists() {
         say("Installing the project");
         install(env, folder)?;
@@ -1218,6 +1289,15 @@ mod tests {
         );
         forget(&home, &b.to_string_lossy()).unwrap();
         assert_eq!(known(&home).len(), 2);
+        forget(&home, &a.to_string_lossy()).unwrap();
+        let names = |home: &Path| known(home).into_iter().map(|k| k.name).collect::<Vec<_>>();
+        assert_eq!(
+            names(&home),
+            ["c"],
+            "the CLI's record does not bring it back"
+        );
+        remember(&home, &a, 300).unwrap();
+        assert_eq!(names(&home), ["a", "c"], "opening it does");
         assert_eq!(
             project_id(Path::new("/Users/ana/My App")),
             "-Users-ana-My-App"
@@ -1234,11 +1314,11 @@ mod tests {
             if let Some(link) = link {
                 std::fs::write(folder.join(".design-hub/studio.json"), link).unwrap();
             }
-            let (client, label) = client_of(&folder);
+            let (client, label) = client_of(&folder, link_of(&folder).as_ref());
             (client.unwrap_or_default(), label)
         };
         let said = |client: &str, label: &str| (client.to_string(), label.to_string());
-        let link = r#"{"client": "harbor-lane", "project": "spring-site"}"#;
+        let link = r#"{"id": "a1", "client": "harbor-lane", "project": "spring-site"}"#;
         assert_eq!(of("any", Some(link)), said("Harbor Lane", "Spring Site"));
         assert_eq!(of("clients/harbor/harbor-app", None), said("Harbor", "App"));
         assert_eq!(

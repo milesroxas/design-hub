@@ -447,6 +447,8 @@ mod tests {
             client: None,
             label: String::new(),
             opened: 0,
+            link: None,
+            version: None,
         };
         let projects = [known(&one), known(&two)];
         let list = |open: &[Arc<Chats>]| -> Vec<(String, Stands)> {

@@ -196,6 +196,13 @@ impl Desk {
         self.chats()?.room(chat)
     }
 
+    /// Whether Claude works in this project.
+    fn works(&self, folder: &Path) -> bool {
+        self.open
+            .lock()
+            .is_ok_and(|open| open.iter().any(|o| o.folder == folder && o.chats.running()))
+    }
+
     /// Close every project `ends` picks: stop its turn, and the dev server the app started.
     fn close(&self, ends: impl Fn(&Open) -> bool) {
         let taken: Vec<Open> = match self.open.lock() {
@@ -294,11 +301,7 @@ fn projects(desk: State<'_, Desk>) -> Vec<Known> {
 fn forget_project(desk: State<'_, Desk>, folder: String) -> Result<(), String> {
     let _one = desk.opening.lock().unwrap_or_else(|p| p.into_inner());
     let at = PathBuf::from(&folder);
-    let works = desk
-        .open
-        .lock()
-        .is_ok_and(|open| open.iter().any(|o| o.folder == at && o.chats.running()));
-    if works {
+    if desk.works(&at) {
         return Err("Claude is working in this project. Stop it first.".into());
     }
     desk.close(|o| o.folder == at);
@@ -516,6 +519,29 @@ fn studio(desk: State<'_, Desk>, host: String) -> Result<Studio, String> {
     })
 }
 
+/// Every studio this Mac works in.
+#[tauri::command]
+fn studios(desk: State<'_, Desk>) -> Vec<studio::Studio> {
+    studio::all(&desk.env.home)
+}
+
+/// A studio's own page, in the person's browser, where they are signed in to it. Its buttons
+/// come back here as links.
+#[tauri::command]
+fn open_studio(desk: State<'_, Desk>, host: String) -> Result<(), String> {
+    if !studio::knows(&desk.env.home, &host) {
+        return Err(format!("This Mac has not joined {host} yet."));
+    }
+    tauri_plugin_opener::open_url(format!("https://{host}/"), None::<&str>)
+        .map_err(|e| format!("The studio page did not open: {e}"))
+}
+
+/// The newest Design Hub on npm, or none when npm does not answer.
+#[tauri::command(async)]
+fn newest_hub(desk: State<'_, Desk>) -> Option<String> {
+    project::newest(&desk.env)
+}
+
 /// One step of what a studio page asked for, once the person said yes to it.
 #[tauri::command(async)]
 fn studio_step(desk: State<'_, Desk>, host: String, step: Step) -> Result<Value, Stopped> {
@@ -584,7 +610,11 @@ fn restart_hub(desk: State<'_, Desk>) -> Result<(), String> {
 #[tauri::command(async)]
 fn upgrade_project(desk: State<'_, Desk>, folder: String) -> Result<(), OpenError> {
     let _one = desk.opening.lock().unwrap_or_else(|p| p.into_inner());
-    project::upgrade(&desk.env, Path::new(&folder))
+    let at = project::real(Path::new(&folder));
+    if desk.works(&at) {
+        return Err(failed("Claude is working in this project."));
+    }
+    project::upgrade(&desk.env, &at)
 }
 
 /// The window says what its stage shows now.
@@ -879,6 +909,9 @@ pub fn run() {
             launch_folder,
             link_take,
             studio,
+            studios,
+            open_studio,
+            newest_hub,
             studio_step,
             projects,
             forget_project,
