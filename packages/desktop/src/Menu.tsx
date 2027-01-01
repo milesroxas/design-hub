@@ -135,10 +135,11 @@ export function Menu({
             // biome-ignore lint/a11y/useSemanticElements: a group of menu items
             <div key={n} role="group" aria-label={group.name} className="menu__group">
               {group.name && <p className="menu__name">{group.name}</p>}
-              {group.acts.map((act) => (
+              {group.acts.map((act, at) => (
                 // biome-ignore lint/a11y/useAriaPropsSupportedByRole: aria-checked is set only on a menuitemradio
                 <button
-                  key={act.label}
+                  // biome-ignore lint/suspicious/noArrayIndexKey: nor do its acts, and two can have one name
+                  key={at}
                   type="button"
                   role={act.on === undefined ? 'menuitem' : 'menuitemradio'}
                   aria-checked={act.on}

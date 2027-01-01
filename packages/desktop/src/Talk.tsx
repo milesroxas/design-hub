@@ -89,7 +89,8 @@ export const Talk = memo(function Talk({
   showCost: boolean;
   /** What a chat with nothing in it says. */
   about: string | null;
-  place: string;
+  /** Null for a chat of no project. */
+  place: string | null;
 }) {
   const { items, running, checkpoints } = view;
   const turns = useMemo(() => turnsOf(items), [items]);
@@ -139,10 +140,17 @@ export const Talk = memo(function Talk({
         {turns.length === 0 && !unread && (
           <div className="start">
             <h2>{about ? `A new chat about ${about}` : 'What do you want to make?'}</h2>
-            <p>
-              For {place}, with your own Claude Code. It asks before it pushes, shares or deletes. All but
-              deleting you can always allow.
-            </p>
+            {place ? (
+              <p>
+                For {place}, with your own Claude Code. It asks before it pushes, shares or deletes. All but
+                deleting you can always allow.
+              </p>
+            ) : (
+              <p>
+                Ask about any project on this Mac, or have Claude start a new one or clone a repo. To change a
+                project, Claude opens it and carries on in a new chat there.
+              </p>
+            )}
           </div>
         )}
         {turns.map((turn, n) => (
@@ -165,9 +173,12 @@ export const Talk = memo(function Talk({
 /** What Claude asks before it does it, on Claude's own surface over the message box. */
 export function Asks({
   ask,
+  where,
   onAnswer,
 }: {
   ask: ToolItem;
+  /** Where Always allow holds. */
+  where: string;
   onAnswer: (id: string, allow: boolean, always?: boolean) => void;
 }) {
   // Answered here, and the chat has not changed yet: a second click must not answer again.
@@ -204,7 +215,7 @@ export function Asks({
       </div>
       {always.length > 0 && (
         <p className="asks__always">
-          Always allow, in this project: {always.map(allowedWords).join('. ')}. Undo it in Settings.
+          Always allow, {where}: {always.map(allowedWords).join('. ')}. Undo it in Settings.
         </p>
       )}
     </section>

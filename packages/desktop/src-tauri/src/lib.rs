@@ -18,7 +18,7 @@ use design_hub_desktop_core::project::{
     self, Hub, Known, OpenError, Prototype, Shot, Standing, Taken,
 };
 use design_hub_desktop_core::steps::{self, Step, Stopped};
-use design_hub_desktop_core::studio;
+use design_hub_desktop_core::studio::{self, Loose, Switch};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::{
@@ -107,13 +107,14 @@ struct Open {
     folder: PathBuf,
     chats: Arc<Chats>,
     shows: Option<Shows>,
+    /// What its turns reach the app through.
+    _mcp: Server,
 }
 
-/// A project's hub, and the MCP server its turns read the window through.
+/// A project's hub, and the window as its turns read it.
 struct Shows {
     hub: Hub,
     window: Arc<Window>,
-    _mcp: Server,
 }
 
 impl Open {
@@ -194,6 +195,13 @@ impl Desk {
 
     fn room(&self, chat: &str) -> Result<Arc<Room>, String> {
         self.chats()?.room(chat)
+    }
+
+    /// Whether Claude works in this project.
+    fn works(&self, folder: &Path) -> bool {
+        self.open
+            .lock()
+            .is_ok_and(|open| open.iter().any(|o| o.folder == folder && o.chats.running()))
     }
 
     /// Close every project `ends` picks: stop its turn, and the dev server the app started.
@@ -304,15 +312,12 @@ fn projects(desk: State<'_, Desk>) -> Vec<Known> {
 fn forget_project(desk: State<'_, Desk>, folder: String) -> Result<(), String> {
     let _one = desk.opening.lock().unwrap_or_else(|p| p.into_inner());
     let at = PathBuf::from(&folder);
-    let works = desk
-        .open
-        .lock()
-        .is_ok_and(|open| open.iter().any(|o| o.folder == at && o.chats.running()));
-    if works {
+    if desk.works(&at) {
         return Err("Claude is working in this project. Stop it first.".into());
     }
     desk.close(|o| o.folder == at);
     faces::forget(&desk.env.home, &at);
+    allowed::forget(&desk.env.home, &at)?;
     project::forget(&desk.env.home, &folder)
 }
 
@@ -392,6 +397,14 @@ struct Opened {
     chats: Tabs,
 }
 
+/// Claude in the chat `chat`, of no project, moves the person to one.
+#[derive(Clone, Serialize)]
+struct Moved {
+    chat: String,
+    #[serde(flatten)]
+    to: Switch,
+}
+
 fn failed(message: impl Into<String>) -> OpenError {
     OpenError::Failed {
         message: message.into(),
@@ -426,20 +439,34 @@ fn open_project(
     let tell: TellChat = Arc::new(move |told| {
         let _ = teller.emit("chat://told", &told);
     });
-    let keep = |shows: Option<Shows>, config: Option<PathBuf>| {
-        let place = Place::new(desk.env.clone(), &folder, config);
+    let keep = |shows: Option<Shows>, mcp: Server| {
+        let config = mcp
+            .write_config(
+                &project::state_dir(&desk.env.home).join("mcp"),
+                &format!("{}.json", project::project_id(&folder)),
+            )
+            .map_err(|e| failed(format!("The app could not write its MCP config: {e}")))?;
+        let place = Place::new(desk.env.clone(), &folder, Some(config));
         let chats = Arc::new(Chats::open(place, tell));
         if let Ok(mut open) = desk.open.lock() {
             open.push(Open {
                 folder: folder.clone(),
                 chats,
                 shows,
+                _mcp: mcp,
             });
         }
         front(&folder).map_err(failed)
     };
     if studio::folder(&desk.env.home).map_err(failed)? == folder {
-        return keep(None, None);
+        let (app, from) = (app.clone(), folder.clone());
+        let loose = Loose::new(&desk.env.home, move |to| {
+            let working = app.state::<Desk>().at(&from, |o| o.chats.working())?;
+            let chat = working.ok_or("The chat ended, so the app stays here.")?;
+            app.emit("chat://switch", Moved { chat, to })
+                .map_err(|e| format!("The app's window did not take it: {e}"))
+        });
+        return keep(None, Server::start(Arc::new(loose)).map_err(failed)?);
     }
     // The project's dev server reads the token when an edit comes.
     project::edit_token(&desk.env.home).map_err(failed)?;
@@ -456,19 +483,8 @@ fn open_project(
         front: desk.front.clone(),
     });
     let mcp = Server::start(window.clone()).map_err(failed)?;
-    let config = mcp
-        .write_config(
-            &project::state_dir(&desk.env.home).join("mcp"),
-            &format!("{}.json", project::project_id(&folder)),
-        )
-        .map_err(|e| failed(format!("The app could not write its MCP config: {e}")))?;
     let _ = project::remember(&desk.env.home, &folder, now_ms());
-    let shows = Shows {
-        hub,
-        window,
-        _mcp: mcp,
-    };
-    keep(Some(shows), Some(config))
+    keep(Some(Shows { hub, window }), mcp)
 }
 
 /// The scheme of a link into the app (`core/asks.ts` in the package, `Info.plist` here).
@@ -513,6 +529,29 @@ fn studio(desk: State<'_, Desk>, host: String) -> Result<Studio, String> {
         folder: studio::folder(home)?.to_string_lossy().into_owned(),
         known: studio::knows(home, &host),
     })
+}
+
+/// Every studio this Mac works in.
+#[tauri::command]
+fn studios(desk: State<'_, Desk>) -> Vec<studio::Studio> {
+    studio::all(&desk.env.home)
+}
+
+/// A studio's own page, in the person's browser, where they are signed in to it. Its buttons
+/// come back here as links.
+#[tauri::command]
+fn open_studio(desk: State<'_, Desk>, host: String) -> Result<(), String> {
+    if !studio::knows(&desk.env.home, &host) {
+        return Err(format!("This Mac has not joined {host} yet."));
+    }
+    tauri_plugin_opener::open_url(format!("https://{host}/"), None::<&str>)
+        .map_err(|e| format!("The studio page did not open: {e}"))
+}
+
+/// The newest Design Hub on npm, or none when npm does not answer.
+#[tauri::command(async)]
+fn newest_hub(desk: State<'_, Desk>) -> Option<String> {
+    project::newest(&desk.env)
 }
 
 /// One step of what a studio page asked for, once the person said yes to it.
@@ -583,7 +622,11 @@ fn restart_hub(desk: State<'_, Desk>) -> Result<(), String> {
 #[tauri::command(async)]
 fn upgrade_project(desk: State<'_, Desk>, folder: String) -> Result<(), OpenError> {
     let _one = desk.opening.lock().unwrap_or_else(|p| p.into_inner());
-    project::upgrade(&desk.env, Path::new(&folder))
+    let at = project::real(Path::new(&folder));
+    if desk.works(&at) {
+        return Err(failed("Claude is working in this project."));
+    }
+    project::upgrade(&desk.env, &at)
 }
 
 /// The window says what its stage shows now.
@@ -882,6 +925,9 @@ pub fn run() {
             launch_folder,
             link_take,
             studio,
+            studios,
+            open_studio,
+            newest_hub,
             studio_step,
             projects,
             forget_project,

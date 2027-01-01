@@ -125,6 +125,12 @@ pub fn summary(name: &str, input: &Value, cwd: &str) -> String {
             Some((MCP_NAME, "selection")) => "Looked at what is selected".into(),
             Some((MCP_NAME, "screenshot")) => "Took a picture of the prototype".into(),
             Some((MCP_NAME, "focus")) => format!("Showed {}", focus_target(input)),
+            Some((MCP_NAME, "projects")) => "Looked at your projects".into(),
+            Some((MCP_NAME, "switch_project")) => {
+                let folder = std::path::Path::new(s("folder")).file_name();
+                let name = folder.map_or("a project".into(), |n| n.to_string_lossy());
+                format!("Chose {name}")
+            }
             Some((server, tool)) => format!("Used {server}'s {tool}"),
             None => format!("Used {n}"),
         },
@@ -663,6 +669,14 @@ mod tests {
                 "/w"
             ),
             "Showed sample-list, variant 2"
+        );
+        assert_eq!(
+            summary(
+                "mcp__design-hub__switch_project",
+                &j(r#"{"folder":"/p/acme-site"}"#),
+                "/w"
+            ),
+            "Chose acme-site"
         );
         assert_eq!(
             summary("mcp__surface__show", &j("{}"), "/w"),

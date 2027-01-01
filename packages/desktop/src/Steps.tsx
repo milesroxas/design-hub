@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import { call, pickFile, pickFolder } from './api.ts';
 import { INTERNAL_SPACE } from './contract.ts';
 import { Wait } from './PageFrame.tsx';
+import { Pick } from './Pick.tsx';
 import {
   askWords,
   clientOf,
@@ -283,13 +284,16 @@ const Ended = ({ end }: { end: Exclude<End, { end: 'open' }> }) => (
 );
 
 export function Steps({
-  ask,
+  ask: asked,
+  clients,
   onClaude,
   onOpen,
   onBusy,
   onClose,
 }: {
   ask: Doable;
+  /** Who a new project can be for, when the person picks that here. */
+  clients: { client: string; name: string }[];
   /** Claude takes it from here, with these words. */
   onClaude: (words: string) => void;
   onOpen: (folder: string) => void;
@@ -298,6 +302,7 @@ export function Steps({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
+  const [ask, setAsk] = useState(asked);
   const [given, setGiven] = useState(NOTHING);
   /** What it does now, or null while it does nothing. */
   const [says, setSays] = useState<string | null>(null);
@@ -320,6 +325,7 @@ export function Steps({
   };
   const folder = end?.folder ?? null;
   const { title, words, go } = copyOf(ask);
+  const picks = ask.do === 'new-project' && clients.length > 0;
   return createPortal(
     <dialog
       ref={dialog}
@@ -331,7 +337,7 @@ export function Steps({
       onKeyDown={(event) => event.stopPropagation()}
     >
       <form onSubmit={start}>
-        <h2 id={id}>{title}</h2>
+        <h2 id={id}>{picks ? 'New project' : title}</h2>
         {says !== null && (
           <div className="steps__says">
             <Wait>{says}</Wait>
@@ -341,6 +347,21 @@ export function Steps({
         {says === null && !end && (
           <>
             <p>{words}</p>
+            {picks && ask.do === 'new-project' && (
+              <div className="steps__field">
+                <span id={`${id}-client`}>Client</span>
+                <Pick
+                  label="Client"
+                  describedBy={`${id}-more`}
+                  options={clients.map(({ client, name }) => ({ value: client, label: name }))}
+                  value={ask.client}
+                  onPick={(client) => setAsk({ ...ask, client })}
+                />
+                <p id={`${id}-more`}>
+                  The clients with a project on this Mac. Start one for another client on the studio page.
+                </p>
+              </div>
+            )}
             <Fields ask={ask} given={given} onGiven={setGiven} />
           </>
         )}

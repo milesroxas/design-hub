@@ -8,6 +8,7 @@ import { getCurrentWebview } from '@tauri-apps/api/webview';
 import type { Kept } from './canvas/layout.ts';
 import type { DeckDo, DeckDone, Edit, Listing } from './contract.ts';
 import type { Answer, Step } from './steps.ts';
+import type { Switch } from './useSwitch.ts';
 
 export type Ask = 'waiting' | 'approved' | 'declined';
 
@@ -131,6 +132,21 @@ export type Known = {
   client: string | null;
   /** What it is called beside its client's name. */
   label: string;
+  /** Its place in a studio, by short names, or null for a project that is linked to none. */
+  link: { id: string; client: string; project: string } | null;
+  /** The Design Hub it has from npm, or null: not installed yet, or on a checkout of its own. */
+  version: string | null;
+};
+/** A studio this Mac works in. */
+export type Studio = {
+  id: string;
+  name: string;
+  /** Its own page's address. */
+  host: string;
+  /** Its folder is here, so this Mac can add clients to it and update it. */
+  owned: boolean;
+  /** The Design Hub in its folder, for one that is owned. */
+  version: string | null;
 };
 /** A prototype, as its README names it. */
 export type Prototype = Listing & {
@@ -159,6 +175,7 @@ export type Standing = 'runs' | 'replaced' | 'stopped';
 export type OpenError =
   | { why: 'update-design-hub'; version: string | null }
   | { why: 'update-app'; version: string }
+  | { why: 'not-a-project'; message: string }
   | { why: 'failed'; message: string };
 
 export type Picture = { media_type: string; data: string };
@@ -233,6 +250,11 @@ type Commands = {
   link_take: { args: undefined; answer: string | null };
   /** The folder whose chats are of no project, and whether `host` is a studio of this Mac's. */
   studio: { args: { host: string }; answer: { folder: string; known: boolean } };
+  studios: { args: undefined; answer: Studio[] };
+  /** A studio's own page, in the person's browser, where they are signed in to it. */
+  open_studio: { args: { host: string }; answer: null };
+  /** The newest Design Hub on npm, or null when npm does not answer. */
+  newest_hub: { args: undefined; answer: string | null };
   /** One step of what a studio page asked for. A refusal is a `Stopped`. */
   studio_step: { args: { host: string; step: Step }; answer: Answer };
   open_web: { args: { url: string }; answer: null };
@@ -240,6 +262,8 @@ type Commands = {
 
 type Events = {
   'chat://told': ChatTold;
+  /** Claude in a chat of no project moves the person to a project. */
+  'chat://switch': Switch;
   'open://progress': string;
   /** The app was opened with a link, which `link_take` gives. */
   'link://came': null;

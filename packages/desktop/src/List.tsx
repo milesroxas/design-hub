@@ -1,25 +1,30 @@
-// The list at the window's left: whose work it is, that client's projects, and every chat. It is the
-// window's own paper, and its first line is level with the title of the panel beside it.
+// The list at the window's left, as the work is: the studio, its clients, their projects, and each
+// project's prototypes and presentations. A chat shows here only when it is about none of them. It is
+// the window's own paper, and its first line is level with the title of the panel beside it.
 
 import { memo } from 'react';
 import { version } from '../package.json';
-import type { Known, Shelf } from './api.ts';
+import { call, type Known, type Shelf, type Studio } from './api.ts';
 import { Chevron, Sliders } from './icons.tsx';
 import {
-  ALL,
   ago,
+  byNeed,
   type Chat,
-  type Client,
-  clientId,
-  clientsOf,
-  grouped,
-  ofClient,
-  placeOf,
-  projectsOf,
-  prototypeOf,
+  firstOf,
+  type Here,
+  listOf,
+  looseChats,
+  OTHERS,
+  pageOf,
+  shelfOf,
+  studioOf,
+  type Work,
+  workOf,
 } from './library.ts';
-import { Stands } from './Marks.tsx';
-import { type Act, Menu } from './Menu.tsx';
+import { Sign, Stands } from './Marks.tsx';
+import { type Group, Menu } from './Menu.tsx';
+import type { Doable } from './steps.ts';
+import type { Tree } from './useTree.ts';
 
 /** What a page of pictures is of: every client, one client, or one project by its folder. */
 export type Place = { client: string; project: string };
@@ -27,156 +32,250 @@ export type Place = { client: string; project: string };
 /** The app's own pages. */
 export type Page = 'settings' | 'news';
 
-type Shown = {
+type Props = {
   known: readonly Known[];
+  studios: readonly Studio[];
   shelves: readonly Shelf[];
   chats: readonly Chat[];
-  /** The open chat, or none while a page of pictures is open. */
-  current: string | null;
-  client: string;
+  tree: Tree;
+  /** The open chat, or null while a page is open. */
+  here: Here | null;
+  place: Place | null;
   /** The app's page that is open. */
   page: Page | null;
+  /** How many studios and projects are on an older Design Hub. */
+  behind: number;
+  /** What the studio can make or bring here, or null with no studio. */
+  adds: Group[] | null;
   onPage: (page: Page) => void;
   onChat: (chat: Chat) => void;
+  onPlace: (to: Place) => void;
+  onPrototype: (folder: string, slug: string) => void;
+  onFolder: () => void;
 };
 
-/** The client the list is narrowed to. Picking one goes on where the person left it. */
-function Switch({
-  known,
-  chats,
-  client,
-  clients,
-  onClient,
-  onFolder,
-}: Pick<Shown, 'known' | 'chats' | 'client'> & {
-  clients: Client[];
-  onClient: (id: string) => void;
-  onFolder: () => void;
-}) {
-  const act = ({ id, name }: Client): Act => {
-    const count = id === ALL ? 0 : ofClient(chats, known, id).filter((c) => c.state === 'waiting').length;
+const openPage = ({ host }: Studio) => void call('open_studio', { host }).catch(() => null);
+
+/** The studio's clients that have a project on this Mac. */
+export function clientsIn(known: readonly Known[], studio: Studio) {
+  const all = new Map(
+    known.flatMap(({ link, client }) =>
+      link?.id === studio.id ? [[link.client, client ?? link.client] as const] : [],
+    ),
+  );
+  return [...all].map(([client, name]) => ({ client, name })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The ways a project of the studio gets to this Mac. */
+export function addsTo(
+  studio: Studio,
+  clients: { client: string }[],
+  at: Known | undefined,
+  ask: (ask: Doable) => void,
+): Group[] {
+  const mine = clients.find(({ client }) => at?.link?.id === studio.id && client === at.link.client);
+  const client = (mine ?? clients[0])?.client;
+  return [
+    {
+      name: 'Make',
+      acts: [
+        {
+          label: 'New project…',
+          off: !client,
+          note: client ? undefined : 'Needs a client first',
+          does: () => client && ask({ do: 'new-project', studio: studio.host, client }),
+        },
+        ...(studio.owned
+          ? [{ label: 'New client…', does: () => ask({ do: 'new-client', studio: studio.host }) }]
+          : []),
+      ],
+    },
+    {
+      name: 'Bring to this Mac',
+      acts: [
+        // Its page lists them all, and Work on this there comes back to the app.
+        { label: 'A project from the studio…', does: () => openPage(studio) },
+      ],
+    },
+  ];
+}
+
+/** Whose work the list is, and the way to another studio's. */
+function Whose({ known, studios, chats, tree }: Props) {
+  const { studio, pick } = tree;
+  if (!studio) return <h2 className="side__name">Projects</h2>;
+  const needs = (one: Studio) =>
+    chats.filter(
+      (c) =>
+        c.state === 'waiting' &&
+        studioOf(
+          known.find((k) => k.folder === c.folder),
+          studios,
+        ) === one,
+    ).length;
+  const many = studios.length > 1;
+  const elsewhere = studios.some((s) => s !== studio && needs(s) > 0);
+  const switches = studios.map((s) => {
+    const count = needs(s);
     return {
-      label: name,
-      on: client === id,
+      label: s.name,
+      on: s === studio,
       note: count > 0 ? `${count} ${count === 1 ? 'needs' : 'need'} you` : undefined,
-      does: () => onClient(id),
+      does: () => pick(s.id),
     };
-  };
-  const all = { id: ALL, name: clients.length > 0 ? 'All clients' : 'All projects' };
+  });
   return (
     <Menu
-      label="Client"
+      label="Studio"
       align="start"
-      select
       className="client"
       groups={[
-        { acts: [act(all)] },
-        ...(clients.length > 0 ? [{ name: 'Clients', acts: clients.map(act) }] : []),
-        { acts: [{ label: 'Open a folder…', does: onFolder }] },
+        ...(many ? [{ name: 'Studios', acts: switches }] : []),
+        { acts: [{ label: 'Open the studio page', note: 'In your browser', does: () => openPage(studio) }] },
       ]}
     >
       <span className="client__name">
-        <span className="sr-only">Client: </span>
-        {(clients.find((c) => c.id === client) ?? all).name}
+        <span className="sr-only">Studio: </span>
+        {studio.name}
       </span>
+      {elsewhere && (
+        <>
+          <span className="sr-only">. Claude needs you in another studio</span>
+          <Sign state="waiting" />
+        </>
+      )}
       <Chevron />
     </Menu>
   );
 }
 
-/** With more projects than this, the list lets the person fold them away. */
-const FEW = 2;
-
-export const List = memo(function List({
-  place,
-  folded,
-  onFold,
-  onClient,
-  onPlace,
-  onFolder,
-  ...shown
-}: Shown & {
-  place: Place | null;
-  folded: boolean;
-  onFold: (folded: boolean) => void;
-  onClient: (id: string) => void;
-  onPlace: (to: Place) => void;
-  onFolder: () => void;
+/** What is in a project, or the chats that are in none: the first few, then the rest when asked. */
+function Lines({
+  id,
+  all,
+  tree,
+  onLine,
+  nested = false,
+}: {
+  id: string;
+  all: Work[];
+  tree: Tree;
+  onLine: (to: Work['to']) => void;
+  nested?: boolean;
 }) {
-  const { known, shelves, chats, current, client, page, onPage, onChat } = shown;
-  const clients = clientsOf(known, chats);
-  const projects = projectsOf(known, chats, client);
-  const folds = projects.length > FEW;
-  const labelOf = (folder: string) => known.find((k) => k.folder === folder)?.label;
+  const first = firstOf(all);
+  const whole = tree.whole[id] ?? false;
   return (
-    <nav className="side" aria-label="Chats">
-      <Switch
-        known={known}
-        chats={chats}
-        client={client}
-        clients={clients}
-        onClient={onClient}
-        onFolder={onFolder}
-      />
+    <ul className="side__work" data-nested={nested || undefined}>
+      {(whole ? all : first).map((w) => (
+        <li key={w.id}>
+          <button
+            type="button"
+            className="side__row"
+            aria-current={w.on ? 'page' : undefined}
+            onClick={() => onLine(w.to)}
+          >
+            <span>{w.title}</span>
+            {w.state !== 'quiet' && <Stands state={w.state} />}
+            {w.state === 'quiet' && w.at > 0 && <span className="side__note">{ago(w.at)}</span>}
+          </button>
+        </li>
+      ))}
+      {first.length < all.length && (
+        <li>
+          <button
+            type="button"
+            className="side__row side__more"
+            aria-expanded={whole}
+            onClick={() => tree.unfold(id, !whole)}
+          >
+            {whole ? 'Show fewer' : `Show ${all.length - first.length} more`}
+          </button>
+        </li>
+      )}
+    </ul>
+  );
+}
+
+function Project({ of, other, ...props }: Props & { of: Known; other: boolean }) {
+  const { known, shelves, chats, tree, here, place, onPlace, onChat, onPrototype } = props;
+  const { folder, label } = of;
+  const open = tree.open[folder] ?? false;
+  const inside = here?.folder === folder;
+  const [worst] = open ? [] : chats.filter((c) => c.folder === folder).sort(byNeed);
+  const work = open ? workOf(shelfOf(shelves, folder), chats, here) : [];
+  return (
+    <li>
+      <div className="side__project" data-on={place?.project === folder || (inside && !open) || undefined}>
+        <button
+          type="button"
+          className="side__fold"
+          aria-expanded={open}
+          aria-label={`What is in ${label}`}
+          onClick={() => tree.fold(folder, !open)}
+        >
+          <Chevron />
+        </button>
+        <button
+          type="button"
+          className="side__row"
+          aria-current={place?.project === folder ? 'page' : inside && !open ? 'true' : undefined}
+          onClick={() => onPlace(pageOf(known, of))}
+        >
+          <span>{label}</span>
+          {other && of.client && <span className="side__note">{of.client}</span>}
+          {worst && <Stands state={worst.state} />}
+        </button>
+      </div>
+      {open && work.length === 0 && <p className="side__none">No prototypes yet</p>}
+      {open && work.length > 0 && (
+        <Lines
+          id={folder}
+          all={work}
+          tree={tree}
+          nested
+          onLine={(to) => ('chat' in to ? onChat(to.chat) : onPrototype(folder, to.slug))}
+        />
+      )}
+    </li>
+  );
+}
+
+export const List = memo(function List(props: Props) {
+  const { known, studios, chats, tree, here, page, behind, adds, onPage, onChat, onFolder } = props;
+  const loose = looseChats(chats, here);
+  const folder = { label: 'A folder on this Mac…', does: onFolder };
+  const bring = adds?.at(-1);
+  const groups: Group[] =
+    adds && bring
+      ? [...adds.slice(0, -1), { ...bring, acts: [...bring.acts, folder] }]
+      : [{ name: 'Bring to this Mac', acts: [folder] }];
+  return (
+    <nav className="side" aria-label="Projects">
+      <div className="side__top">
+        <Whose {...props} />
+        <Menu label="Add" className="button" groups={groups}>
+          Add
+        </Menu>
+      </div>
       <div className="side__scroll">
-        {projects.length > 0 && (
-          <section>
-            <h2>
-              {folds ? (
-                <button
-                  type="button"
-                  className="side__fold"
-                  aria-expanded={!folded}
-                  onClick={() => onFold(!folded)}
-                >
-                  Projects
-                  <Chevron />
-                  {folded && <span className="side__count">{projects.length}</span>}
-                </button>
-              ) : (
-                'Projects'
-              )}
-            </h2>
-            {(folds && folded ? [] : projects).map((p) => (
-              <button
-                key={p.folder}
-                type="button"
-                className="side__row"
-                aria-current={place?.project === p.folder ? 'page' : undefined}
-                onClick={() => onPlace({ client: clients.length > 0 ? clientId(p) : ALL, project: p.folder })}
-              >
-                <span>{p.label}</span>
-                {client === ALL && p.client && <span className="side__note">{p.client}</span>}
-              </button>
-            ))}
-          </section>
-        )}
-        {grouped(ofClient(chats, known, client)).map((group) => (
-          <section key={group.name}>
-            <h2>{group.name}</h2>
-            {group.chats.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                className="row"
-                aria-current={c.id === current ? 'page' : undefined}
-                onClick={() => onChat(c)}
-              >
-                <span className="row__title">{c.title}</span>
-                <span className="row__when">
-                  {c.state === 'quiet' ? ago(c.at) : <Stands state={c.state} />}
-                </span>
-                <span className="row__note">
-                  {client === ALL
-                    ? placeOf(known, c.folder)
-                    : [labelOf(c.folder), prototypeOf(shelves, c.folder, c.about)?.title]
-                        .filter(Boolean)
-                        .join(' · ')}
-                </span>
-              </button>
-            ))}
+        {listOf(known, chats, studios, tree.studio).map((group) => (
+          <section key={group.id}>
+            {/* With no studio and no client, the name over the list is theirs. */}
+            {(tree.studio || group.name !== 'Projects') && <h2>{group.name}</h2>}
+            <ul>
+              {group.projects.map((p) => (
+                <Project key={p.folder} {...props} of={p} other={group.id === OTHERS.id} />
+              ))}
+            </ul>
           </section>
         ))}
+        {loose.length > 0 && (
+          <section>
+            <h2>Chats</h2>
+            <Lines id="chats" all={loose} tree={tree} onLine={(to) => 'chat' in to && onChat(to.chat)} />
+          </section>
+        )}
       </div>
       <div className="side__foot">
         <button
@@ -188,6 +287,11 @@ export const List = memo(function List({
         >
           v{version}
         </button>
+        {behind > 0 && page !== 'settings' && (
+          <button type="button" className="side__version side__behind" onClick={() => onPage('settings')}>
+            {behind} {behind === 1 ? 'update' : 'updates'}
+          </button>
+        )}
         <button
           type="button"
           className="icon-button"

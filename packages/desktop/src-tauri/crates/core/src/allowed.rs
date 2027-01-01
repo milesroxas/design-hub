@@ -53,6 +53,14 @@ pub fn remove(home: &Path, folder: &Path, rule: &str) -> Result<(), String> {
     change(home, folder, |here| here.retain(|r| r != rule))
 }
 
+/// The project was taken off the list: it asks for everything if it comes back.
+pub fn forget(home: &Path, folder: &Path) -> Result<(), String> {
+    match read(home).contains_key(&*folder.to_string_lossy()) {
+        true => change(home, folder, Vec::clear),
+        false => Ok(()),
+    }
+}
+
 fn change(home: &Path, folder: &Path, with: impl FnOnce(&mut Vec<String>)) -> Result<(), String> {
     let _one = WRITING.lock().unwrap_or_else(|p| p.into_inner());
     let mut all = read(home);
@@ -87,6 +95,11 @@ mod tests {
         );
         assert!(!allows(&home, a, &[]), "deleting asks every time");
         remove(&home, a, "push").unwrap();
+        assert!(read(&home).is_empty());
+        add(&home, a, &rules(&["push", "share"])).unwrap();
+        forget(&home, b).unwrap();
+        assert!(allows(&home, a, &rules(&["share"])));
+        forget(&home, a).unwrap();
         assert!(read(&home).is_empty());
         std::fs::remove_dir_all(&home).unwrap();
     }

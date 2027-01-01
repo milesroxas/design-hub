@@ -32,7 +32,6 @@ kbd {
 }
 
 /* A chat's name ends on a whole word, then the dots. */
-.row__title,
 .named h1 {
   display: -webkit-box;
   overflow: hidden;
@@ -46,7 +45,6 @@ kbd {
 :is(
     .client__name,
     .side__row > span,
-    .row__note,
     .bar__title,
     .named button,
     .which span,
@@ -236,8 +234,23 @@ kbd {
   padding: 11px 8px 0;
 }
 
-.side > .menu {
+.side__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   flex: none;
+}
+
+.side__top > .menu:first-child {
+  min-width: 0;
+}
+
+.side__name {
+  padding: 0 8px;
+  font: var(--type-body);
+  font-weight: 600;
+  line-height: 32px;
 }
 
 .client {
@@ -278,16 +291,18 @@ kbd {
   text-align: left;
 }
 
-.side__row > span {
+.side__row > span:first-child {
   flex: 1;
+  min-width: 0;
 }
 
-/* Whose project it is, where the list is of every client. The project's own name keeps its room. */
+/* When it was last worked on, or whose it is. The row's own name keeps its room. */
 .side__row > .side__note {
   flex: 0 1 auto;
   max-width: 45%;
   color: var(--quiet);
   font: var(--type-support);
+  font-variant-numeric: tabular-nums;
 }
 
 .side__scroll {
@@ -309,28 +324,44 @@ kbd {
   font: var(--type-heading);
 }
 
-/* The heading's own room moves into the button, so the words stay in line and all of it takes a press. */
-.side__scroll h2:has(> .side__fold) {
+.side__scroll ul {
+  margin: 0;
   padding: 0;
+  list-style: none;
+}
+
+/* A project: what opens it in the list, and its name, which opens its page. One fill is under both. */
+.side__project {
+  display: flex;
+  margin-bottom: 2px;
+  border-radius: var(--corner-panel);
+}
+
+.side__project[data-on] {
+  background: var(--sidebar-pick);
+}
+
+.side__project > .side__row {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding-left: 0;
+  background: none;
 }
 
 .side__fold {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  width: 100%;
-  height: 28px;
-  padding: 0 8px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  padding: 0;
   border: 0;
   border-radius: var(--corner-panel);
   background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
+  color: var(--quiet);
 }
 
 .side__fold svg {
-  flex: none;
   width: 12px;
   height: 12px;
   transition: transform var(--dur-press) var(--ease-out);
@@ -340,52 +371,33 @@ kbd {
   transform: rotate(90deg);
 }
 
-.side__count {
-  margin-left: auto;
-  font-variant-numeric: tabular-nums;
+/* What is in a project is in line with its name. */
+.side__work[data-nested] .side__row,
+.side__none {
+  padding-left: 24px;
 }
 
-/* A chat: its name and how it stands on one line, over where it is, as in Surface's own rows. */
-.row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  column-gap: 10px;
-  width: 100%;
-  margin-bottom: 2px;
-  /* The words are as far from the fill's top as from its side. */
-  padding: 4px 8px;
-  border: 0;
-  border-radius: var(--corner-panel);
-  background: none;
-  font: var(--type-body);
-  text-align: left;
+.side__work[data-nested] .side__row {
+  min-height: 28px;
 }
 
-.row__note,
-.row__when {
+.side__work[data-nested] .side__row:not([aria-current]),
+.side__row.side__more {
+  color: var(--quiet);
+}
+
+.side__none {
+  padding-block: 4px 8px;
   color: var(--quiet);
   font: var(--type-support);
 }
 
-.row__when {
-  /* Shorter than the name's line, so it never makes the row taller. */
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-
-.row__note {
-  grid-column: 1 / -1;
-}
-
-:is(.side__row, .row)[aria-current] {
-  background: var(--sidebar-pick);
+.side__row[aria-current] {
   color: var(--ink);
 }
 
-.side__row[aria-current],
-.row[aria-current] .row__title {
-  font-weight: 500;
+.side__work .side__row[aria-current] {
+  background: var(--sidebar-pick);
 }
 
 /* --- How a chat stands --- */
@@ -964,6 +976,10 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
+.side__behind {
+  margin: 0 auto 0 0;
+}
+
 .side__version::before {
   content: '';
   position: absolute;
@@ -1407,11 +1423,11 @@ kbd {
 }
 
 /* A focused row's ring is inside it, where no scroller cuts it off. */
-:is(.side__row, .row, .client, .side__fold):focus-visible {
+:is(.side__row, .client, .side__fold):focus-visible {
   outline-offset: -2px;
 }
 
-:is(.client, .side__row, .row, .side__fold, .which, .named button, .crumbs button) {
+:is(.client, .side__row, .side__project, .side__fold, .which, .named button, .crumbs button) {
   transition:
     background-color var(--dur-hover) var(--ease-hover),
     color var(--dur-hover) var(--ease-hover);
@@ -1419,9 +1435,8 @@ kbd {
 
 @media (hover: hover) and (pointer: fine) {
   .client:hover,
-  .side__row:hover,
-  .row:hover,
-  .side__fold:hover {
+  .side__work .side__row:hover,
+  .side__project:hover {
     background: var(--sidebar-pick);
   }
 
@@ -1468,7 +1483,7 @@ kbd {
   text-wrap: pretty;
 }
 
-/* No projects yet: one thing to do. */
+/* No projects yet: open one, or have Claude make one. */
 .welcome {
   display: grid;
   align-content: center;
@@ -1484,7 +1499,9 @@ kbd {
   font: var(--type-question);
 }
 
-.welcome .button {
+.welcome__ways {
+  display: flex;
+  gap: 8px;
   margin-top: 12px;
 }
 
