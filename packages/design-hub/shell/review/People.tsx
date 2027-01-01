@@ -893,7 +893,7 @@ function GithubNow({ ask, changes, onDone }: { ask: ClaudeAsk; changes: string[]
       </ul>
       <p>Claude makes them with your own GitHub sign-in, on your Mac.</p>
       <div className="rv-row">
-        <AgentPrompt ask={ask} short size={null} />
+        <AgentPrompt ask={ask} label="Make the changes" short size={null} />
         <Action label="Done" onClick={onDone} />
       </div>
     </div>

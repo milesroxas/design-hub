@@ -8,7 +8,6 @@ import { Button, Segmented, Toaster, toast } from '@kit/ui';
 import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react';
 import type { Brand } from '../../core/review/brand';
 import { LIMITS, type Role } from '../../core/review/model';
-import { AgentPrompt } from '../AgentPrompt';
 import { canPickAsk, setAskWith, useAskWith } from '../ask';
 import { call, type Me } from '../review/client';
 import { logoUpload } from './logo';
@@ -61,7 +60,7 @@ function Row({
   children,
 }: {
   label: string;
-  hint?: ReactNode;
+  hint?: string;
   htmlFor?: string;
   children: ReactNode;
 }) {
@@ -69,11 +68,7 @@ function Row({
     <div className="set-row">
       <div className="set-label">
         {htmlFor ? <label htmlFor={htmlFor}>{label}</label> : <p>{label}</p>}
-        {typeof hint === 'string' ? (
-          <p className="set-hint">{hint}</p>
-        ) : hint ? (
-          <div className="set-hint">{hint}</div>
-        ) : null}
+        {hint ? <p className="set-hint">{hint}</p> : null}
       </div>
       <div className="set-control">{children}</div>
     </div>
@@ -91,23 +86,7 @@ function StudioPart({ brand, owns, onSaved }: { brand: Brand | null; owns: boole
           : 'Clients see this name and logo. Only the studio’s owner can change them.'
       }
     >
-      <Row
-        label="Logo"
-        hint={
-          owns ? (
-            <>
-              <p>PNG, JPEG or SVG. A wide logo shows without the name.</p>
-              <AgentPrompt
-                ask={{ do: 'brand', studio: location.host }}
-                kind="tertiary"
-                size={null}
-                label="Or set it with Claude"
-                buttonClassName="set-inline"
-              />
-            </>
-          ) : undefined
-        }
-      >
+      <Row label="Logo" hint={owns ? 'PNG, JPEG or SVG. A wide logo shows without the name.' : undefined}>
         <LogoField brand={brand} owns={owns} onSaved={onSaved} />
       </Row>
       <NameRow

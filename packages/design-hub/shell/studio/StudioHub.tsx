@@ -913,7 +913,10 @@ function ClientHome({ client, me, requests }: { client: Client; me: Me | null; r
           {client.waiting ? (
             <>
               <p className="ix-read-summary">Its address is not proven yet. Claude can finish adding it.</p>
-              <AgentPrompt ask={{ do: 'finish-client', studio: location.host, client: client.slug }} />
+              <AgentPrompt
+                ask={{ do: 'finish-client', studio: location.host, client: client.slug }}
+                label="Finish it"
+              />
             </>
           ) : null}
           <section className="ix-home-group" aria-labelledby="studio-home-projects">
@@ -943,10 +946,8 @@ function ClientHome({ client, me, requests }: { client: Client; me: Me | null; r
           </div>
         </dl>
       </div>
-      <footer className="ix-modal-foot">
-        {client.waiting ? (
-          <p className="ix-foot-note">No hub until its address is proven</p>
-        ) : (
+      {client.waiting ? null : (
+        <footer className="ix-modal-foot">
           <Opener client={client.slug}>
             <button type="submit" className="btn btn-primary btn-sm ix-open">
               Open hub
@@ -955,8 +956,8 @@ function ClientHome({ client, me, requests }: { client: Client; me: Me | null; r
               </span>
             </button>
           </Opener>
-        )}
-      </footer>
+        </footer>
+      )}
     </>
   );
 }
@@ -1035,16 +1036,16 @@ function ProjectHome({
           </div>
         </dl>
       </div>
-      <footer className="ix-modal-foot">
-        {open ? (
-          <Opener client={client.slug} project={project.slug}>
-            <OpenButton primary={!work} />
-          </Opener>
-        ) : work ? null : (
-          <p className="ix-foot-note">Nothing to open until it is shared</p>
-        )}
-        {work ? <WorkOn client={client.slug} project={project.slug} name={project.name} /> : null}
-      </footer>
+      {open || work ? (
+        <footer className="ix-modal-foot">
+          {open ? (
+            <Opener client={client.slug} project={project.slug}>
+              <OpenButton primary={!work} />
+            </Opener>
+          ) : null}
+          {work ? <WorkOn client={client.slug} project={project.slug} name={project.name} /> : null}
+        </footer>
+      ) : null}
     </>
   );
 }

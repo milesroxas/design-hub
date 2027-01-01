@@ -77,7 +77,7 @@ export const Talk = memo(function Talk({
   unread,
   showCost,
   about,
-  place,
+  loose,
   onRevert,
   onOpen,
 }: RowsDo & {
@@ -89,8 +89,8 @@ export const Talk = memo(function Talk({
   showCost: boolean;
   /** What a chat with nothing in it says. */
   about: string | null;
-  /** Null for a chat of no project. */
-  place: string | null;
+  /** A chat of no project. */
+  loose: boolean;
 }) {
   const { items, running, checkpoints } = view;
   const turns = useMemo(() => turnsOf(items), [items]);
@@ -140,16 +140,13 @@ export const Talk = memo(function Talk({
         {turns.length === 0 && !unread && (
           <div className="start">
             <h2>{about ? `A new chat about ${about}` : 'What do you want to make?'}</h2>
-            {place ? (
-              <p>
-                For {place}, with your own Claude Code. It asks before it pushes, shares or deletes. All but
-                deleting you can always allow.
-              </p>
-            ) : (
+            {loose ? (
               <p>
                 Ask about any project on this Mac, or have Claude start a new one or clone a repo. To change a
                 project, Claude opens it and carries on in a new chat there.
               </p>
+            ) : (
+              <p>Your own Claude Code asks before it pushes, shares or deletes.</p>
             )}
           </div>
         )}

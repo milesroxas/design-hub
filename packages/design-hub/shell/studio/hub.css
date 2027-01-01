@@ -521,11 +521,6 @@ a.hub-pile:focus-visible .hub-sheet { --edge: var(--border-primary); }
 .set-logo-none { font: var(--type-support); white-space: nowrap; color: var(--text-quaternary); text-align: center; }
 .set-logo-side { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .set-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-/* Claude's way, under the logo's hint: a quiet link-weight line, its words lined up with the hint's. */
-.set-hint .agent-prompt { margin-top: 4px; }
-.set .btn.set-inline { position: relative; height: auto; padding: 0; background: none; font-size: inherit; line-height: inherit; font-weight: 500; color: var(--text-secondary); text-decoration: underline; text-decoration-color: var(--border-primary); text-underline-offset: 3px; }
-.set .btn.set-inline::before { content: ''; position: absolute; inset: -8px -4px; }
-@media (hover: hover) and (pointer: fine) { .set .btn.set-inline:hover { color: var(--text-primary); text-decoration-color: currentColor; } }
 @media (max-width: 767px) {
   .set { padding-inline: 12px; }
   .set-row { grid-template-columns: minmax(0, 1fr); }
