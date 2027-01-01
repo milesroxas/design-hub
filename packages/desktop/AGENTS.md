@@ -29,11 +29,12 @@ node scripts/version.mjs 0.2.0   # set the version in every file that carries it
 
 ## Releasing
 
-A release is a `desktop-v<version>` tag on main. `.github/workflows/desktop.yml` checks and tests the app on a Mac runner, runs `scripts/release.sh` there (signed, notarized), and publishes one GitHub release: the DMG, the update archive and `latest.json`. Installed apps read `latest.json` when they start, every four hours after, and when their window comes back to the front; they install the update and show a notice with the changelog entry.
+A release is a `desktop-v<version>` tag on main. `.github/workflows/desktop.yml` compiles the app for each kind of Mac on a runner of its own while a third one checks and tests it. When all three pass, `scripts/release.sh --compiled` joins the two, signs and notarizes the app, and the run publishes one GitHub release: the DMG, the update archive and `latest.json`. Installed apps read `latest.json` when they start, every four hours after, and when their window comes back to the front; they install the update and show a notice with the changelog entry.
 
 1. `node scripts/version.mjs <version>`, and write the version's entry in `CHANGELOG.md`. The build refuses a version without one.
-2. Commit, push to main, then `git tag desktop-v<version> && git push origin desktop-v<version>`.
-3. Watch the `desktop` run. A manual run of the workflow on main is a rehearsal: same build, files kept as artifacts, nothing published.
+2. Ask Miles once, before merging, for everything left to do: say what the version brings, and ask for the typed words "Yes, push desktop-v<version>" in the conversation where the release is prepared. Not a button: the Mac that pushes the tag takes only the typed name, so a tap means asking twice.
+3. Commit, push to main, then `git tag desktop-v<version> && git push origin desktop-v<version>`.
+4. Watch the `desktop` run. A manual run of the workflow on main is a rehearsal: same build, files kept as artifacts, nothing published.
 
 The signing secrets live in the repo's `release` environment, limited to `main` and `desktop-v*` tags; the workflow's header names each. The updater's private key is also at `~/.tauri/design-hub-desktop.key` on Miles's Mac: an app installs only updates that key signed, so losing both copies ends updates for every installed app. Desktop releases are the only GitHub releases this repo makes, because the app reads `releases/latest`.
 
