@@ -7,6 +7,8 @@ GitHub says. A release without an entry does not build.
 ## 0.3.12
 
 - Ask Claude no longer stands beside a button that does the same job. It shows only if the job stops partway, and hands over what went wrong.
+- Other projects has its own place in the studio menu, and you can put a project in a studio from its More menu. Nothing is shared.
+- A new chat no longer repeats the project's name and the rules you see elsewhere.
 - A menu with no room beside it opens the other way, so the window's edge no longer cuts it off, and it grows from the button you pressed.
 
 ## 0.3.11
