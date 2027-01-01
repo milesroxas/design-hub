@@ -4,9 +4,10 @@
 
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
+use serde::Serialize;
+use serde_json::{Map, Value};
 
-use crate::project::{Known, project_id, real, state_dir};
+use crate::project::{Known, npm_version, project_id, real, state_dir};
 
 /// Its name is what the window calls these chats' place.
 const NAME: &str = "Studio";
@@ -29,7 +30,76 @@ pub fn place(home: &Path) -> Known {
         client: None,
         label: NAME.into(),
         opened: 0,
+        link: None,
+        version: None,
     }
+}
+
+fn read(file: &Path) -> Value {
+    std::fs::read_to_string(file)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+/// The studios of this Mac (`~/.design-hub/studios.json`, `scripts/lib/studios.ts` in the
+/// package): one part of the list, `studios` or `joined`.
+fn listed(home: &Path, part: &str) -> Map<String, Value> {
+    let list = read(&home.join(".design-hub").join("studios.json"));
+    list[part].as_object().cloned().unwrap_or_default()
+}
+
+/// A studio this Mac works in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Studio {
+    pub id: String,
+    pub name: String,
+    /// Its own page's address.
+    pub host: String,
+    /// Its folder is here, so this Mac can add clients to it and update it.
+    pub owned: bool,
+    /// The Design Hub in its folder, for one that is owned.
+    pub version: Option<String>,
+}
+
+/// Every studio of this Mac's, by name: those whose folder is here, and those it joined.
+pub fn all(home: &Path) -> Vec<Studio> {
+    let mut out: Vec<Studio> = Vec::new();
+    for entry in listed(home, "studios").values() {
+        let Some(dir) = entry["dir"].as_str().map(Path::new) else {
+            continue;
+        };
+        let studio = read(&dir.join("studio.json"));
+        let said = |key: &str| studio[key].as_str().filter(|s| !s.is_empty());
+        let (Some(id), Some(apex)) = (said("id"), said("apex")) else {
+            continue;
+        };
+        out.push(Studio {
+            id: id.into(),
+            name: said("name").unwrap_or(apex).into(),
+            host: format!("studio.{apex}"),
+            owned: true,
+            version: npm_version(dir),
+        });
+    }
+    for (id, joined) in listed(home, "joined") {
+        let Some(host) = joined["address"].as_str() else {
+            continue;
+        };
+        if out.iter().any(|s| s.id == id) {
+            continue;
+        }
+        out.push(Studio {
+            id,
+            // Nothing on this Mac has the name of a studio it only joined.
+            name: host.strip_prefix("studio.").unwrap_or(host).into(),
+            host: host.into(),
+            owned: false,
+            version: None,
+        });
+    }
+    out.sort_by_key(|s| s.name.to_lowercase());
+    out
 }
 
 /// Whether `host` is a studio of this Mac's: one it joined, by the address it joined at, or one
@@ -37,23 +107,15 @@ pub fn place(home: &Path) -> Known {
 /// `~/.design-hub/studios.json` (`scripts/lib/studios.ts` in the package). A request from any
 /// other site is not taken.
 pub fn knows(home: &Path, host: &str) -> bool {
-    let read = |file: PathBuf| -> Value {
-        std::fs::read_to_string(file)
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default()
-    };
-    let list = read(home.join(".design-hub").join("studios.json"));
-    let all = |key: &str| list[key].as_object().cloned().unwrap_or_default();
-    let joined = all("joined")
+    let joined = listed(home, "joined")
         .values()
         .any(|j| j["address"].as_str() == Some(host));
     joined
-        || all("studios").values().any(|s| {
+        || listed(home, "studios").values().any(|s| {
             let Some(dir) = s["dir"].as_str() else {
                 return false;
             };
-            let studio = read(Path::new(dir).join("studio.json"));
+            let studio = read(&Path::new(dir).join("studio.json"));
             studio["apex"]
                 .as_str()
                 .is_some_and(|apex| !apex.is_empty() && host.ends_with(&format!(".{apex}")))
@@ -94,6 +156,35 @@ mod tests {
             "joined": {"id": {"address": "studio.north.test", "owner": null}},
         });
         std::fs::write(home.join(".design-hub/studios.json"), list.to_string()).unwrap();
+        let (north, south) = ("b".repeat(32), "a".repeat(32));
+        std::fs::write(
+            own.join("studio.json"),
+            serde_json::json!({"id": south, "apex": "south.test", "name": "South"}).to_string(),
+        )
+        .unwrap();
+        let mut list = list;
+        list["joined"] = serde_json::json!({
+            north.clone(): {"address": "studio.north.test", "owner": null},
+            south.clone(): {"address": "studio.south.test", "owner": null},
+        });
+        std::fs::write(home.join(".design-hub/studios.json"), list.to_string()).unwrap();
+        let found: Vec<_> = all(&home)
+            .into_iter()
+            .map(|s| (s.id, s.name, s.host, s.owned))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (
+                    north,
+                    "north.test".into(),
+                    "studio.north.test".into(),
+                    false
+                ),
+                (south, "South".into(), "studio.south.test".into(), true),
+            ],
+            "one that is both here and joined is there once"
+        );
         for host in ["studio.north.test", "studio.south.test", "acme.south.test"] {
             assert!(knows(&home, host), "{host}");
         }

@@ -12,14 +12,26 @@ import { type Doable, doable } from './steps.ts';
 /** Goes to a new chat in a folder with these words in its message box. */
 type Start = (folder: string, text: string) => Promise<unknown>;
 
+const BUSY = 'The app is still at the last request. Press the button again once it is done.';
+
 export function useAsks(opened: readonly Opened[], start: Start) {
   /** Why the last ask was not taken. */
   const [refused, setRefused] = useState<string | null>(null);
   /** The request the app's dialog is about, and whether it is at it now: another one then waits. */
   const [doing, setDoing] = useState<Doable | null>(null);
+  /** The app's own menu asked, so which client it is for can still change. */
+  const [own, setOwn] = useState(false);
   const busy = useRef(false);
   /** The app opens where the person left it before a later link moves it. */
   const launched = useRef<Promise<unknown>>(Promise.resolve());
+
+  /** Put a request in the app's dialog, unless it is at one. */
+  const put = useCallback((ask: Doable, own: boolean) => {
+    if (busy.current) return setRefused(BUSY);
+    setRefused(null);
+    setOwn(own);
+    setDoing(ask);
+  }, []);
 
   const take = useCallback(
     async (ask: Request, from: string | null) => {
@@ -36,19 +48,19 @@ export function useAsks(opened: readonly Opened[], start: Start) {
         folder = studio.folder;
       }
       if (busy.current) {
-        setRefused('The app is still at the last request. Press the button again once it is done.');
+        setRefused(BUSY);
         return false;
       }
       // One dialog at a time: a newer request takes the place of one not started.
       setDoing(null);
       if (doable(ask)) {
-        setDoing(ask);
+        put(ask, false);
         return false;
       }
       if (folder) await start(folder, askText(ask));
       return folder !== null;
     },
-    [start],
+    [start, put],
   );
 
   /** Take the link the app was opened with, if there is one. */
@@ -91,6 +103,9 @@ export function useAsks(opened: readonly Opened[], start: Start) {
     launched,
     takeLink,
     doing,
+    own,
+    /** Ask for something from the app's own menus. */
+    ask: useCallback((ask: Doable) => put(ask, true), [put]),
     /** The dialog says when it starts and ends. */
     setBusy: useCallback((now: boolean) => {
       busy.current = now;

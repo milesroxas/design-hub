@@ -33,3 +33,4 @@ export {
   milestonesOf,
   statusLabel,
 } from '../../design-hub/shell/milestones.ts';
+export { isBehind } from '../../design-hub/shell/release.ts';
