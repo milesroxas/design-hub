@@ -1036,16 +1036,14 @@ function ProjectHome({
           </div>
         </dl>
       </div>
-      {open || work ? (
-        <footer className="ix-modal-foot">
-          {open ? (
-            <Opener client={client.slug} project={project.slug}>
-              <OpenButton primary={!work} />
-            </Opener>
-          ) : null}
-          {work ? <WorkOn client={client.slug} project={project.slug} name={project.name} /> : null}
-        </footer>
-      ) : null}
+      <footer className="ix-modal-foot">
+        {open ? (
+          <Opener client={client.slug} project={project.slug}>
+            <OpenButton primary={!work} />
+          </Opener>
+        ) : null}
+        {work ? <WorkOn client={client.slug} project={project.slug} name={project.name} /> : null}
+      </footer>
     </>
   );
 }
