@@ -5,5 +5,6 @@
 pub mod claude;
 pub mod rules;
 pub mod session;
+pub mod shell;
 pub mod stream;
 pub mod turn;

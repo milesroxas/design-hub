@@ -326,8 +326,15 @@ const ASKS: [RegExp, { asks: string; yes: string; no: string }][] = [
 ];
 export const commandOf = (ask: ToolItem) =>
   String((ask.input as { command?: unknown } | null)?.command ?? '');
+/** A command without the text of its heredocs, which only a program reads (`shell.rs`). */
+const bare = (command: string) => command.replace(/(<<-?\s*(['"]?)(\w+)\2[^\n]*\n)[\s\S]*?^\t*\3$/gm, '$1');
+/** The parts of a command that delete, which can be at the end of a long one. */
+export const deletesOf = (ask: ToolItem) =>
+  [...bare(commandOf(ask)).matchAll(/(?:^|[;&|(])\s*((?:\S*\/)?rm\s[^;&|)\n]*)/gm)].map(([, part]) =>
+    part.trim(),
+  );
 export function askWords(ask: ToolItem) {
-  const command = commandOf(ask);
+  const command = bare(commandOf(ask));
   const found = ASKS.filter(([has]) => has.test(command));
   // A line that does two of them is asked as neither.
   return found.length === 1 ? found[0][1] : { asks: 'Go ahead?', yes: 'Go ahead', no: 'Don’t' };
@@ -335,6 +342,7 @@ export function askWords(ask: ToolItem) {
 
 /** The kinds of step a person can always allow (`ASKED` in `agent/rules.rs`). */
 const KINDS: Record<string, string> = {
+  delete: 'Delete files in the project, and temporary files',
   push: 'Push to GitHub',
   merge: 'Merge pull requests',
   online: 'Put work online and change the studio',

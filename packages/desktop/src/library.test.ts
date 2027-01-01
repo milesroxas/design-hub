@@ -11,6 +11,7 @@ import {
   type Chat,
   clientsOf,
   dateWords,
+  deletesOf,
   firstOf,
   howWords,
   listOf,
@@ -276,6 +277,11 @@ test('an answer is named for what it does, and never for half of it', () => {
   assert.equal(asks('rm -rf dist'), 'Delete this?');
   assert.equal(asks('rm -rf dist && git push'), 'Go ahead?');
   assert.equal(asks('make thing'), 'Go ahead?');
+  assert.equal(
+    asks("python3 - <<'E'\nprint('rm -rf x')\nE\ngit push"),
+    'Push to GitHub?',
+    'a script is only read',
+  );
   const run = 'npx -y @milesroxas/design-hub@latest';
   const to = '--studio studio.north.test';
   assert.equal(asks('pnpm studio deploy'), 'Put it online?');
@@ -283,6 +289,13 @@ test('an answer is named for what it does, and never for half of it', () => {
   assert.equal(asks(`${run} client add acme ${to}`), 'Add it to the studio?');
   assert.equal(asks(`${run} project new ${to} --client acme`), 'Create the project?');
   assert.equal(asks(`${run} github run ${to}`), 'Change who has access on GitHub?');
+});
+
+test('what a long command deletes is found', () => {
+  const of = (command: string) => deletesOf(tool(1, 'Bash', { command }) as ToolItem);
+  const script = "python3 - <<'E'\nrm = 1\nrm -rf no\nE\nD=$(mktemp -d); node x $D; rm -rf $D /tmp/x.mjs";
+  assert.deepEqual(of(script), ['rm -rf $D /tmp/x.mjs']);
+  assert.deepEqual(of("git commit -m 'no rm here'"), []);
 });
 
 test('what is always allowed is said in plain words', () => {

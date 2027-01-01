@@ -12,6 +12,7 @@ import {
   askOf,
   askWords,
   commandOf,
+  deletesOf,
   stepsWords,
   type ToolItem,
   type Turn,
@@ -183,6 +184,8 @@ export function Asks({
   const says = askWords(ask);
   const diff = useMemo(() => diffOf(ask.name, ask.input), [ask.name, ask.input]);
   const always = ask.always ?? [];
+  const command = commandOf(ask);
+  const deletes = deletesOf(ask).join('\n');
   const answer = (allow: boolean, forGood = false) => {
     setAnswered(true);
     onAnswer(ask.id, allow, forGood);
@@ -191,7 +194,8 @@ export function Asks({
   return (
     <section className="asks" role="status" aria-label="Claude needs you">
       <h2>{says.asks}</h2>
-      {diff ? <Diff diff={diff} /> : <code>{commandOf(ask) || pretty(ask.input)}</code>}
+      {deletes && deletes !== command.trim() && <code className="asks__deletes">{deletes}</code>}
+      {diff ? <Diff diff={diff} /> : <code>{command || pretty(ask.input)}</code>}
       <div className="asks__answers">
         <button
           type="button"

@@ -183,8 +183,8 @@ pub enum Request {
         id: String,
         name: String,
         input: Value,
-        /// It asks for a path the step may not touch.
-        outside: bool,
+        /// The path it asks for, when the step may not touch it.
+        blocked: Option<String>,
     },
     /// Anything else, which this program does not take: answered with [`refuse`].
     Other { request: String, subtype: String },
@@ -205,7 +205,7 @@ pub fn request(line: &str) -> Option<Request> {
             id: r["tool_use_id"].as_str().unwrap_or("").to_string(),
             name: r["tool_name"].as_str().unwrap_or("").to_string(),
             input: r.get("input").cloned().unwrap_or(Value::Null),
-            outside: r["blocked_path"].is_string(),
+            blocked: r["blocked_path"].as_str().map(String::from),
         },
         _ => Request::Other { request, subtype },
     })
@@ -808,7 +808,7 @@ mod tests {
                 id: "t1".into(),
                 name: "Bash".into(),
                 input: serde_json::json!({"command": "git push"}),
-                outside: false,
+                blocked: None,
             })
         );
         let a: Value =

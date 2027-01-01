@@ -590,9 +590,15 @@ kbd {
   margin-top: -8px;
   color: var(--quiet);
   font: var(--type-mono);
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
   -webkit-user-select: text;
   user-select: text;
+}
+
+/* What is deleted stands over the whole command, which can be long. */
+.asks .asks__deletes {
+  color: var(--ink);
 }
 
 .asks .asks__always {
