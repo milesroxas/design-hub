@@ -1803,6 +1803,10 @@ pub(crate) mod tests {
         room.send("look", &[image], None, None, Selection::default())
             .unwrap();
         wait(&room);
+        // The turn's thread writes the chat once more after it ends, over what this test writes.
+        while Arc::strong_count(&room) > 1 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         let dir = room.images_dir();
         let shown = match &room.chat().items[0].kind {
             ItemKind::User { images, .. } => PathBuf::from(&images[0]),
