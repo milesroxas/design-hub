@@ -3,17 +3,25 @@
 
 import {
   type ClipboardEvent,
-  type DragEvent,
   type KeyboardEvent,
   type ReactNode,
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
-import type { Offers, Selection, SlashCommand, View } from './api.ts';
+import {
+  droppedImage,
+  type Offers,
+  onDropped,
+  type Selection,
+  type SlashCommand,
+  type View,
+  words,
+} from './api.ts';
 import { refocus } from './focus.ts';
 import { ArrowUp, Close, Plus, Stop } from './icons.tsx';
 import { howWords } from './library.ts';
@@ -308,11 +316,29 @@ export function Composer(props: Props) {
     event.preventDefault();
     void attach(pasted);
   };
-  const onDrop = (event: DragEvent) => {
-    event.preventDefault();
-    setDragging(false);
-    void attach([...event.dataTransfer.files]);
-  };
+
+  // An image dropped anywhere on the chat goes with the message.
+  const isHere = useEffectEvent(
+    (on: Element | null) => !disabled && Boolean(on && box.current?.closest('.panel')?.contains(on)),
+  );
+  const onFiles = useEffectEvent(async (paths: string[]) => {
+    try {
+      await attach(await Promise.all(paths.map(droppedImage)));
+      area.current?.focus();
+    } catch (why) {
+      setNote(words(why));
+    }
+  });
+  useEffect(
+    () =>
+      onDropped(
+        (paths, on) => {
+          if (isHere(on)) void onFiles(paths);
+        },
+        (on) => setDragging(isHere(on)),
+      ),
+    [],
+  );
 
   const groups: Group[] = [
     {
@@ -365,13 +391,6 @@ export function Composer(props: Props) {
         event.preventDefault();
         send();
       }}
-      onDragOver={(event) => {
-        if (!event.dataTransfer.types.includes('Files')) return;
-        event.preventDefault();
-        setDragging(true);
-      }}
-      onDragLeave={() => setDragging(false)}
-      onDrop={onDrop}
     >
       {menuOpen && <Slash id={menu} matches={matches} active={active} onActive={setChosen} onTake={take} />}
       <With
@@ -433,9 +452,11 @@ export function Composer(props: Props) {
         />
         {beside}
         <span className="box__how" role={note || waits ? 'status' : undefined}>
-          {waits
-            ? 'Goes once the project has started'
-            : (note ?? (elsewhere ? 'Claude works in another chat here' : how))}
+          {dragging
+            ? 'Drop to attach'
+            : waits
+              ? 'Goes once the project has started'
+              : (note ?? (elsewhere ? 'Claude works in another chat here' : how))}
         </span>
         <span className="box__space" />
         {busy ? (

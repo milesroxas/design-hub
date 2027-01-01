@@ -281,6 +281,8 @@ type Events = {
 };
 
 type Dropped = (files: string[], on: Element | null) => void;
+/** What files are held over, and null once they are not. */
+type Held = (on: Element | null) => void;
 
 export type Call = <K extends keyof Commands>(
   name: K,
@@ -293,7 +295,7 @@ export type Backend = {
   pick: () => Promise<string | null>;
   pickMedia: () => Promise<string[]>;
   pickFile: (title: string) => Promise<string | null>;
-  dropped: (heard: Dropped) => () => void;
+  dropped: (heard: Dropped, held?: Held) => () => void;
   file: (path: string) => string;
 };
 
@@ -329,11 +331,17 @@ const app: Backend = {
     });
     return files ?? [];
   },
-  dropped: (heard) => {
+  dropped: (heard, held) => {
+    // Only the first event of a drag says whether it holds files: text can be dragged too.
+    let files = false;
     const stop = getCurrentWebview().onDragDropEvent(({ payload }) => {
-      if (payload.type !== 'drop' || payload.paths.length === 0) return;
-      const { x, y } = payload.position.toLogical(devicePixelRatio);
-      heard(payload.paths, document.elementFromPoint(x, y));
+      if (payload.type === 'leave') return held?.(null);
+      if (payload.type === 'enter') files = payload.paths.length > 0;
+      if (!files) return;
+      // Tauri calls these physical pixels, but on a Mac they are the page's own.
+      const on = document.elementFromPoint(payload.position.x, payload.position.y);
+      held?.(payload.type === 'drop' ? null : on);
+      if (payload.type === 'drop') heard(payload.paths, on);
     });
     return () => {
       stop.then((off) => off());
@@ -365,12 +373,13 @@ export const pickFolder = async () => (await backend).pick();
 export const pickFile = async (title: string) => (await backend).pickFile(title);
 export const pickMedia = async () => (await backend).pickMedia();
 
-/** Files of this Mac dropped on the window, and what they were dropped on. */
-export const onDropped = (heard: Dropped): (() => void) => {
+/** Files of this Mac dropped on the window, and what they were dropped on. The page's own drop events
+ *  never come: Tauri takes them, for the files' paths. */
+export const onDropped = (heard: Dropped, held?: Held): (() => void) => {
   let off = () => {};
   let gone = false;
   backend.then((b) => {
-    if (!gone) off = b.dropped(heard);
+    if (!gone) off = b.dropped(heard, held);
   });
   return () => {
     gone = true;
@@ -382,6 +391,17 @@ export const onDropped = (heard: Dropped): (() => void) => {
  *  same name says when, so the old picture does not stay. */
 export const fileSrc = (path: string, drawn?: number) =>
   inApp ? `${convertFileSrc(path)}${drawn ? `?${drawn}` : ''}` : path;
+
+/** An image dropped on the window, which is what lets the page read it. Any other file comes empty and
+ *  with no type, so a long video is never read to be refused. */
+export async function droppedImage(path: string): Promise<File> {
+  const name = path.split('/').pop() ?? path;
+  if (!/\.(png|jpe?g|gif|webp)$/i.test(name)) return new File([], name);
+  const answer = await fetch(fileSrc(path));
+  if (!answer.ok) throw new Error(`${name} could not be read.`);
+  const image = await answer.blob();
+  return new File([image], name, { type: image.type });
+}
 
 export type Newer = { version: string; notes: string; restart: () => Promise<void> };
 
