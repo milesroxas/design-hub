@@ -1,12 +1,12 @@
-// The app's icons: one set, 16px on a 1.5 stroke, drawn in the current color.
+// The app's icons: one set, drawn on a 16px grid with a 1.5 stroke and shown at 18px, drawn in the current color.
 
 import type { ReactNode } from 'react';
 
 function Svg({ children }: { children: ReactNode }) {
   return (
     <svg
-      width="16"
-      height="16"
+      width="18"
+      height="18"
       viewBox="0 0 16 16"
       fill="none"
       stroke="currentColor"
@@ -164,8 +164,8 @@ export const Panel = () => (
 /** Surface's own icons, unchanged: they are drawn on a 1.25 stroke. */
 const Surface = ({ children }: { children: ReactNode }) => (
   <svg
-    width="16"
-    height="16"
+    width="18"
+    height="18"
     viewBox="0 0 16 16"
     fill="none"
     stroke="currentColor"

@@ -17,10 +17,10 @@ export type Size = {
 };
 
 export const SIZES: Readonly<Record<PanelId, Size>> = {
-  list: { side: 'start', min: 204, max: 320, first: 272, shut: 8 },
-  chat: { side: 'start', min: 280, max: 560, first: 400, shut: 0 },
+  list: { side: 'start', min: 224, max: 352, first: 296, shut: 8 },
+  chat: { side: 'start', min: 304, max: 600, first: 432, shut: 0 },
   // The properties and the controls. Two fields to a row need all of its narrowest.
-  rail: { side: 'end', min: 241, max: 560, first: 241, shut: 0 },
+  rail: { side: 'end', min: 264, max: 600, first: 264, shut: 0 },
 };
 
 /** No panel is dragged so wide that the page beside it gets narrower than this. */
@@ -96,8 +96,8 @@ export function land(size: Size, hand: { at: number; speed: number; room: number
 export const shows = (size: Size, at: number) =>
   ramp(clamp((at - size.shut) / (size.min - size.shut), 0, 1), 0.2, 0.75);
 
-/** Three buttons of 28 and the 2 between them, and the 8 the list keeps at its side. */
-const LEAD_ROOM = 96;
+/** Three buttons of 32 and the 2 between them, and the 8 the list keeps at its side. */
+const LEAD_ROOM = 108;
 /** Where the window's own buttons start at a width of the list: they end where its rows do. A list that is
     closed counts at the width it opens to, so they stay where they are when it comes or goes. */
 export const leadAt = (list: number) => list - LEAD_ROOM;

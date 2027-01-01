@@ -102,14 +102,14 @@ textarea {
 
 /* --- Buttons --- */
 
-/* 28px to look at, 40px to hit. */
+/* 32px to look at, 40px to hit. */
 .button {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  height: 28px;
+  height: 32px;
   padding: 0 10px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
@@ -125,7 +125,7 @@ textarea {
 .button::before {
   content: '';
   position: absolute;
-  inset: -7px -1px;
+  inset: -5px -1px;
 }
 
 .button:hover:not(:disabled) {
@@ -162,7 +162,7 @@ textarea {
 /* --- A question before something is taken away --- */
 
 .ask {
-  width: min(400px, calc(100vw - 32px));
+  width: min(432px, calc(100vw - 32px));
   margin: auto;
   padding: var(--space-5);
   border: 1px solid var(--edge);
@@ -194,7 +194,7 @@ textarea {
 /* --- A studio page's request, done by the app --- */
 
 .steps {
-  width: min(440px, calc(100vw - 32px));
+  width: min(472px, calc(100vw - 32px));
 }
 
 .steps__says .wait {
@@ -249,7 +249,7 @@ textarea {
 }
 
 .steps__field > input {
-  height: 32px;
+  height: 36px;
   padding: 0 10px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
@@ -257,7 +257,7 @@ textarea {
 }
 
 .steps__field .pick__button {
-  height: 32px;
+  height: 36px;
   padding-inline: 10px 6px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
@@ -303,14 +303,14 @@ textarea {
   flex: none;
 }
 
-/* 28px to look at, 40px to hit. */
+/* 32px to look at, 40px to hit. */
 .icon-button {
   position: relative;
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
@@ -324,7 +324,7 @@ textarea {
 .icon-button::before {
   content: '';
   position: absolute;
-  inset: -6px;
+  inset: -4px;
 }
 
 .icon-button:hover:not(:disabled) {
@@ -370,7 +370,7 @@ textarea {
   z-index: var(--z-notice);
   display: flex;
   flex-direction: column;
-  width: min(400px, calc(100vw - 2 * var(--space-4)));
+  width: min(432px, calc(100vw - 2 * var(--space-4)));
   border-radius: var(--radius-lg);
   background: var(--bg-raised);
   box-shadow: var(--shadow-menu);
@@ -405,7 +405,7 @@ textarea {
   text-wrap: pretty;
 }
 
-/* 20px of words to look at, 36px to hit. */
+/* 21px of words to look at, 37px to hit. */
 .update__row .link-button {
   position: relative;
   color: var(--text-2);
@@ -490,7 +490,7 @@ textarea {
 .refused__icon {
   display: grid;
   place-items: center;
-  height: 21px;
+  height: 23px;
   color: var(--warning);
 }
 
@@ -533,10 +533,10 @@ textarea {
   border-radius: var(--radius-lg);
 }
 
-/* 22px to look at, 34px to hit. */
+/* 26px to look at, 38px to hit. */
 .segments__one {
   position: relative;
-  height: 22px;
+  height: 26px;
   padding: 0 10px;
   border: 0;
   border-radius: var(--radius-sm);
@@ -752,7 +752,7 @@ label.segments__one input {
   align-items: center;
   gap: 2px;
   max-width: 100%;
-  height: 28px;
+  height: 32px;
   padding: 0 var(--space-1) 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-sm);
@@ -793,8 +793,8 @@ label.segments__one input {
   display: flex;
   flex-direction: column;
   width: max-content;
-  min-width: 200px;
-  max-width: 300px;
+  min-width: 216px;
+  max-width: 320px;
   overflow-y: auto;
   padding: 6px;
   border-radius: var(--corner-page);
@@ -815,7 +815,7 @@ label.segments__one input {
   align-items: center;
   gap: var(--space-3);
   flex: none;
-  min-height: 32px;
+  min-height: 36px;
   padding: 6px var(--space-2);
   border-radius: var(--corner-panel);
   font-size: var(--text-sm);
@@ -828,8 +828,8 @@ label.segments__one input {
 .swatch {
   flex: none;
   overflow: hidden;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   border-radius: 4px;
   /* A checked ground: a color that is see-through reads as that. */
   background: repeating-conic-gradient(oklch(0.8 0 0) 0 25%, oklch(1 0 0) 0 50%) 0 0 / 8px 8px;
@@ -859,7 +859,7 @@ label.segments__one input {
 .pick__check {
   display: grid;
   flex: none;
-  width: 16px;
+  width: 18px;
   color: var(--text-2);
 }
 
@@ -877,13 +877,13 @@ label.segments__one input {
 }
 
 .pick--compact .pick__button svg {
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
 }
 
 .pick--compact .pick__list {
-  min-width: 140px;
-  max-width: 280px;
+  min-width: 152px;
+  max-width: 304px;
 }
 
 .pick--compact .pick__option {
@@ -915,14 +915,14 @@ label.segments__one input {
 }
 
 .pick--compact .pick__check svg {
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
 }
 
 .pick--compact .swatch,
 .field .swatch {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: var(--corner-mark);
 }
 
