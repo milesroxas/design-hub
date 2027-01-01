@@ -57,13 +57,17 @@ export function Menu({
   const list = useRef<HTMLDivElement>(null);
   const id = useId();
 
-  // Placed once its width is known and before it is painted: level with its button's edge, moved in where the
-  // window would cut it off, and growing from the button wherever that leaves it.
+  // Placed once its width is known and before it is painted: level with one edge of its button, or with the
+  // other where it would come too near the window's side, and growing from the button either way.
   useLayoutEffect(() => {
     const at = button.current?.getBoundingClientRect();
     if (!open || !at || !list.current) return;
     const width = list.current.offsetWidth;
-    const left = clamp(align === 'end' ? at.right - width : at.left, EDGE, innerWidth - width - EDGE);
+    const last = innerWidth - width - EDGE;
+    const fits = (left: number) => left >= EDGE && left <= last;
+    const [wanted, other] = align === 'end' ? [at.right - width, at.left] : [at.left, at.right - width];
+    // In a window too narrow for either, it is at least whole.
+    const left = fits(wanted) ? wanted : fits(other) ? other : clamp(wanted, EDGE, last);
     const under = side === 'under';
     setPlace((was) => ({
       ...was,
