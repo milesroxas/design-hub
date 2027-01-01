@@ -14,14 +14,25 @@
   --weight-medium: 500;
   --weight-semibold: 600;
 
-  /* The properties and the canvas's tools, at the size design apps use. */
-  --text-2xs: 0.6875rem;
-  --control: 24px;
+  /* The properties and the canvas's tools, a step under the rest of the window. */
+  --text-2xs: 0.75rem;
+  --control: 28px;
 
-  --text-xs: 0.75rem;
-  --text-sm: 0.8125rem;
-  --text-md: 0.875rem;
-  --text-lg: 1.125rem;
+  --text-xs: 0.8125rem;
+  --text-sm: 0.875rem;
+  --text-md: 0.9375rem;
+  --text-lg: 1.25rem;
+
+  /* Surface's type styles, each a step larger: the app is read at a desk, beside the work. */
+  --type-question: 600 24px/32px var(--sans);
+  --type-title: 600 20px/28px var(--sans);
+  --type-bar: 600 16px/22px var(--sans);
+  --type-reading: 400 16px/26px var(--sans);
+  --type-body: 400 15px/22px var(--sans);
+  --type-support: 400 14px/20px var(--sans);
+  --type-control: 500 14px/18px var(--sans);
+  --type-heading: 500 14px/20px var(--sans);
+  --type-mono: 400 14px/22px var(--mono);
 
   --space-1: 4px;
   --space-2: 8px;

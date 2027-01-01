@@ -36,7 +36,7 @@ export const Swatch = ({ color }: { color: string }) => (
   </span>
 );
 
-const LIST_WIDTH = 300;
+const LIST_WIDTH = 320;
 const LIST_HEIGHT = 320;
 const EDGE = 8;
 
@@ -92,7 +92,7 @@ export function Pick({ label, options, value, disabled, icon, compact, described
 
   const show = () => {
     if (button.current)
-      setPlace(placeFor(button.current.getBoundingClientRect(), options.length, compact ? 24 : 36));
+      setPlace(placeFor(button.current.getBoundingClientRect(), options.length, compact ? 28 : 40));
     setAt(Math.max(0, chosen ? options.indexOf(chosen) : 0));
     setOpen(true);
   };
