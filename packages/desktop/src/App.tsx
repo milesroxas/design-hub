@@ -444,6 +444,20 @@ function useWindow() {
     if (picked) void goTo({ folder: picked, chat: null });
   }, [goTo]);
 
+  /** A project's own page, never the chat it was left at. One new to this Mac opens first: the page
+   * is for its work, and with none yet it starts at a new chat. */
+  const goProject = useCallback(
+    async (folder: string) => {
+      const isNew = !known?.some((k) => k.folder === folder);
+      if (isNew && !(await goTo({ folder, chat: null }))) return;
+      const [all, shelves] = await Promise.all([readKnown(), readShelves()]);
+      const its = all.find((k) => k.folder === folder);
+      if (!its || (isNew && shelfOf(shelves, folder).prototypes.length === 0)) return;
+      goPlace({ client: clientsOf(all, []).length > 0 ? clientId(its) : ALL, project: folder });
+    },
+    [known, goTo, goPlace, readKnown, readShelves],
+  );
+
   const { change } = drafts;
   const start = useCallback(
     (to: string, text: string) => {
@@ -492,6 +506,7 @@ function useWindow() {
     run,
     goTo,
     goPlace,
+    goProject,
     goPage,
     goChat,
     goPrototype,
@@ -768,7 +783,7 @@ function Doing({ w }: { w: Window }) {
       onClaude={(text) => void toClaude(doing, text)}
       onOpen={(folder) => {
         close();
-        void w.goTo({ folder, chat: null });
+        void w.goProject(folder);
       }}
     />
   );

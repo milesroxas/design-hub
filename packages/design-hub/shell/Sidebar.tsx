@@ -108,7 +108,7 @@ export function Sidebar({
               data-empty={v.empty || undefined}
             >
               <Icon name={v.icon} size={16} />
-              {v.label}
+              <span>{v.label}</span>
             </a>
             {v.jumps?.length ? (
               <ul className="index-rail-sub" aria-label={jumpsLabel}>
@@ -279,7 +279,7 @@ function UpdatePrompt({ latest }: { latest: string }) {
           kind="tertiary"
           size="sm"
           label={said}
-          aria-label={asked === 'no' ? 'Update with Claude' : said}
+          aria-label={asked === 'no' ? 'Update the studio' : said}
           title={hint}
           aria-description={hint}
           onClick={press}

@@ -255,6 +255,7 @@ export type Backend = {
   on: On;
   pick: () => Promise<string | null>;
   pickMedia: () => Promise<string[]>;
+  pickFile: (title: string) => Promise<string | null>;
   dropped: (heard: Dropped) => () => void;
   file: (path: string) => string;
 };
@@ -276,6 +277,11 @@ const app: Backend = {
     const { open } = await import('@tauri-apps/plugin-dialog');
     const folder = await open({ directory: true, title: 'Open a Design Hub project' });
     return typeof folder === 'string' ? folder : null;
+  },
+  pickFile: async (title) => {
+    const { open } = await import('@tauri-apps/plugin-dialog');
+    const file = await open({ title });
+    return typeof file === 'string' ? file : null;
   },
   pickMedia: async () => {
     const { open } = await import('@tauri-apps/plugin-dialog');
@@ -318,6 +324,8 @@ export const on: On = (name, heard) => {
 };
 
 export const pickFolder = async () => (await backend).pick();
+/** One file of this Mac, by its path: the window never reads it. */
+export const pickFile = async (title: string) => (await backend).pickFile(title);
 export const pickMedia = async () => (await backend).pickMedia();
 
 /** Files of this Mac dropped on the window, and what they were dropped on. */

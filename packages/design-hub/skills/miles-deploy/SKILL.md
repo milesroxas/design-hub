@@ -71,7 +71,7 @@ pnpm studio create --dir <folder outside any project> --slug <studio> --apex <do
 
 It makes the folder, sets up the site on the team with its own database and file store, deploys it, adds `studio.<apex>` and lists it on this machine. The owner is its first Studio person. `link` is the owner's sign-in link on `studio.<apex>`, made once, by the run that first finds the host answering: with `--copy` it goes on the clipboard, for the owner only (Sign-in links). Until then `studioHost.state` is `waiting` with a `fix`, and `pnpm studio deploy --studio <slug> --copy` makes the link once the host answers. Commit the folder to a private repo if the owner wants it on another machine; its `.env` stays out of git.
 
-To move the studio to a newer Design Hub: `pnpm add @milesroxas/design-hub@<version>` in its folder, then, with the owner's word, `pnpm studio deploy --studio <slug> --copy`.
+To move the studio to a newer Design Hub: with the owner's word, `npx -y @milesroxas/design-hub@latest studio deploy --latest --studio <slug or studio.<apex>> --copy`. It names that version in the studio's folder, installs and builds it there, and only then deploys.
 
 ## New client
 
@@ -82,7 +82,7 @@ pnpm client add <client> --studio <studio> --name "<client name>" \
   --person "<their first person>" --team "<their company>" [--host <codename>] --copy
 ```
 
-It adds the address, its DNS record (or prints it, `dns.record`, for the owner to add, then run it again), checks the address answers from this studio's site, and makes one link, for the client's first person (`links.client`, on the clipboard). The owner needs none: the client is listed on `studio.<apex>`, and **Open hub** there signs them in on its address. A link that shows Not found opens within a minute. `pnpm client list --studio <studio>` lists every client.
+It adds the address, its DNS record (or prints it, `dns.record`, for the owner to add, then run it again), checks the address answers from this studio's site, and makes one link, for the client's first person (`links.client`, on the clipboard). The owner needs none: the client is listed on `studio.<apex>`, and **Open hub** there signs them in on its address. A link that shows Not found opens within a minute. `pnpm client list --studio <studio>` lists every client. One it shows as `waiting` is finished by `pnpm client add <client> --studio <studio> --person "<their first person>" --copy`: its name and address are kept.
 
 - How long the client's people keep access: `pnpm client access <client> --studio <studio> --access 3m|6m|open`. Without a client it is the studio's default. Absent, it is 3 months.
 - A client that has finished: with the owner's word, `pnpm client archive <client> --studio <studio>`. Run it again if it stops part way. The slug can be used again two minutes later, and starts empty.

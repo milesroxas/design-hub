@@ -1,5 +1,5 @@
 /* Surface's design system, its values only: colours, type, corners and motion, light and dark.
-   Copied from packages/design-system/src/tokens.css in Surface (5b1b9fc), and the phone's type sizes from
+   Copied from packages/design-system/src/tokens.css in Surface (5a46298), and the phone's sizes from
    phone.css beside it. Never edit a value here: change it there and copy it again. Scoped to `.sys`, so a prototype never sees them. */
 .sys {
   /* Surfaces */
@@ -28,7 +28,6 @@
 
   /* Claude */
   --claude: oklch(0.99 0.005 95);
-  --claude-edge: oklch(0.9 0.007 95);
   --claude-card: oklch(0.995 0.002 95);
   --claude-pick: oklch(0.945 0.007 95);
 
@@ -46,7 +45,6 @@
   --type-control: 500 13px/16px var(--sans);
   --type-heading: 500 13px/20px var(--sans);
   --type-large: 700 28px/36px var(--sans);
-  --type-tab: 500 10px/12px var(--sans);
   --type-mono: 400 13px/20px var(--mono);
 
   /* Corners */
@@ -54,6 +52,7 @@
   --corner: 4px;
   --corner-panel: 6px;
   --corner-page: 10px;
+  --corner-field: 10px;
   --corner-sheet: 24px;
 
   /* Motion */
@@ -82,6 +81,7 @@
     --type-control: 500 14px/20px var(--sans);
     --type-heading: 500 14px/20px var(--sans);
     --type-mono: 400 14px/20px var(--mono);
+    --corner-field: 20px;
   }
 }
 
@@ -106,7 +106,6 @@
   --bad: oklch(0.76 0.134 25);
 
   --claude: oklch(0.215 0.004 267.3);
-  --claude-edge: oklch(0.32 0.005 267.3);
   --claude-card: oklch(0.27 0.005 267.3);
   --claude-pick: oklch(0.31 0.005 267.3);
 

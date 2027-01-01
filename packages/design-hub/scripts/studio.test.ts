@@ -597,6 +597,30 @@ test('studio deploy installs what package.json names, and --package swaps in a p
   assert.equal(hubIn(dir), '9.9.9');
 });
 
+test('studio deploy --latest moves the folder to this version, and never back from a newer one', async () => {
+  const { dir, deps, fake } = await created();
+  const version = hubIn(dir);
+  const name = (v: string) => {
+    const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+    pkg.dependencies['@milesroxas/design-hub'] = v;
+    writeFileSync(join(dir, 'package.json'), JSON.stringify(pkg));
+  };
+  const latest = (given: Partial<Flags> = {}) =>
+    run(
+      { positionals: ['deploy'], flags: flags({ studio: 'studio.example.com', latest: true, ...given }) },
+      deps,
+    );
+  name('0.1.0');
+  assert.equal((await latest()).package, version);
+  assert.equal(hubIn(dir), version);
+  name('99.0.0');
+  fake.calls.length = 0;
+  await assert.rejects(latest(), /is on Design Hub 99\.0\.0, newer than this/);
+  assert.deepEqual(fake.calls, []);
+  assert.equal(hubIn(dir), '99.0.0');
+  await assert.rejects(latest({ package: join(dir, 'package.json') }), /takes a .tgz file/);
+});
+
 test('studio deploy prepares a Postgres studio’s table before it deploys, so an upgrade closes one made before; an Upstash studio has nothing to prepare', async () => {
   const pg = await created({ kv: 'postgres' });
   pg.fake.calls.length = 0;

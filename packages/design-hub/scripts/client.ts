@@ -64,10 +64,14 @@ export const spec = {
       description:
         'The studio’s slug, or its own host (studio.<apex>). Absent, the studio folder this runs in.',
     },
-    name: { type: 'string', description: 'For add: the client’s name. For add internal, absent, Internal.' },
+    name: {
+      type: 'string',
+      description:
+        'For add: the client’s name. Absent, the name of an add that is still waiting for its host; for add internal, Internal.',
+    },
     host: {
       type: 'string',
-      description: `For add: a codename for the host, served as <codename>.<apex> (or that full host): one label under the apex, never studio, www or api. Absent, <slug>.<apex>. ${PUBLIC_HOST}`,
+      description: `For add: a codename for the host, served as <codename>.<apex> (or that full host): one label under the apex, never studio, www or api. Absent, the host of an add still waiting for it, else <slug>.<apex>. ${PUBLIC_HOST}`,
     },
     person: {
       type: 'string',
@@ -217,9 +221,12 @@ function addFlags(slug: string, flags: Flags): { name: string; person: string | 
 async function add(ctx: Ctx) {
   const { studio, review, deps, flags } = ctx;
   const slug = needSlug('add', ctx.slug);
-  const asked = addFlags(slug, flags);
+  // One left waiting for its host is finished as it was added: its name and host need not be said again.
+  const kept = await recordOf(review, slug);
+  const left = kept && kept.archivedAt === null && !isAdded(kept) ? kept : null;
+  const asked = addFlags(slug, { ...flags, name: flags.name ?? left?.name });
   const { config } = studio;
-  const name = clientHost(slug, config.apex, flags.host);
+  const name = clientHost(slug, config.apex, flags.host ?? left?.host);
   const waiting = await free({ ...ctx, flags: { ...flags, name: asked.name } }, slug, name);
   const host = deps.host(studio.dir, config);
   const dns = await pointHost(host, deps.dns(studio, host), name, {
@@ -242,7 +249,7 @@ async function add(ctx: Ctx) {
   try {
     const first = await review.addPerson({ client: slug }, actor(), {
       name: asked.person,
-      team: flags.team ?? flags.name,
+      team: flags.team ?? asked.name,
       kind: 'client',
     });
     return {

@@ -14,8 +14,8 @@ use crate::agent::turn::{own_group, signal, tail};
 use crate::env::Env;
 use crate::studio;
 
-/// How long one step may take: a new project installs its packages.
-const WITHIN: Duration = Duration::from_secs(600);
+/// How long one step may take: a studio installs its packages, builds and deploys.
+const WITHIN: Duration = Duration::from_secs(1200);
 
 /// How many seconds a sign-in page has to be approved.
 const SIGN_IN_WAIT: &str = "300";
@@ -50,6 +50,19 @@ pub enum Step {
         name: String,
         person: String,
         host: String,
+    },
+    /// A client whose address was not proven yet, with the name and address it was added with.
+    Finish { client: String, person: String },
+    /// The studio's own space, set up, or finished.
+    Internal,
+    /// The studio's site on the newest Design Hub.
+    Update,
+    /// Email sign-in. The key is named by its file, which only the command reads; none when the
+    /// studio's folder has one from before.
+    Email {
+        from: String,
+        test: String,
+        key: Option<String>,
     },
 }
 
@@ -105,6 +118,25 @@ impl Step {
                     client.clone(),
                 ],
             ),
+            Step::Finish { client, person } => (
+                &["client", "add"],
+                vec![
+                    flag("person", person),
+                    "--copy".into(),
+                    "--".into(),
+                    client.clone(),
+                ],
+            ),
+            Step::Internal => (&["client", "add", "internal"], vec![]),
+            Step::Update => (
+                &["studio", "deploy"],
+                vec!["--latest".into(), "--copy".into()],
+            ),
+            Step::Email { from, test, key } => {
+                let mut rest = vec![flag("from", from), flag("test", test)];
+                rest.extend(key.iter().map(|k| flag("resend-key-file", k)));
+                (&["studio", "email"], rest)
+            }
         };
         let mut args: Vec<String> = command.iter().map(|c| c.to_string()).collect();
         args.push(flag("studio", host));
@@ -251,6 +283,24 @@ mod tests {
                 serde_json::json!({"step": "client", "client": "acme", "name": "Acme", "person": "Jo", "host": "atlas"})
             ),
             "client add --studio=studio.north.test --name=Acme --person=Jo --host=atlas --copy -- acme"
+        );
+        assert_eq!(
+            args(serde_json::json!({"step": "finish", "client": "acme", "person": "Jo"})),
+            "client add --studio=studio.north.test --person=Jo --copy -- acme"
+        );
+        assert_eq!(
+            args(serde_json::json!({"step": "internal"})),
+            "client add internal --studio=studio.north.test"
+        );
+        assert_eq!(
+            args(serde_json::json!({"step": "update"})),
+            "studio deploy --studio=studio.north.test --latest --copy"
+        );
+        assert_eq!(
+            args(
+                serde_json::json!({"step": "email", "from": "North <signin@mail.north.test>", "test": "jo@north.test", "key": "/a b/key.txt"})
+            ),
+            "studio email --studio=studio.north.test --from=North <signin@mail.north.test> --test=jo@north.test --resend-key-file=/a b/key.txt"
         );
     }
 

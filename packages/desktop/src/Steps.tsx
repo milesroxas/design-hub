@@ -3,7 +3,7 @@
 
 import { type ComponentProps, type FormEvent, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { call, pickFolder } from './api.ts';
+import { call, pickFile, pickFolder } from './api.ts';
 import { INTERNAL_SPACE } from './contract.ts';
 import { Wait } from './PageFrame.tsx';
 import {
@@ -15,6 +15,7 @@ import {
   type Given,
   ready,
   remembering,
+  senderOf,
   type Track,
 } from './steps.ts';
 
@@ -23,27 +24,78 @@ const TRACKS: [Track, string, string][] = [
   ['website', 'Website', 'Pages on a CMS'],
   ['brand', 'Brand', 'Posts, slides and print'],
 ];
-const NOTHING: Given = { name: '', tracks: [], into: null, client: '', person: '', address: '' };
+const NOTHING: Given = {
+  name: '',
+  tracks: [],
+  into: null,
+  client: '',
+  person: '',
+  address: '',
+  sender: '',
+  from: '',
+  keyFile: null,
+  test: '',
+};
 
 const whose = (client: string) => (client === INTERNAL_SPACE ? 'the studio’s own work' : client);
 
-function titleOf(ask: Doable) {
-  if (ask.do === 'new-client') return 'New client';
-  return ask.do === 'work' ? `Work on ${ask.project}?` : `New project for ${whose(ask.client)}`;
-}
-
 const MAKES =
   'This makes a private GitHub repo and the project’s folder on this Mac, and makes the GitHub access changes the studio is waiting for. If only the studio’s owner can make projects, it asks them instead.';
+const INTERNAL =
+  'This sets up the studio’s own space, for projects that are for no client, with an address of its own, a DNS record included. Only the studio’s people can open it.';
 
-const ADDS =
-  'This adds the client to the studio with an address of its own, a DNS record included, and puts its first person’s sign-in link on your clipboard. Then it makes their first project: a private GitHub repo and a folder on this Mac, with the GitHub access changes the studio is waiting for.';
-
-/** What it will do, before anything is done. */
-function wordsOf(ask: Doable) {
-  if (ask.do === 'new-client') return ADDS;
-  return ask.do === 'work'
-    ? `The app gets the latest of ${ask.project}, for ${whose(ask.client)}, and opens it. If it is not on this Mac yet, it is copied to Developer in your home folder.`
-    : MAKES;
+/** What the dialog is called, what it will do before anything is done, and its button. */
+function copyOf(ask: Doable): { title: string; words: string; go: string } {
+  switch (ask.do) {
+    case 'work':
+      return {
+        title: `Work on ${ask.project}?`,
+        words: `The app gets the latest of ${ask.project}, for ${whose(ask.client)}, and opens it. If it is not on this Mac yet, it is copied to Developer in your home folder.`,
+        go: 'Get it',
+      };
+    case 'new-project':
+    case 'create-project':
+      return { title: `New project for ${whose(ask.client)}`, words: MAKES, go: 'Make it' };
+    case 'new-client':
+      return {
+        title: 'New client',
+        words:
+          'This adds the client to the studio with an address of its own, a DNS record included, and puts its first person’s sign-in link on your clipboard. Then it makes their first project: a private GitHub repo and a folder on this Mac, with the GitHub access changes the studio is waiting for.',
+        go: 'Make it',
+      };
+    case 'finish-client':
+      return {
+        title: `Finish adding ${ask.client}?`,
+        words:
+          'Its address did not answer yet. This checks it again, adds its DNS record if it is missing, and puts its first person’s sign-in link on your clipboard.',
+        go: 'Finish it',
+      };
+    case 'internal':
+      return { title: 'Set up Internal?', words: INTERNAL, go: 'Set it up' };
+    case 'finish-internal':
+      return { title: 'Finish setting up Internal?', words: INTERNAL, go: 'Finish it' };
+    case 'github':
+      return {
+        title: 'Make the GitHub access changes?',
+        words:
+          'This gives and takes away access to the studio’s repos, as the studio page lists it, with this Mac’s GitHub sign-in.',
+        go: 'Make them',
+      };
+    case 'update':
+      return {
+        title: 'Update the studio?',
+        words:
+          'This puts the newest Design Hub on the studio’s site, for the studio’s people and every client. It is built on this Mac first, and the site stays up meanwhile.',
+        go: 'Update it',
+      };
+    case 'email':
+      return {
+        title: 'Turn on email sign-in?',
+        words:
+          'People with an email can then sign in with a code. This sets up the sender at Resend, with DNS records if it needs them, sends a test mail, and then updates the studio’s site.',
+        go: 'Turn it on',
+      };
+  }
 }
 
 function Field({
@@ -99,7 +151,77 @@ function ClientFields({
   );
 }
 
-function Fields({ ask, given, onGiven }: { ask: Doable; given: Given; onGiven: (to: Given) => void }) {
+type Form = { ask: Doable; given: Given; onGiven: (to: Given) => void };
+
+/** Email sign-in's own. The key stays in its file: only its path is ever here. */
+function EmailFields({ ask, given, onGiven }: Form) {
+  const pick = async () => {
+    const keyFile = await pickFile('The file that holds your Resend API key');
+    if (keyFile) onGiven({ ...given, keyFile });
+  };
+  return (
+    <>
+      <Field
+        label="Sender’s name"
+        value={given.sender}
+        maxLength={80}
+        note="What people see in their inbox, such as your studio’s name."
+        onChange={(event) => onGiven({ ...given, sender: event.target.value })}
+      />
+      <Field
+        label="Sender’s address"
+        value={given.from}
+        placeholder={senderOf(ask.studio, { ...given, from: '' })}
+        spellCheck={false}
+        onChange={(event) => onGiven({ ...given, from: event.target.value })}
+      />
+      <Field
+        label="Send a test mail to"
+        type="email"
+        value={given.test}
+        onChange={(event) => onGiven({ ...given, test: event.target.value })}
+      />
+      <div className="steps__into">
+        <p>
+          Resend key file: <strong>{given.keyFile ?? 'the one the studio already has'}</strong>
+        </p>
+        <button type="button" className="button" onClick={pick}>
+          Choose
+        </button>
+      </div>
+      <p>
+        The first time, make a key with full access at resend.com, paste it into a plain text file and choose
+        that file. The app never shows it or gives it to Claude.
+      </p>
+    </>
+  );
+}
+
+/** What it asks first, when it asks anything. */
+function Fields(form: Form) {
+  const { ask, given, onGiven } = form;
+  switch (ask.do) {
+    case 'new-client':
+    case 'new-project':
+    case 'create-project':
+      return <ProjectFields {...form} />;
+    case 'finish-client':
+      return (
+        <Field
+          label="Their first person"
+          value={given.person}
+          maxLength={80}
+          onChange={(event) => onGiven({ ...given, person: event.target.value })}
+        />
+      );
+    case 'email':
+      return <EmailFields {...form} />;
+    default:
+      return null;
+  }
+}
+
+function ProjectFields({ ask, given, onGiven }: Form) {
   const pick = async () => {
     const into = await pickFolder();
     if (into) onGiven({ ...given, into });
@@ -197,6 +319,7 @@ export function Steps({
     else setEnd(ended);
   };
   const folder = end?.folder ?? null;
+  const { title, words, go } = copyOf(ask);
   return createPortal(
     <dialog
       ref={dialog}
@@ -208,7 +331,7 @@ export function Steps({
       onKeyDown={(event) => event.stopPropagation()}
     >
       <form onSubmit={start}>
-        <h2 id={id}>{titleOf(ask)}</h2>
+        <h2 id={id}>{title}</h2>
         {says !== null && (
           <div className="steps__says">
             <Wait>{says}</Wait>
@@ -217,15 +340,15 @@ export function Steps({
         {says === null && end && <Ended end={end} />}
         {says === null && !end && (
           <>
-            <p>{wordsOf(ask)}</p>
-            {ask.do !== 'work' && <Fields ask={ask} given={given} onGiven={setGiven} />}
+            <p>{words}</p>
+            <Fields ask={ask} given={given} onGiven={setGiven} />
           </>
         )}
         {says === null && (
           <Foot
             ended={end?.end ?? null}
             off={!ready(ask, given)}
-            work={ask.do === 'work'}
+            go={go}
             onOpen={folder ? () => onOpen(folder) : null}
             onClaude={() => onClaude(askWords(ask, given, end))}
             onClose={onClose}
@@ -241,14 +364,15 @@ export function Steps({
 function Foot({
   ended,
   off,
-  work,
+  go,
   onOpen,
   onClaude,
   onClose,
 }: {
   ended: 'told' | 'stopped' | null;
   off: boolean;
-  work: boolean;
+  /** The button that starts it. */
+  go: string;
   onOpen: (() => void) | null;
   onClaude: () => void;
   onClose: () => void;
@@ -281,7 +405,7 @@ function Foot({
       )}
       {!onOpen && (
         <button type="submit" className={ended ? 'button' : 'button button--primary'} disabled={off}>
-          {ended ? 'Try again' : work ? 'Get it' : 'Make it'}
+          {ended ? 'Try again' : go}
         </button>
       )}
     </div>
