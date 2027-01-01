@@ -19,6 +19,12 @@ function wordsOf({ to: { folder }, why }: Refusal) {
       body: `${name} is on Design Hub ${why.version}, which is newer than this app knows. The app updates itself: quit and open it again.`,
       action: null,
     };
+  if (why.why === 'not-a-project')
+    return {
+      title: `${name} is not a Design Hub project`,
+      body: 'A project has Design Hub in its package.json and a prototypes folder. Choose its own folder, or make a new project with Add.',
+      action: 'Choose another folder',
+    };
   return { title: `${name} did not open`, body: why.message, action: 'Try again' };
 }
 

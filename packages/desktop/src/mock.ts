@@ -5,7 +5,7 @@
 // `replaced` (Design Hub was updated under it),
 // `lost` (a picture Claude took was
 // deleted), `long` (one of a page too tall for it), `many` (an export of many files), `asks` (Claude asks two questions), `flat` (no project is a client's). A
-// message with "screenshot" in it is answered with one. `?link=` is a link the app was
+// message with "screenshot" in it is answered with one, and "switch" in a chat of no project goes to one. `?link=` is a link the app was
 // opened with (`design-hub://ask?...`), from a studio this Mac joined unless its host has `other` in
 // it. A build never carries this file.
 
@@ -20,6 +20,7 @@ import type {
   Newer,
   Opened,
   Shown,
+  Studio,
   Tabs,
   Told,
   View,
@@ -174,6 +175,7 @@ const items: Item[] = [
     summary: 'Ran git push origin main',
     input: { command: 'git push origin main' },
     ask: 'waiting',
+    always: ['push'],
   },
 ];
 
@@ -220,6 +222,7 @@ const asking: Item[] = [
 // The canvases live as long as the page, by project.
 const canvases: Record<string, unknown> = {};
 const windows: (Window | null)[] = [];
+const allowed: Record<string, string[]> = {};
 
 const HOUR = 3_600_000;
 const HOME = '/Users/you/Developer';
@@ -277,12 +280,23 @@ async function stepped(step: Step): Promise<Answer> {
   };
 }
 
+/** On this Mac: a studio of the person's own that is behind, and one they joined. */
+const studios: Studio[] =
+  state === 'flat' || state === 'empty'
+    ? []
+    : [
+        { id: 'north-1', name: 'North Studio', host: 'studio.north.example', owned: true, version: '0.19.0' },
+        { id: 'test-1', name: 'Test studio', host: 'studio.test.example', owned: false, version: null },
+      ];
+const NEWEST = '0.20.2';
+
 const known: Known[] = [
-  { name: 'acme-design-hub', client: 'Acme', label: 'Design Hub', hours: 1 },
+  { name: 'acme-design-hub', client: 'Acme', label: 'Product', hours: 1 },
   { name: 'acme-mobile', client: 'Acme', label: 'Mobile', hours: 20 },
   { name: 'northwind-site', client: 'Northwind', label: 'Site', hours: 96 },
   { name: 'northwind-shop', client: 'Northwind', label: 'Shop', hours: 60 },
   { name: 'northwind-brand', client: 'Northwind', label: 'Brand', hours: 400 },
+  { name: 'trial-site', client: 'Trial', label: 'Site', hours: 500 },
   { name: 'new-thing', client: null, label: 'new-thing', hours: 700 },
 ].map(({ name, client, label, hours }) => ({
   id: name,
@@ -291,6 +305,15 @@ const known: Known[] = [
   opened: Date.now() - hours * HOUR,
   client: state === 'flat' ? null : client,
   label: state === 'flat' ? name : label,
+  link:
+    state === 'flat' || name === 'new-thing'
+      ? null
+      : {
+          id: name === 'trial-site' ? 'test-1' : 'north-1',
+          client: String(client).toLowerCase(),
+          project: label.toLowerCase(),
+        },
+  version: name === 'acme-mobile' || name === 'northwind-shop' ? '0.19.0' : NEWEST,
 }));
 
 const blank: View = {
@@ -347,6 +370,11 @@ const rooms: Room[] =
         ),
         room('northwind-site', 1, 96, said('Set the home page in the new type', 'sample-page', 'Done.')),
         room('new-thing', 1, 700, said('Plan the first screen', null, 'Here is a plan.')),
+        room('acme-mobile', 2, 30, said('Which screens come first', null, 'The sign-in, then home.')),
+        {
+          ...room('studio', 1, 7, said('Plan next week', null, 'Here is the week.')),
+          folder: STUDIO,
+        },
       ];
 /** The project in front, and the chat that shows in each. */
 let front = FIRST;
@@ -552,6 +580,12 @@ async function reply(one: Room, turn: number, asked: string) {
     one.view = { ...one.view, items: [...one.view.items, made] };
     tell(one, { told: 'changes', changes: [{ change: 'item', item: made }] });
   }
+  if (/switch/i.test(asked) && one.folder === STUDIO)
+    say('chat://switch', {
+      chat: one.id,
+      folder: `${HOME}/acme-mobile`,
+      message: 'Make the sign-in title smaller.',
+    });
   tell(one, {
     told: 'changes',
     changes: [
@@ -610,8 +644,18 @@ export const mock: Backend = {
       }
       case 'studio':
         return { folder: STUDIO, known: !String(args?.host).includes('other') };
-      case 'studio_step':
-        return stepped(args?.step as Step);
+      case 'studios':
+        return studios.map((s) => ({ ...s }));
+      case 'newest_hub':
+        return NEWEST;
+      case 'open_studio':
+        window.open(`https://${args?.host}/`, '_blank', 'noopener');
+        return null;
+      case 'studio_step': {
+        const done = await stepped(args?.step as Step);
+        if ((args?.step as Step | undefined)?.step === 'update') studios[0].version = NEWEST;
+        return done;
+      }
       case 'claude_offers':
         return {
           models: [
@@ -638,10 +682,17 @@ export const mock: Backend = {
             },
           ],
         };
+      case 'allowed':
+        return { ...allowed };
+      case 'allowed_remove': {
+        const folder = String(args?.folder);
+        allowed[folder] = allowed[folder].filter((r) => r !== args?.rule);
+        return null;
+      }
       case 'appearance':
         return 'mac';
       case 'projects':
-        return state === 'empty' ? [] : known;
+        return state === 'empty' ? [] : known.map((k) => ({ ...k }));
       case 'forget_project':
         if (rooms.some((r) => r.folder === args?.folder && r.view.running))
           throw 'Claude is working in this project. Stop it first.';
@@ -679,7 +730,12 @@ export const mock: Backend = {
         started = true;
         return null;
       case 'upgrade_project':
-        await wait(700);
+        await wait(1500);
+        if (!String(args?.folder).endsWith('-shop') && state !== 'old') {
+          const one = known.find((k) => k.folder === args?.folder);
+          if (one) one.version = NEWEST;
+          return null;
+        }
         throw {
           why: 'failed',
           message: 'pnpm add @milesroxas/design-hub@latest failed:\nERR_PNPM_FETCH_404',
@@ -760,6 +816,9 @@ export const mock: Backend = {
       case 'chat_answer': {
         const one = now(args?.chat);
         const ok = Boolean(args?.allow);
+        const step = one.view.items.find((i) => i.id === args?.id);
+        if (args?.always && step?.kind === 'tool')
+          allowed[one.folder] = [...new Set([...(allowed[one.folder] ?? []), ...(step.always ?? [])])];
         const result = { ok, output: ok ? 'Everything up-to-date' : 'Declined.' };
         const input = (had: unknown) => (args?.answers ? { ...(had as object), answers: args.answers } : had);
         show(one, {

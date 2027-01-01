@@ -2,7 +2,7 @@
 //! what is on screen, `selection` what the person picked, `screenshot` pictures an artboard and
 //! `focus` shows a prototype or an element. Everything else the agent does through the
 //! `design-hub` CLI and the project's skills, as in a terminal: a tool that repeats a command
-//! drifts from it.
+//! drifts from it. The chats of no project have a server too, with other tools (`studio.rs`).
 //!
 //! It listens on `127.0.0.1` only, on a port of its own, and answers only a request that
 //! carries the chat's token. The agent gets both in a file only this person reads
@@ -52,7 +52,30 @@ pub trait Screen: Send + Sync {
     fn show(&self, focus: Focus) -> Result<String, String>;
 }
 
-/// The tools, as `tools/list` answers them.
+/// What a server offers: a project's window ([`Screen`]), or the chats of no project
+/// ([`crate::studio::Loose`]).
+pub trait Tools: Send + Sync {
+    /// What the agent knows before its first step.
+    fn instructions(&self) -> String;
+    /// The tools, as `tools/list` answers them.
+    fn tools(&self) -> Value;
+    /// A `tools/call` answered.
+    fn call(&self, params: &Value) -> Result<Value, (i64, String)>;
+}
+
+impl<T: Screen> Tools for T {
+    fn instructions(&self) -> String {
+        INSTRUCTIONS.into()
+    }
+    fn tools(&self) -> Value {
+        tools()
+    }
+    fn call(&self, params: &Value) -> Result<Value, (i64, String)> {
+        call(params, self)
+    }
+}
+
+/// A project window's tools.
 fn tools() -> Value {
     let prototype = json!({"type": "string", "description": "The prototype's slug (the folder under prototypes/)."});
     let variant =
@@ -198,8 +221,13 @@ pub fn shot_of(args: &Value, canvas: &Value, prototypes: &[String]) -> Result<Sh
     })
 }
 
-fn text_result(text: String, is_error: bool) -> Value {
+pub(crate) fn text_result(text: String, is_error: bool) -> Value {
     json!({"content": [{"type": "text", "text": text}], "isError": is_error})
+}
+
+pub(crate) fn unknown_tool(params: &Value) -> (i64, String) {
+    let name = params["name"].as_str().unwrap_or("");
+    (-32602, format!("Unknown tool: {name}"))
 }
 
 fn call(params: &Value, screen: &dyn Screen) -> Result<Value, (i64, String)> {
@@ -234,7 +262,7 @@ fn call(params: &Value, screen: &dyn Screen) -> Result<Value, (i64, String)> {
                 Err(why) => text_result(why, true),
             },
         ),
-        other => Err((-32602, format!("Unknown tool: {}", other.unwrap_or("")))),
+        _ => Err(unknown_tool(params)),
     }
 }
 
@@ -269,7 +297,7 @@ pub fn picture_in(content: &Value) -> Option<Picture> {
 }
 
 /// One JSON-RPC message answered: none for a notification.
-pub fn answer(message: &Value, screen: &dyn Screen) -> Option<Value> {
+pub fn answer(message: &Value, offers: &dyn Tools) -> Option<Value> {
     let id = message.get("id").filter(|i| !i.is_null())?.clone();
     let result = match message["method"].as_str().unwrap_or("") {
         "initialize" => {
@@ -282,12 +310,12 @@ pub fn answer(message: &Value, screen: &dyn Screen) -> Option<Value> {
                 "protocolVersion": version,
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": MCP_NAME, "version": env!("CARGO_PKG_VERSION")},
-                "instructions": INSTRUCTIONS,
+                "instructions": offers.instructions(),
             }))
         }
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({"tools": tools()})),
-        "tools/call" => call(&message["params"], screen),
+        "tools/list" => Ok(json!({"tools": offers.tools()})),
+        "tools/call" => offers.call(&message["params"]),
         other => Err((-32601, format!("Method not found: {other}"))),
     };
     Some(match result {
@@ -319,7 +347,7 @@ pub struct Server {
 
 impl Server {
     /// Start it on a port of its own.
-    pub fn start(screen: Arc<dyn Screen>) -> Result<Server, String> {
+    pub fn start(offers: Arc<dyn Tools>) -> Result<Server, String> {
         let http = tiny_http::Server::http("127.0.0.1:0")
             .map_err(|e| format!("The app's MCP server did not start: {e}"))?;
         let port = http
@@ -332,7 +360,7 @@ impl Server {
         let (listening, expected) = (http.clone(), token.clone());
         std::thread::spawn(move || {
             for request in listening.incoming_requests() {
-                serve(request, &expected, screen.as_ref());
+                serve(request, &expected, offers.as_ref());
             }
         });
         Ok(Server { port, token, http })
@@ -370,7 +398,7 @@ fn respond(request: tiny_http::Request, status: u16, body: Option<Value>) {
 }
 
 /// One request: refused unless it is a POST to `/mcp` with the token, then answered.
-fn serve(mut request: tiny_http::Request, token: &str, screen: &dyn Screen) {
+fn serve(mut request: tiny_http::Request, token: &str, offers: &dyn Tools) {
     let carried = request
         .headers()
         .iter()
@@ -405,7 +433,7 @@ fn serve(mut request: tiny_http::Request, token: &str, screen: &dyn Screen) {
         let error = json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "Parse error"}});
         return respond(request, 400, Some(error));
     };
-    match answer(&message, screen) {
+    match answer(&message, offers) {
         Some(reply) => respond(request, 200, Some(reply)),
         None => respond(request, 202, None),
     }

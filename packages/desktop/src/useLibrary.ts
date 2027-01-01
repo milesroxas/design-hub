@@ -2,7 +2,7 @@
 // something in them changes.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { call, type Known, type Listed, on, type Shelf } from './api.ts';
+import { call, type Known, type Listed, on, type Shelf, type Studio } from './api.ts';
 import type { Chat } from './library.ts';
 
 const UNREAD = 'design-hub:unread';
@@ -45,12 +45,14 @@ function useUnread(listed: readonly Listed[] | null, current: string | null) {
 
 export function useLibrary(current: string | null) {
   const [known, setKnown] = useState<Known[] | null>(null);
+  const [studios, setStudios] = useState<Studio[]>([]);
   const [shelves, setShelves] = useState<Shelf[]>([]);
   const [listed, setListed] = useState<Listed[] | null>(null);
   const unread = useUnread(listed, current);
 
   const readKnown = useCallback(async () => {
-    const all = await call('projects');
+    const [all, its] = await Promise.all([call('projects'), call('studios')]);
+    setStudios(its);
     setKnown(all);
     return all;
   }, []);
@@ -111,7 +113,7 @@ export function useLibrary(current: string | null) {
       })),
     [listed, unread],
   );
-  return { known, shelves, chats, readKnown, readShelves, readChats };
+  return { known, studios, shelves, chats, readKnown, readShelves, readChats };
 }
 export type Library = ReturnType<typeof useLibrary>;
 

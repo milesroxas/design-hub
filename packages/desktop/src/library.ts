@@ -1,26 +1,28 @@
 // What the list, the pictures and the search are drawn from: every project this Mac knows, whose
 // it is, its prototypes and its chats. Words and order only; useLibrary.ts reads it all.
 
-import type { Framed, Item, Known, Listed, Shelf } from './api.ts';
+import type { Framed, Item, Known, Listed, Shelf, Studio } from './api.ts';
 import { byOrder, dateOf, milestonesOf, statusLabel } from './contract.ts';
 
 /** How a chat stands. `done` is one Claude finished while the person was elsewhere. */
 export type State = 'waiting' | 'working' | 'done' | 'quiet';
 export type Chat = Omit<Listed, 'stands' | 'about'> & { about: string | null; state: State };
 
-/** The client a list can be narrowed to. */
+/** Whose projects are: a client of one studio, or a name their folders share. */
 export type Client = { id: string; name: string };
 /** The projects that are no client's, beside those that are. */
 export const OTHERS: Client = { id: ' ', name: 'Other projects' };
 export const ALL = '';
 
-export const clientId = (known: Known | undefined) => known?.client ?? OTHERS.id;
+/** Two studios can each have a client of the same name, as Internal: they are not one. */
+export const clientId = (known: Known | undefined) =>
+  known?.link ? `${known.link.id}/${known.link.client}` : (known?.client ?? OTHERS.id);
 
 /** The clients, the one with the newest chat first. Projects that are no client's come last. */
 export function clientsOf(known: readonly Known[], chats: readonly Chat[]): Client[] {
-  const names = [...new Set(known.flatMap((k) => k.client ?? []))];
-  const last = (name: string) => newest(ofClient(chats, known, name));
-  const clients = names.sort((a, b) => last(b) - last(a)).map((name) => ({ id: name, name }));
+  const names = new Map(known.flatMap((k) => (k.client ? [[clientId(k), k.client] as const] : [])));
+  const last = ({ id }: Client) => newest(ofClient(chats, known, id));
+  const clients = [...names].map(([id, name]) => ({ id, name })).sort((a, b) => last(b) - last(a));
   if (clients.length === 0) return [];
   return known.some((k) => k.client === null) ? [...clients, OTHERS] : clients;
 }
@@ -40,6 +42,33 @@ export function projectsOf(known: readonly Known[], chats: readonly Chat[], clie
   return known.filter((k) => client === ALL || clientId(k) === client).sort((a, b) => last(b) - last(a));
 }
 
+/** The studio of this Mac's that a project is in. */
+export const studioOf = (known: Known | undefined, studios: readonly Studio[]) =>
+  studios.find((s) => s.id === known?.link?.id);
+
+/** The list's projects under whose they are: the studio's clients, then what is in no studio of this
+ * Mac's, which every studio's list has. On a Mac with no studio, the folders say whose they are. */
+export function listOf(
+  known: readonly Known[],
+  chats: readonly Chat[],
+  studios: readonly Studio[],
+  studio: Studio | undefined,
+): (Client & { projects: Known[] })[] {
+  const by = (some: readonly Known[]) =>
+    clientsOf(some, chats).map((c) => ({ ...c, projects: projectsOf(some, chats, c.id) }));
+  const loose = known.filter((k) => !studioOf(k, studios));
+  const rest = (name: string) =>
+    loose.length > 0 ? [{ id: OTHERS.id, name, projects: projectsOf(loose, chats, ALL) }] : [];
+  if (!studio) return loose.some((k) => k.client) ? by(loose) : rest('Projects');
+  return [...by(known.filter((k) => k.link?.id === studio.id)), ...rest('Other projects')];
+}
+
+/** A project's own page, as a place to go. */
+export const pageOf = (known: readonly Known[], k: Known) => ({
+  client: known.some((one) => one.client) ? clientId(k) : ALL,
+  project: k.folder,
+});
+
 /** A folder's own name, for a project that is not in the list yet. */
 const nameOf = (folder: string) => folder.split('/').filter(Boolean).at(-1) ?? folder;
 
@@ -49,12 +78,20 @@ export const isStudio = (folder: string | null) => folder?.endsWith('/.design-hu
 /** What the core calls a chat with nothing said in it (`Chat::title`). */
 export const UNNAMED = 'New chat';
 
+/** What the place of a chat of no project is called. */
+export const LOOSE = 'No project';
+
 /** Where a chat is, in words. */
 export function placeOf(known: readonly Known[], folder: string): string {
+  if (isStudio(folder)) return LOOSE;
   const project = known.find((k) => k.folder === folder);
   if (!project) return nameOf(folder);
   return project.client ? `${project.client} · ${project.label}` : project.label;
 }
+
+/** Where what is always allowed holds. */
+export const allowedWhere = (folder: string | null) =>
+  isStudio(folder) ? 'in every chat without a project' : 'in this project';
 
 export const shelfOf = (shelves: readonly Shelf[], folder: string): Shelf =>
   shelves.find((s) => s.folder === folder) ?? { folder, prototypes: [], guides: [] };
@@ -132,19 +169,75 @@ export function dateWords(proto: Pick<Framed, 'status' | 'created' | 'presented'
   return Number.isNaN(then) ? '' : dayOf(then, now);
 }
 
-/** The list's headings, in their order, each with its chats, newest first. */
-export function grouped(chats: readonly Chat[], now = Date.now()): { name: string; chats: Chat[] }[] {
-  const today = new Date(now).setHours(0, 0, 0, 0);
-  const of = (c: Chat) => {
-    if (c.state === 'waiting') return 'Needs you';
-    if (c.at >= today) return 'Today';
-    return c.at >= today - 6 * DAY ? 'This week' : 'Earlier';
-  };
-  const sorted = [...chats].sort((a, b) => b.at - a.at);
-  return ['Needs you', 'Today', 'This week', 'Earlier']
-    .map((name) => ({ name, chats: sorted.filter((c) => of(c) === name) }))
-    .filter((g) => g.chats.length > 0);
+/** A line under a project in the list: a prototype, or a chat that is about none. */
+export type Work = {
+  id: string;
+  title: string;
+  state: State;
+  /** When something was last said of it, or 0. */
+  at: number;
+  /** The person is in it. */
+  on: boolean;
+  to: { slug: string } | { chat: Chat };
+};
+/** Where the person is, while a chat is open. */
+export type Here = { folder: string; chat: string | null; about: string | null };
+
+/** As many lines as a part of the list has before it says there are more. */
+export const MOST = 5;
+/** The first lines, and each further one that stands for something or is where the person is. One more
+ * shows by itself: a row that says so is as tall. */
+export const firstOf = (all: readonly Work[]) =>
+  all.filter((w, n) => n < MOST || all.length === MOST + 1 || w.on || w.state !== 'quiet');
+
+const lineOf = (c: Chat, here: Here | null): Work => ({
+  id: c.id,
+  title: c.title,
+  state: c.state,
+  at: c.at,
+  on: c.id === here?.chat,
+  to: { chat: c },
+});
+
+/** The chats that belong to no project, the newest first. */
+export const looseChats = (chats: readonly Chat[], here: Here | null): Work[] =>
+  chats
+    .filter((c) => isStudio(c.folder))
+    .sort((a, b) => b.at - a.at)
+    .map((c) => lineOf(c, here));
+
+/** What a project's page shows at once, and its chats that are about none of it, the last worked on
+ * first. What the client already saw, what is archived and tools are on the page alone, unless
+ * something goes on in them. */
+export function workOf(shelf: Shelf, chats: readonly Chat[], here: Here | null): Work[] {
+  const mine = chats.filter((c) => c.folder === shelf.folder);
+  const slugs = new Set(shelf.prototypes.map((p) => p.slug));
+  const all = shelf.prototypes.map((p) => {
+    const its = mine.filter((c) => c.about === p.slug);
+    const line: Work = {
+      id: p.slug,
+      title: p.title || p.slug,
+      state: [...its].sort(byNeed)[0]?.state ?? 'quiet',
+      at: newest(its),
+      on: here?.folder === shelf.folder && here.about === p.slug,
+      to: { slug: p.slug },
+    };
+    const current = p.kind !== 'tool' && p.status !== 'presented' && p.status !== 'archived';
+    const made = Date.parse(`${p.created}T12:00:00`) || 0;
+    return { line, shows: current || line.on || line.state !== 'quiet', last: Math.max(line.at, made) };
+  });
+  const loose = mine
+    .filter((c) => c.about === null || !slugs.has(c.about))
+    .map((c) => ({ line: lineOf(c, here), shows: true, last: c.at }));
+  return [...all, ...loose]
+    .filter((one) => one.shows)
+    .sort((a, b) => b.last - a.last)
+    .map((one) => one.line);
 }
+
+/** The other chats about the same prototype, or about none, the newest first. */
+export const besideOf = (chats: readonly Chat[], { folder, chat, about }: Here): Chat[] =>
+  chats.filter((c) => c.folder === folder && c.about === about && c.id !== chat).sort((a, b) => b.at - a.at);
 
 /** One thing the search finds. */
 export type Found = {
@@ -225,6 +318,27 @@ export function askWords(ask: ToolItem) {
   const found = ASKS.filter(([has]) => has.test(command));
   // A line that does two of them is asked as neither.
   return found.length === 1 ? found[0][1] : { asks: 'Go ahead?', yes: 'Go ahead', no: 'Don’t' };
+}
+
+/** The kinds of step a person can always allow (`ASKED` in `agent/rules.rs`). */
+const KINDS: Record<string, string> = {
+  push: 'Push to GitHub',
+  merge: 'Merge pull requests',
+  online: 'Put work online and change the studio',
+  share: 'Share with the client',
+  client: 'Add and change the studio’s clients',
+  project: 'Create and set up projects',
+  access: 'Change who has access on GitHub',
+};
+/** What a rule the person always allows says (`always` in `agent/rules.rs`). */
+export function allowedWords(rule: string) {
+  const [, sort, what] = /^(\w+):(.*)$/s.exec(rule) ?? [];
+  if (sort === 'command') return `Run ${what}`;
+  if (sort === 'edit') return `Edit ${what}`;
+  if (sort === 'read') return `Read ${what}`;
+  if (sort !== 'tool') return KINDS[rule] ?? rule;
+  const [, server, tool] = /^mcp__(.+?)__(.+)$/.exec(what) ?? [];
+  return server ? `Use ${tool.replaceAll('_', ' ')} in ${server.replaceAll('_', ' ')}` : `Use ${what}`;
 }
 
 /** What a step that made a presentation (`pnpm new <slug> --deck`) was given, its slug among it. None: another step. */

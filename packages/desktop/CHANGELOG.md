@@ -4,6 +4,15 @@ One entry per version, newest first, in plain words for the people who use the a
 is what the app shows under "What's new" when an update is ready, and what the release on
 GitHub says. A release without an entry does not build.
 
+## 0.3.11
+
+- The project list shows your work in place of your chats by date: the studio at the top, then its clients, their projects, and each project's prototypes and presentations. A prototype opens at its latest chat, or the one that needs you, and its other chats are in the chat's More menu. Chats in no project are under Chats.
+- Add, at the top of the list, holds every way to get a project: make a new one, add a client, bring one from the studio, or open a folder on this Mac.
+- Start a chat without a project: pick No project in a new chat, or New chat without a project in ⌘K. Ask about any project on this Mac, or have Claude start a new one or clone a repo. To change a project, Claude opens it and carries on in a new chat there.
+- When Claude asks before a step, you can choose Always allow, and it stops asking for that in the project. Deleting always asks. Settings lists what you allowed, and Ask again undoes it.
+- The foot of the list says how many studios and projects are on an older Design Hub, and Settings updates them. An update is not saved to GitHub for you.
+- Remove from the list now works for every project. Some used to come straight back.
+
 ## 0.3.10
 
 - The project list now closes whenever you open a project, a prototype, a presentation or a guide, from any page or from Search. Before, only a click on a project in the list closed it. Going to a chat leaves the list as it is.

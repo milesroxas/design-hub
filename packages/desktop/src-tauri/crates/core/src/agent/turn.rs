@@ -18,8 +18,9 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use super::rules::{ALLOWED, ASKED, QUESTION};
+use super::rules::{self, ALLOWED, QUESTION};
 use super::stream::{self, Parser, Request};
+use crate::allowed;
 use crate::env::Env;
 use crate::items::{Ask, Event};
 use crate::made::MADE_ENV;
@@ -67,13 +68,16 @@ pub struct Control {
     group: AtomicU32,
     done: AtomicBool,
     asks: Mutex<Asks>,
+    /// The person's home and the project, for what they always allow there.
+    project: Option<(PathBuf, PathBuf)>,
 }
 
-/// The agent's stdin while the turn runs, and its open asks by tool id.
+/// The agent's stdin while the turn runs, and its open asks by tool id: what always allowing
+/// each would allow, and its reply.
 #[derive(Default)]
 struct Asks {
     stdin: Option<Box<dyn Write + Send>>,
-    open: HashMap<String, Reply>,
+    open: HashMap<String, (Vec<String>, Reply)>,
 }
 
 impl std::fmt::Debug for Asks {
@@ -86,6 +90,42 @@ impl std::fmt::Debug for Asks {
 }
 
 impl Control {
+    /// A turn in `folder`, where what the person always allows there does not ask.
+    pub fn of(home: &Path, folder: &Path) -> Control {
+        Control {
+            project: Some((home.to_path_buf(), folder.to_path_buf())),
+            ..Control::default()
+        }
+    }
+
+    /// Whether the person always allows all of a step. Read each time: they may take it back
+    /// while the turn runs.
+    fn allows(&self, always: &[String]) -> bool {
+        self.project
+            .as_ref()
+            .is_some_and(|(home, folder)| allowed::allows(home, folder, always))
+    }
+
+    /// What always allowing an open ask would allow.
+    pub fn always(&self, id: &str) -> Vec<String> {
+        self.asks
+            .lock()
+            .ok()
+            .and_then(|a| Some(a.open.get(id)?.0.clone()))
+            .unwrap_or_default()
+    }
+
+    /// The open asks that the person always allows by now.
+    pub fn allowed(&self) -> Vec<String> {
+        self.asks
+            .lock()
+            .map(|a| {
+                let open = a.open.iter().filter(|(_, (always, _))| self.allows(always));
+                open.map(|(id, _)| id.clone()).collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// Where answers go: the agent's stdin, kept open while the turn runs.
     pub fn speak_to(&self, stdin: Box<dyn Write + Send>) {
         if let Ok(mut a) = self.asks.lock() {
@@ -109,9 +149,9 @@ impl Control {
     }
 
     /// Hold a step until the person answers.
-    pub fn hold(&self, id: &str, reply: Reply) {
+    pub fn hold(&self, id: &str, always: Vec<String>, reply: Reply) {
         if let Ok(mut a) = self.asks.lock() {
-            a.open.insert(id.to_string(), reply);
+            a.open.insert(id.to_string(), (always, reply));
         }
     }
 
@@ -121,7 +161,7 @@ impl Control {
         let Ok(mut a) = self.asks.lock() else {
             return false;
         };
-        let Some(reply) = a.open.remove(id) else {
+        let Some((_, reply)) = a.open.remove(id) else {
             return false;
         };
         let line = reply(allow, answers);
@@ -238,7 +278,7 @@ pub trait Agent: Send {
 }
 
 /// `claude`'s arguments for one turn: print mode, stream-json both ways with partial messages,
-/// the permissions (the steps in [`ASKED`] ask this program on stdout), the app's MCP server,
+/// the permissions (the steps in [`rules::ASKED`] ask this program on stdout), the app's MCP server,
 /// the session to resume and the person's pick.
 pub fn claude_args(order: &Order) -> Vec<String> {
     let mut a: Vec<String> = [
@@ -260,7 +300,7 @@ pub fn claude_args(order: &Order) -> Vec<String> {
     a.push("--allowedTools".into());
     a.push(ALLOWED.join(","));
     a.push("--settings".into());
-    a.push(serde_json::json!({"permissions": {"ask": ASKED}}).to_string());
+    a.push(serde_json::json!({"permissions": {"ask": rules::asked()}}).to_string());
     if let Some(file) = &order.mcp_config {
         a.push("--mcp-config".into());
         a.push(file.to_string_lossy().into_owned());
@@ -322,8 +362,8 @@ impl Agent for ClaudeCode {
     }
 }
 
-/// Take what Claude Code asks: a tool call is held for the person; anything else is refused at
-/// once.
+/// Take what Claude Code asks: a tool call is held for the person, unless they always allow it;
+/// anything else is refused at once.
 fn take_request(r: Request, parser: &Parser, control: &Control) -> Vec<Event> {
     match r {
         Request::Tool {
@@ -331,10 +371,17 @@ fn take_request(r: Request, parser: &Parser, control: &Control) -> Vec<Event> {
             id,
             name,
             mut input,
+            outside,
         } => {
-            let events = parser.asked(&id, &name, &input);
+            let always = rules::always(&name, &input, outside);
+            if control.allows(&always) {
+                control.tell(&stream::allow(&request, &input));
+                return vec![];
+            }
+            let events = parser.asked(&id, &name, &input, always.clone());
             control.hold(
                 &id,
+                always,
                 Box::new(move |allow, answers| {
                     if !allow {
                         let why = match name == QUESTION {
@@ -613,6 +660,7 @@ case "$answer" in *'"behavior":"deny"'*) echo '{"type":"result","session_id":"de
             id: id.into(),
             name: QUESTION.into(),
             input: serde_json::json!({"questions": [{"question": "Which format?"}]}),
+            outside: false,
         };
         let told = || -> Value {
             let line: Vec<u8> = rx.try_iter().collect();
@@ -644,6 +692,34 @@ case "$answer" in *'"behavior":"deny"'*) echo '{"type":"result","session_id":"de
         take_request(ask("q2"), &Parser::new("/w"), &control);
         assert!(answer(&control, "q2", false, None).is_some());
         assert_eq!(told()["message"], stream::SKIPPED);
+    }
+
+    #[test]
+    fn what_the_person_always_allows_does_not_ask() {
+        let home = std::env::temp_dir().join(format!("dh-always-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let folder = Path::new("/w");
+        let control = Control::of(&home, folder);
+        let ask = |id: &str, command: &str| Request::Tool {
+            request: "r1".into(),
+            id: id.into(),
+            name: "Bash".into(),
+            input: serde_json::json!({"command": command}),
+            outside: false,
+        };
+        let asks = |id: &str, command: &str| {
+            !take_request(ask(id, command), &Parser::new("/w"), &control).is_empty()
+        };
+        assert!(asks("t1", "git push") && asks("t2", "git push origin a") && asks("t3", "rm -r a"));
+        allowed::add(&home, folder, &control.always("t1")).unwrap();
+        let mut waits = control.allowed();
+        waits.sort();
+        assert_eq!(waits, ["t1", "t2"], "the one that deletes still waits");
+        assert!(!asks("t4", "git push"));
+        assert!(asks("t5", "git push && rm -r a"));
+        allowed::remove(&home, folder, "push").unwrap();
+        assert!(asks("t6", "git push"), "taken back while the turn runs");
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

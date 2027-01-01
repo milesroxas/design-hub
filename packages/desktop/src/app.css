@@ -221,6 +221,7 @@ textarea {
 }
 
 .steps__field > label,
+.steps__field > span,
 .steps__field > legend {
   padding: 0;
   font-weight: var(--weight-medium);
@@ -250,6 +251,14 @@ textarea {
 .steps__field > input {
   height: 32px;
   padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+}
+
+.steps__field .pick__button {
+  height: 32px;
+  padding-inline: 10px 6px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   background: var(--bg-raised);
