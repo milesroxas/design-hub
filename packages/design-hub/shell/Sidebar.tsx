@@ -108,7 +108,7 @@ export function Sidebar({
               data-empty={v.empty || undefined}
             >
               <Icon name={v.icon} size={16} />
-              {v.label}
+              <span>{v.label}</span>
             </a>
             {v.jumps?.length ? (
               <ul className="index-rail-sub" aria-label={jumpsLabel}>
