@@ -220,7 +220,9 @@ export function Chat(props: Props) {
             <Asks
               key={ask.id}
               ask={ask}
-              onAnswer={(one, allow) => run((chat) => call('chat_answer', { chat, id: one, allow }))}
+              onAnswer={(one, allow, always) =>
+                run((chat) => call('chat_answer', { chat, id: one, allow, always }))
+              }
             />
           ))}
         <Composer

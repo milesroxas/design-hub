@@ -3,8 +3,9 @@
 
 import { type ReactNode, useEffect, useId, useState } from 'react';
 import { version } from '../package.json';
-import { type Appearance, type Claude, call, words } from './api.ts';
+import { type Appearance, type Claude, call, type Known, words } from './api.ts';
 import { ClaudeGate, KeyForm } from './ClaudeGate.tsx';
+import { allowedWords } from './library.ts';
 import type { Updating } from './useUpdate.ts';
 
 /** One setting: what it is, and its control at the right. */
@@ -175,6 +176,42 @@ function Look() {
   );
 }
 
+/** What the person always allows Claude, each with the way back. Nothing allowed, nothing shown. */
+function Allowed() {
+  const [allowed, setAllowed] = useState<Record<string, string[]>>({});
+  const [known, setKnown] = useState<Known[]>([]);
+  const [failed, setFailed] = useState<string>();
+  const read = () => call('allowed').then(setAllowed);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: read once, and again after each change
+  useEffect(() => {
+    void read();
+    void call('projects').then(setKnown);
+  }, []);
+  const remove = async (folder: string, rule: string) => {
+    setFailed(undefined);
+    await call('allowed_remove', { folder, rule })
+      .then(read)
+      .catch((why) => setFailed(words(why)));
+  };
+  const rows = Object.entries(allowed).flatMap(([folder, rules]) => rules.map((rule) => ({ folder, rule })));
+  if (rows.length === 0) return null;
+  const nameOf = (folder: string) =>
+    known.find((k) => k.folder === folder)?.name ?? folder.split('/').at(-1) ?? folder;
+  return (
+    <section>
+      <h2>Always allowed</h2>
+      {failed && <p role="alert">{failed}</p>}
+      {rows.map(({ folder, rule }) => (
+        <Setting key={`${folder} ${rule}`} name={allowedWords(rule)} detail={`In ${nameOf(folder)}`}>
+          <button type="button" className="button" onClick={() => void remove(folder, rule)}>
+            Ask again
+          </button>
+        </Setting>
+      ))}
+    </section>
+  );
+}
+
 export function Settings({
   updating,
   claude,
@@ -203,6 +240,7 @@ export function Settings({
             <h2>Claude</h2>
             <ClaudeCode claude={claude} onRead={onClaude} />
           </section>
+          <Allowed />
           <section>
             <h2>Appearance</h2>
             <Look />

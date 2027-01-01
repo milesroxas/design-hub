@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use design_hub_desktop_core::agent::claude::{self, ClaudeState, Offers};
+use design_hub_desktop_core::allowed::{self, Allowed};
 use design_hub_desktop_core::appearance::{self, Appearance};
 use design_hub_desktop_core::chat::{self, Image, Place, Room, Selection, View};
 use design_hub_desktop_core::chats::{self, Chats, Listed, Tabs, TellChat};
@@ -275,6 +276,16 @@ fn appearance_set(
 ) -> Result<(), String> {
     app.set_theme(theme(appearance));
     appearance::write(&desk.env.home, appearance)
+}
+
+#[tauri::command]
+fn allowed(desk: State<'_, Desk>) -> Allowed {
+    allowed::read(&desk.env.home)
+}
+
+#[tauri::command]
+fn allowed_remove(desk: State<'_, Desk>, folder: String, rule: String) -> Result<(), String> {
+    allowed::remove(&desk.env.home, Path::new(&folder), &rule)
 }
 
 /// The folder the app was started with, as in `open -a "Design Hub" --args <folder>`: the
@@ -710,9 +721,11 @@ fn chat_answer(
     chat: String,
     id: String,
     allow: bool,
+    always: Option<bool>,
     answers: Option<serde_json::Value>,
 ) -> Result<(), String> {
-    desk.room(&chat)?.answer(&id, allow, answers)
+    desk.room(&chat)?
+        .answer(&id, allow, always == Some(true), answers)
 }
 
 #[tauri::command(async)]
@@ -864,6 +877,8 @@ pub fn run() {
             claude_offers,
             appearance,
             appearance_set,
+            allowed,
+            allowed_remove,
             launch_folder,
             link_take,
             studio,

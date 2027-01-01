@@ -227,6 +227,27 @@ export function askWords(ask: ToolItem) {
   return found.length === 1 ? found[0][1] : { asks: 'Go ahead?', yes: 'Go ahead', no: 'Don’t' };
 }
 
+/** The kinds of step a person can always allow (`ASKED` in `agent/rules.rs`). */
+const KINDS: Record<string, string> = {
+  push: 'Push to GitHub',
+  merge: 'Merge pull requests',
+  online: 'Put work online and change the studio',
+  share: 'Share with the client',
+  client: 'Add and change the studio’s clients',
+  project: 'Create and set up projects',
+  access: 'Change who has access on GitHub',
+};
+/** What a rule the person always allows says (`always` in `agent/rules.rs`). */
+export function allowedWords(rule: string) {
+  const [, sort, what] = /^(\w+):(.*)$/s.exec(rule) ?? [];
+  if (sort === 'command') return `Run ${what}`;
+  if (sort === 'edit') return `Edit ${what}`;
+  if (sort === 'read') return `Read ${what}`;
+  if (sort !== 'tool') return KINDS[rule] ?? rule;
+  const [, server, tool] = /^mcp__(.+?)__(.+)$/.exec(what) ?? [];
+  return server ? `Use ${tool.replaceAll('_', ' ')} in ${server.replaceAll('_', ' ')}` : `Use ${what}`;
+}
+
 /** What a step that made a presentation (`pnpm new <slug> --deck`) was given, its slug among it. None: another step. */
 export function newDeckWords(item: Item): string[] {
   if (item.kind !== 'tool' || !item.result?.ok) return [];

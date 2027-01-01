@@ -8,6 +8,7 @@ import { refocus } from './focus.ts';
 import { cutOf, Diff, pretty, Rows, type RowsDo } from './Items.tsx';
 import { Chevron } from './icons.tsx';
 import {
+  allowedWords,
   askOf,
   askWords,
   commandOf,
@@ -138,7 +139,10 @@ export const Talk = memo(function Talk({
         {turns.length === 0 && !unread && (
           <div className="start">
             <h2>{about ? `A new chat about ${about}` : 'What do you want to make?'}</h2>
-            <p>For {place}, with your own Claude Code. It asks before it pushes, shares or deletes.</p>
+            <p>
+              For {place}, with your own Claude Code. It asks before it pushes, shares or deletes. All but
+              deleting you can always allow.
+            </p>
           </div>
         )}
         {turns.map((turn, n) => (
@@ -159,14 +163,21 @@ export const Talk = memo(function Talk({
 });
 
 /** What Claude asks before it does it, on Claude's own surface over the message box. */
-export function Asks({ ask, onAnswer }: { ask: ToolItem; onAnswer: (id: string, allow: boolean) => void }) {
+export function Asks({
+  ask,
+  onAnswer,
+}: {
+  ask: ToolItem;
+  onAnswer: (id: string, allow: boolean, always?: boolean) => void;
+}) {
   // Answered here, and the chat has not changed yet: a second click must not answer again.
   const [answered, setAnswered] = useState(false);
   const says = askWords(ask);
   const diff = useMemo(() => diffOf(ask.name, ask.input), [ask.name, ask.input]);
-  const answer = (allow: boolean) => {
+  const always = ask.always ?? [];
+  const answer = (allow: boolean, forGood = false) => {
     setAnswered(true);
-    onAnswer(ask.id, allow);
+    onAnswer(ask.id, allow, forGood);
     setTimeout(refocus);
   };
   return (
@@ -182,10 +193,20 @@ export function Asks({ ask, onAnswer }: { ask: ToolItem; onAnswer: (id: string, 
         >
           {says.yes}
         </button>
+        {always.length > 0 && (
+          <button type="button" className="button" disabled={answered} onClick={() => answer(true, true)}>
+            Always allow
+          </button>
+        )}
         <button type="button" className="button" disabled={answered} onClick={() => answer(false)}>
           {says.no}
         </button>
       </div>
+      {always.length > 0 && (
+        <p className="asks__always">
+          Always allow, in this project: {always.map(allowedWords).join('. ')}. Undo it in Settings.
+        </p>
+      )}
     </section>
   );
 }
