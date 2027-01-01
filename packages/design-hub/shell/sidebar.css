@@ -101,10 +101,10 @@
 /* The words line up with the name above; the button runs the foot's full width, as Back to studio does. */
 .index-rail-build p { padding-inline: 8px; }
 .index-rail-build > p { display: flex; flex-direction: column; gap: 2px; margin: 0; font: 400 12px/16px var(--sans); color: var(--text-quaternary); font-variant-numeric: tabular-nums; }
-/* A newer release, for the owner: one small card on Claude's raised surface, as Surface's own callout is, the version that is ready at the left and Copy at the right. */
+/* A newer release, for the owner: one small card on Claude's fill, as Surface's own callout is, the version that is ready at the left and Copy at the right. */
 .index-rail-update {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 4px; border: 1px solid var(--claude-edge); border-radius: var(--corner-panel); background: var(--claude);
+  padding: 4px; border-radius: var(--corner-panel); background: var(--claude);
 }
 .index-rail-update > p { padding-inline: 4px; font: var(--type-heading); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 /* Copy, sized to the card: 28px tall, with a control's corners. */
@@ -185,9 +185,11 @@
   .index-search-cancel { display: inline-flex; flex: none; align-items: center; height: 44px; padding: 0 4px 0 8px; border: 0; background: none; font: inherit; font-size: 16px; color: var(--text-primary); cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
   .index-search-cancel:active { opacity: 0.6; }
 
-  .index-rail-nav { position: fixed; z-index: 6; inset: auto 80px var(--tabs-off) 16px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); height: 56px; margin: 0; padding: 3px; border: 1px solid var(--border-primary); border-radius: 28px; background: var(--card); }
-  .index-rail-nav .index-rail-link { flex-direction: column; justify-content: center; gap: 3px; width: 100%; min-height: 48px; height: 48px; padding: 0 4px; border-radius: 24px; background: none; font: var(--type-tab); color: var(--text-quaternary); touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: color var(--dur-hover) var(--ease-hover); }
-  .index-rail-nav .index-rail-link svg { width: 20px; height: 20px; color: inherit; }
+  .index-rail-nav { position: fixed; z-index: 6; inset: auto 76px var(--tabs-off) 16px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); height: 52px; margin: 0; padding: 3px; border: 1px solid var(--border-primary); border-radius: 26px; background: var(--card); }
+  /* The icons alone, as in Surface; a screen reader still hears each name. */
+  .index-rail-nav .index-rail-link > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .index-rail-nav .index-rail-link { position: relative; justify-content: center; width: 100%; min-height: 44px; height: 44px; padding: 0; border-radius: 22px; background: none; color: var(--text-quaternary); touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: color var(--dur-hover) var(--ease-hover); }
+  .index-rail-nav .index-rail-link svg { width: 22px; height: 22px; color: inherit; }
   .index-rail-nav .index-rail-link[aria-current="page"] { background: var(--bg-active); color: var(--text-primary); }
   .index-rail-nav .index-rail-link[aria-current="page"] svg { color: inherit; }
   .index-rail-nav .index-rail-link:not([aria-current="page"], :disabled):active { background: none; }
@@ -199,9 +201,9 @@
   /* The page clears the tab bar, and so do a toast and the Client view note. */
   .index-frame:has(.index-rail-item + .index-rail-item) > main, .index-frame:has(.index-rail-item + .index-rail-item) > .ix-behind > main { padding-bottom: var(--under); }
   /* Where the bar floats, and the room a page's foot leaves for it (--under), as Surface sets them. */
-  :root:has(.index-rail-item + .index-rail-item) { --tabs-off: max(calc(env(safe-area-inset-bottom, 0px) - 10px), 12px); --under: calc(var(--tabs-off) + 68px); --toast-lift: 72px; --tab-lift: 72px; }
+  :root:has(.index-rail-item + .index-rail-item) { --tabs-off: max(calc(env(safe-area-inset-bottom, 0px) - 10px), 12px); --under: calc(var(--tabs-off) + 64px); --toast-lift: 68px; --tab-lift: 68px; }
   /* Search leaves the top bar for the circle beside the pill. */
-  .index-rail:has(.index-rail-item + .index-rail-item) :is(.index-search-open, .btn.index-search-toggle) { position: fixed; z-index: 6; right: 16px; bottom: var(--tabs-off); width: 56px; height: 56px; margin: 0; border: 1px solid var(--border-primary); background: var(--card); color: var(--text-primary); }
+  .index-rail:has(.index-rail-item + .index-rail-item) :is(.index-search-open, .btn.index-search-toggle) { position: fixed; z-index: 6; right: 16px; bottom: var(--tabs-off); width: 52px; height: 52px; margin: 0; border: 1px solid var(--border-primary); background: var(--card); color: var(--text-primary); }
   .index-frame:has(:is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="button"], [type="submit"], [type="range"], [type="color"]), textarea, select):focus) :is(.index-search-open, .index-rail:has(.index-rail-item + .index-rail-item) > .index-search-toggle) { display: none; }
   /* The status bar's strip: what scrolls up passes under it rather than under the clock. */
   .index-frame::before { content: ''; position: fixed; z-index: 4; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); background: var(--bg-primary); pointer-events: none; }
