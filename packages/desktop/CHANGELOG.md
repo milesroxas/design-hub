@@ -8,6 +8,7 @@ GitHub says. A release without an entry does not build.
 
 - The studio page's other buttons no longer need Claude either: finish adding a client, set up Internal, make the GitHub access changes, update the studio, and turn on email sign-in. As before, the app asks you first, shows each step, and Ask Claude can take it over.
 - Work on this opens the project's own page, with its prototypes. Before, it opened the last chat you had in that project.
+- Claude's panel has a fill and no outline, and the message box has rounder corners, as in Surface.
 
 ## 0.3.7
 
