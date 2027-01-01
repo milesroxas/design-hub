@@ -143,8 +143,8 @@ export const Talk = memo(function Talk({
               <p>For {place}, with your own Claude Code. It asks before it pushes, shares or deletes.</p>
             ) : (
               <p>
-                Start a project, bring in a repo, or ask about a project you have. Claude opens the right
-                project when the work needs one.
+                Ask about any project on this Mac, or have Claude start a new one or clone a repo. To change a
+                project, Claude opens it and carries on in a new chat there.
               </p>
             )}
           </div>
