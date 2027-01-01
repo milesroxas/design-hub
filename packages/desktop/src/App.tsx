@@ -27,6 +27,7 @@ import {
   type Found,
   isStudio,
   type Chat as Line,
+  linkedTo,
   newDeckWords,
   ofClient,
   pageOf,
@@ -39,7 +40,7 @@ import {
   UNNAMED,
 } from './library.ts';
 import { Face, Sign } from './Marks.tsx';
-import type { Act } from './Menu.tsx';
+import type { Act, Group } from './Menu.tsx';
 import { News } from './News.tsx';
 import { Notice } from './Notice.tsx';
 import { Wait } from './PageFrame.tsx';
@@ -581,12 +582,22 @@ async function send(w: Window, model: string | null, effort: string | null, sele
   w.drafts.change(key, () => ({ waits: false }));
 }
 
-function actsOf(w: Window, folder: string): Act[] {
+function actsOf(w: Window, folder: string): Group[] {
   const runs = w.desk.opened.some((o) => o.folder === folder);
   const known = w.library.known?.find((k) => k.folder === folder);
   const link = known?.link;
-  const studio = studioOf(known, w.library.studios);
-  return [
+  const { studios } = w.library;
+  const studio = linkedTo(known, studios);
+  const put = async (to: string | null) => {
+    try {
+      await call('put_in_studio', { folder, studio: to });
+      await w.library.readKnown();
+    } catch (why) {
+      w.setFailed({ chat: null, text: words(why) });
+    }
+  };
+  const now = studioOf(known, studios);
+  const acts: Act[] = [
     {
       label: 'New presentation',
       does: async () => {
@@ -626,6 +637,13 @@ function actsOf(w: Window, folder: string): Act[] {
       },
     },
   ];
+  // One that is linked to a studio is that studio's.
+  if (!known || studio || studios.length === 0) return [{ acts }];
+  const places: Act[] = [
+    ...studios.map((s) => ({ label: s.name, on: s === now, does: () => void put(s.id) })),
+    { label: 'None', on: !now, does: () => void put(null) },
+  ];
+  return [{ acts }, { name: 'Studio', acts: places }];
 }
 
 /** The work of every project that is open, of which the person's own shows. */

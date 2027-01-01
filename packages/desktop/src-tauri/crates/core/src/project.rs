@@ -68,6 +68,8 @@ pub struct Known {
     pub opened: i64,
     /// Its place in a studio, or none for a project that is linked to none.
     pub link: Option<Link>,
+    /// The id of the studio the person put it in, in the app alone. Its link comes first.
+    pub studio: Option<String>,
     /// The Design Hub it has from npm, or none: not installed yet, or on a checkout of its own.
     pub version: Option<String>,
 }
@@ -89,6 +91,9 @@ struct Recent {
     /// The person took it off the list. Kept, since the CLI's own record would bring it back.
     #[serde(default)]
     hidden: bool,
+    /// The studio the person put it in ([`put_in_studio`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    studio: Option<String>,
 }
 
 fn recents_file(home: &Path) -> PathBuf {
@@ -193,6 +198,7 @@ pub fn known(home: &Path) -> Vec<Known> {
             folder,
             opened: 0,
             hidden: false,
+            studio: None,
         }));
     for r in all {
         let folder = PathBuf::from(&r.folder);
@@ -213,6 +219,7 @@ pub fn known(home: &Path) -> Vec<Known> {
             folder: r.folder,
             opened: r.opened,
             link,
+            studio: r.studio,
         });
     }
     out
@@ -222,12 +229,31 @@ pub fn known(home: &Path) -> Vec<Known> {
 pub fn remember(home: &Path, folder: &Path, now: i64) -> Result<(), String> {
     let folder = folder.to_string_lossy().into_owned();
     let mut list = read_recents(home);
+    let had = list.iter().find(|r| r.folder == folder);
+    let studio = had.and_then(|r| r.studio.clone());
     list.retain(|r| r.folder != folder);
     list.push(Recent {
         folder,
         opened: now,
         hidden: false,
+        studio,
     });
+    write_recents(home, &list)
+}
+
+/// Show `folder` among a studio's projects, by the studio's id, or in none. Only the app's own
+/// file says so: the project is not linked to the studio, and nothing of it is shared.
+pub fn put_in_studio(home: &Path, folder: &str, studio: Option<String>) -> Result<(), String> {
+    let mut list = read_recents(home);
+    match list.iter_mut().find(|r| r.folder == folder) {
+        Some(had) => had.studio = studio,
+        None => list.push(Recent {
+            folder: folder.into(),
+            opened: 0,
+            hidden: false,
+            studio,
+        }),
+    }
     write_recents(home, &list)
 }
 
@@ -239,6 +265,7 @@ pub fn forget(home: &Path, folder: &str) -> Result<(), String> {
         folder: folder.into(),
         opened: 0,
         hidden: true,
+        studio: None,
     });
     write_recents(home, &list)
 }
@@ -1302,6 +1329,45 @@ mod tests {
             project_id(Path::new("/Users/ana/My App")),
             "-Users-ana-My-App"
         );
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn a_project_stays_in_the_studio_the_person_put_it_in() {
+        let home = temp("put");
+        let (a, b) = (home.join("a"), home.join("b"));
+        for dir in [&a, &b] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        // As a version before this one kept it.
+        std::fs::create_dir_all(state_dir(&home)).unwrap();
+        std::fs::write(
+            recents_file(&home),
+            serde_json::json!([{"folder": a, "opened": 100}]).to_string(),
+        )
+        .unwrap();
+        let of = |folder: &Path| {
+            let all = known(&home);
+            let one = all.into_iter().find(|k| Path::new(&k.folder) == folder);
+            one.map(|k| (k.studio, k.opened))
+        };
+        assert_eq!(of(&a), Some((None, 100)));
+        let put = |folder: &Path, studio: Option<&str>| {
+            put_in_studio(&home, &folder.to_string_lossy(), studio.map(str::to_string)).unwrap();
+        };
+        put(&a, Some("s1"));
+        put(&b, Some("s2"));
+        assert_eq!(of(&a), Some((Some("s1".into()), 100)));
+        assert_eq!(of(&b), Some((Some("s2".into()), 0)), "one never opened too");
+        remember(&home, &a, 300).unwrap();
+        assert_eq!(
+            of(&a),
+            Some((Some("s1".into()), 300)),
+            "opening it keeps it"
+        );
+        assert!(link_of(&a).is_none(), "nothing is written in the project");
+        put(&a, None);
+        assert_eq!(of(&a), Some((None, 300)));
         let _ = std::fs::remove_dir_all(home);
     }
 

@@ -325,6 +325,7 @@ const known: Known[] = [
           client: String(client).toLowerCase(),
           project: label.toLowerCase(),
         },
+  studio: null,
   version: name === 'acme-mobile' || name === 'northwind-shop' ? '0.19.0' : NEWEST,
 }));
 
@@ -715,6 +716,11 @@ export const mock: Backend = {
         return 'mac';
       case 'projects':
         return state === 'empty' ? [] : known.map((k) => ({ ...k }));
+      case 'put_in_studio': {
+        const one = known.find((k) => k.folder === args?.folder);
+        if (one) one.studio = args?.studio as string | null;
+        return null;
+      }
       case 'forget_project':
         if (rooms.some((r) => r.folder === args?.folder && r.view.running))
           throw 'Claude is working in this project. Stop it first.';

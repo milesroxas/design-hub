@@ -39,6 +39,7 @@ const known = (folder: string, client: string | null, label: string): Known => (
   client,
   label,
   link: null,
+  studio: null,
   version: null,
 });
 const chat = (id: string, folder: string, at: number, state: Chat['state'] = 'quiet'): Chat => ({
@@ -135,19 +136,30 @@ test('clients stand by their newest chat, and projects that are no client’s co
   assert.equal(placeOf(all, '/Users/jo/.design-hub/desktop/Studio'), 'No project');
 });
 
-test('two studios’ clients of one name are two clients, and the list is of one studio', () => {
+test('two studios’ clients of one name are two clients, and the list is of one studio, or of what is in none', () => {
   const studios = ['s1', 's2'].map((id) => ({ id, name: id, host: id, owned: true, version: null }));
   const inStudio = (folder: string, id: string): Known => ({
     ...known(folder, 'Internal', folder),
     link: { id, client: 'internal', project: folder },
   });
-  const some = [inStudio('/a', 's1'), inStudio('/b', 's2'), known('/c', null, 'c'), inStudio('/d', 'gone')];
+  const some = [
+    inStudio('/a', 's1'),
+    { ...inStudio('/b', 's2'), studio: 's1' },
+    known('/c', null, 'c'),
+    inStudio('/d', 'gone'),
+    { ...known('/e', null, 'e'), studio: 's1' },
+  ];
   assert.equal(clientsOf(some, []).length, 4, 'three studios’ own and what is no client’s');
   const shown = (studio?: (typeof studios)[0]) =>
     listOf(some, [], studios, studio).map((g) => [g.name, g.projects.map((p) => p.folder).join()]);
   assert.deepEqual(shown(studios[0]), [
     ['Internal', '/a'],
-    ['Other projects', '/c,/d'],
+    ['No client', '/e'],
+  ]);
+  assert.deepEqual(shown(studios[1]), [['Internal', '/b']], 'a link comes before where it was put');
+  assert.deepEqual(shown(), [
+    ['Internal', '/d'],
+    ['No client', '/c'],
   ]);
   assert.deepEqual(
     listOf([some[2]], [], [], undefined).map((g) => g.name),

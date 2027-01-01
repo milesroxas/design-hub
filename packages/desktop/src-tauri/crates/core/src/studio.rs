@@ -34,6 +34,7 @@ pub fn place(home: &Path) -> Known {
         label: NAME.into(),
         opened: 0,
         link: None,
+        studio: None,
         version: None,
     }
 }

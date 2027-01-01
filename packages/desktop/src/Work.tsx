@@ -23,7 +23,7 @@ import { Close, Dials, More, Pointer } from './icons.tsx';
 import { Controls, MovedDials } from './inspect/Controls.tsx';
 import { Inspector } from './inspect/Inspector.tsx';
 import type { Chat } from './library.ts';
-import { type Act, type Group, Menu } from './Menu.tsx';
+import { type Group, Menu } from './Menu.tsx';
 import { PageFrame } from './PageFrame.tsx';
 import { Pick as Choice } from './Pick.tsx';
 import { ProjectPage } from './ProjectPage.tsx';
@@ -89,7 +89,7 @@ type Props = {
   onLook: (change: Partial<Look>) => void;
   onSlug: (slug: string) => Promise<void>;
   /** What can be done with the project. */
-  actsOf: (folder: string) => Act[];
+  actsOf: (folder: string) => Group[];
   onClose: () => void;
   onPicks: (picks: Picks) => void;
   /** Say something for the person, where they see the answer. */
@@ -576,26 +576,27 @@ function Tools({
   const press = () => onLook({ mode: selects ? 'page' : 'select', at: '' });
   const guide = target && work.guides.includes(target.feature) ? target.feature : null;
   const path = target ? (mode === 'page' && page?.url) || `/${target.slug}/` : `/guide/${look.guide}/`;
-  const groups: Group[] = [
-    ...(mode === 'canvas' ? canvasGroups(work) : []),
-    {
-      acts: [
-        ...(mode === 'page' && page?.comments
-          ? [
-              {
-                label: stage.comments ? 'Hide comments' : 'Show comments',
-                does: () => stage.setComments((had) => !had),
-              },
-            ]
-          : []),
-        ...(guide ? [{ label: 'Guide', does: () => onLook({ mode: 'guide', guide }) }] : []),
-        ...(mode === 'page' ? [{ label: 'Reload', does: work.reload }] : []),
-        ...(mode === 'project'
-          ? actsOf(folder)
-          : [{ label: 'Open in the browser', does: () => void call('open_browser', { folder, path }) }]),
-      ],
-    },
-  ];
+  const groups: Group[] =
+    mode === 'project'
+      ? actsOf(folder)
+      : [
+          ...(mode === 'canvas' ? canvasGroups(work) : []),
+          {
+            acts: [
+              ...(mode === 'page' && page?.comments
+                ? [
+                    {
+                      label: stage.comments ? 'Hide comments' : 'Show comments',
+                      does: () => stage.setComments((had) => !had),
+                    },
+                  ]
+                : []),
+              ...(guide ? [{ label: 'Guide', does: () => onLook({ mode: 'guide', guide }) }] : []),
+              ...(mode === 'page' ? [{ label: 'Reload', does: work.reload }] : []),
+              { label: 'Open in the browser', does: () => void call('open_browser', { folder, path }) },
+            ],
+          },
+        ];
   return (
     <div className="tools-now">
       {work.has?.panels && (

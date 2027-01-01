@@ -138,6 +138,8 @@ export type Known = {
   label: string;
   /** Its place in a studio, by short names, or null for a project that is linked to none. */
   link: { id: string; client: string; project: string } | null;
+  /** The id of the studio the person put it in, in this app alone, or null. Its link comes first. */
+  studio: string | null;
   /** The Design Hub it has from npm, or null: not installed yet, or on a checkout of its own. */
   version: string | null;
 };
@@ -192,6 +194,8 @@ type Commands = {
   claude_offers: { args: undefined; answer: Offers | null };
   launch_folder: { args: undefined; answer: string | null };
   projects: { args: undefined; answer: Known[] };
+  /** Put a project that is linked to no studio in one, in this app's list alone, or in none. */
+  put_in_studio: { args: { folder: string; studio: string | null }; answer: null };
   forget_project: { args: { folder: string }; answer: null };
   open_project: { args: { folder: string }; answer: Opened };
   /** The chats of every project this Mac knows, newest first. */

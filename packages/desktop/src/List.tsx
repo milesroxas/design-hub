@@ -1,6 +1,7 @@
-// The list at the window's left, as the work is: the studio, its clients, their projects, and each
-// project's prototypes and presentations. A chat shows here only when it is about none of them. It is
-// the window's own paper, and its first line is level with the title of the panel beside it.
+// The list at the window's left, as the work is: one studio or what is in none, its clients, their
+// projects, and each project's prototypes and presentations. A chat shows here only when it is about
+// none of them. It is the window's own paper, and its first line is level with the title of the panel
+// beside it.
 
 import { memo } from 'react';
 import { version } from '../package.json';
@@ -12,6 +13,7 @@ import {
   type Chat,
   firstOf,
   type Here,
+  LEFT,
   listOf,
   looseChats,
   OTHERS,
@@ -102,45 +104,48 @@ export function addsTo(
 
 /** Whose work the list is, and the way to another studio's. */
 function Whose({ known, studios, chats, tree }: Props) {
-  const { studio, pick } = tree;
-  if (!studio) return <h2 className="side__name">Projects</h2>;
-  const needs = (one: Studio) =>
-    chats.filter(
-      (c) =>
-        c.state === 'waiting' &&
-        studioOf(
-          known.find((k) => k.folder === c.folder),
-          studios,
-        ) === one,
-    ).length;
-  const many = studios.length > 1;
-  const elsewhere = studios.some((s) => s !== studio && needs(s) > 0);
-  const switches = studios.map((s) => {
-    const count = needs(s);
+  const { studio, left, pick } = tree;
+  if (studios.length === 0) return <h2 className="side__name">Projects</h2>;
+  const waits = known.filter((k) => chats.some((c) => c.state === 'waiting' && c.folder === k.folder));
+  const elsewhere = waits.some((k) => studioOf(k, studios) !== studio);
+  /** A studio, or what is in none. */
+  const to = (one?: Studio) => {
+    const { id, name } = one ?? LEFT;
+    const mine = waits.filter((k) => studioOf(k, studios) === one).map((k) => k.folder);
+    const count = chats.filter((c) => c.state === 'waiting' && mine.includes(c.folder)).length;
     return {
-      label: s.name,
-      on: s === studio,
+      label: name,
+      on: one === studio,
       note: count > 0 ? `${count} ${count === 1 ? 'needs' : 'need'} you` : undefined,
-      does: () => pick(s.id),
+      does: () => pick(id),
     };
-  });
+  };
   return (
     <Menu
       label="Studio"
       align="start"
       className="client"
       groups={[
-        ...(many ? [{ name: 'Studios', acts: switches }] : []),
-        { acts: [{ label: 'Open the studio page', note: 'In your browser', does: () => openPage(studio) }] },
+        ...(studios.length > 1 || left ? [{ name: 'Studios', acts: studios.map(to) }] : []),
+        ...(left ? [{ acts: [to()] }] : []),
+        ...(studio
+          ? [
+              {
+                acts: [
+                  { label: 'Open the studio page', note: 'In your browser', does: () => openPage(studio) },
+                ],
+              },
+            ]
+          : []),
       ]}
     >
       <span className="client__name">
-        <span className="sr-only">Studio: </span>
-        {studio.name}
+        {studio && <span className="sr-only">Studio: </span>}
+        {(studio ?? LEFT).name}
       </span>
       {elsewhere && (
         <>
-          <span className="sr-only">. Claude needs you in another studio</span>
+          <span className="sr-only">. Claude needs you in another part of the list</span>
           <Sign state="waiting" />
         </>
       )}

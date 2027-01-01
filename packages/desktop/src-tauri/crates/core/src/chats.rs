@@ -448,6 +448,7 @@ mod tests {
             label: String::new(),
             opened: 0,
             link: None,
+            studio: None,
             version: None,
         };
         let projects = [known(&one), known(&two)];
