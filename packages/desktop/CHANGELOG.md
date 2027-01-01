@@ -8,6 +8,8 @@ GitHub says. A release without an entry does not build.
 
 - Always allow now covers deleting files in the project and temporary files, so Claude can clean up after itself without asking each time. Deleting anything else still asks every time.
 - When a long command deletes something, the question shows that part first.
+- Drop an image anywhere on the chat to send it with your message.
+- A long command in the chat ends in dots, so the chat no longer scrolls sideways.
 
 ## 0.3.12
 
