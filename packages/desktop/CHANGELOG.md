@@ -4,6 +4,11 @@ One entry per version, newest first, in plain words for the people who use the a
 is what the app shows under "What's new" when an update is ready, and what the release on
 GitHub says. A release without an entry does not build.
 
+## 0.3.12
+
+- Ask Claude no longer stands beside a button that does the same job. It shows only if the job stops partway, and hands over what went wrong.
+- A menu with no room beside it opens the other way, so the window's edge no longer cuts it off, and it grows from the button you pressed.
+
 ## 0.3.11
 
 - The project list shows your work in place of your chats by date: the studio at the top, then its clients, their projects, and each project's prototypes and presentations. A prototype opens at its latest chat, or the one that needs you, and its other chats are in the chat's More menu. Chats in no project are under Chats.
