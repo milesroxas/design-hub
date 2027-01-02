@@ -6,6 +6,7 @@ import { call } from '../api.ts';
 import { type History, NO_STEPS, recorded, type Step } from './history.ts';
 import {
   added,
+  type Beside,
   type Board,
   changed,
   fitted,
@@ -14,10 +15,13 @@ import {
   NOTHING,
   type Rect,
   readKept,
+  resized,
   type Size,
   settle,
+  shownWhole,
   type View,
   wholePage,
+  withConcepts,
 } from './layout.ts';
 
 const SAVE_MS = 600;
@@ -31,9 +35,20 @@ export type Canvas = {
   fresh: boolean;
   /** The artboard removed last, to put back. */
   removed: Board | null;
+  /** The view is the app's own fit: it follows artboards that grow until the person moves it. */
+  fits: boolean;
 };
 
 const newId = () => crypto.randomUUID().slice(0, 8);
+
+/** `boards`, and each concept's artboards that `had` holds and they do not: no step back takes one away. */
+function keepingConcepts(boards: Board[], had: readonly Board[]): Board[] {
+  const next = [...boards];
+  for (const board of had)
+    if (board.concept && !boards.some((b) => b.concept === board.concept))
+      next.push({ ...board, ...settle(board, next) });
+  return next;
+}
 
 export function useBoards(folder: string, window: Size) {
   const [canvas, draw] = useState<Canvas | null>(null);
@@ -68,6 +83,7 @@ export function useBoards(folder: string, window: Size) {
               active: null,
               fresh: !had,
               removed: null,
+              fits: !had?.view,
             },
       );
     },
@@ -82,7 +98,7 @@ export function useBoards(folder: string, window: Size) {
     const { slug, boards, view } = canvas;
     kept.current = read().then(({ prototypes }) => ({
       version: 1,
-      prototypes: { ...prototypes, [slug]: { boards, view } },
+      prototypes: { ...prototypes, [slug]: { boards, view, whole: true } },
     }));
     clearTimeout(writing.current);
     writing.current = setTimeout(async () => {
@@ -122,18 +138,52 @@ export function useBoards(folder: string, window: Size) {
     open,
     /** The artboards as a step had them. */
     put: useCallback(
-      (boards: Board[]) =>
-        edit((c) => ({
-          boards,
-          active: boards.some((b) => b.id === c.active) ? c.active : null,
-          fresh: false,
-          removed: null,
-        })),
+      (step: Board[]) =>
+        edit((c) => {
+          const boards = keepingConcepts(step, c.boards);
+          return {
+            boards,
+            active: boards.some((b) => b.id === c.active) ? c.active : null,
+            fresh: false,
+            removed: null,
+          };
+        }),
       [edit],
     ),
-    setView: useCallback((to: (view: View) => View) => edit((c) => ({ view: to(c.view) })), [edit]),
+    setView: useCallback(
+      (to: (view: View) => View) => edit((c) => ({ view: to(c.view), fits: false })),
+      [edit],
+    ),
     activate: useCallback(
-      (active: string | null) => edit((c) => ({ active, fresh: c.fresh && active === null })),
+      (active: string | null) =>
+        edit((c) => ({ active, fresh: c.fresh && active === null, fits: c.fits && active === null })),
+      [edit],
+    ),
+    /** An artboard follows its page's height. No step: the person did nothing. */
+    follow: useCallback(
+      (id: string, height: number) =>
+        edit((c) => {
+          const boards = wholePage(c.boards, id, height);
+          return { boards, view: c.fits ? fitted(boards, size.current) : c.view };
+        }),
+      [edit],
+    ),
+    /** The prototype has these concepts, and no others. `beside` is the artboard one was just copied from. */
+    conceive: useCallback(
+      (slug: string, concepts: readonly string[], beside?: Beside) =>
+        edit((c) => {
+          if (c.slug !== slug) return {};
+          const boards = withConcepts(c.boards, concepts, newId, beside);
+          const made = beside && boards.find((b) => b.concept === beside.concept && !c.boards.includes(b));
+          const same = boards.length === c.boards.length && boards.every((b) => c.boards.includes(b));
+          if (same) return {};
+          return {
+            boards,
+            active: made?.id ?? (boards.some((b) => b.id === c.active) ? c.active : null),
+            view: made || c.fits ? fitted(boards, size.current) : c.view,
+            removed: null,
+          };
+        }),
       [edit],
     ),
     /** Shows these artboards whole: one, or the whole canvas. */
@@ -151,10 +201,14 @@ export function useBoards(folder: string, window: Size) {
           if (!c.fresh) return {};
           if (variants < 2) return { fresh: false };
           // The pages already loading keep their names, and so go on loading.
-          const boards = laidOut(variants, newId).map((b) => ({
-            ...b,
-            id: c.boards.find((had) => had.variant === b.variant && had.width === b.width)?.id ?? b.id,
-          }));
+          const mine = c.boards.filter((b) => !b.concept);
+          const boards = keepingConcepts(
+            laidOut(variants, newId).map((b) => ({
+              ...b,
+              id: mine.find((had) => had.variant === b.variant && had.width === b.width)?.id ?? b.id,
+            })),
+            c.boards,
+          );
           return { boards, view: fitted(boards, size.current), fresh: false };
         }),
       [edit],
@@ -162,6 +216,17 @@ export function useBoards(folder: string, window: Size) {
     change: useCallback(
       (id: string, to: Partial<Rect>, key?: string) =>
         arrange((c) => ({ boards: changed(c.boards, id, to), fresh: false }), key),
+      [arrange],
+    ),
+    /** Another size, by its name: an artboard that shows the whole page still does. */
+    resize: useCallback(
+      (id: string, to: Size) => arrange((c) => ({ boards: resized(c.boards, id, to), fresh: false })),
+      [arrange],
+    ),
+    /** The whole page, or a single screen of it. */
+    setWhole: useCallback(
+      (id: string, whole: boolean) =>
+        arrange((c) => ({ boards: shownWhole(c.boards, id, whole), fresh: false })),
       [arrange],
     ),
     /** Makes an artboard as tall as its page, `height` px. */
@@ -180,10 +245,21 @@ export function useBoards(folder: string, window: Size) {
       [arrange],
     ),
     add: useCallback(
-      (at: Size, variant?: number) =>
+      (at: Size, variant?: number, of?: string) =>
         arrange((c) => {
           const from = c.boards.find((b) => b.id === c.active);
-          const board = added(c.boards, { id: newId(), variant: variant ?? from?.variant ?? 1, ...at }, from);
+          const concept = variant === undefined ? from?.concept : of;
+          const board = added(
+            c.boards,
+            {
+              id: newId(),
+              variant: variant ?? from?.variant ?? 1,
+              ...at,
+              window: at.height,
+              ...(concept ? { concept } : {}),
+            },
+            from,
+          );
           const boards = [...c.boards, board];
           return { boards, active: board.id, view: fitted(boards, size.current), fresh: false };
         }),
@@ -211,9 +287,9 @@ export function useBoards(folder: string, window: Size) {
     /** The artboards as the app first lays them out. */
     reset: useCallback(
       () =>
-        arrange(() => {
-          const boards = laidOut(1, newId);
-          return { boards, view: fitted(boards, size.current), active: null, fresh: true };
+        arrange((c) => {
+          const boards = keepingConcepts(laidOut(1, newId), c.boards);
+          return { boards, view: fitted(boards, size.current), active: null, fresh: true, fits: true };
         }),
       [arrange],
     ),

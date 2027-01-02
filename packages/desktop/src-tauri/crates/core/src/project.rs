@@ -24,6 +24,8 @@ const DESKTOP_PATH: &str = "/_dh/desktop";
 const EDIT_PATH: &str = "/_dh/edit";
 /// Where it does what a presentation's editor asks.
 const DECK_PATH: &str = "/_dh/deck";
+/// Where it takes what the app asks of a prototype's concepts.
+const CONCEPTS_PATH: &str = "/_dh/concepts";
 /// How long a hand edit may take.
 const EDIT_WAIT: Duration = Duration::from_secs(10);
 /// How long the longest thing a presentation asks for may take: an export draws every slide, and
@@ -539,6 +541,28 @@ pub fn deck(home: &Path, port: u16, what: &Value) -> Result<Value, String> {
     }
 }
 
+/// Have the project's dev server do something to a prototype's concepts (`ConceptDo` in
+/// `core/desktop.ts`): its answer. One from before concepts answers nothing.
+pub fn concept(home: &Path, port: u16, ask: &Value) -> Result<Value, String> {
+    let answer = post(home, port, CONCEPTS_PATH, ask, EDIT_WAIT)?;
+    if answer["ok"] == true {
+        return Ok(answer);
+    }
+    Err(answer["error"]
+        .as_str()
+        .unwrap_or("Update Design Hub in this project to use concepts.")
+        .to_string())
+}
+
+/// The files an answer of the dev server names.
+pub fn files_of(answer: &Value) -> Vec<String> {
+    let files = answer["files"].as_array().cloned().unwrap_or_default();
+    files
+        .iter()
+        .filter_map(|f| f.as_str().map(str::to_string))
+        .collect()
+}
+
 /// A page of a presentation being given: `what` is its slides or its notes, and `at` the slide's
 /// own address (`#/<slide>`).
 pub fn present_url(
@@ -581,11 +605,7 @@ pub fn edit(home: &Path, port: u16, edits: &Value) -> Result<Vec<String>, String
             .unwrap_or("The dev server refused the change.");
         return Err(why.to_string());
     }
-    let files = answer["files"].as_array().cloned().unwrap_or_default();
-    Ok(files
-        .iter()
-        .filter_map(|f| f.as_str().map(str::to_string))
-        .collect())
+    Ok(files_of(&answer))
 }
 
 /// Where the canvas is kept: in the project, in the folder its git ignores.

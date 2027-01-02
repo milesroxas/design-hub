@@ -4,14 +4,25 @@
 import { useState } from 'react';
 import { type Board, sizeName } from '../canvas/layout.ts';
 import type { Boards } from '../canvas/useBoards.ts';
+import type { Concepts } from '../canvas/useConcepts.ts';
 import { Outer } from '../icons.tsx';
 import { lineOf } from '../screen.ts';
 import { Tabs } from '../Tabs.tsx';
 import type { Stage } from '../useStage.ts';
 import { BoardPanel } from './BoardPanel.tsx';
 import { Changes } from './Changes.tsx';
+import { ConceptPanel } from './ConceptPanel.tsx';
 import { Controls, MovedDials } from './Controls.tsx';
 import { Fields } from './Fields.tsx';
+
+type Props = {
+  stage: Stage;
+  boards: Boards;
+  concepts: Concepts;
+  running: boolean;
+  /** Asks before an artboard goes. */
+  onRemove: (id: string) => void;
+};
 
 function Element({ stage }: { stage: Stage }) {
   const [one] = stage.selected;
@@ -61,8 +72,16 @@ function Head({ stage, title }: { stage: Stage; title: string }) {
   );
 }
 
-function Styles({ stage, boards, active }: { stage: Stage; boards: Boards; active: Board | undefined }) {
+function Styles({
+  stage,
+  boards,
+  concepts,
+  running,
+  onRemove,
+  active,
+}: Props & { active: Board | undefined }) {
   const many = stage.selected.length;
+  const concept = concepts.of(active);
   if (many === 1)
     return (
       <>
@@ -80,8 +99,15 @@ function Styles({ stage, boards, active }: { stage: Stage; boards: Boards; activ
   if (active)
     return (
       <>
-        <Head stage={stage} title="Artboard" />
-        <BoardPanel board={active} page={stage.pages[active.id]} boards={boards} />
+        <Head stage={stage} title={concept ? 'Concept' : 'Artboard'} />
+        {concept && <ConceptPanel concept={concept} concepts={concepts} running={running} />}
+        <BoardPanel
+          board={active}
+          page={stage.pages[active.id]}
+          boards={boards}
+          onDuplicate={concepts.list && (() => concepts.duplicate(active.id))}
+          onRemove={() => onRemove(active.id)}
+        />
       </>
     );
   return (
@@ -97,9 +123,8 @@ const TABS = [
   { id: 'controls', label: 'Controls' },
 ] as const;
 
-type Props = { stage: Stage; boards: Boards; running: boolean };
-
-export function Inspector({ stage, boards, running }: Props) {
+export function Inspector(props: Props) {
+  const { stage, boards, running } = props;
   const { canvas } = boards;
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('styles');
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
@@ -116,7 +141,7 @@ export function Inspector({ stage, boards, running }: Props) {
       </header>
       <div className="rail__scroll" role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
         {tab === 'styles' ? (
-          <Styles stage={stage} boards={boards} active={active} />
+          <Styles {...props} active={active} />
         ) : of ? (
           <>
             {canvas.boards.length > 1 && (

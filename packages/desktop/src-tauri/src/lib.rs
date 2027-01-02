@@ -709,6 +709,30 @@ fn keep_edits(
     chats.keep_edits(&chat, said, || project::edit(&desk.env.home, port, &edits))
 }
 
+/// Have a project's dev server do something to a prototype's concepts that the prototype does not feel.
+#[tauri::command(async)]
+fn concept_do(desk: State<'_, Desk>, folder: String, ask: Value) -> Result<Value, String> {
+    let port = desk
+        .at(Path::new(&folder), |o| o.shows.as_ref().map(|s| s.hub.port))?
+        .ok_or("This chat is about no project.")?;
+    project::concept(&desk.env.home, port, &ask)
+}
+
+/// The same for what the person may want back: one step of the chat that shows, which they can
+/// revert. `said` is what was done, as a line.
+#[tauri::command(async)]
+fn concept_keep(
+    desk: State<'_, Desk>,
+    chat: String,
+    ask: Value,
+    said: String,
+) -> Result<(), String> {
+    let (chats, port) = desk.shown(|o, s| (o.chats.clone(), s.hub.port))?;
+    chats.keep_edits(&chat, vec![said], || {
+        project::concept(&desk.env.home, port, &ask).map(|answer| project::files_of(&answer))
+    })
+}
+
 /// Have a project's dev server do what the presentation's editor asks. The window passes on what
 /// the editor's frame said, after checking that it is about the open presentation. The editor
 /// saves a moment after a change, when the person may be in another project.
@@ -958,6 +982,8 @@ pub fn run() {
             canvas_read,
             canvas_write,
             keep_edits,
+            concept_do,
+            concept_keep,
             deck_do,
             open_export,
             present,

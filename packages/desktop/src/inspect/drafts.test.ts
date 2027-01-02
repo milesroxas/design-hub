@@ -132,3 +132,23 @@ test('a second change of one place replaces the first, and the old value back is
   assert.equal(withDraft(twice, styleDraft(on(), none, '2px')).length, 2);
   assert.deepEqual(withDraft(twice, styleDraft(on(), row(), '16px')), []);
 });
+
+test('a change in a concept is its own, and never one of a file it shares', () => {
+  const theirs = { file: 'concepts/a--quiet/styles.css', line: 14, column: 1, selector: '.card' };
+  const ruled = (at: typeof place) => row({ rule: { ...at, match: '.card', conditions: [] } });
+  const inside = styleDraft({ ...on(), concept: 'quiet' }, ruled(theirs), '4px');
+  assert.equal(keepPlan([inside]).edits.length, 1);
+  assert.deepEqual(previewsFor('b2', [inside]), [], 'the prototype shows none of it');
+  assert.equal(previewsFor('b2', [inside], 'quiet').length, 1);
+
+  const kit = ruled({ ...theirs, file: 'kit/tokens.css' });
+  const shared = styleDraft({ ...on(), concept: 'quiet' }, kit, '4px');
+  const { edits, ask } = keepPlan([shared]);
+  assert.deepEqual(edits, []);
+  assert.match(ask ?? '', /Only in the concept `quiet`/);
+  assert.notEqual(shared.key, styleDraft(on(), kit, '4px').key);
+
+  // What the project shares reaches every concept; what the prototype alone has does not.
+  assert.equal(previewsFor('b2', [styleDraft(on(), kit, '4px')], 'quiet').length, 1);
+  assert.equal(previewsFor('b2', [styleDraft(on(), ruled(place), '4px')], 'quiet').length, 0);
+});

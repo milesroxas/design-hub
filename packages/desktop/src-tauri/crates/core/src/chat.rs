@@ -124,8 +124,14 @@ pub struct Line {
 /// The most of an answer a line carries.
 const GIST_MOST: usize = 240;
 
-/// The prototype whose folder a path is in: `/p/prototypes/list/index.tsx` is `list`.
+/// The prototype whose folder a path is in, or one of its concepts': `/p/prototypes/list/index.tsx`
+/// and `/p/concepts/list--quiet/index.tsx` are `list`.
 fn slug_in(path: &str) -> Option<&str> {
+    if let Some((_, inside)) = path.rsplit_once("concepts/")
+        && let Some((slug, _)) = inside.split_once('/').and_then(|(f, _)| f.split_once("--"))
+    {
+        return Some(slug);
+    }
     let (_, inside) = path.rsplit_once("prototypes/")?;
     inside.split_once('/').map(|(slug, _)| slug)
 }

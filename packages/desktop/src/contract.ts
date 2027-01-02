@@ -3,9 +3,14 @@
 
 export { type Ask as Request, askText, checkAsk, readAskLink } from '../../design-hub/core/asks.ts';
 export type { Row } from '../../design-hub/core/cascade.ts';
+export { CONCEPTS_DIR, conceptFolder, conceptIn, conceptName } from '../../design-hub/core/concepts.ts';
 export {
   type Ask,
   type Box,
+  CONCEPTS_PATH,
+  type Concept,
+  type ConceptDo,
+  type ConceptDone,
   DECK_PATH,
   type DeckDo,
   type DeckDone,

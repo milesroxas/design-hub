@@ -6,30 +6,34 @@ import type { PageState } from '../contract.ts';
 import type { Bridge } from '../useBridge.ts';
 import type { Stage } from '../useStage.ts';
 import { Artboard, type Mark } from './Artboard.tsx';
-import { running, type Size, type View, zoomedAt } from './layout.ts';
+import { inRows, running, type Size, type View, zoomedAt } from './layout.ts';
 import type { Boards } from './useBoards.ts';
+import type { Concepts } from './useConcepts.ts';
 
 /** An artboard's name: its variant's, or the prototype's when it has none. */
 const nameOf = (page: PageState | undefined, title: string) => page?.variants[page.variant - 1] || title;
 
-/** Below this zoom a name is taller than the space over its artboard. */
+/** Below this zoom a name is taller than the space between two rows of artboards. */
 const NAMES_FROM = 0.18;
-/** How long a removal offers to be undone. ⌘Z does for as long as the project is open. */
-const UNDO_MS = 8000;
+/** How long a notice shows. ⌘Z undoes a removal for as long as the project is open. */
+const NOTICE_MS = 8000;
 
-function Removed({ onUndo }: { onUndo: () => void }) {
+/** A line over the canvas that goes by itself, and what the person can do about it. */
+function Notice({ words, does }: { words: string; does?: { label: string; act: () => void } }) {
   const [shown, setShown] = useState(true);
   useEffect(() => {
-    const wait = setTimeout(() => setShown(false), UNDO_MS);
+    const wait = setTimeout(() => setShown(false), NOTICE_MS);
     return () => clearTimeout(wait);
   }, []);
   if (!shown) return null;
   return (
     <div className="canvas__notice" role="status">
-      Artboard removed
-      <button type="button" className="link-button link-button--strong" onClick={onUndo}>
-        Undo
-      </button>
+      {words}
+      {does && (
+        <button type="button" className="link-button link-button--strong" onClick={does.act}>
+          {does.label}
+        </button>
+      )}
     </div>
   );
 }
@@ -44,6 +48,7 @@ type Props = {
   title: string;
   hidden: boolean;
   boards: Boards;
+  concepts: Concepts;
   stage: Stage;
   bridge: Bridge;
   /** How many times the dev server started again: every page is loaded anew. */
@@ -120,7 +125,18 @@ function useSpace(hidden: boolean): boolean {
   return held;
 }
 
-export function CanvasView({ url, title, hidden, boards, stage, bridge, starts, size, root }: Props) {
+export function CanvasView({
+  url,
+  title,
+  hidden,
+  boards,
+  concepts,
+  stage,
+  bridge,
+  starts,
+  size,
+  root,
+}: Props) {
   const { canvas, setView, activate, change, fit } = boards;
   const space = useSpace(hidden);
   const [panning, setPanning] = useState(false);
@@ -209,7 +225,7 @@ export function CanvasView({ url, title, hidden, boards, stage, bridge, starts, 
       {canvas && (
         <div
           className="canvas__world"
-          data-far={canvas.view.zoom < NAMES_FROM || undefined}
+          data-far={(canvas.view.zoom < NAMES_FROM && inRows(canvas.boards)) || undefined}
           style={
             {
               transform: `translate(${canvas.view.x}px, ${canvas.view.y}px) scale(${canvas.view.zoom})`,
@@ -221,7 +237,7 @@ export function CanvasView({ url, title, hidden, boards, stage, bridge, starts, 
             <Artboard
               key={board.id}
               board={board}
-              title={nameOf(stage.pages[board.id], title)}
+              title={concepts.of(board)?.title ?? nameOf(stage.pages[board.id], title)}
               address={`${url}/${canvas.slug}/`}
               shows={stage.pages[board.id]?.variant}
               live={live.includes(board.id)}
@@ -242,7 +258,14 @@ export function CanvasView({ url, title, hidden, boards, stage, bridge, starts, 
           ))}
         </div>
       )}
-      {canvas?.removed && <Removed key={canvas.removed.id} onUndo={boards.putBack} />}
+      {canvas?.removed && (
+        <Notice
+          key={canvas.removed.id}
+          words="Artboard removed"
+          does={{ label: 'Undo', act: boards.putBack }}
+        />
+      )}
+      {concepts.failed && <Notice words={concepts.failed.why} />}
       {canvas?.boards.length === 0 && (
         <div className="canvas__empty">
           <h2>No artboards</h2>

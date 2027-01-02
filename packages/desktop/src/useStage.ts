@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { call, words } from './api.ts';
+import { type Followed, followed } from './canvas/follow.ts';
 import { draftsIn, NO_STEPS, redrafted, stepped } from './canvas/history.ts';
 import type { Boards } from './canvas/useBoards.ts';
 import type { Box, PageState, Picked, Tell, Token } from './contract.ts';
@@ -52,6 +53,15 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
       record(slug, { drafts: was }, { drafts: latestDrafts.current[slug] }, key);
     },
     [slug, setDrafts, record],
+  );
+  /** The concept an artboard shows, and an element picked on it. */
+  const conceptOf = useCallback(
+    (id: string) => latest.current?.boards.find((b) => b.id === id)?.concept,
+    [latest],
+  );
+  const on = useCallback(
+    (board: string, picked: Picked): Selected => ({ board, concept: conceptOf(board), picked }),
+    [conceptOf],
   );
   const [pointed, setPointed] = useState<number | null>(null);
   const [typing, setTyping] = useState<string | null>(null);
@@ -108,7 +118,7 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
         had.flatMap((s) => {
           if (s.board !== id || !again.has(s.picked.ref)) return [s];
           const picked = again.get(s.picked.ref);
-          return picked ? [{ board: id, picked }] : [];
+          return picked ? [on(id, picked)] : [];
         }),
       );
       // Those a step back or forward brings again name the page's elements too.
@@ -127,7 +137,7 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
       setDrafts(renamed);
       setHistory(slug, (history) => redrafted(history, renamed));
     },
-    [bridge, slug, histories, setHistory, setDrafts],
+    [bridge, slug, histories, setHistory, setDrafts, on],
   );
 
   const { sized, shows } = boards;
@@ -159,17 +169,17 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
           return setSelected((had) =>
             had.map((s) => {
               const again = s.board === id && said.picked.find((p) => p.ref === s.picked.ref);
-              return again ? { board: id, picked: again } : s;
+              return again ? on(id, again) : s;
             }),
           );
         case 'typed': {
           setTyping(null);
           window.focus();
-          const on = typed.current;
+          const over = typed.current;
           typed.current = null;
-          const from = on?.picked.text?.value;
-          if (on && from !== undefined && said.to !== null)
-            redraft((had) => withDraft(had, wordsDraft(on, from, said.to ?? from)));
+          const from = over?.picked.text?.value;
+          if (over && from !== undefined && said.to !== null)
+            redraft((had) => withDraft(had, wordsDraft(over, from, said.to ?? from)));
           return;
         }
         case 'key':
@@ -180,7 +190,7 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
           if (now.current.running) flash(id, said.boxes);
       }
     },
-    [restore, seekIn, sized, shows, flash, redraft],
+    [restore, seekIn, sized, shows, flash, redraft, on],
   );
 
   // Another prototype's canvas: nothing of the last one is picked.
@@ -206,8 +216,9 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
 
   // Every page shows what is not kept yet.
   useEffect(() => {
-    for (const id of ready) bridge.tell(id, { ask: 'preview', previews: previewsFor(id, drafts) });
-  }, [drafts, ready, bridge]);
+    for (const id of ready)
+      bridge.tell(id, { ask: 'preview', previews: previewsFor(id, drafts, conceptOf(id)) });
+  }, [drafts, ready, bridge, conceptOf]);
 
   // An artboard as tall as its whole page: the page still has the window it had.
   const laid = canvas?.boards;
@@ -215,6 +226,19 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
     for (const { id, window } of laid ?? [])
       if (ready.includes(id)) bridge.tell(id, { ask: 'window', height: window ?? null });
   }, [laid, ready, bridge]);
+
+  // And its own height is the page's, whenever that changes.
+  const { follow } = boards;
+  const follows = useRef<Record<string, Followed | undefined>>({});
+  useEffect(() => {
+    for (const board of laid ?? []) {
+      const page = pages[board.id];
+      if (!page) continue;
+      const to = followed(board, page, follows.current[board.id], Date.now());
+      follows.current[board.id] = to.had;
+      if (to.height !== null) follow(board.id, to.height);
+    }
+  }, [laid, pages, follow]);
 
   useEffect(() => bridge.tell(PAGE, { ask: 'harness', show: false, comments }), [comments, bridge]);
 
@@ -225,13 +249,13 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
       const picked = await bridge.pick(id, x, y);
       setSelected((had) => {
         if (!picked) return more ? had : [];
-        if (!more) return [{ board: id, picked }];
+        if (!more) return [on(id, picked)];
         const same = (s: Selected) => s.board === id && s.picked.ref === picked.ref;
-        return had.some(same) ? had.filter((s) => !same(s)) : [...had, { board: id, picked }];
+        return had.some(same) ? had.filter((s) => !same(s)) : [...had, on(id, picked)];
       });
       return picked;
     },
-    [bridge, activate],
+    [bridge, activate, on],
   );
 
   const pickParent = useCallback(async () => {
@@ -241,18 +265,18 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
     // The page itself is no element to pick.
     if (!parent || parent === 'body' || parent === '#root') return;
     const picked = await bridge.find(one.board, { selector: parent });
-    if (picked) setSelected([{ board: one.board, picked }]);
-  }, [bridge]);
+    if (picked) setSelected([on(one.board, picked)]);
+  }, [bridge, on]);
 
   const type = useCallback(
     async (id: string, x: number, y: number) => {
       const picked = await pick(id, x, y, false);
       if (!picked?.text) return;
-      typed.current = { board: id, picked };
+      typed.current = on(id, picked);
       setTyping(id);
       bridge.tell(id, { ask: 'type', ref: picked.ref });
     },
-    [bridge, pick],
+    [bridge, pick, on],
   );
 
   const clear = useCallback(() => setSelected([]), []);

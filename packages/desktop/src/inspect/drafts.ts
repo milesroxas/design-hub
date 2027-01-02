@@ -3,6 +3,7 @@
 // in the project's files holds it; Claude gets every other as an instruction.
 
 import type { Edit, Picked, Place, Preview, Row, Token } from '../contract.ts';
+import { CONCEPTS_DIR } from '../contract.ts';
 
 type Change =
   | { kind: 'style'; row: Row; home: Place | null; to: string }
@@ -20,15 +21,21 @@ export type Draft = {
   /** The element, as the person reads it, and where the project wrote it. */
   label: string;
   src: string | null;
+  /** The concept it was made in: it changes nothing outside it. */
+  concept?: string;
   change: Change;
 };
 
-type At = { board: string; picked: Picked };
+type At = { board: string; concept?: string; picked: Picked };
 
 const at = ({ file, line }: Pick<Place, 'file' | 'line'>) => `${file}:${line}`;
-const placeKey = (p: Place) => `${p.file}:${p.line}:${p.column}`;
-const whose = ({ board, picked }: At) => ({
+const inConcepts = (file: string) => file.startsWith(`${CONCEPTS_DIR}/`);
+/** A file a concept shares with the project is another place for each concept. */
+const placeKey = (p: Place, concept?: string) =>
+  `${concept && !inConcepts(p.file) ? `${concept}>` : ''}${p.file}:${p.line}:${p.column}`;
+const whose = ({ board, concept, picked }: At) => ({
   board,
+  ...(concept ? { concept } : {}),
   ref: picked.ref,
   find: { selector: picked.selector, ...(picked.src ? { src: picked.src } : {}) },
   label: picked.label,
@@ -44,7 +51,7 @@ function styleHome(row: Row, home: Place | null): Place | null {
 
 export function styleDraft(on: At, row: Row, to: string): Draft {
   const place = styleHome(row, on.picked.home);
-  const key = place ? placeKey(place) : `${on.board}:${on.picked.ref}`;
+  const key = place ? placeKey(place, on.concept) : `${on.board}:${on.picked.ref}`;
   return {
     ...whose(on),
     key: `${key}|${row.prop}`,
@@ -54,7 +61,7 @@ export function styleDraft(on: At, row: Row, to: string): Draft {
 
 export const tokenDraft = (on: At, token: Token, to: string): Draft => ({
   ...whose(on),
-  key: `${placeKey(token)}|${token.name}`,
+  key: `${placeKey(token, on.concept)}|${token.name}`,
   change: { kind: 'token', token, to },
 });
 
@@ -107,11 +114,24 @@ function previewOf({ ref, change }: Draft): Preview {
   return { kind: 'element', ref, prop, value: change.to };
 }
 
-/** What one artboard shows: a rule's change is every artboard's, an element's its own. */
-export const previewsFor = (board: string, drafts: readonly Draft[]): Preview[] =>
+/** The project's file a change is written in, or null when it is the element's own. */
+const fileOf = ({ change }: Draft): string | null => {
+  if (change.kind === 'words') return null;
+  return change.kind === 'token' ? change.token.file : (styleHome(change.row, change.home)?.file ?? null);
+};
+
+/** Whether a rule's change reaches the pages of `concept`, or with none the prototype's own. */
+const reaches = (draft: Draft, concept: string | undefined) =>
+  draft.concept === concept ||
+  (!draft.concept && Boolean(fileOf(draft)) && !fileOf(draft)?.startsWith('prototypes/'));
+
+/** What one artboard shows: a rule's change is every artboard's that has the rule, an element's its own. */
+export const previewsFor = (board: string, drafts: readonly Draft[], concept?: string): Preview[] =>
   drafts
     .map((draft) => ({ draft, preview: previewOf(draft) }))
-    .filter(({ draft, preview }) => preview.kind === 'rule' || draft.board === board)
+    .filter(({ draft, preview }) =>
+      preview.kind === 'rule' ? reaches(draft, concept) : draft.board === board,
+    )
     .map(({ preview }) => preview);
 
 // --- How it is kept ---
@@ -150,7 +170,11 @@ export function saidOf({ change }: Draft): Said {
 }
 
 /** The exact write a change is, or null when it has none. */
-function editOf({ change }: Draft): Edit | null {
+function editOf(draft: Draft): Edit | null {
+  const { change, concept } = draft;
+  const at = fileOf(draft);
+  // What the concept shares with the project is not its to change: Claude sets it in the concept alone.
+  if (concept && at && !inConcepts(at)) return null;
   if (change.kind === 'words')
     return change.fixture && { kind: 'fixture', ...change.fixture, from: change.from, to: change.to };
   const place = change.kind === 'token' ? change.token : styleHome(change.row, change.home);
@@ -162,7 +186,15 @@ function editOf({ change }: Draft): Edit | null {
 }
 
 /** A change as one exact instruction for Claude. */
-function instruction({ label, src, change }: Draft): string {
+function instruction(draft: Draft): string {
+  const { concept } = draft;
+  const said = told(draft);
+  return concept
+    ? `${said} Only in the concept \`${concept}\`: write it in the concept's own folder under \`${CONCEPTS_DIR}/\`, and leave the prototype and \`kit/\` as they are.`
+    : said;
+}
+
+function told({ label, src, change }: Draft): string {
   const where = src ? `In \`${src}\`, on` : 'On';
   if (change.kind === 'words')
     return `${where} \`${label}\`, change the words “${change.from}” to “${change.to}”.`;

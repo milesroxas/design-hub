@@ -14,7 +14,7 @@ export type Mark = { ref: number; label: string; box: Box; pointed: boolean };
 type Props = {
   board: Board;
   title: string;
-  /** The prototype's address, with no variant. */
+  /** The prototype's address, with no variant and no concept. */
   address: string;
   /** The variant its page says it shows. */
   shows: number | undefined;
@@ -66,6 +66,7 @@ export const Artboard = memo(function Artboard(props: Props) {
   const inside = useRef(false);
   const from = useRef<{ x: number; y: number; by: Edge | 'move'; to: Partial<Rect> | null } | null>(null);
   const shown = { ...board, ...drag };
+  const screen = board.window ?? shown.height;
   // Another variant is another page, in a new frame: unless the page went there by itself.
   const [page, setPage] = useState({ variant: board.variant, src: board.variant, loads: 0 });
   if (page.variant !== board.variant)
@@ -146,6 +147,7 @@ export const Artboard = memo(function Artboard(props: Props) {
         {...grab('move')}
       >
         <span>{title}</span>
+        {board.concept && !/^concept\b/i.test(title) && <span className="artboard__tag">Concept</span>}
         <span className="artboard__size">
           {shown.width} × {shown.height}
         </span>
@@ -155,13 +157,18 @@ export const Artboard = memo(function Artboard(props: Props) {
           <iframe
             key={load}
             ref={bridge.attach(id)}
-            src={`${props.address}?v=${page.src}`}
+            src={`${props.address}?v=${page.src}${board.concept ? `&concept=${board.concept}` : ''}`}
             title={title}
             tabIndex={tool === 'use' ? 0 : -1}
             data-inert={(tool === 'select' && !typing) || drag ? '' : undefined}
           />
         ) : null}
       </div>
+      {shown.height > screen && (
+        <div className="artboard__screen" style={{ top: screen }} aria-hidden="true">
+          <span>First screen</span>
+        </div>
+      )}
       {tool === 'select' && !typing && (
         // biome-ignore lint/a11y/noStaticElementInteractions: a picture of the page to point at; Shift+Return and the inspector reach the same elements by key
         // biome-ignore lint/a11y/useKeyWithClickEvents: the same
