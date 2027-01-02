@@ -335,6 +335,48 @@ export const icons = {
   "inner": "<path d=\"M3 8L15 8M15 8C15 9.65686 16.3431 11 18 11C19.6569 11 21 9.65685 21 8C21 6.34315 19.6569 5 18 5C16.3431 5 15 6.34315 15 8ZM9 16L21 16M9 16C9 17.6569 7.65685 19 6 19C4.34315 19 3 17.6569 3 16C3 14.3431 4.34315 13 6 13C7.65685 13 9 14.3431 9 16Z\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"></path>",
   "rootStroke": true,
   "rootFill": true
+ },
+ "arrow-up": {
+  "vb": "0 0 16 16",
+  "inner": "<g stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M8 13V3M3.75 7.25 8 3l4.25 4.25\"/></g>",
+  "rootStroke": false,
+  "rootFill": true
+ },
+ "arrow-down": {
+  "vb": "0 0 16 16",
+  "inner": "<g stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M8 3v10M3.75 8.75 8 13l4.25-4.25\"/></g>",
+  "rootStroke": false,
+  "rootFill": true
+ },
+ "undo": {
+  "vb": "0 0 16 16",
+  "inner": "<g stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5.5 3 2.5 6l3 3M2.75 6h6.5a3.75 3.75 0 0 1 0 7.5H6\"/></g>",
+  "rootStroke": false,
+  "rootFill": true
+ },
+ "redo": {
+  "vb": "0 0 16 16",
+  "inner": "<g stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m10.5 3 3 3-3 3M13.25 6h-6.5a3.75 3.75 0 0 0 0 7.5H10\"/></g>",
+  "rootStroke": false,
+  "rootFill": true
+ },
+ "grip": {
+  "vb": "0 0 16 16",
+  "inner": "<g stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 4h.01M6 8h.01M6 12h.01M10 4h.01M10 8h.01M10 12h.01\" stroke-width=\"1.8\"/></g>",
+  "rootStroke": false,
+  "rootFill": true
+ },
+ "swap": {
+  "vb": "0 0 16 16",
+  "inner": "<g stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 5.5h9.5M10 3l2.5 2.5L10 8M13 10.5H3.5M6 8l-2.5 2.5L6 13\"/></g>",
+  "rootStroke": false,
+  "rootFill": true
+ },
+ "image": {
+  "vb": "0 0 16 16",
+  "inner": "<g stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"2.25\" y=\"2.75\" width=\"11.5\" height=\"10.5\" rx=\"1.5\"/><circle cx=\"5.75\" cy=\"6.25\" r=\"1\"/><path d=\"m2.5 11.5 3.25-3 2.25 2 2.75-3 3 3\"/></g>",
+  "rootStroke": false,
+  "rootFill": true
  }
 } as const;
 

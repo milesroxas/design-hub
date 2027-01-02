@@ -95,6 +95,7 @@ DESIGN.md  PRODUCT.md  AGENTS.md
 - **Real content.** `fixtures-pull` reads Webflow, Payload, WordPress, or a JSON file (EmDash, anything else).
 - **Brand export.** `export` writes artboards to PNG and PDF through the installed Chrome.
 - **Presentations.** `new --deck` makes a 16:9, US Paper or rich deck from `deck.json`: text, pictures, video, shapes, grids and live prototypes, speaker notes that never ship, a link anyone can open with or without a password, and one PDF from `export`. The Mac app edits and presents it.
+- **Page composer.** `new --composer` opens a window that composes pages from a Payload website's own blocks, drawn by the website's dev server, and hands them off as a block map and as CMS data. The `miles-compose` skill adds the page it needs to the website.
 - **Review.** Named people, each signed in by a one-time link or a code sent by email, comments pinned to the element, the dial state and the state a prototype keeps (`@kit/kept-state`).
 - **Guardrails.** The fidelity guard on every write, axe in dev, `check` (TypeScript, Biome), `preflight` before sharing.
 - **CLI and skills.** `design-hub <command>`: flags only, one JSON object out, `--help` for the schema. The `miles-*` skills ship with it.

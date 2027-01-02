@@ -12,7 +12,8 @@
     "shell/studio/studio.tsx"
   ],
   // Copied by `design-hub new`, never imported; the sample project's kit stands in for a project's.
-  "ignorePatterns": ["templates/**", "configs/**", ".coverage/**"],
+  // A skill's code is copied into a website, and checked there.
+  "ignorePatterns": ["templates/**", "skills/**", "configs/**", ".coverage/**"],
   // @kit/tokens.css is the project's file, found by vite/kit.ts.
   "ignoreDependencies": ["@kit/tokens.css"],
   // The layers, from the inside out. core is pure and depends on nothing; the

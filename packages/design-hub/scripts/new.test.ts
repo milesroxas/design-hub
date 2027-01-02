@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { DECK_FORMATS, readDeck } from '../core/deck.ts';
 import { TEMPLATES } from '../server/paths.ts';
-import { DECKS, kindFor, main, templateFor } from './new.ts';
+import { composerFlags, DECKS, kindFor, main, templateFor } from './new.ts';
 
 const none = () => undefined;
 const has = () => 'list-v1';
@@ -83,4 +83,16 @@ test('a format needs a deck, and the client presentation is not one for paper', 
     main({ positionals: ['pitch'], flags: { track: 'brand', ...flags } } as never);
   assert.throws(run({ format: 'rich' }), /add --deck/);
   assert.throws(run({ deck: 'client', format: 'letter' }), /not for paper/);
+});
+
+test('a composer is a tool on its own, for a website on this computer', () => {
+  const flags = { composer: true, canvas: 'http://localhost:3000/compose' } as never;
+  assert.equal(composerFlags(flags).tool, true);
+  const off = { composer: false, canvas: 'https://example.com' } as never;
+  assert.equal(composerFlags(off), off);
+  const given = (more: object) => () => composerFlags(Object.assign({}, flags, more) as never);
+  assert.throws(given({ app: true }), /stands on its own/);
+  assert.throws(given({ deck: 'client' }), /stands on its own/);
+  for (const canvas of ['https://example.com/compose', 'compose', 'file:///compose'])
+    assert.throws(given({ canvas }), /on this computer/);
 });
