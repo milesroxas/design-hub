@@ -26,7 +26,7 @@ import type {
   Told,
   View,
 } from './api.ts';
-import { DECK_PATH } from './contract.ts';
+import { DECK_PATH, type DeckDone, type PrototypeDo } from './contract.ts';
 import type { Answer, Step } from './steps.ts';
 
 const state = new URLSearchParams(location.search).get('state') ?? '';
@@ -546,6 +546,77 @@ const PROTOTYPES: Omit<Framed, 'face' | 'drawn'>[] = [
   },
   { ...PLAIN, slug: 'tokens', title: 'Tokens', feature: '', kind: 'tool', status: 'ready', context: 'app' },
 ];
+/** Who the studio says sees each prototype, and the comments people left on it there. */
+const seen: Record<string, 'internal' | 'client'> = {};
+const author = { id: 'rae', name: 'Rae', team: 'Acme' };
+const LEFT = { createdAt: '2026-12-28T10:00:00Z', editedAt: null, status: 'open', resolvedBy: null };
+type Left = { id: string; thread: string; [field: string]: unknown };
+const comments: Left[] = [
+  {
+    ...LEFT,
+    id: 'c1',
+    thread: 'c1',
+    author,
+    body: 'Could the date come first in each row?',
+    anchor: {
+      prototype: 'sample-list',
+      feature: 'sample',
+      url: '/sample-list/',
+      dials: {},
+      target: 'main',
+      offset: { x: 0.5, y: 0.2 },
+      viewport: { width: 1280, height: 800 },
+    },
+    triage: null,
+    audience: 'client',
+    number: 1,
+  },
+];
+const ME = { id: 'me', name: 'Miles', team: 'North' };
+
+/** What the dev server and the studio would answer: nothing here reaches either. */
+function asked(ask: PrototypeDo): DeckDone {
+  if (ask.do === 'status') {
+    const one = PROTOTYPES.find((p) => p.slug === ask.prototype);
+    if (one) one.status = ask.status;
+    return { ok: true };
+  }
+  if (ask.do === 'audience') {
+    if (ask.for) seen[ask.prototype] = ask.for;
+    return { ok: true, client: 'Acme', who: { for: seen[ask.prototype] ?? 'internal' } };
+  }
+  const { op, ...given } = ask.request;
+  const one = comments.find((c) => c.id === given.id);
+  if (op === 'me')
+    return {
+      ok: true,
+      client: 'acme',
+      person: { ...ME, kind: 'studio', client: null, clients: 'all', revokedAt: null },
+    };
+  if (op === 'comments') return { ok: true, comments };
+  if (op === 'comment.resolve' && one)
+    Object.assign(one, {
+      status: given.resolved ? 'resolved' : 'open',
+      resolvedBy: given.resolved ? ME : null,
+    });
+  if (op === 'comment.edit' && one) one.body = given.body;
+  if (op === 'comment.remove') return { ok: true, removed: [given.id] };
+  if (one) return { ok: true, comment: { ...one } };
+  const id = `c${comments.length + 1}`;
+  const root = comments.find((c) => c.id === given.thread);
+  const made = {
+    ...LEFT,
+    triage: null,
+    anchor: null,
+    audience: root?.audience ?? 'internal',
+    number: 1,
+    ...given,
+  };
+  const next: Left = { ...made, id, thread: root?.id ?? id, author: ME };
+  comments.push(next);
+  return { ok: true, comment: next };
+}
+
 /** The milestones of the sample project that have a guide. */
 const GUIDES = ['sample', 'sample-brand', 'sample-site'];
 
@@ -840,6 +911,9 @@ export const mock: Backend = {
         return (
           await fetch(`${url}${DECK_PATH}`, { method: 'POST', body: JSON.stringify(args?.ask) })
         ).json();
+      case 'prototype_do':
+        await wait(400);
+        return asked(args?.ask as PrototypeDo);
       case 'present':
         for (const what of ['present', 'presenter'])
           windows.push(window.open(`${url}/${args?.slug}/?${what}${args?.at}`, what, 'popup'));

@@ -24,8 +24,12 @@ const DESKTOP_PATH: &str = "/_dh/desktop";
 const EDIT_PATH: &str = "/_dh/edit";
 /// Where it does what a presentation's editor asks.
 const DECK_PATH: &str = "/_dh/deck";
+/// Where it does what the app asks of one prototype.
+const PROTOTYPE_PATH: &str = "/_dh/prototype";
 /// How long a hand edit may take.
 const EDIT_WAIT: Duration = Duration::from_secs(10);
+/// How long a prototype's status, or an answer of its studio, may take.
+const PROTOTYPE_WAIT: Duration = Duration::from_secs(60);
 /// How long the longest thing a presentation asks for may take: an export draws every slide, and
 /// a share builds and uploads the project.
 const DECK_WAIT: Duration = Duration::from_secs(15 * 60);
@@ -535,6 +539,17 @@ fn post(home: &Path, port: u16, path: &str, body: &Value, wait: Duration) -> Res
 pub fn deck(home: &Path, port: u16, what: &Value) -> Result<Value, String> {
     match post(home, port, DECK_PATH, what, DECK_WAIT)? {
         Value::Null => Err("The project's dev server gave no answer.".into()),
+        answer => Ok(answer),
+    }
+}
+
+/// Have the project's dev server do something to one prototype (`PrototypeDo` in
+/// `core/desktop.ts`). A Design Hub from before it has no such page and answers no JSON.
+pub fn prototype(home: &Path, port: u16, what: &Value) -> Result<Value, String> {
+    match post(home, port, PROTOTYPE_PATH, what, PROTOTYPE_WAIT)? {
+        Value::Null => {
+            Err("This project needs the newest Design Hub for that. Update it in Settings.".into())
+        }
         answer => Ok(answer),
     }
 }
