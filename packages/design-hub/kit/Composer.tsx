@@ -165,6 +165,11 @@ function Stage({ canvas, width, wide, composing }: StageProps) {
   );
 }
 
+const Narrow = ({ when }: { when: boolean }) =>
+  when ? (
+    <p className="narrow">Composing needs a window at least 1024px wide. This is the page alone.</p>
+  ) : null;
+
 function Window({ prototype, canvas }: Props) {
   const work = workOf(useStore());
   const [width, setWidth] = useState<Width>('desktop');
@@ -179,9 +184,7 @@ function Window({ prototype, canvas }: Props) {
       <h1 className="sr-only">Page composer</h1>
       {shown && <Bar work={shown} width={width} setWidth={setWidth} onPreview={() => setPreview(true)} />}
       {shown && <LeftPanel work={shown} />}
-      {wide ? null : (
-        <p className="narrow">Composing needs a window at least 1024px wide. This is the page alone.</p>
-      )}
+      <Narrow when={!wide} />
       <Stage canvas={canvas} width={width} wide={wide} composing={composing} />
       {shown && <RightPanel work={shown} />}
       {preview && wide ? (
