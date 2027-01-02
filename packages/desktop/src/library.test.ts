@@ -88,12 +88,12 @@ test('a project’s page has its milestones, the newest first, then what is in n
     ],
   });
   assert.deepEqual(
-    sections.map(({ name, status, guide, main }) => [name, status, guide, main]),
+    sections.map(({ name, status, tone, guide, main }) => [name, status, tone, guide, main]),
     [
-      ['Item list', 'Ready to present', 'item-list', 'list'],
-      ['Journal', 'Decided', null, null],
-      ['Other', '', null, null],
-      ['Tools', '', null, null],
+      ['Item list', 'Ready to present', 'waits', 'item-list', 'list'],
+      ['Journal', 'Decided', 'settled', null, null],
+      ['Other', '', 'past', null, null],
+      ['Tools', '', 'past', null, null],
     ],
   );
   const slugs = (of: Framed[]) => of.map((p) => p.slug);
@@ -104,7 +104,7 @@ test('a project’s page has its milestones, the newest first, then what is in n
 test('a milestone with nothing but what the client saw shows it at once', () => {
   const seen = proto('seen', { feature: 'home', status: 'presented' });
   const [home] = sectionsOf({ folder: '/a', guides: [], prototypes: [seen] });
-  assert.deepEqual([home.now, home.earlier], [[seen], []]);
+  assert.deepEqual([home.now, home.earlier, home.tone], [[seen], [], 'past']);
 });
 
 test('a prototype is dated by its README, or by the day the client saw it', () => {

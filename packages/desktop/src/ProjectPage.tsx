@@ -62,7 +62,7 @@ function Milestone({
   onPrototype,
   onGuide,
 }: { section: Section; chats: readonly Chat[] } & Opens) {
-  const { name, status, guide, main, now, earlier } = section;
+  const { name, status, tone, guide, main, now, earlier } = section;
   const [open, setOpen] = useState(false);
   const cards = open ? [...now, ...earlier] : now;
   const versions = earlier.length === 1 ? 'earlier version' : 'earlier versions';
@@ -74,7 +74,11 @@ function Milestone({
           <h2>
             <span>{name}</span>
           </h2>
-          {status && <span className="pictures__status">{status}</span>}
+          {status && (
+            <span className="pictures__status" data-tone={tone}>
+              {status}
+            </span>
+          )}
         </>
       }
     >

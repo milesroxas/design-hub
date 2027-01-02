@@ -2,7 +2,7 @@
 // it is, its prototypes and its chats. Words and order only; useLibrary.ts reads it all.
 
 import type { Framed, Item, Known, Listed, Shelf, Studio } from './api.ts';
-import { byOrder, dateOf, milestonesOf, statusLabel } from './contract.ts';
+import { byOrder, dateOf, milestonesOf, statusLabel, waits } from './contract.ts';
 
 /** How a chat stands. `done` is one Claude finished while the person was elsewhere. */
 export type State = 'waiting' | 'working' | 'done' | 'quiet';
@@ -113,12 +113,21 @@ export const prototypesOf = (shelves: readonly Shelf[], folder: string): Framed[
 export const prototypeOf = (shelves: readonly Shelf[], folder: string, slug: string | null) =>
   slug === null ? undefined : prototypesOf(shelves, folder).find((p) => p.slug === slug);
 
+/** What a status comes down to, as its chip's color says: being worked on, waiting on someone, settled, or past. */
+export type Tone = 'going' | 'waits' | 'settled' | 'past';
+function toneOf(status: string): Tone {
+  if (waits(status)) return 'waits';
+  if (status === 'decided') return 'settled';
+  return status === 'exploring' || status === 'in-progress' ? 'going' : 'past';
+}
+
 /** A milestone on the project's page, or the prototypes that are in none. */
 export type Section = {
   id: string;
   name: string;
   /** How it stands, in words. */
   status: string;
+  tone: Tone;
   guide: string | null;
   /** Its main prototype, named only beside others. */
   main: string | null;
@@ -137,6 +146,7 @@ export function sectionsOf({ prototypes, guides }: Shelf): Section[] {
       id: m.id,
       name: m.title,
       status: statusLabel(m.status, true),
+      tone: toneOf(m.status),
       guide: guides.includes(m.id) ? m.id : null,
       main: (m.main && open.length > 1 && m.main.slug) || null,
       now: open.length > 0 ? open : past,
@@ -145,7 +155,9 @@ export function sectionsOf({ prototypes, guides }: Shelf): Section[] {
   });
   const tools = prototypes.filter((p) => p.kind === 'tool' && p.status !== 'archived');
   const rest = (name: string, now: Framed[]): Section[] =>
-    now.length > 0 ? [{ id: ` ${name}`, name, status: '', guide: null, main: null, now, earlier: [] }] : [];
+    now.length > 0
+      ? [{ id: ` ${name}`, name, status: '', tone: 'past', guide: null, main: null, now, earlier: [] }]
+      : [];
   return [...sections, ...rest('Other', loose), ...rest('Tools', tools)];
 }
 
