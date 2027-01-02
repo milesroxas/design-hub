@@ -1,4 +1,4 @@
-// Where the person writes a turn: text, images and the project's skills behind the plus, and the
+// Where the person writes a turn: text, images, PDFs and the project's skills behind the plus, and the
 // model and effort Claude Code offers behind their names.
 
 import {
@@ -14,7 +14,7 @@ import {
   useState,
 } from 'react';
 import {
-  droppedImage,
+  droppedFile,
   type Offers,
   onDropped,
   type Selection,
@@ -56,7 +56,9 @@ type Props = {
 // The core's limits (crates/core/src/chat.rs), said before a turn is sent.
 const IMAGES_MOST = 8;
 const IMAGE_BYTES_MOST = 8 * 1024 * 1024;
-const KINDS = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+const PDF = 'application/pdf';
+const PDF_BYTES_MOST = 20 * 1024 * 1024;
+const KINDS = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', PDF];
 const TALLEST = 200;
 
 /** The box is as tall as its text, up to a point. */
@@ -74,13 +76,14 @@ const read = (file: File) =>
     reader.readAsDataURL(file);
   });
 
-/** The images of `list` a message takes, and why another was left out. */
+/** The images and PDFs of `list` a message takes, and why another was left out. */
 async function taken(list: Iterable<File>) {
   const images: Attached[] = [];
   let why: string | null = null;
   for (const file of list) {
-    if (!KINDS.includes(file.type)) why = 'Only PNG, JPEG, GIF and WebP images attach.';
-    else if (file.size > IMAGE_BYTES_MOST) why = `${file.name} is over 8 MB.`;
+    const most = file.type === PDF ? PDF_BYTES_MOST : IMAGE_BYTES_MOST;
+    if (!KINDS.includes(file.type)) why = 'Only PDFs and PNG, JPEG, GIF and WebP images attach.';
+    else if (file.size > most) why = `${file.name} is over ${most / 1024 / 1024} MB.`;
     else
       images.push({
         id: crypto.randomUUID(),
@@ -167,16 +170,20 @@ function With({
         </li>
       ))}
       {images.map((image) => (
-        <li key={image.id} className="box__image">
-          <img
-            src={`data:${image.media_type};base64,${image.data}`}
-            alt={image.name}
-            width={40}
-            height={40}
-          />
+        <li key={image.id} className={image.media_type === PDF ? 'chip' : 'box__image'}>
+          {image.media_type === PDF ? (
+            <span>{image.name}</span>
+          ) : (
+            <img
+              src={`data:${image.media_type};base64,${image.data}`}
+              alt={image.name}
+              width={40}
+              height={40}
+            />
+          )}
           <button
             type="button"
-            className="box__remove"
+            className={image.media_type === PDF ? undefined : 'box__remove'}
             onClick={() => {
               onRemove(image.id);
               setTimeout(refocus);
@@ -311,7 +318,7 @@ export function Composer(props: Props) {
   const attach = async (list: Iterable<File>) => {
     const { images: next, why } = await taken(list);
     setNote(
-      images.length + next.length > IMAGES_MOST ? `A message takes at most ${IMAGES_MOST} images.` : why,
+      images.length + next.length > IMAGES_MOST ? `A message takes at most ${IMAGES_MOST} files.` : why,
     );
     onDraft((had) => ({ images: [...had.images, ...next].slice(0, IMAGES_MOST) }));
   };
@@ -362,13 +369,13 @@ export function Composer(props: Props) {
     void attach(pasted);
   };
 
-  // An image dropped anywhere on the chat goes with the message.
+  // An image or a PDF dropped anywhere on the chat goes with the message.
   const isHere = useEffectEvent(
     (on: Element | null) => !disabled && Boolean(on && box.current?.closest('.panel')?.contains(on)),
   );
   const onFiles = useEffectEvent(async (paths: string[]) => {
     try {
-      await attach(await Promise.all(paths.map(droppedImage)));
+      await attach(await Promise.all(paths.map(droppedFile)));
       area.current?.focus();
     } catch (why) {
       setNote(words(why));
@@ -388,7 +395,7 @@ export function Composer(props: Props) {
   const groups: Group[] = [
     {
       acts: [
-        { label: 'Attach images', does: () => files.current?.click() },
+        { label: 'Attach images or PDFs', does: () => files.current?.click() },
         {
           label: 'Use a skill',
           keys: '/',
@@ -474,7 +481,7 @@ export function Composer(props: Props) {
       )}
       <div className="box__bar">
         <Menu
-          label="Add images or a skill"
+          label="Add files or a skill"
           icon={<Plus />}
           side="over"
           align="start"

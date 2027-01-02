@@ -569,7 +569,7 @@ async function send(w: Window, model: string | null, effort: string | null, sele
   const { text, images } = w.drafts.of(key);
   w.drafts.change(key, () => ({ waits: true }));
   await w.run(async (chat) => {
-    const pictures = images.map(({ media_type, data }) => ({ media_type, data }));
+    const pictures = images.map(({ name, media_type, data }) => ({ name, media_type, data }));
     await call('chat_send', { chat, text, images: pictures, model, effort, selection });
     w.drafts.change(key, () => ({
       text: '',

@@ -798,6 +798,7 @@ kbd {
 .box__with {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin: 0;
   padding: 10px 10px 0;

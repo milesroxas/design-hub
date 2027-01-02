@@ -420,6 +420,9 @@ export function modelName(id: string): string {
   return [...words, parts.filter((p) => /^\d/.test(p)).join('.')].filter(Boolean).join(' ');
 }
 
+/** The name a file came with, from where the app keeps it: `<turn>-<time>-<n>-<name>` (`chat.rs`). */
+export const attachedName = (path: string) => path.replace(/^.*\/(\d+-\d+-\d+-)?/, '');
+
 /** The model and effort a turn runs on, in a few words. `default` names no model. */
 export const howWords = (model?: string | null, effort?: string | null) =>
   [model && model !== 'default' && modelName(model), effort && `${effort} effort`].filter(Boolean).join(', ');

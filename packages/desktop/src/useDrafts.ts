@@ -1,10 +1,10 @@
-// The message being written in each chat: its words, its images, and the model it goes to. A chat
+// The message being written in each chat: its words, its images and PDFs, and the model it goes to. A chat
 // with nothing said yet has one draft for all of them, so moving it to another project keeps it.
 
 import { useCallback, useState } from 'react';
 import type { Picture } from './api.ts';
 
-export type Attached = Picture & { id: string; name: string };
+export type Attached = Picture & { id: string };
 export type Draft = {
   text: string;
   images: Attached[];

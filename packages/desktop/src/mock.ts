@@ -19,6 +19,7 @@ import type {
   MadeFile,
   Newer,
   Opened,
+  Picture,
   Shown,
   Studio,
   Tabs,
@@ -856,6 +857,11 @@ export const mock: Backend = {
           at: Date.now(),
           kind: 'user',
           text: String(args?.text ?? ''),
+          images: (args?.images as Picture[] | undefined)?.map((i) =>
+            i.media_type === 'application/pdf'
+              ? `/chats/1-1-0-${i.name}`
+              : `data:${i.media_type};base64,${i.data}`,
+          ),
           model: args?.model === 'haiku' ? 'claude-haiku-5-5' : 'claude-opus-5-6',
           effort: args?.model === 'haiku' ? undefined : String(args?.effort ?? 'medium'),
           selected: (args?.selection as { labels: string[] } | null)?.labels ?? [],
