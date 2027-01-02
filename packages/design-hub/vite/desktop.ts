@@ -28,6 +28,7 @@ import {
   EDIT_PATH,
   type Edit,
   type EditAnswer,
+  PROTOTYPE_PATH,
   SHEET_PATH,
   WORDS_PATH,
 } from '../core/desktop.ts';
@@ -36,6 +37,7 @@ import { PACKAGE, SHELL } from '../server/paths.ts';
 import { packageVersion } from './build-info.ts';
 import { doConcept, readConceptDo } from './concepts.ts';
 import { deckOfFile, deckRead, doDeck, placeOf, readDo } from './deck.ts';
+import { doPrototype, readPrototypeDo } from './prototype.ts';
 import { EditRefused, pathOfWords, rulesOf, stamped, withDeclaration, withText } from './source.ts';
 
 /** The folders a hand edit may write in, and the stamp reads. */
@@ -201,6 +203,17 @@ function conceptOfFile(root: string, file: string): string | null {
   return name === CONCEPT_FILE && more.length === 0 ? (conceptOfFolder(folder)?.prototype ?? null) : null;
 }
 
+/** What came of something the app asked of one prototype. */
+async function answerPrototype(root: string, req: IncomingMessage): Promise<[number, unknown]> {
+  if (req.method !== 'POST') return [405, { ok: false, error: 'That is a POST.' }];
+  if (!isApp(req.headers, readToken()))
+    return [401, { ok: false, error: 'Only the desktop app writes here.' }];
+  const ask = readPrototypeDo((await bodyOf(req)) ?? '');
+  return ask
+    ? [200, await doPrototype(root, ask)]
+    : [400, { ok: false, error: 'That is nothing to do to a prototype.' }];
+}
+
 /** A stylesheet's rules, or null for a file that is neither the project's nor this package's. */
 export function sheetOf(root: string, asked: string) {
   const path = onDisk(resolve(root, asked));
@@ -290,6 +303,10 @@ export function desktop(project: string): Plugin {
         const prototype = conceptOfFile(root, file);
         if (prototype) server.ws.send({ type: 'custom', event: CONCEPTS_CHANGED, data: { prototype } });
       };
+      middlewares.use(PROTOTYPE_PATH, async (req, res) => {
+        const [status, body] = await answerPrototype(root, req);
+        send(res, status, body);
+      });
       // A presentation's two windows and the editor hear each other through here.
       server.ws.on(DECK_PRESENT, (data) => server.ws.send({ type: 'custom', event: DECK_PRESENT, data }));
       // The editor reads its deck again when anything else writes it: Claude, git, another editor.

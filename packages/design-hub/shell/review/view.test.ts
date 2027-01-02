@@ -564,4 +564,8 @@ test('a comment is on this page when path and query match and the hashes match o
   assert.equal(samePage('/list/#/items', '/list/#/items/42'), false);
   assert.equal(samePage('/list/?v=2#/items', '/list/#/items'), false);
   assert.equal(samePage('/list/#/items', '/page/#/items'), false);
+  // The first variant is the page with no `v`, which is how the Mac app opens it.
+  assert.equal(samePage('/list/', '/list/?v=1'), true);
+  assert.equal(samePage('/list/?v=1&q=a', '/list/?q=a'), true);
+  assert.equal(samePage('/list/?v=12', '/list/'), false);
 });

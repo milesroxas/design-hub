@@ -266,6 +266,34 @@ const PROJECT_OPS: Record<string, (at: At) => Promise<unknown>> = {
       resolved: body.resolved === true,
     }),
   }),
+  'comment.add': async ({ review, actor, scope, body }) => ({
+    comment: await review.add(scope, actor, {
+      body: body.body,
+      anchor: body.anchor,
+      states: body.states,
+      audience: body.audience,
+    }),
+  }),
+  'comment.reply': async ({ review, actor, scope, body }) => ({
+    comment: await review.reply(scope, actor, {
+      prototype: prototypeOf(body.prototype),
+      thread: str(body.thread),
+      body: body.body,
+    }),
+  }),
+  'comment.edit': async ({ review, actor, scope, body }) => ({
+    comment: await review.edit(scope, actor, {
+      prototype: prototypeOf(body.prototype),
+      id: str(body.id),
+      body: body.body,
+    }),
+  }),
+  'comment.remove': async ({ review, actor, scope, body }) => ({
+    removed: await review.remove(scope, actor, {
+      prototype: prototypeOf(body.prototype),
+      id: str(body.id),
+    }),
+  }),
   'comment.triage': async ({ review, actor, scope, body }) => ({
     comment: await review.retriage(scope, actor, {
       prototype: prototypeOf(body.prototype),

@@ -30,6 +30,7 @@ import { openDoor } from './lib/review.ts';
 import { run as people, spec as peopleSpec } from './people.ts';
 import { studioGate } from './preflight.ts';
 import { run as project } from './project.ts';
+import { run as panel } from './review.ts';
 import { type ShareDeps, run as share } from './share.ts';
 
 /** startShare as a Mac sends it: with the build live now, which builds.ready answered. */
@@ -221,8 +222,55 @@ test('a presentation is set for a link and built for it in the next share, and o
   assert.equal((await mac.send()).links, undefined);
   await assert.rejects(
     audience({ positionals: ['live-one'], flags: { for: 'public' } }, mac.deps),
-    /no presentation called live-one/,
+    /Only a presentation can have a link/,
   );
+  const open = await audience({ positionals: ['live-one'], flags: { for: 'client' } }, mac.deps);
+  assert.deepEqual([open.who.for, open.client, open.shows, 'next' in open], ['client', 'Acme', [], false]);
+  await assert.rejects(
+    audience({ positionals: ['gone'], flags: { for: undefined } }, mac.deps),
+    /no prototype/,
+  );
+});
+
+test('the panel in the Mac app reads and writes the studio’s comments as its person, at this machine’s addresses', async () => {
+  const s = await aShare();
+  const mac = await s.aMac(s.max);
+  const ask = async (request: object) =>
+    (await panel({ positionals: [], flags: { request: JSON.stringify(request) } }, mac.deps)) as Record<
+      string,
+      any
+    >;
+  const at = { prototype: 'list', feature: '', dials: {}, target: null, offset: null };
+  const anchor = { ...at, url: '/list/?v=2#/a', viewport: { width: 1, height: 1 } };
+  const { person, client } = await ask({ op: 'me' });
+  assert.deepEqual([person.id, person.kind, client], [s.max.id, 'studio', 'acme']);
+
+  const added = await ask({ op: 'comment.add', body: 'Too small', anchor, audience: 'client' });
+  assert.equal(added.comment.anchor.url, '/list/?v=2#/a');
+  const [kept] = await s.review.listComments(scope, s.max, 'list');
+  assert.deepEqual([kept.anchor?.url, kept.author.name], ['/rebrand/list/?v=2#/a', 'Max']);
+  const thread = kept.id;
+  const { comment } = await ask({ op: 'comment.reply', prototype: 'list', thread, body: 'On it' });
+  await ask({ op: 'comment.edit', prototype: 'list', id: comment.id, body: 'Done' });
+  await ask({ op: 'comment.resolve', prototype: 'list', id: thread, resolved: true });
+  await s.review.add(scope, s.max, { body: 'Other', anchor: { ...anchor, prototype: 'other' } });
+  const { comments: all } = await ask({ op: 'comments', prototype: 'list' });
+  assert.deepEqual(all.map((c: { body: string; status: string }) => [c.body, c.status]).sort(), [
+    ['Done', 'open'],
+    ['Too small', 'resolved'],
+  ]);
+
+  // Client view: nothing while the prototype is internal, then the client-facing threads.
+  const asClient = () => ask({ op: 'comments', prototype: 'list', viewAs: 'client' });
+  assert.deepEqual((await asClient()).comments, []);
+  await s.review.setAudience(scope, s.max, 'list', 'client');
+  await ask({ op: 'comment.add', body: 'A note', anchor });
+  assert.equal((await asClient()).comments.length, 2);
+
+  assert.deepEqual((await ask({ op: 'comment.remove', prototype: 'list', id: comment.id })).removed, [
+    comment.id,
+  ]);
+  await assert.rejects(ask({ op: 'people.add', name: 'X' }), /not a request/);
 });
 
 test('no share path opens the store, reads the studio folder or reaches the host: a home with no studio list', async () => {
@@ -1236,6 +1284,10 @@ const CLI_OPS = [
   'comments.locate',
   'comment.resolve',
   'comment.triage',
+  'comment.add',
+  'comment.reply',
+  'comment.edit',
+  'comment.remove',
   'people.list',
   'people.add',
   'people.link',

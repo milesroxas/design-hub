@@ -26,8 +26,12 @@ const EDIT_PATH: &str = "/_dh/edit";
 const DECK_PATH: &str = "/_dh/deck";
 /// Where it takes what the app asks of a prototype's concepts.
 const CONCEPTS_PATH: &str = "/_dh/concepts";
+/// Where it does what the app asks of one prototype.
+const PROTOTYPE_PATH: &str = "/_dh/prototype";
 /// How long a hand edit may take.
 const EDIT_WAIT: Duration = Duration::from_secs(10);
+/// How long a prototype's status, or an answer of its studio, may take.
+const PROTOTYPE_WAIT: Duration = Duration::from_secs(60);
 /// How long the longest thing a presentation asks for may take: an export draws every slide, and
 /// a share builds and uploads the project.
 const DECK_WAIT: Duration = Duration::from_secs(15 * 60);
@@ -561,6 +565,17 @@ pub fn files_of(answer: &Value) -> Vec<String> {
         .iter()
         .filter_map(|f| f.as_str().map(str::to_string))
         .collect()
+}
+
+/// Have the project's dev server do something to one prototype (`PrototypeDo` in
+/// `core/desktop.ts`). A Design Hub from before it has no such page and answers no JSON.
+pub fn prototype(home: &Path, port: u16, what: &Value) -> Result<Value, String> {
+    match post(home, port, PROTOTYPE_PATH, what, PROTOTYPE_WAIT)? {
+        Value::Null => {
+            Err("This project needs the newest Design Hub for that. Update it in Settings.".into())
+        }
+        answer => Ok(answer),
+    }
 }
 
 /// A page of a presentation being given: `what` is its slides or its notes, and `at` the slide's

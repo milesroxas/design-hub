@@ -39,6 +39,49 @@ function One({ said }: { said: Said }) {
   );
 }
 
+/** A reply, under what was said. Its words stay when it was not sent. */
+function Reply({ editor, thread, onDone }: { editor: Editor; thread: Thread; onDone: () => void }) {
+  const [body, setBody] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const send = async () => {
+    setBusy(true);
+    setFailed(null);
+    const said = { do: 'reply', prototype: editor.prototype, thread: thread.id, body: body.trim() } as const;
+    const done = await askApp(said);
+    setBusy(false);
+    if (!done.ok) return setFailed(done.error);
+    setBody('');
+    onDone();
+  };
+  return (
+    <form
+      className="ed-reply"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void send();
+      }}
+    >
+      <textarea
+        className="input textarea"
+        rows={2}
+        aria-label={`Reply to ${thread.author}`}
+        placeholder={thread.audience === 'client' ? 'Reply. The client sees it.' : 'Reply'}
+        value={body}
+        onChange={(e) => setBody(e.target.value)}
+      />
+      {body.trim() ? (
+        <Button type="submit" size="sm" label={busy ? 'Sending…' : 'Send reply'} disabled={busy} />
+      ) : null}
+      {failed ? (
+        <p className="ed-failed" role="alert">
+          {failed}
+        </p>
+      ) : null}
+    </form>
+  );
+}
+
 function ThreadCard({ editor, thread, onDone }: { editor: Editor; thread: Thread; onDone: () => void }) {
   const { part, slide } = whereOf(editor, thread);
   const { prototype } = editor;
@@ -72,6 +115,7 @@ function ThreadCard({ editor, thread, onDone }: { editor: Editor; thread: Thread
       {thread.replies.map((reply) => (
         <One key={reply.id} said={reply} />
       ))}
+      {thread.status === 'open' ? <Reply editor={editor} thread={thread} onDone={onDone} /> : null}
       <div className="ed-pairs">
         <Button size="sm" label="Ask Claude" onClick={() => void ask()} />
         <Button

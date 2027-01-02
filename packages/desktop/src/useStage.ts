@@ -25,7 +25,8 @@ export type Tool = 'select' | 'use';
 const NO_DRAFTS: Draft[] = [];
 type Seek = { id: string; source: string };
 
-export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
+/** `studio`: the project is in one, whose comments its page shows. */
+export function useStage(boards: Boards, bridge: Bridge, chat: Asked, studio: boolean) {
   const { canvas, latest, histories, setHistory, record, put } = boards;
   const [tool, setTool] = useState<Tool>('select');
   const [pages, setPages] = useState<Record<string, PageState>>({});
@@ -107,7 +108,7 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
   const restore = useCallback(
     async (id: string) => {
       const { selected, drafts } = now.current;
-      bridge.tell(id, { ask: 'harness', show: false, comments: id === PAGE && now.current.comments });
+      bridge.tell(id, { ask: 'harness', show: false, comments: id === PAGE && now.current.comments, studio });
       const mine = selected.filter((s) => s.board === id);
       const again = new Map<number, Picked | null>();
       for (const { picked } of mine) {
@@ -137,7 +138,7 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
       setDrafts(renamed);
       setHistory(slug, (history) => redrafted(history, renamed));
     },
-    [bridge, slug, histories, setHistory, setDrafts, on],
+    [bridge, slug, histories, setHistory, setDrafts, studio, on],
   );
 
   const { sized, shows } = boards;
@@ -240,7 +241,10 @@ export function useStage(boards: Boards, bridge: Bridge, chat: Asked) {
     }
   }, [laid, pages, follow]);
 
-  useEffect(() => bridge.tell(PAGE, { ask: 'harness', show: false, comments }), [comments, bridge]);
+  useEffect(
+    () => bridge.tell(PAGE, { ask: 'harness', show: false, comments, studio }),
+    [comments, studio, bridge],
+  );
 
   const { activate } = boards;
   const pick = useCallback(

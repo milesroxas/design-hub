@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { type Claude, call, type Known, type Offers, on, pickFolder, type View, words } from './api.ts';
 import { Chat } from './Chat.tsx';
+import { INTERNAL_SPACE } from './contract.ts';
 import { Find } from './Find.tsx';
 import { useRefocus } from './focus.ts';
 import { Lead } from './Lead.tsx';
@@ -699,11 +700,16 @@ function Works({
       {desk.opened.map((project) => {
         if (!project.url) return null;
         const mine = project.folder === folder;
+        const known = library.known?.find((k) => k.folder === project.folder);
+        const link = known?.link;
         return (
           <WorkPanel
             key={`${project.folder} ${project.url}`}
             project={project}
-            name={library.known?.find((k) => k.folder === project.folder)?.label ?? project.name}
+            name={known?.label ?? project.name}
+            linked={Boolean(link)}
+            client={link && link.client !== INTERNAL_SPACE ? known.client : null}
+            onChanged={readShelves}
             shelf={shelfOf(library.shelves, project.folder)}
             chats={library.chats}
             actsOf={acts}

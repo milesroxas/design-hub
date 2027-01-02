@@ -26,6 +26,7 @@ import {
 } from './anchor';
 import { Bar } from './Bar';
 import { Card } from './Card';
+import { useCarry } from './carry';
 import { createReviewStore, pageScope, type ReviewStore, useReviewState } from './client';
 import { Field } from './Field';
 import { Launcher } from './Launcher';
@@ -191,7 +192,8 @@ function useResume(s: Pick<State, 'status' | 'me'>, dispatch: Dispatch<ViewActio
 }
 
 export function Review({ prototype, feature, states }: Props) {
-  const store = useMemo(() => createReviewStore(prototype), [prototype]);
+  const carry = useCarry();
+  const store = useMemo(() => createReviewStore(prototype, undefined, carry), [prototype, carry]);
   const s = useReviewState(store);
   const [v, dispatch] = useView(store);
   useResume(s, dispatch);
@@ -409,7 +411,8 @@ function ModeBar({
       }}
       resolved={v.resolved}
       resolvedCount={roots.filter((c) => c.status === 'resolved').length}
-      canManagePeople={can(s.me, pageScope(s), 'people')}
+      // In the Mac app people are managed on the studio's own pages.
+      canManagePeople={useCarry() === null && can(s.me, pageScope(s), 'people')}
       canFilter={lens.asStudio}
       filter={v.filter}
       filterNote={filterNote(v)}
