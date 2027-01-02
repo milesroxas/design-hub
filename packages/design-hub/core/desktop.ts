@@ -6,6 +6,7 @@
 // edits the dev server writes (vite/desktop.ts), and the files a command tells
 // the app's chat it wrote (scripts/lib/made.ts).
 import type { Row } from './cascade.ts';
+import type { Status } from './catalog.ts';
 import type { DeckFor } from './review/decks.ts';
 
 /**
@@ -75,6 +76,7 @@ export type DeckDo = { prototype: string } & (
   | ({ do: 'view' } & EditorView)
   | { do: 'comments' }
   | { do: 'resolve'; id: string; resolved: boolean }
+  | { do: 'reply'; thread: string; body: string }
   /** Who can see it once it is shared, set to `for` first when that is given (design-hub audience): a `DeckAudience`. */
   | { do: 'audience'; for?: DeckFor; password?: string }
   /** The same, then the whole project shared, this deck in it. */
@@ -109,6 +111,18 @@ export type EditorAsk =
   | { do: 'show'; file: string };
 /** What came of it: an `error` in words, or what the doing answers. */
 export type DeckDone = { ok: true; [field: string]: unknown } | { ok: false; error: string; fix?: string };
+
+/** Something the app does to one prototype, or asks of it. It takes the app's token, and is a POST. */
+export const PROTOTYPE_PATH = '/_dh/prototype';
+/** What the app asks there. A `DeckDone` says what came of it. */
+export type PrototypeDo = { prototype: string } & (
+  | { do: 'status'; status: Status }
+  /** Who can see it in the studio, set to `for` first when that is given. Answers what `design-hub audience` does. */
+  | { do: 'audience'; for?: 'internal' | 'client' }
+  /** One request of its review panel, answered by the studio (design-hub review). */
+  | { do: 'review'; request: ReviewRequest }
+);
+export type ReviewRequest = { op: string; [field: string]: unknown };
 
 /** The answer: the number, the Design Hub version that serves, and the project's folder, so the app knows the server on the port is this project's. */
 export type DesktopAnswer = { api: number; version: string; root: string };
@@ -253,7 +267,15 @@ export type PageState = {
 /** What the app's window asks a page. */
 export type Ask =
   /** `comments` leaves the comments alone in view. A project from before it hides them too. */
-  | { ask: 'harness'; show: boolean; comments?: boolean }
+  | {
+      ask: 'harness';
+      show: boolean;
+      comments?: boolean;
+      /** The comments are the studio's: the page asks the app for them (`review`), not its own server. */
+      studio?: boolean;
+    }
+  /** What came of a request of the review panel, by its number. */
+  | { ask: 'review'; id: number; done: DeckDone }
   /**
    * The frame is as tall as the whole page: what the page sizes by its window's height is as in a
    * window this tall. Null: the frame is the window. A project from before it does not hear it.
@@ -285,6 +307,8 @@ export type Ask =
 export type Tell =
   /** The bridge listens, first or again after a reload: every number it gave out before is void. */
   | { tell: 'ready' }
+  /** The review panel asks the studio for something. */
+  | { tell: 'review'; id: number; prototype: string; request: ReviewRequest }
   | { tell: 'state'; state: PageState }
   | { tell: 'tokens'; tokens: Token[] }
   | { tell: 'at'; n: number; hit: { label: string; box: Box; src: string | null } | null }

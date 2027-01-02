@@ -6,7 +6,7 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import type { Kept } from './canvas/layout.ts';
-import type { DeckDo, DeckDone, Edit, Listing } from './contract.ts';
+import type { DeckDo, DeckDone, Edit, Listing, PrototypeDo } from './contract.ts';
 import type { Answer, Step } from './steps.ts';
 import type { Switch } from './useSwitch.ts';
 
@@ -218,6 +218,8 @@ type Commands = {
   keep_edits: { args: { chat: string; edits: Edit[]; said: string[] }; answer: null };
   /** Have something done to the open deck by the project's dev server. */
   deck_do: { args: { folder: string; ask: DeckDo }; answer: DeckDone };
+  /** Have something done to a prototype, or asked of its studio, by the project's dev server. */
+  prototype_do: { args: { folder: string; ask: PrototypeDo }; answer: DeckDone };
   /** Open a file the project exported in the Mac's own app for it. */
   open_export: { args: { file: string }; answer: null };
   /** Give a presentation: its slides over a whole screen, its notes in a window of their own. */

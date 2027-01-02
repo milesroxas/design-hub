@@ -7,6 +7,7 @@ import { restoreDials, snapshotDials } from '@kit/dials';
 import { restoreKeptState, snapshotKeptState } from '@kit/kept-state';
 import { type Anchor, isSitePath, LIMITS } from '../../core/review/model';
 import { selectorFor } from './selector';
+import { pagePath } from './view';
 
 const RESTORE_KEY = 'hub-review-restore';
 const RESTORE_WAIT_MS = 3000;
@@ -167,7 +168,7 @@ export const stateOf = (anchor: Anchor): PageState => ({
 export function isInPlace(anchor: Anchor): boolean {
   if (!isSitePath(anchor.url)) return false;
   const url = new URL(anchor.url, location.origin);
-  return url.pathname === location.pathname && url.search === location.search;
+  return pagePath(url.pathname + url.search) === pagePath(location.pathname + location.search);
 }
 
 /** Changes the route in place, adding no history entry: opening comments is not navigation. */
@@ -200,7 +201,7 @@ export function openAnchor(anchor: Anchor, commentId: string, done: (missing: st
     done([]);
     return;
   }
-  if (url.pathname !== location.pathname || url.search !== location.search) {
+  if (!isInPlace(anchor)) {
     try {
       const saved = { id: commentId, dials: anchor.dials, state: anchor.state };
       sessionStorage.setItem(RESTORE_KEY, JSON.stringify(saved));

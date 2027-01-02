@@ -152,6 +152,22 @@ test('only what the editor asks is read as something to do', () => {
   assert.equal(readDo('{'), null);
 });
 
+test('a reply goes to the comments as one request of the panel', async () => {
+  const ran: string[][] = [];
+  const run = async (_root: string, args: string[]): Promise<DeckDone> => {
+    ran.push(args);
+    return { ok: true };
+  };
+  const ask = { prototype: 'pitch', do: 'reply', thread: 'c1', body: '--as "is"' };
+  assert.ok(readDo(JSON.stringify(ask)));
+  assert.equal(readDo(JSON.stringify({ ...ask, thread: '--x' })), null);
+  await doDeck({ ...place, run }, ask as never);
+  const [[name, request]] = ran;
+  assert.equal(name, 'review');
+  const { do: _, ...sent } = ask;
+  assert.deepEqual(JSON.parse(request.replace('--request=', '')), { op: 'comment.reply', ...sent });
+});
+
 test('a changed file names its deck, and any other file none', () => {
   const of = (file: string) => deckOfFile('/p', `/p/prototypes/${file}`);
   assert.equal(of('pitch/deck.json'), 'pitch');

@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { byIndexOrder, isLive, isOpen, placeLabel, readMeta, retitled, titleProblem } from './catalog.ts';
+import {
+  byIndexOrder,
+  isLive,
+  isOpen,
+  placeLabel,
+  readMeta,
+  restated,
+  retitled,
+  titleProblem,
+} from './catalog.ts';
 import { frontmatter } from './frontmatter.ts';
 
 const readme = (fm: string, body = '') => `---\n${fm}\n---\n\n# X\n${body}`;
@@ -102,4 +111,19 @@ test('retitled changes the title line and the heading that repeats it, and nothi
 test('titleProblem refuses an empty title, a long one and control characters', () => {
   assert.equal(titleProblem('Checkout flow'), null);
   for (const bad of ['', 'x'.repeat(81), 'a\nb', 'a\u202eb']) assert.ok(titleProblem(bad), bad);
+});
+
+test('restated changes the status line alone, and keeps the day the client saw it only while presented', () => {
+  const was = '---\ntitle: A\nstatus: exploring\nkind: sprint\n---\n\n# A\n\nstatus: of the body\n';
+  const shown = restated(was, 'presented', '2027-01-02') ?? '';
+  assert.equal(
+    shown,
+    was
+      .replace('status: exploring', 'status: presented')
+      .replace('kind: sprint', 'kind: sprint\npresented: 2027-01-02'),
+  );
+  assert.equal(restated(shown, 'presented', '2027-03-01'), shown);
+  assert.equal(restated(shown, 'exploring', '2027-03-01'), was);
+  assert.match(restated('---\ntitle: A\n---\n', 'ready', '') ?? '', /\nstatus: ready\n/);
+  assert.equal(restated('# A\n', 'ready', ''), null);
 });

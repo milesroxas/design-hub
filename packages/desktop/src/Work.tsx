@@ -13,17 +13,18 @@ import {
   useRef,
   useState,
 } from 'react';
-import { call, type Framed, type Opened, type Prototype, type Selection, type Shelf } from './api.ts';
+import { call, type Framed, type Opened, type Prototype, type Selection, type Shelf, words } from './api.ts';
 import { CanvasView } from './canvas/CanvasView.tsx';
 import { SIZES, type Size, zoomedAt } from './canvas/layout.ts';
 import { useBoards } from './canvas/useBoards.ts';
-import { featureTitle, type Tell } from './contract.ts';
+import { type DeckDone, featureTitle, type Tell } from './contract.ts';
 import { useRefocus } from './focus.ts';
 import { Close, Dials, More, Pointer } from './icons.tsx';
 import { Controls, MovedDials } from './inspect/Controls.tsx';
 import { Inspector } from './inspect/Inspector.tsx';
 import type { Chat } from './library.ts';
 import { type Group, Menu } from './Menu.tsx';
+import { Notice } from './Notice.tsx';
 import { PageFrame } from './PageFrame.tsx';
 import { Pick as Choice } from './Pick.tsx';
 import { ProjectPage } from './ProjectPage.tsx';
@@ -33,6 +34,7 @@ import { useBridge } from './useBridge.ts';
 import type { Asked } from './useChats.ts';
 import { DECK, useDeck } from './useDeck.ts';
 import { useKeys } from './useKeys.ts';
+import { useManage } from './useManage.ts';
 import { useServer } from './useServer.ts';
 import { GUIDE, PAGE, useStage } from './useStage.ts';
 
@@ -75,6 +77,12 @@ type Props = {
   /** What it is called beside its client's name. */
   name: string;
   shelf: Shelf;
+  /** It is in a studio, whose comments its prototypes show. */
+  linked: boolean;
+  /** Its client there, or null for none. */
+  client: string | null;
+  /** The list reads the prototypes again. */
+  onChanged: () => Promise<unknown>;
   /** Every project's. */
   chats: readonly Chat[];
   /** The person is in this project, and the core has it in front: its commands act on it. */
@@ -125,7 +133,8 @@ function useWebLinks(url: string) {
   }, [url]);
 }
 
-function useWork({ project, name, shelf, front, shown, chat, slug, look, onLook, onSlug, say }: Props) {
+function useWork(given: Props) {
+  const { project, name, shelf, front, shown, chat, slug, look, onLook, onSlug, say } = given;
   const { url, folder } = project;
   const { prototypes, guides } = shelf;
   useWebLinks(url);
@@ -141,7 +150,7 @@ function useWork({ project, name, shelf, front, shown, chat, slug, look, onLook,
     url,
     useCallback((id: string, said: Tell) => heard.current(id, said), []),
   );
-  const stage = useStage(boards, bridge, chat);
+  const stage = useStage(boards, bridge, chat, given.linked);
   const { pages, selected, seek, clear, setTool } = stage;
 
   const openPrototype = useCallback(
@@ -181,7 +190,17 @@ function useWork({ project, name, shelf, front, shown, chat, slug, look, onLook,
       [onSlug, onLook],
     ),
   });
+  /** The page's comments are the studio's: its dev server asks there, and the page is told. */
+  const review = async ({ id, prototype, request }: Extract<Tell, { tell: 'review' }>) => {
+    const ask = { prototype, do: 'review', request } as const;
+    const done = await call('prototype_do', { folder, ask }).catch(
+      (why): DeckDone => ({ ok: false, error: words(why) }),
+    );
+    bridge.tell(PAGE, { ask: 'review', id, done });
+  };
+  const manage = useManage({ folder, proto, client: given.client, onChanged: given.onChanged });
   heard.current = (id, said) => {
+    if (id === PAGE && said.tell === 'review' && said.prototype === slug) void review(said);
     stage.onTell(id, said);
     if (id === DECK) editor.onTell(said);
     if (id === GUIDE && said.tell === 'state') follow(said.state.url);
@@ -295,6 +314,7 @@ function useWork({ project, name, shelf, front, shown, chat, slug, look, onLook,
     stage,
     page,
     guides,
+    manage,
     openPrototype,
     deck,
     deckTitle: prototypes.find((p) => p.slug === deck?.slug)?.title ?? '',
@@ -596,6 +616,7 @@ function Tools({
               { label: 'Open in the browser', does: () => void call('open_browser', { folder, path }) },
             ],
           },
+          ...(mode === 'page' || mode === 'deck' ? work.manage.groups : []),
         ];
   return (
     <div className="tools-now">
@@ -628,7 +649,12 @@ function Tools({
           <Pointer />
         </button>
       )}
-      <Menu label="More" icon={<More />} groups={groups} />
+      <Menu
+        label="More"
+        icon={<More />}
+        groups={groups}
+        onOpen={mode === 'page' ? work.manage.onOpen : undefined}
+      />
     </div>
   );
 }
@@ -692,6 +718,7 @@ export const WorkPanel = memo(
           running={chat.running}
           onLook={onLook}
         />
+        {shown && work.manage.failed && <Notice text={work.manage.failed} onClose={work.manage.dismiss} />}
       </section>
     );
   },

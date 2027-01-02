@@ -1,7 +1,8 @@
 // The page's side of the desktop app: it reads the page and shows what the app
 // asks it to, and writes nothing. The app's window is another origin and
 // cannot reach in, so the two speak in messages (core/desktop.ts).
-import { type Ask, isSealed, type Preview, seal, type Tell } from '../../core/desktop';
+import { type Ask, type DeckDone, isSealed, type Preview, seal, type Tell } from '../../core/desktop';
+import { type Carry, setCarry } from '../review/carry';
 import {
   boxOf,
   drawnFrom,
@@ -120,8 +121,25 @@ function type(ref: number): void {
   if (el instanceof HTMLElement) typeOver(el, (from, to) => tell({ tell: 'typed', ref, from, to }));
 }
 
+const carried = new Map<number, (done: DeckDone) => void>();
+let carriedLast = 0;
+/** The review panel's requests, which the app takes to the studio. */
+const carry: Carry = (prototype, request) =>
+  new Promise((resolve) => {
+    carriedLast += 1;
+    carried.set(carriedLast, resolve);
+    tell({ tell: 'review', id: carriedLast, prototype, request });
+  });
+
 const answers: { [K in Ask['ask']]: (ask: Extract<Ask, { ask: K }>) => void } = {
-  harness: (ask) => showHarness(ask.show, ask.comments),
+  harness: (ask) => {
+    setCarry(ask.studio && ask.comments ? carry : null);
+    showHarness(ask.show, ask.comments);
+  },
+  review: ({ id, done }) => {
+    carried.get(id)?.(done);
+    carried.delete(id);
+  },
   window: ({ height }) => {
     holdWindow(height);
     tellState();
