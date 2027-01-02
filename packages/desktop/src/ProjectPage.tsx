@@ -75,16 +75,6 @@ function Milestone({
             <span>{name}</span>
           </h2>
           {status && <span className="pictures__status">{status}</span>}
-          {guide && (
-            <button
-              type="button"
-              className="pictures__guide"
-              aria-label={`${name} guide`}
-              onClick={() => onGuide(guide, now[0].slug)}
-            >
-              Guide
-            </button>
-          )}
         </>
       }
     >
@@ -97,15 +87,29 @@ function Milestone({
           onOpen={() => onPrototype(p.slug)}
         />
       ))}
-      {earlier.length > 0 && (
-        <button
-          type="button"
-          className="pictures__earlier"
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-        >
-          {open ? `Hide ${versions}` : `${earlier.length} ${versions}`}
-        </button>
+      {(earlier.length > 0 || guide) && (
+        <footer className="pictures__foot">
+          {earlier.length > 0 && (
+            <button
+              type="button"
+              className="pictures__earlier"
+              aria-expanded={open}
+              onClick={() => setOpen(!open)}
+            >
+              {open ? `Hide ${versions}` : `${earlier.length} ${versions}`}
+            </button>
+          )}
+          {guide && (
+            <button
+              type="button"
+              className="pictures__guide"
+              aria-label={`${name} guide`}
+              onClick={() => onGuide(guide, now[0].slug)}
+            >
+              Guide
+            </button>
+          )}
+        </footer>
       )}
     </Part>
   );

@@ -1204,27 +1204,34 @@ kbd {
   row-gap: 24px;
 }
 
-/* The name, then how it stands and its guide on a line of their own, as a picture has its name and its date. */
+/* The name, and how it stands at the line's other end. A long name gives way. */
 .pictures section > header {
   display: flex;
-  flex-wrap: wrap;
-  align-content: start;
-  align-items: baseline;
-  gap: 2px 6px;
+  align-items: center;
+  gap: 12px;
   grid-column: 1 / -1;
   min-width: 0;
 }
 
 .pictures__status {
   flex: none;
+  padding: 2px 8px;
+  border-radius: var(--corner);
+  background: var(--pick);
   color: var(--quiet);
   font: var(--type-support);
 }
 
-.pictures__status:has(+ .pictures__guide)::after {
-  content: '·';
-  content: '·' / '';
-  margin-left: 6px;
+/* Under the pictures: the earlier versions, and the guide at the right. */
+.pictures__foot {
+  display: flex;
+  grid-column: 1 / -1;
+  gap: 24px;
+  margin-top: -6px;
+}
+
+.pictures__guide {
+  margin-left: auto;
 }
 
 /* Words that act, in line with words that do not: the underline tells them apart. */
@@ -1251,15 +1258,12 @@ kbd {
 }
 
 .pictures__earlier {
-  grid-column: 1 / -1;
-  justify-self: start;
-  margin-top: -6px;
   color: var(--quiet);
 }
 
 .pictures h2 {
   display: flex;
-  flex-basis: 100%;
+  flex: 1;
   min-width: 0;
   font: var(--type-title);
   letter-spacing: -0.01em;
