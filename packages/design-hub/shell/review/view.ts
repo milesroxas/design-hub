@@ -372,35 +372,36 @@ type RemoveFromStudio = { macs: number; github: boolean; org?: string | null };
 /** What Remove from studio does on GitHub: off the studio's repos, or out of its org and every repo in it. */
 const githubWords = (org: string | null | undefined) =>
   org
-    ? `They leave ${org} on GitHub the next time you open Claude, which ends their access to every repo in it.`
-    : 'Their access to the studio’s GitHub repos goes the next time you open Claude.';
+    ? `The next time you open Claude, they’ll be removed from ${org} on GitHub and lose access to all its repositories.`
+    : 'The next time you open Claude, they’ll lose access to the studio’s GitHub repositories.';
 
 /** What Remove from studio ends, a line each, and what it leaves (M11). */
 function removeWords(name: string, { macs, github, org }: RemoveFromStudio) {
   return {
     title: `Remove ${name} from the studio?`,
     body: [
-      'They are signed out of every browser.',
+      'They’ll be signed out in every browser.',
       ...(macs
         ? [
             macs === 1
-              ? 'Their Mac stops working with the studio.'
-              : `Their ${macs} Macs stop working with the studio.`,
+              ? 'Their Mac will stop working with the studio.'
+              : `Their ${macs} Macs will stop working with the studio.`,
           ]
         : []),
       ...(github ? [githubWords(org)] : []),
-      macs === 1 ? 'Copies already on their Mac stay there.' : 'Copies already on their Macs stay there.',
+      macs === 1
+        ? 'Project files already on their Mac stay there.'
+        : 'Project files already on their Macs stay there.',
     ],
     confirm: 'Remove',
-    dismiss: 'Keep',
+    dismiss: 'Cancel',
     fallback: 'They were not removed. Try again in a minute.',
   };
 }
 
 /**
  * A row's question, in its dialog's words: the title is the question, the
- * body what happens, the confirm the outcome's verb, the dismiss what it
- * keeps. Every one is destructive, so Keep takes focus. `fallback` is what
+ * body what happens, the confirm the outcome's verb, the dismiss Cancel. Every one is destructive, so Cancel takes focus. `fallback` is what
  * a failure says when the site gave no sentence of its own.
  */
 export function askWords({ kind, name, studio }: Ask): {
@@ -410,12 +411,12 @@ export function askWords({ kind, name, studio }: Ask): {
   dismiss: string;
   fallback: string;
 } {
-  const dismiss = 'Keep';
+  const dismiss = 'Cancel';
   if (kind === 'revoke' && studio) return removeWords(name, studio);
   if (kind === 'mac')
     return {
       title: `Remove ${name}?`,
-      body: 'It stops working with the studio. Copies already on it stay there.',
+      body: 'It will stop working with the studio. Project files already on it stay there.',
       confirm: 'Remove',
       dismiss,
       fallback: 'The Mac was not removed. Try again in a minute.',
@@ -423,14 +424,14 @@ export function askWords({ kind, name, studio }: Ask): {
   if (kind === 'revoke')
     return {
       title: `Remove ${name}’s access everywhere?`,
-      body: 'They can no longer open anything.',
-      confirm: 'Revoke',
+      body: 'They won’t be able to open anything you’ve shared. You can add them again later.',
+      confirm: 'Remove access',
       dismiss,
       fallback: 'Their access was not removed. Try again in a minute.',
     };
   return {
     title: `Sign ${name} out of every device?`,
-    body: 'They get one new link.',
+    body: 'You’ll get a new sign-in link to send them.',
     confirm: 'Sign out',
     dismiss,
     fallback: 'They were not signed out. Try again in a minute.',

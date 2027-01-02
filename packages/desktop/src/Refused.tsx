@@ -21,11 +21,11 @@ function wordsOf({ to: { folder }, why }: Refusal) {
     };
   if (why.why === 'not-a-project')
     return {
-      title: `${name} is not a Design Hub project`,
-      body: 'A project has Design Hub in its package.json and a prototypes folder. Choose its own folder, or make a new project with Add.',
+      title: `${name} isn’t a Design Hub project`,
+      body: 'Choose a folder that was created with Design Hub, or use Add to create a new project.',
       action: 'Choose another folder',
     };
-  return { title: `${name} did not open`, body: why.message, action: 'Try again' };
+  return { title: `${name} couldn’t be opened`, body: why.message, action: 'Try again' };
 }
 
 export function Refused({

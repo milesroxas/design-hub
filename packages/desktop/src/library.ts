@@ -313,9 +313,12 @@ const ASKS: [RegExp, { asks: string; yes: string; no: string }][] = [
   [/\bshare\b/, { asks: 'Share with the client?', yes: 'Share it', no: 'Don’t share' }],
   [
     /(?:design-hub(?:@\S+)?|pnpm(?: run)?|npm run) studio\b|\bdeploy\b|--prod\b|\bpublish\b/,
-    { asks: 'Put it online?', yes: 'Go ahead', no: 'Don’t' },
+    { asks: 'Put this online?', yes: 'Put it online', no: 'Don’t put it online' },
   ],
-  [/design-hub(?:@\S+)? client add\b/, { asks: 'Add it to the studio?', yes: 'Add it', no: 'Don’t add it' }],
+  [
+    /design-hub(?:@\S+)? client add\b/,
+    { asks: 'Add this client to the studio?', yes: 'Add it', no: 'Don’t add it' },
+  ],
   [
     /design-hub(?:@\S+)? project new\b/,
     { asks: 'Create the project?', yes: 'Create it', no: 'Don’t create it' },
@@ -344,7 +347,7 @@ export function askWords(ask: ToolItem) {
   const command = bare(commandOf(ask));
   const found = ASKS.filter(([has]) => has.test(command));
   // A line that does two of them is asked as neither.
-  return found.length === 1 ? found[0][1] : { asks: 'Go ahead?', yes: 'Go ahead', no: 'Don’t' };
+  return found.length === 1 ? found[0][1] : { asks: 'Let Claude do this?', yes: 'Allow', no: 'Don’t allow' };
 }
 
 /** The kinds of step a person can always allow (`ASKED` in `agent/rules.rs`). */

@@ -276,8 +276,8 @@ test('an answer is named for what it does, and never for half of it', () => {
   assert.equal(asks('git push origin main'), 'Push to GitHub?');
   assert.equal(asks('pnpm share home --with a@b.co'), 'Share with the client?');
   assert.equal(asks('rm -rf dist'), 'Delete this?');
-  assert.equal(asks('rm -rf dist && git push'), 'Go ahead?');
-  assert.equal(asks('make thing'), 'Go ahead?');
+  assert.equal(asks('rm -rf dist && git push'), 'Let Claude do this?');
+  assert.equal(asks('make thing'), 'Let Claude do this?');
   assert.equal(
     asks("python3 - <<'E'\nprint('rm -rf x')\nE\ngit push"),
     'Push to GitHub?',
@@ -285,9 +285,9 @@ test('an answer is named for what it does, and never for half of it', () => {
   );
   const run = 'npx -y @milesroxas/design-hub@latest';
   const to = '--studio studio.north.test';
-  assert.equal(asks('pnpm studio deploy'), 'Put it online?');
-  assert.equal(asks(`${run} studio email --name x`), 'Put it online?');
-  assert.equal(asks(`${run} client add acme ${to}`), 'Add it to the studio?');
+  assert.equal(asks('pnpm studio deploy'), 'Put this online?');
+  assert.equal(asks(`${run} studio email --name x`), 'Put this online?');
+  assert.equal(asks(`${run} client add acme ${to}`), 'Add this client to the studio?');
   assert.equal(asks(`${run} project new ${to} --client acme`), 'Create the project?');
   assert.equal(asks(`${run} github run ${to}`), 'Change who has access on GitHub?');
 });

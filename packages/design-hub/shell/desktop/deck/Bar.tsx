@@ -83,7 +83,7 @@ function FileMenu({ editor, view, onView, onBeside, onPreview }: FileProps) {
       {failed ? <p className="ed-saved">{failed}</p> : null}
       {asking === 'rename' ? (
         <Ask
-          title="Rename this presentation"
+          title="Rename presentation"
           field={{ label: 'Title', value: title }}
           yes="Rename"
           onClose={close}
@@ -93,7 +93,7 @@ function FileMenu({ editor, view, onView, onBeside, onPreview }: FileProps) {
       {asking === 'remove' ? (
         <Ask
           title={`Delete “${title}”?`}
-          words="Its slides, notes and media leave this project. A copy stays on this Mac, in Design Hub’s own folder. What was already shared stays online until the next share."
+          words="This deletes its slides, notes and media from the project. A backup stays on this Mac. If you published it, people can still open it until you publish this project again."
           yes="Delete"
           danger
           onClose={close}
