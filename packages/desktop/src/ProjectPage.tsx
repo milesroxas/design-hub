@@ -26,8 +26,10 @@ export function Card({
       <span className="card__face">
         <Face of={proto} />
       </span>
-      <span className="card__title">{proto.title || proto.slug}</span>
-      {one && one.state !== 'quiet' && <Stands state={one.state} />}
+      <span className="card__name">
+        <span className="card__title">{proto.title || proto.slug}</span>
+        {one && one.state !== 'quiet' && <Stands state={one.state} />}
+      </span>
       {line && <span className="card__line">{line}</span>}
     </button>
   );

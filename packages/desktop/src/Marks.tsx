@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { type Framed, fileSrc } from './api.ts';
-import { Question, Settled } from './icons.tsx';
+import { Settled } from './icons.tsx';
 import type { State } from './library.ts';
 
 /** Its last picture, or `none` until there is one. */
@@ -16,14 +16,14 @@ export const Face = ({
   className?: string;
 }) => (of?.face ? <img className={className} src={fileSrc(of.face, of.drawn)} alt="" /> : none);
 
-const SAYS = { waiting: 'Needs you', working: 'Working', done: 'Done' };
+const SAYS = { waiting: 'Claude is waiting for you', working: 'Working', done: 'Done' };
 
 type Standing = Exclude<State, 'quiet'>;
 
-/** Surface's own sign for how a chat stands: the dot of a run, the check of what is settled, and the question mark. */
+/** How a chat stands: Surface's own dot of a run and check of what is settled, and words when it waits on the person. */
 export const Sign = ({ state }: { state: Standing }) => (
   <span className="stands" data-state={state} aria-hidden="true">
-    {state === 'waiting' && <Question />}
+    {state === 'waiting' && 'Needs you'}
     {state === 'working' && <i className="live" />}
     {state === 'done' && <Settled />}
   </span>
