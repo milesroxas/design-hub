@@ -108,7 +108,7 @@ function FileMenu({ editor, view, onView, onBeside, onPreview }: FileProps) {
   );
 }
 
-export type Beside = 'panel' | 'comments' | 'settings' | 'versions';
+export type Beside = 'panel' | 'settings' | 'versions';
 
 const VIEWS: { value: View; label: string }[] = [
   { value: 'canvas', label: 'Slides' },
@@ -218,14 +218,16 @@ function Turns({ editor }: { editor: Editor }) {
 type BarProps = InsertProps & {
   view: View;
   onView: (view: View) => void;
-  beside: Beside;
   onBeside: (beside: Beside) => void;
+  /** Where the comments put their button (Comments.tsx). */
+  onSlot: (slot: HTMLElement | null) => void;
   onShare: () => void;
   onPreview: () => void;
   onPresent: () => void;
 };
 
-export function Bar({ view, onView, beside, onBeside, onShare, onPreview, onPresent, ...insert }: BarProps) {
+export function Bar(props: BarProps) {
+  const { view, onView, onBeside, onSlot, onShare, onPreview, onPresent, ...insert } = props;
   const { editor } = insert;
   const viewShows = !useAtMost(ROOM.view);
   return (
@@ -245,16 +247,7 @@ export function Bar({ view, onView, beside, onBeside, onShare, onPreview, onPres
             <i className="ed-line" />
           </>
         ) : null}
-        <Button
-          kind="tertiary"
-          size="sm"
-          icon="message-text-square-01"
-          iconSize={16}
-          aria-label="Comments"
-          title="Comments"
-          aria-pressed={beside === 'comments'}
-          onClick={() => onBeside(beside === 'comments' ? 'panel' : 'comments')}
-        />
+        <span className="ed-slot" ref={onSlot} />
         <Button size="sm" label="Share" onClick={onShare} />
         <GlyphButton kind="primary" label="Present" onClick={onPresent}>
           <PlayGlyph />

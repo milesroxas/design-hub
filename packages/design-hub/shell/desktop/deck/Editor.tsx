@@ -4,7 +4,7 @@
 // around it can change without it.
 import { pinAppearance } from '@kit/prefs';
 import { Button } from '@kit/ui';
-import { type CSSProperties, useEffect, useState } from 'react';
+import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
 import { slideHash } from '../../../core/deck';
 import { removeParts } from '../../../core/deck-edit';
 import { askApp, onHeard } from './app';
@@ -41,7 +41,7 @@ function Notes({ editor }: { editor: Edited }) {
   );
 }
 
-/** The deck as people will see it, over the editor, comments and all. */
+/** The deck as people will see it, over the editor. Its comments are the editor's. */
 function Preview({ editor, onClose }: { editor: Edited; onClose: () => void }) {
   return (
     <div className="ed-preview">
@@ -49,7 +49,7 @@ function Preview({ editor, onClose }: { editor: Edited; onClose: () => void }) {
         <p>Preview: what people see when it is shared</p>
         <Button size="sm" label="Back to editing" onClick={onClose} />
       </div>
-      <iframe title="Preview" src={`/${editor.prototype}/#/${editor.slide.id}`} allow="fullscreen" />
+      <iframe title="Preview" src={`/${editor.prototype}/?embed#/${editor.slide.id}`} allow="fullscreen" />
     </div>
   );
 }
@@ -154,11 +154,12 @@ type CenterProps = {
   editor: Edited;
   view: View;
   grid: boolean;
+  commenting: boolean;
   placing: string | null;
   onPlaced: () => void;
 };
 
-function Center({ editor, view, grid, placing, onPlaced }: CenterProps) {
+function Center({ editor, view, grid, commenting, placing, onPlaced }: CenterProps) {
   const [typing, setTyping] = useState<string | null>(null);
   return (
     <main className="ed-center">
@@ -169,6 +170,7 @@ function Center({ editor, view, grid, placing, onPlaced }: CenterProps) {
           <Canvas
             editor={editor}
             grid={grid}
+            commenting={commenting}
             placing={placing}
             onPlaced={onPlaced}
             typing={typing}
@@ -184,7 +186,6 @@ function Center({ editor, view, grid, placing, onPlaced }: CenterProps) {
 /** The right side, one at a time. */
 function Side({ beside, ...settings }: SettingsProps & { beside: Beside }) {
   const { editor, tokens } = settings;
-  if (beside === 'comments') return <Comments editor={editor} />;
   if (beside === 'versions') return <Versions editor={editor} onClose={settings.onClose} />;
   return beside === 'settings' ? <Settings {...settings} /> : <Panel editor={editor} tokens={tokens} />;
 }
@@ -197,9 +198,26 @@ function OverAll({ editor, over, onClose }: { editor: Edited; over: Over; onClos
   return over === 'preview' ? <Preview editor={editor} onClose={onClose} /> : null;
 }
 
-type WorkspaceProps = { prototype: string; loaded: Loaded; read: () => Promise<void> };
+/** Whether comments are being left. They are pinned to the slide, with nothing on it selected; `start` makes way for them. */
+function useCommenting({ select }: Edited, start: () => void) {
+  const [commenting, setCommenting] = useState(false);
+  const starts = useRef(start);
+  starts.current = start;
+  const onCommenting = useCallback(
+    (on: boolean) => {
+      setCommenting(on);
+      if (!on) return;
+      select([]);
+      starts.current();
+    },
+    [select],
+  );
+  return { commenting, onCommenting };
+}
 
-function Workspace({ prototype, loaded, read }: WorkspaceProps) {
+type WorkspaceProps = { prototype: string; feature: string; loaded: Loaded; read: () => Promise<void> };
+
+function Workspace({ prototype, feature, loaded, read }: WorkspaceProps) {
   const editor = useEditor(prototype, loaded, read);
   const tokens = useTokens();
   const [view, setView] = useState<View>('canvas');
@@ -208,6 +226,11 @@ function Workspace({ prototype, loaded, read }: WorkspaceProps) {
   const { grid, toggleGrid, widths } = useView(prototype, loaded, strip);
   const [over, setOver] = useState<Over>(null);
   const [placing, setPlacing] = useState<string | null>(null);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const { commenting, onCommenting } = useCommenting(editor, () => {
+    setView('canvas');
+    setPlacing(null);
+  });
   useEditorKeys(editor, {
     off: over !== null,
     escape: () => (placing ? setPlacing(null) : editor.select([])),
@@ -225,8 +248,8 @@ function Workspace({ prototype, loaded, read }: WorkspaceProps) {
         tokens={tokens}
         view={view}
         onView={setView}
-        beside={beside}
         onBeside={setBeside}
+        onSlot={setSlot}
         onShare={() => setOver('share')}
         onPreview={() => setOver('preview')}
         onPresent={() => void present()}
@@ -238,7 +261,14 @@ function Workspace({ prototype, loaded, read }: WorkspaceProps) {
       <div className="ed-main">
         {strip ? <Strip editor={editor} /> : null}
         <Fold open={strip} onOpen={setStrip} />
-        <Center editor={editor} view={view} grid={grid} placing={placing} onPlaced={() => setPlacing(null)} />
+        <Center
+          editor={editor}
+          view={view}
+          grid={grid}
+          commenting={commenting}
+          placing={placing}
+          onPlaced={() => setPlacing(null)}
+        />
         <Side
           beside={beside}
           editor={editor}
@@ -252,12 +282,13 @@ function Workspace({ prototype, loaded, read }: WorkspaceProps) {
         ) : null}
         <Edge {...widths.of('panel')} label="Resize the panel" />
       </div>
+      <Comments editor={editor} feature={feature} slot={slot} onMode={onCommenting} />
       <OverAll editor={editor} over={over} onClose={() => setOver(null)} />
     </div>
   );
 }
 
-export function Editor({ prototype }: { prototype: string }) {
+export function Editor({ prototype, feature }: { prototype: string; feature: string }) {
   const { loaded, read } = useLoaded(prototype);
   // The last deck that read: one half-written on disk keeps it on screen.
   const [good, setGood] = useState<Loaded | null>(null);
@@ -272,7 +303,7 @@ export function Editor({ prototype }: { prototype: string }) {
   useEffect(() => {
     document.title = `${good?.beside.title ?? prototype} · Editor`;
   }, [good, prototype]);
-  if (good) return <Workspace prototype={prototype} loaded={good} read={read} />;
+  if (good) return <Workspace prototype={prototype} feature={feature} loaded={good} read={read} />;
   if (!loaded || !('problems' in loaded)) return null;
   return (
     <main className="ed-problems sys">

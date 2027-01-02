@@ -48,6 +48,8 @@ export type DeckRead = DeckFiles & {
   /** The project's other prototypes, which a slide can show. */
   prototypes: { slug: string; title: string }[];
   view: EditorView;
+  /** The project is in a studio, whose comments its decks show. */
+  studio: boolean;
 };
 /** How the person has the editor on this Mac, for every deck: what is not here is as it is at first. */
 export type EditorView = {
@@ -74,9 +76,8 @@ export type DeckDo = { prototype: string } & (
   | { do: 'keep' }
   /** Keep how the person has the editor: only what is given changes. */
   | ({ do: 'view' } & EditorView)
-  | { do: 'comments' }
-  | { do: 'resolve'; id: string; resolved: boolean }
-  | { do: 'reply'; thread: string; body: string }
+  /** One request of its review panel to the studio, as a `PrototypeDo` has. */
+  | { do: 'review'; request: ReviewRequest }
   /** Who can see it once it is shared, set to `for` first when that is given (design-hub audience): a `DeckAudience`. */
   | { do: 'audience'; for?: DeckFor; password?: string }
   /** The same, then the whole project shared, this deck in it. */

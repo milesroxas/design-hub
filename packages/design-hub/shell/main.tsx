@@ -4,12 +4,12 @@ import './system.css';
 import { attachLapse, isClientView, setClientView } from '@kit/prefs';
 import { lazy, type ReactNode, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import { EDITOR_PARAM, HARNESS } from '../core/desktop';
+import { HARNESS } from '../core/desktop';
 import { guideHref } from '../core/feature';
 import { hiddenFor } from './audience';
 import { ClientViewNote, PrototypeClientView } from './ClientViewNote';
 import { exportControls, loadControls } from './controls';
-import { appOrigin } from './desktop/frame';
+import { isEditor } from './desktop/frame';
 import { readHub } from './hub';
 import { Index } from './Index';
 import { Notice } from './Notice';
@@ -108,10 +108,10 @@ if (slug === 'guide') {
       <Guide feature={sub} />
     </Suspense>
   );
-} else if (slug && import.meta.env.DEV && params.has(EDITOR_PARAM) && appOrigin()) {
+} else if (slug && import.meta.env.DEV && isEditor()) {
   // A deck's editor, in the desktop app's window alone (shell/desktop/deck). No build has it.
-  const { Editor } = await import('./desktop/deck/Editor');
-  page = <Editor prototype={slug} />;
+  const [{ Editor }, entry] = await Promise.all([import('./desktop/deck/Editor'), getEntry(slug)]);
+  page = <Editor prototype={slug} feature={entry?.feature ?? ''} />;
 } else if (slug && import.meta.env.DEV && params.has('presenter')) {
   // What the person presenting reads, beside the slides in another window.
   const { Presenter } = await import('./desktop/deck/Presenter');

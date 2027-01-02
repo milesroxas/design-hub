@@ -25,6 +25,7 @@ import {
 } from '../../../core/deck-edit';
 import { DECK_CHANGED, DECK_PATH, type DeckRead } from '../../../core/desktop';
 import { askApp, tellSelected } from './app';
+import { fromStudio } from './Comments';
 
 /** How long after a change it is saved: a drag or a word is one write. */
 const SAVE_MS = 400;
@@ -36,7 +37,9 @@ export type Loaded = { beside: Beside; doc: DeckDoc; hash: string };
 async function load(prototype: string): Promise<Loaded | { problems: string[] }> {
   const response = await fetch(`${DECK_PATH}?prototype=${prototype}`);
   if (!response.ok) return { problems: ['There is no presentation at this address.'] };
-  const { deck, notes, hash, ...beside } = (await response.json()) as DeckRead;
+  const { deck, notes, hash, studio, ...beside } = (await response.json()) as DeckRead;
+  // Before the editor is drawn, so the comments are asked for once, in the right place.
+  fromStudio(studio);
   const read = readDeck(deck);
   return 'problems' in read ? read : { beside, doc: { deck: read.deck, notes }, hash };
 }

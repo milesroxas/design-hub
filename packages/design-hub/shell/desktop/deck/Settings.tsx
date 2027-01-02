@@ -134,7 +134,7 @@ export function Settings({ editor, tokens, grid, onGrid, onClose }: SettingsProp
   const style = styles[name] ?? Object.values(styles)[0];
   return (
     <aside className="ed-panel sys" aria-label="Presentation settings">
-      <div className="ed-comments-head">
+      <div className="ed-side-head">
         <h2>Presentation settings</h2>
         <Button
           kind="tertiary"

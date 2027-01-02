@@ -8,7 +8,17 @@
 import { useStoredState } from '@kit/hooks';
 import { areCommentsHidden, isClientView, setClientView, setCommentsHidden } from '@kit/prefs';
 import { Button, toast } from '@kit/ui';
-import { type Dispatch, lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import {
+  type Dispatch,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
 import { type Anchor, type Audience, type Comment, isRoot } from '../../core/review/model';
 import { can, hasAudiences, viewOf } from '../../core/review/policy';
 import {
@@ -54,7 +64,17 @@ import {
 } from './view';
 import './review.css';
 
-type Props = { prototype: string; feature: string; states: string[] };
+/** What turns comment mode on and off, where a page has its own place for it. */
+export type LaunchProps = { commenting: boolean; openCount: number; onToggle: () => void };
+type Props = {
+  prototype: string;
+  feature: string;
+  states: string[];
+  /** The page's own button, in place of the round one. */
+  launch?: (props: LaunchProps) => ReactNode;
+  /** Hands a thread to Claude, where the page has a chat beside it. */
+  onAsk?: (root: Comment) => void;
+};
 type State = ReturnType<ReviewStore['get']>;
 type Where = { prototype: string; feature: string };
 type Lens = ReturnType<typeof lensOf>;
@@ -191,7 +211,7 @@ function useResume(s: Pick<State, 'status' | 'me'>, dispatch: Dispatch<ViewActio
   }, [me, dispatch]);
 }
 
-export function Review({ prototype, feature, states }: Props) {
+export function Review({ prototype, feature, states, launch, onAsk }: Props) {
   const carry = useCarry();
   const store = useMemo(() => createReviewStore(prototype, undefined, carry), [prototype, carry]);
   const s = useReviewState(store);
@@ -201,10 +221,13 @@ export function Review({ prototype, feature, states }: Props) {
   const url = useCurrentUrl();
 
   const shown = s.status === 'ready' || s.status === 'guest';
-  useToastLift(shown && !v.hidden && spot === 'bottom-right');
+  useToastLift(shown && !launch && !v.hidden && spot === 'bottom-right');
   if (!shown) return null;
 
   const roots = s.comments.filter(isRoot);
+  // Every open thread the person was sent, never the filtered list: a narrowed filter cannot hide one.
+  const openCount = roots.filter((c) => c.status === 'open').length;
+  const onToggle = () => dispatch({ type: v.commenting ? 'stop' : 'start' });
   return (
     <div data-harness="review" className="rv">
       {v.commenting &&
@@ -220,18 +243,23 @@ export function Review({ prototype, feature, states }: Props) {
             where={{ prototype, feature }}
             states={states}
             roots={roots}
+            canHide={!launch}
+            onAsk={onAsk}
           />
         ))}
-      <Launcher
-        hidden={v.hidden}
-        commenting={v.commenting}
-        // Every open thread the person was sent, never the filtered list: a narrowed filter cannot hide one.
-        openCount={roots.filter((c) => c.status === 'open').length}
-        spot={spot}
-        onSpot={setSpot}
-        onToggle={() => dispatch({ type: v.commenting ? 'stop' : 'start' })}
-        onShow={() => dispatch({ type: 'show' })}
-      />
+      {launch ? (
+        launch({ commenting: v.commenting, openCount, onToggle })
+      ) : (
+        <Launcher
+          hidden={v.hidden}
+          commenting={v.commenting}
+          openCount={openCount}
+          spot={spot}
+          onSpot={setSpot}
+          onToggle={onToggle}
+          onShow={() => dispatch({ type: 'show' })}
+        />
+      )}
     </div>
   );
 }
@@ -280,10 +308,13 @@ type ModeProps = {
   where: Where;
   states: string[];
   roots: Comment[];
+  canHide: boolean;
+  onAsk?: (root: Comment) => void;
 };
 
 /** Everything comment mode puts on the page: the surface, the pins, the bar and the one card. */
-function Commenting({ store, s: real, v, dispatch, url, where, states, roots }: ModeProps) {
+function Commenting(props: ModeProps) {
+  const { store, s: real, v, dispatch, url, where, states, roots, canHide, onAsk } = props;
   // In the internal space nothing has an audience: Studio is Studio there, with no marks and no Client view.
   const lens = lensOf(viewOf(real.me) === 'studio' && hasAudiences(real), v);
   const s = lens.clientView ? asClient(real) : real;
@@ -320,6 +351,7 @@ function Commenting({ store, s: real, v, dispatch, url, where, states, roots }: 
         roots={shown}
         index={current ? round.indexOf(current) : -1}
         onStep={step}
+        canHide={canHide}
       />
       {current && (
         <OpenThread
@@ -334,6 +366,7 @@ function Commenting({ store, s: real, v, dispatch, url, where, states, roots }: 
           states={states}
           open={open}
           onStep={step}
+          onAsk={onAsk && (() => onAsk(current))}
           onClose={() => dispatch({ type: 'close' })}
         />
       )}
@@ -390,7 +423,8 @@ function ModeBar({
   roots,
   index,
   onStep,
-}: Pick<ModeProps, 'store' | 's' | 'v' | 'dispatch' | 'roots'> & {
+  canHide,
+}: Pick<ModeProps, 'store' | 's' | 'v' | 'dispatch' | 'roots' | 'canHide'> & {
   lens: Lens;
   round: Comment[];
   index: number;
@@ -426,7 +460,7 @@ function ModeBar({
         dispatch({ type: 'people' });
         if (!s.people) void store.loadPeople().catch(() => {});
       }}
-      onHide={() => dispatch({ type: 'hide' })}
+      onHide={canHide ? () => dispatch({ type: 'hide' }) : undefined}
       onDone={() => dispatch({ type: 'stop' })}
       onDismissError={store.clearError}
     />
@@ -445,6 +479,7 @@ function OpenThread({
   states,
   open,
   onStep,
+  onAsk,
   onClose,
 }: {
   store: ReviewStore;
@@ -458,6 +493,7 @@ function OpenThread({
   states: string[];
   open: (id: string) => void;
   onStep: (by: number) => void;
+  onAsk?: () => void;
   onClose: () => void;
 }) {
   const here = (c: Comment) => (c.anchor && samePage(c.anchor.url, url) ? c.anchor : null);
@@ -476,6 +512,7 @@ function OpenThread({
       states={states}
       at={here(root) ? () => pinPoint(root.anchor as Anchor, true) : null}
       onStep={onStep}
+      onAsk={onAsk}
       onClose={onClose}
       // A thread on this page is already in its state; one from another path or query reloads to it.
       onShow={
