@@ -12,6 +12,7 @@ A prototype here answers one written question with the least code that can answe
 1. Read the feature's `README.md`. If it has no Problem, Question and States, stop and write them with `miles-new-feature`. Code written before the question is code that answers a different question.
 2. Decide where it stands: `AppShell` or `SiteShell` when the question is about the feature in context, `Space` when it is about one thing alone. Never both in one prototype.
 3. Read the `index.tsx` of the track's sample once per session (`sample-list` for product, `sample-page` for website, `sample-social` for brand, whichever the project kept). It is the reference for every pattern below.
+4. Asked for directions, or for a bold change the person wants to compare, work in concepts: `pnpm concept <slug> --title "<a few words>"` makes a working copy per direction, and the rules below hold in it. The prototype changes when the person uses one. `AGENTS.md` has the rest.
 
 ## The fidelity ceiling
 

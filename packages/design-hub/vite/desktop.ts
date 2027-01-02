@@ -10,6 +10,16 @@ import { homedir } from 'node:os';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Plugin } from 'vite';
 import {
+  CONCEPT_FILE,
+  CONCEPTS_DIR,
+  conceptFolder,
+  conceptOfFolder,
+  isConceptName,
+} from '../core/concepts.ts';
+import {
+  CONCEPTS_CHANGED,
+  CONCEPTS_PATH,
+  type ConceptDone,
   DECK_CHANGED,
   DECK_PATH,
   DECK_PRESENT,
@@ -24,11 +34,12 @@ import {
 import { isPrototypeSlug } from '../core/prototype.ts';
 import { PACKAGE, SHELL } from '../server/paths.ts';
 import { packageVersion } from './build-info.ts';
+import { doConcept, readConceptDo } from './concepts.ts';
 import { deckOfFile, deckRead, doDeck, placeOf, readDo } from './deck.ts';
 import { EditRefused, pathOfWords, rulesOf, stamped, withDeclaration, withText } from './source.ts';
 
 /** The folders a hand edit may write in, and the stamp reads. */
-const WRITTEN = ['prototypes', 'kit'];
+const WRITTEN = ['prototypes', 'kit', CONCEPTS_DIR];
 const SHEETS = ['.css', '.pcss'];
 const BODY_MOST = 64 * 1024;
 /** A deck is sent whole: hundreds of slides fit well inside. */
@@ -173,6 +184,23 @@ async function answerDeck(root: string, req: IncomingMessage, slug: string): Pro
     : [400, { ok: false, error: 'That is nothing to do to a deck.' }];
 }
 
+/** What came of something the app asked of a prototype's concepts. */
+async function answerConcepts(root: string, req: IncomingMessage): Promise<[number, ConceptDone]> {
+  if (!isApp(req.headers, readToken()))
+    return [401, { ok: false, error: 'Only the desktop app writes here.' }];
+  const ask = readConceptDo((await bodyOf(req)) ?? '');
+  // A refusal is an answer: the app shows its words.
+  return ask
+    ? [200, doConcept(root, ask)]
+    : [400, { ok: false, error: 'That is nothing to do to a concept.' }];
+}
+
+/** The prototype whose concept a note is of, or null for any other file. */
+function conceptOfFile(root: string, file: string): string | null {
+  const [folder, name, ...more] = (within(join(root, CONCEPTS_DIR), file) ?? '').split('/');
+  return name === CONCEPT_FILE && more.length === 0 ? (conceptOfFolder(folder)?.prototype ?? null) : null;
+}
+
 /** A stylesheet's rules, or null for a file that is neither the project's nor this package's. */
 export function sheetOf(root: string, asked: string) {
   const path = onDisk(resolve(root, asked));
@@ -196,10 +224,11 @@ export function sheetOf(root: string, asked: string) {
   });
 }
 
-/** Where a prototype's fixtures hold these words, once and nowhere else; null when they do not. */
-export function wordsOf(root: string, prototype: string, words: string) {
-  if (!isPrototypeSlug(prototype)) return null;
-  const file = `prototypes/${prototype}/fixtures.json`;
+/** Where a prototype's fixtures, or its concept's, hold these words, once and nowhere else; null when they do not. */
+export function wordsOf(root: string, prototype: string, words: string, concept = '') {
+  if (!isPrototypeSlug(prototype) || (concept && !isConceptName(concept))) return null;
+  const folder = concept ? `${CONCEPTS_DIR}/${conceptFolder(prototype, concept)}` : `prototypes/${prototype}`;
+  const file = `${folder}/fixtures.json`;
   const path = writable(root, file, ['.json']);
   if (!path) return null;
   try {
@@ -239,7 +268,9 @@ export function desktop(project: string): Plugin {
         }
       });
       middlewares.use(WORDS_PATH, (req, res) =>
-        send(res, 200, { fixture: wordsOf(root, asked(req, 'prototype'), asked(req, 'text')) }),
+        send(res, 200, {
+          fixture: wordsOf(root, asked(req, 'prototype'), asked(req, 'text'), asked(req, 'concept')),
+        }),
       );
       middlewares.use(EDIT_PATH, async (req, res) => {
         const [status, body] = await answerEdit(root, req);
@@ -249,6 +280,16 @@ export function desktop(project: string): Plugin {
         const [status, body] = await answerDeck(root, req, asked(req, 'prototype'));
         send(res, status, body);
       });
+      middlewares.use(CONCEPTS_PATH, async (req, res) => {
+        const [status, body] = await answerConcepts(root, req);
+        send(res, status, body);
+      });
+      // A concept is there with its note, written last, and gone with it: made here, by a command or by a revert.
+      server.watcher.add(join(root, CONCEPTS_DIR));
+      const conceptChanged = (file: string) => {
+        const prototype = conceptOfFile(root, file);
+        if (prototype) server.ws.send({ type: 'custom', event: CONCEPTS_CHANGED, data: { prototype } });
+      };
       // A presentation's two windows and the editor hear each other through here.
       server.ws.on(DECK_PRESENT, (data) => server.ws.send({ type: 'custom', event: DECK_PRESENT, data }));
       // The editor reads its deck again when anything else writes it: Claude, git, another editor.
@@ -256,7 +297,10 @@ export function desktop(project: string): Plugin {
         const prototype = deckOfFile(root, file);
         if (prototype) server.ws.send({ type: 'custom', event: DECK_CHANGED, data: { prototype } });
       };
-      for (const event of ['add', 'change', 'unlink'] as const) server.watcher.on(event, changed);
+      for (const event of ['add', 'change', 'unlink'] as const) {
+        server.watcher.on(event, changed);
+        server.watcher.on(event, conceptChanged);
+      }
     },
     transform(code, id) {
       const path = id.split('?')[0];

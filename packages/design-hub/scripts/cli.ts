@@ -13,6 +13,7 @@ import * as check from './check.ts';
 import * as client from './client.ts';
 import * as commands from './commands.ts';
 import * as comments from './comments.ts';
+import * as concept from './concept.ts';
 import * as dev from './dev.ts';
 import * as elyx from './elyx.ts';
 import * as exportCmd from './export.ts';
@@ -45,6 +46,7 @@ type Command = { spec: CommandSpec; main: (args: any) => Result | Promise<Result
 const COMMANDS: Record<string, Command> = {
   bootstrap,
   new: create,
+  concept,
   rename,
   guide: {
     spec: create.spec,

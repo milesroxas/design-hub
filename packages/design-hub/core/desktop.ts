@@ -26,6 +26,29 @@ export const WORDS_PATH = '/_dh/words';
 /** Hand edits, written to source. Takes the app's token and never a web page's request. */
 export const EDIT_PATH = '/_dh/edit';
 
+/** A prototype's concepts (core/concepts.ts): a POST lists them or does something to one, and takes the app's token. */
+export const CONCEPTS_PATH = '/_dh/concepts';
+/** What the dev server tells its pages when a prototype's concepts come, go or are renamed: `{ prototype }`. */
+export const CONCEPTS_CHANGED = 'design-hub:concepts';
+/** A concept, as the canvas lists it. `behind`: the prototype changed since it was copied. */
+export type Concept = { name: string; title: string; behind: boolean };
+/** What the app asks of a prototype's concepts. */
+export type ConceptDo = { prototype: string } & (
+  | { do: 'list' }
+  /** A copy of the prototype, or of its concept `from`. */
+  | { do: 'make'; name: string; title: string; from?: string }
+  | { do: 'rename'; name: string; title: string }
+  | { do: 'remove'; name: string }
+  /** Put it in the prototype's place. Refused when the prototype changed since the copy. */
+  | { do: 'use'; name: string }
+  /** Make it a prototype of its own. */
+  | { do: 'explore'; name: string }
+);
+/** The prototype's concepts after it was done, the files it changed, and the prototype `explore` made. */
+export type ConceptDone =
+  | { ok: true; concepts: Concept[]; files: string[]; made?: string }
+  | { ok: false; error: string };
+
 /** A deck for its editor: `?prototype=` reads one. A POST does something to it, and takes the app's token. */
 export const DECK_PATH = '/_dh/deck';
 /** What the dev server tells its pages when a deck's files change: `{ prototype }`. */
@@ -242,6 +265,11 @@ export type PageState = {
   variant: number;
   /** The whole page's height, whatever the frame shows of it. */
   height: number;
+  /**
+   * How tall its content is, when that is less than its frame too. A project from before it does not
+   * say, and does not hold the page to one window either: its frames keep the height they are given.
+   */
+  content?: number;
   dials: Record<string, Record<string, unknown>>;
   /** What sets each of them. Empty for a project whose own kit/dials cannot say; 0.19.0 does not send it. */
   panels?: DialPanel[];
@@ -298,6 +326,8 @@ export type Tell =
   | { tell: 'deck'; id: number; ask: EditorAsk }
   /** What is selected on a slide, for the chat: each thing's name, and the note that says where it is. */
   | { tell: 'deck-selected'; selection: { labels: string[]; note: string } | null }
+  /** The prototype's concepts came, went or were renamed. */
+  | { tell: 'concepts' }
   /** Source files that just changed, and where the page draws them. */
   | { tell: 'touched'; files: string[]; boxes: Box[] };
 

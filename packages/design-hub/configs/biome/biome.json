@@ -11,6 +11,7 @@
       "!**/.impeccable",
       "!**/.claude",
       "!**/prototypes/*/compositions",
+      "!**/concepts/*--*",
       "!**/*.md",
       "!**/pnpm-lock.yaml",
       "!**/pnpm-workspace.yaml"

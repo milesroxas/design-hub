@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { conceptIn } from '../core/concepts';
 
-export function useStoredState<T>(key: string, initial: T) {
+/** A concept of a prototype remembers its own choices, never the prototype's. */
+const concept = conceptIn(location.search);
+
+export function useStoredState<T>(name: string, initial: T) {
+  const key = concept ? `${name}@${concept}` : name;
   const [value, setValue] = useState<T>(() => {
     try {
       const raw = localStorage.getItem(key);

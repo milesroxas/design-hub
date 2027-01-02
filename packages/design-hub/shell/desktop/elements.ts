@@ -12,6 +12,7 @@ import {
   specificity,
   splitSelectors,
 } from '../../core/cascade';
+import { conceptIn } from '../../core/concepts';
 import {
   type Box,
   type Condition,
@@ -205,7 +206,7 @@ async function textOf(el: Element): Promise<Picked['text']> {
   const value = typedOver.get(node) ?? node.data;
   const prototype = prototypeOf();
   if (!prototype) return { value, fixture: null };
-  const query = new URLSearchParams({ prototype, text: value });
+  const query = new URLSearchParams({ prototype, text: value, concept: conceptIn(location.search) ?? '' });
   const answer = await fetch(`${WORDS_PATH}?${query}`);
   const { fixture } = (await answer.json()) as Pick<NonNullable<Picked['text']>, 'fixture'>;
   return { value, fixture };

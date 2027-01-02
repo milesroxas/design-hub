@@ -119,7 +119,9 @@ export function hubConfig({ root, base }: HubOptions, command: 'serve' | 'build'
     cacheDir: join(root, 'node_modules', '.vite'),
     plugins: designHub({ root }),
     resolve: { dedupe: ['react', 'react-dom'] },
-    optimizeDeps: { entries: [join(SHELL, 'index.html'), join(root, 'prototypes', '*', 'index.tsx')] },
+    optimizeDeps: {
+      entries: [join(SHELL, 'index.html'), join(root, '{prototypes,concepts}', '*', 'index.tsx')],
+    },
     // A linked package (a checkout of this repo) keeps its dependencies in
     // the checkout's node_modules, outside both; its workspace root covers them.
     server: { port, strictPort: true, fs: { allow: [root, PACKAGE, searchForWorkspaceRoot(PACKAGE)] } },
