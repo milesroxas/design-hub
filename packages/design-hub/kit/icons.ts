@@ -377,6 +377,42 @@ export const icons = {
   "inner": "<g stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"2.25\" y=\"2.75\" width=\"11.5\" height=\"10.5\" rx=\"1.5\"/><circle cx=\"5.75\" cy=\"6.25\" r=\"1\"/><path d=\"m2.5 11.5 3.25-3 2.25 2 2.75-3 3 3\"/></g>",
   "rootStroke": false,
   "rootFill": true
+ },
+ "bold": {
+  "vb": "0 0 16 16",
+  "inner": "<g stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path stroke-width=\"1.7\" d=\"M5 3.25h3.5a2.25 2.25 0 0 1 0 4.5H5zM5 7.75h4.25a2.5 2.5 0 0 1 0 5H5z\"/></g>",
+  "rootStroke": false,
+  "rootFill": true
+ },
+ "italic": {
+  "vb": "0 0 16 16",
+  "inner": "<g stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M7 3.25h4.5M4.5 12.75H9M9.25 3.25l-2.5 9.5\"/></g>",
+  "rootStroke": false,
+  "rootFill": true
+ },
+ "code": {
+  "vb": "0 0 16 16",
+  "inner": "<g stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5.5 4.75 2.25 8l3.25 3.25M10.5 4.75 13.75 8l-3.25 3.25\"/></g>",
+  "rootStroke": false,
+  "rootFill": true
+ },
+ "link": {
+  "vb": "0 0 16 16",
+  "inner": "<g stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6.6 9.4a2.6 2.6 0 0 0 3.7 0l2.2-2.2a2.6 2.6 0 0 0-3.7-3.7l-.8.8M9.4 6.6a2.6 2.6 0 0 0-3.7 0L3.5 8.8a2.6 2.6 0 0 0 3.7 3.7l.8-.8\"/></g>",
+  "rootStroke": false,
+  "rootFill": true
+ },
+ "list": {
+  "vb": "0 0 16 16",
+  "inner": "<g stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6.5 4h7M6.5 8h7M6.5 12h7\"/><path stroke-width=\"1.8\" d=\"M3 4h.01M3 8h.01M3 12h.01\"/></g>",
+  "rootStroke": false,
+  "rootFill": true
+ },
+ "list-numbered": {
+  "vb": "0 0 16 16",
+  "inner": "<g stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M7 4h6.5M7 8h6.5M7 12h6.5M2.5 3.1l1-.6v3.25M2.3 10.6c.1-1.2 2-1.2 2 0 0 .9-2 1.5-2 2.65h2.1\"/></g>",
+  "rootStroke": false,
+  "rootFill": true
  }
 } as const;
 

@@ -24,7 +24,8 @@ const WINDOWS: Record<Width, { w: number; h: number }> = {
 
 const LAYERS = '[role="dialog"], [role="menu"], [role="listbox"]';
 const typing = (e: KeyboardEvent) =>
-  e.target instanceof Element && e.target.closest(`input, textarea, select, ${LAYERS}`);
+  e.target instanceof Element &&
+  e.target.closest(`input, textarea, select, [contenteditable="true"], ${LAYERS}`);
 
 type Keys = { preview: boolean; setPreview: (on: boolean) => void };
 
