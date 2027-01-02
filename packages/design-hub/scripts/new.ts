@@ -52,6 +52,16 @@ export const spec = {
       description:
         'With --deck: slide (16:9), letter (US Paper, blank only) or rich (one page of sections that scrolls, stacks on a phone and can hold live prototypes).',
     },
+    composer: {
+      type: 'boolean',
+      description:
+        'A page composer for a website (miles-compose), listed under Tools: pages composed from the website’s own blocks, drawn by the website’s dev server.',
+    },
+    canvas: {
+      type: 'string',
+      default: 'http://localhost:3000/compose',
+      description: 'With --composer: the address of the website’s compose page in its dev server.',
+    },
     sprint: { type: 'boolean', description: "The feature's one primary prototype. Needs --feature." },
     alternate: {
       type: 'boolean',
@@ -68,6 +78,8 @@ export const spec = {
   },
   output: '{ ok, created, url, next }',
 } as const satisfies CommandSpec;
+
+const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 
 const created = () => new Date().toISOString().slice(0, 10);
 const localUrl = (path: string) => `http://localhost:${devPort(readEnv(ROOT)) ?? '<port>'}${path}`;
@@ -173,13 +185,29 @@ function deckFolder({ deck, format, app, tool }: Args<typeof spec>['flags']): st
 /** What a prototype starts as: its README's `context`, and the template folders it is copied from, in order. */
 function startOf(flags: Args<typeof spec>['flags'], track: ReturnType<typeof resolveTrack>) {
   const { deck, app } = flags;
+  if (flags.composer) return { context: 'composer', from: ['composer'] };
   if (deck) return { context: 'deck', from: ['deck', join('decks', deckFolder(flags))] };
   if (flags.format !== 'slide') throw new CliError('--format is a deck’s: add --deck.');
   const context = track === 'brand' ? 'board' : app ? 'app' : 'space';
   return { context, from: [templateFor(track, app)] };
 }
 
-function prototype(slug: string, { flags }: Args<typeof spec>) {
+/** A composer's flags, settled: it is a tool, it stands on its own, and its website runs on this computer. */
+export function composerFlags(flags: Args<typeof spec>['flags']): Args<typeof spec>['flags'] {
+  if (!flags.composer) return flags;
+  if (flags.app || flags.deck)
+    throw new CliError('A composer stands on its own: --composer takes neither --app nor --deck.');
+  const url = URL.parse(flags.canvas);
+  if (!url || !LOCAL_HOSTS.includes(url.hostname) || !url.protocol.startsWith('http'))
+    throw new CliError('--canvas is a page of the website’s dev server on this computer.', {
+      got: flags.canvas,
+      fix: 'Use an address such as http://localhost:3000/compose.',
+    });
+  return { ...flags, canvas: url.href, tool: true };
+}
+
+function prototype(slug: string, { flags: given }: Args<typeof spec>) {
+  const flags = composerFlags(given);
   if (!SLUG.test(slug)) throw new CliError('The slug is kebab-case.', { got: slug });
   if (!isPrototypeSlug(slug))
     throw new CliError(`${slug}/ is the hub's own path (${RESERVED.join(', ')}); pick another slug.`, {
@@ -203,6 +231,7 @@ function prototype(slug: string, { flags }: Args<typeof spec>) {
       feature,
       track,
       format: flags.format,
+      canvas: flags.canvas,
     },
   );
   return {
@@ -212,7 +241,9 @@ function prototype(slug: string, { flags }: Args<typeof spec>) {
     kind,
     feature,
     url: localUrl(`/${slug}/`),
-    next: `Write the Problem, Question and States in prototypes/${slug}/README.md before any code.`,
+    next: flags.composer
+      ? `Add the compose page to the website with the miles-compose skill, start the website's dev server, then open ${localUrl(`/${slug}/`)}.`
+      : `Write the Problem, Question and States in prototypes/${slug}/README.md before any code.`,
   };
 }
 

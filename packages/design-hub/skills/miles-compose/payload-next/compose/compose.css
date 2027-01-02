@@ -1,0 +1,30 @@
+/* The composer's own marks, over the website's page. Nothing here changes a block's layout. */
+[data-compose="editing"] * {
+  cursor: default;
+}
+[data-compose="editing"] [data-compose-id]:hover:not(:has([data-compose-id]:hover)) {
+  outline: 2px solid #2f6bff80;
+  outline-offset: -3px;
+}
+[data-compose="editing"] [data-compose-on][data-compose-on] {
+  outline: 3px solid #2f6bff;
+  outline-offset: -3px;
+}
+[data-compose="editing"] [data-compose-empty]::before {
+  content: attr(data-compose-label) ": nothing to show yet";
+  display: grid;
+  place-items: center;
+  height: 240px;
+  border: 2px dashed currentColor;
+  opacity: 0.5;
+}
+[data-compose-line] {
+  position: fixed;
+  z-index: 2147483647;
+  background: #2f6bff40;
+  box-shadow: inset 0 0 0 2px #2f6bff;
+  pointer-events: none;
+}
+[data-compose-line][hidden] {
+  display: none;
+}

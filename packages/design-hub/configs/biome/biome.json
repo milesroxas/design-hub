@@ -10,6 +10,7 @@
       "!**/docs",
       "!**/.impeccable",
       "!**/.claude",
+      "!**/prototypes/*/compositions",
       "!**/*.md",
       "!**/pnpm-lock.yaml",
       "!**/pnpm-workspace.yaml"

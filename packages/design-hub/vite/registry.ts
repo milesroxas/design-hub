@@ -612,7 +612,8 @@ export function registry(root: string): Plugin[] {
         server.ws.send({ type: 'full-reload' });
       };
       // A folder coming or going, or one of the three files the registry lists, changes what the index shows.
-      server.watcher.on('addDir', refresh);
+      // The folders a composer makes as someone works in it change nothing: a reload would take the page from under them.
+      server.watcher.on('addDir', (path) => COMPOSER_FOLDER.test(path) || refresh(path));
       server.watcher.on('unlinkDir', refresh);
       server.watcher.on('add', (path) => REGISTRY_FILE.test(path) && refresh(path));
       server.watcher.on('unlink', (path) => REGISTRY_FILE.test(path) && refresh(path));
@@ -621,4 +622,6 @@ export function registry(root: string): Plugin[] {
   return [prototypeBoundary(judge, loaded), urlBoundary(judge), main, sheetOrder(css, owner)];
 }
 
+/** Where vite/composer.ts writes, in a prototype's folder. */
+const COMPOSER_FOLDER = /\/prototypes\/[^/]+\/(compositions|files)$/;
 const REGISTRY_FILE = /\/(README\.md|index\.tsx|guide\.md)$/;

@@ -67,6 +67,7 @@ export const byIndexOrder = (a: Meta, b: Meta) =>
 export function placeLabel(m: Pick<Meta, 'context' | 'track'>): string {
   if (m.context === 'board') return 'Artboards';
   if (m.context === 'deck') return 'Deck';
+  if (m.context === 'composer') return 'Composer';
   if (m.context !== 'app') return 'Space';
   return m.track === 'website' ? 'Site shell' : 'App shell';
 }

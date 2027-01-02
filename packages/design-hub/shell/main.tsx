@@ -25,13 +25,15 @@ if (exporting) document.documentElement.dataset.export = '';
 const embedded = params.has('embed');
 // A presentation being given is its deck's page with ?present, dev only (shell/desktop/deck/present.ts).
 const presenting = import.meta.env.DEV && params.has('present');
-if (embedded || presenting) {
+/** The prototype alone: no comments, no accessibility overlay, no notes over it. */
+const bare = exporting || embedded || presenting;
+/** Takes the hub's own parts off a page that stands alone. */
+function hideHarness() {
   const hidden = document.createElement('style');
   hidden.textContent = `:is(${HARNESS}) { display: none !important; }`;
   document.head.append(hidden);
 }
-/** The prototype alone: no comments, no accessibility overlay, no notes over it. */
-const bare = exporting || embedded || presenting;
+if (embedded || presenting) hideHarness();
 
 // Lapse patches the clocks, so it lands before any prototype (and Motion) loads.
 // The module is empty unless the project installed @aiforui/lapse (vite/lapse.ts).
@@ -131,16 +133,19 @@ if (slug === 'guide') {
         ? guideHref(entry.feature)
         : `${import.meta.env.BASE_URL}guide/${entry.feature}/`,
     );
+  // A composer is a window of its own: the page in it is the website's, with nothing of the hub over it.
+  const alone = bare || entry?.context === 'composer';
+  if (alone && !bare) hideHarness();
   page = hidden ? (
     <HiddenInClientView name={slug} />
   ) : (
     <>
       <Prototype slug={slug} entry={entry} />
-      {bare ? null : <PrototypeClientView />}
+      {alone ? null : <PrototypeClientView />}
     </>
   );
   // The comment panel loads after the prototype is on the page, never before its first paint.
-  if (entry && !bare)
+  if (entry && !alone)
     afterRender = () =>
       void import('./review/mount').then(({ mountReview }) =>
         mountReview({

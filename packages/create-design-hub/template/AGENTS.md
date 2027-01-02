@@ -44,6 +44,7 @@ pnpm new <slug> --app --alternate --feature <feature>   # another take on the pr
 pnpm new <slug> --app --track website ... # with several tracks, name the one it belongs to
 pnpm new <slug> --track brand --feature <feature>   # brand collateral: a Board of artboards
 pnpm new <slug> --deck client             # a presentation from the client template, or --deck blank; --format slide, letter or rich (miles-deck)
+pnpm new <slug> --composer                # a page composer for the website: pages from its own blocks, handed to its CMS (miles-compose)
 pnpm rename <slug> --title "New title"   # a prototype's title; its folder and address stay
 pnpm guide <feature>                      # the feature's walkthrough, docs/sprints/<feature>/guide.md
 pnpm export <slug>                        # brand artboards to exports/<slug>/: PNG for posts, PDF for slides and print (miles-brand); a deck to one PDF (miles-deck)
@@ -82,7 +83,7 @@ Each track's sample is the reference for its conventions: `prototypes/sample-lis
 
 ## A prototype
 
-README frontmatter, all fields required (`feature` may be empty for a one-off or a tool): `title`, `summary`, `context` (space | app | board | deck), `track` (product | website | brand), `status` (exploring | decided | ready | in-progress | presented | archived), `kind` (sprint | alternate | exploration | tool), `feature`, `created`. `pnpm new` writes it. `ready` is a sprint handed to engineering; `in-progress` a tool being built. A take the client saw and did not pick gets `status: presented` and `presented: <date>`: it stays under Presented in its milestone's home, so the studio can show what they weighed, and frees the primary's place. A `tool` (`pnpm new <slug> --tool`) makes assets for several features: it lists under Tools in the hub's sidebar, never under a milestone.
+README frontmatter, all fields required (`feature` may be empty for a one-off or a tool): `title`, `summary`, `context` (space | app | board | deck | composer), `track` (product | website | brand), `status` (exploring | decided | ready | in-progress | presented | archived), `kind` (sprint | alternate | exploration | tool), `feature`, `created`. `pnpm new` writes it. `ready` is a sprint handed to engineering; `in-progress` a tool being built. A take the client saw and did not pick gets `status: presented` and `presented: <date>`: it stays under Presented in its milestone's home, so the studio can show what they weighed, and frees the primary's place. A `tool` (`pnpm new <slug> --tool`) makes assets for several features: it lists under Tools in the hub's sidebar, never under a milestone.
 
 The hub's index shows these fields under the names people use: a `feature` is a **Milestone**, its `sprint` the milestone's **Main**, its walkthrough the **Guide**, and an `alternate` or `exploration` an **Exploration**. The index lists milestones; a milestone's row opens its home, which shows the Main's summary and the first paragraph under its README's `## Question`.
 
@@ -119,6 +120,7 @@ One slug in two places: `docs/sprints/<feature>/` and the `feature:` line of eve
 | `@kit/Space` | `<Space title lede width tools?>`: the low-gravity canvas. `tools` narrows the View panel to what changes something here: `['theme']` when nothing moves, `['motion']` when there is one theme, `false` for neither. |
 | `@kit/Artboard` | `<Board title lede>` holding `<Artboard format name>`s: collateral at real pixel size, scaled to fit on screen, written to files by `pnpm export`. `FORMATS` lists the sizes. A board has no View panel and is held to the light look it exports in: no motion, no theme styles, no `ViewTools`; a dark version is a `tone` dial. |
 | `@kit/Deck` | `<Deck deck media>`: a presentation from the prototype's `deck.json`, one slide at a time, written to one PDF by `pnpm export`, or a rich one as a page of sections. Its speaker notes, `notes.json`, are never imported: the build refuses it. No View panel; it is held to the light look. |
+| `@kit/Composer` | `<Composer prototype canvas>`: a window of its own for composing pages of a website, drawn by the website's dev server. `pnpm new --composer` writes it; nothing else goes in that prototype. Dev only: a shared site shows a note in its place. |
 | `@kit/ui` | `Button`, `Chevron`, `Segmented`, `Badge`, `Checkbox`, `useMenu`, `Select`, `openDialog`, `confirmDialog`, `openSheet`, `toast()`, `notInPrototype(what)`. Card, table and empty-state classes in `ui.css`. |
 | `@kit/fixtures` | `fixtureSets({ real, missing }, { max, text })` returns `{ real, longest, empty, max, missing }`; `SET_NAMES` for the dial. |
 | `@kit/Variants` | `<Variants options={{ Quiet, Editorial }}>`: the picker. Keys 1-N, arrows, R; `?v=N`. On a phone it folds to one pill that opens a list, and drags to the top or bottom edge. A client gets only the variants Studio marks with the picker's eye, the first when none is marked, and no picker when there is one. |
@@ -164,6 +166,7 @@ The `miles-*` skills in `.claude/skills/` come from the `@milesroxas/design-hub`
 | `miles-port` | Turning an approved prototype into production. |
 | `miles-brand` | Brand collateral: social posts, slides, print; artboards, formats and export. |
 | `miles-deck` | Presentations: making, changing or exporting a deck, or turning an outline or a document into slides. |
+| `miles-compose` | The page composer: setting it up with a Payload website, and building a page it handed off. |
 | `miles-worktrees` | Worktrees, parallel agents, T3 Code and Claude Code project setup, and port collisions. |
 | `miles-writing-check` | After changing any Markdown file: READMEs, walkthroughs, design docs, `DESIGN.md`, this file. The Markdown hook asks for it. |
 
