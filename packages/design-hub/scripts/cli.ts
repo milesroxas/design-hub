@@ -28,6 +28,7 @@ import * as preflight from './preflight.ts';
 import * as project from './project.ts';
 import * as releaseCheck from './release-check.ts';
 import * as rename from './rename.ts';
+import * as review from './review.ts';
 import * as screenshot from './screenshot.ts';
 import * as share from './share.ts';
 import * as signin from './signin.ts';
@@ -68,6 +69,7 @@ const COMMANDS: Record<string, Command> = {
   client,
   project,
   comments,
+  review,
   calibrate,
   'fixtures-pull': fixturesPull,
   'visual-match': visualMatch,

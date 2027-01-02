@@ -12,9 +12,12 @@ test('the version is the package’s own', () => {
 test('the module says the version, and when a build ran or null in dev', () => {
   assert.equal(
     buildSource('1.2.3', '2026-12-08T10:00:00.000Z'),
-    'export const version = "1.2.3";\nexport const builtAt = "2026-12-08T10:00:00.000Z";\n',
+    'export const version = "1.2.3";\nexport const builtAt = "2026-12-08T10:00:00.000Z";\nexport const devOfLinked = false;\n',
   );
-  assert.equal(buildSource('1.2.3', null), 'export const version = "1.2.3";\nexport const builtAt = null;\n');
+  assert.equal(
+    buildSource('1.2.3', null, true),
+    'export const version = "1.2.3";\nexport const builtAt = null;\nexport const devOfLinked = true;\n',
+  );
 });
 
 test('a build stamps its time; dev stamps none', () => {

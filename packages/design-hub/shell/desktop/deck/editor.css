@@ -142,6 +142,8 @@
 .ed-where { display: flex; gap: 6px; font: var(--type-heading); color: var(--text-tertiary); }
 .ed-who { font: var(--type-support); color: var(--text-tertiary); }
 .ed-who strong { font-weight: 500; color: var(--text-primary); }
+.ed-reply { display: grid; justify-items: start; gap: 8px; }
+.ed-reply .textarea { width: 100%; height: auto; min-height: 0; padding: 6px 8px; font: var(--type-body); resize: vertical; }
 .ed-said p { overflow-wrap: anywhere; }
 
 /* The deck as words. */

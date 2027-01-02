@@ -83,25 +83,58 @@ export function titleProblem(title: string): string | null {
 }
 
 /**
- * A README with its title changed: the frontmatter's `title` line (added
- * when it has none), and the first `# ` heading when it still says the old
- * title. Null for a README with no frontmatter. A title that starts or ends
- * with a quote is wrapped in quotes, so the reader's stripping leaves it whole.
+ * A README with one field of its frontmatter set, in the place of the line
+ * it had (the reader trims keys and takes the last one, so every line of it
+ * goes), or taken out when `value` is null. Null for a README with no frontmatter.
  */
-export function retitled(readme: string, title: string): string | null {
+function withField(readme: string, key: string, value: string | null): string | null {
   const block = readme.match(/^---\n([\s\S]*?)\n---\n?/);
   if (!block) return null;
-  const old = frontmatter(readme).data.title ?? '';
-  const line = `title: ${/^["']|["']$/.test(title) ? `"${title}"` : title}`;
-  // The reader trims keys and takes the last one, so every title line goes and one takes the first's place.
-  const isTitle = (l: string) => /^\s*title\s*:/.test(l);
+  const isIt = (l: string) => l.slice(0, Math.max(0, l.indexOf(':'))).trim() === key;
   const all = block[1].split('\n');
-  const at = all.findIndex(isTitle);
-  const lines = all.filter((l, i) => i === at || !isTitle(l)).map((l) => (isTitle(l) ? line : l));
-  if (at < 0) lines.unshift(line);
-  const body = readme.slice(block[0].length);
-  const heading = old
-    ? body.replace(/^# (.*)$/m, (all, h: string) => (h.trim() === old ? `# ${title}` : all))
-    : body;
-  return `---\n${lines.join('\n')}\n---\n${heading}`;
+  const at = all.findIndex(isIt);
+  const lines = all.filter((l) => !isIt(l));
+  if (value !== null) lines.splice(at < 0 ? lines.length : at, 0, `${key}: ${value}`);
+  return `---\n${lines.join('\n')}\n---\n${readme.slice(block[0].length)}`;
+}
+
+/**
+ * A README with its title changed: the frontmatter's `title` line, and the
+ * first `# ` heading when it still says the old title. Null for a README
+ * with no frontmatter. A title that starts or ends with a quote is wrapped
+ * in quotes, so the reader's stripping leaves it whole.
+ */
+export function retitled(readme: string, title: string): string | null {
+  const next = withField(readme, 'title', /^["']|["']$/.test(title) ? `"${title}"` : title);
+  const old = frontmatter(readme).data.title;
+  if (next === null || !old) return next;
+  const head = next.match(/^---\n[\s\S]*?\n---\n?/)?.[0] ?? '';
+  const body = next
+    .slice(head.length)
+    .replace(/^# (.*)$/m, (all, h: string) => (h.trim() === old ? `# ${title}` : all));
+  return head + body;
+}
+
+/** What a prototype's status may be, in the order work goes. */
+export const STATUSES = [
+  'exploring',
+  'in-progress',
+  'review',
+  'decided',
+  'ready',
+  'presented',
+  'archived',
+] as const;
+export type Status = (typeof STATUSES)[number];
+
+/**
+ * A README with its status changed. The day the client saw it stands beside
+ * `presented` alone: `today` when it becomes that, and gone with it. Null
+ * for a README with no frontmatter.
+ */
+export function restated(readme: string, status: Status, today: string): string | null {
+  const next = withField(readme, 'status', status);
+  if (next === null) return null;
+  const seen = status === 'presented' ? frontmatter(readme).data.presented || today : null;
+  return withField(next, 'presented', seen);
 }

@@ -484,6 +484,9 @@ const splitHash = (url: string): [string, string] => {
   return [url.slice(0, at), hash === '#' ? '' : hash];
 };
 
+/** A path and query with the first variant left out: `?v=1` is the page with no `v` (kit/Variants). */
+export const pagePath = (page: string): string => page.replace(/\?v=1(?:&|$)/, '?').replace(/\?$/, '');
+
 /**
  * Whether a comment left at `anchorUrl` is about the page at `url`. Path and
  * query must match. The hashes must match too, unless one of them is empty: a
@@ -494,5 +497,5 @@ const splitHash = (url: string): [string, string] => {
 export function samePage(anchorUrl: string, url: string): boolean {
   const [anchorPage, anchorHash] = splitHash(anchorUrl);
   const [page, hash] = splitHash(url);
-  return anchorPage === page && (anchorHash === hash || !anchorHash || !hash);
+  return pagePath(anchorPage) === pagePath(page) && (anchorHash === hash || !anchorHash || !hash);
 }

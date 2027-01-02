@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /// <reference types="node" />
-// Who can see a presentation once it is shared: the studio, the client too,
-// anyone with a link of its own, or anyone with the link and a password
-// (core/review/decks.ts). Read or set through the studio's Mac door, as the
+// Who can see a prototype once it is shared: the studio, or the client too. A
+// presentation can also be for anyone with a link of its own, or with the link
+// and a password (core/review/decks.ts). Read or set through the studio's Mac door, as the
 // person this Mac joined as. A link opens what the project's next share
 // builds, so `share` follows. The password comes in the environment, never as
 // a flag, where every program on the Mac could read it.
@@ -20,28 +20,30 @@ export const PASSWORD_ENV = 'DESIGN_HUB_PASSWORD';
 export const spec = {
   name: 'audience',
   summary:
-    'Who can see a presentation once it is shared, or set it with --for. Needs a project linked to a studio and a Mac that joined it. After a change, run design-hub share: a new link opens nothing until then.',
+    'Who can see a prototype or a presentation once it is shared, or set it with --for. Needs a project linked to a studio and a Mac that joined it. A prototype changes at once; after a change to a presentation, run design-hub share: a new link opens nothing until then.',
   positionals: [
-    { name: 'prototype', description: 'The presentation’s folder, e.g. q3-review', required: true },
+    { name: 'prototype', description: 'Its folder in prototypes/, e.g. q3-review', required: true },
   ],
   flags: {
     for: {
       type: 'string',
       choices: DECK_FOR,
-      description: `internal: the studio alone. client: the client’s people too, signed in. public: anyone with its link. password: anyone with its link and password, given in the environment as ${PASSWORD_ENV} (at least ${PASSWORD.min} characters); only the person who set it changes it. internal and client end a link for good.`,
+      description: `internal: the studio alone. client: the client’s people too, signed in. The other two are a presentation’s alone. public: anyone with its link. password: anyone with its link and password, given in the environment as ${PASSWORD_ENV} (at least ${PASSWORD.min} characters); only the person who set it changes it. internal and client end a link for good.`,
     },
   },
   output:
     '{ ok, client (null for the studio’s own projects), project (its name), repo (it records a GitHub repo), shared: { by, at, mine } or null (who shared the project last), who: { prototype, for, by, mine, url } (by set the link; url is the link, or its page for whoever is signed in), shows: [{ prototype, for }] (the prototypes on its slides: a link shows them too, a client sees only the ones for client), next? } or { ok: false, error, fix, code? }. Codes: not_linked, not_joined, not_yours (someone else’s password), studio_outdated, studio_down.',
 } as const satisfies CommandSpec;
 
-/** The prototypes on the presentation's slides, which this project has. */
-function shownBy(root: string, slug: string): string[] {
-  const file = join(root, 'prototypes', slug, 'deck.json');
-  if (!isPrototypeSlug(slug) || !existsSync(file))
-    throw new CliError(`There is no presentation called ${slug} in this project.`, {
-      fix: 'Name its folder in prototypes/. Who sees another prototype is set on its page in the studio.',
+/** The prototypes on a presentation's slides, which this project has; null for a prototype that is no presentation. */
+function shownBy(root: string, slug: string): string[] | null {
+  const dir = join(root, 'prototypes', slug);
+  if (!isPrototypeSlug(slug) || !existsSync(dir))
+    throw new CliError(`There is no prototype called ${slug} in this project.`, {
+      fix: 'Name its folder in prototypes/.',
     });
+  const file = join(dir, 'deck.json');
+  if (!existsSync(file)) return null;
   const read = readDeck(JSON.parse(readFileSync(file, 'utf8')));
   if ('problems' in read)
     throw new CliError('Its deck.json cannot be read.', { problems: read.problems.slice(0, 5) });
@@ -59,6 +61,10 @@ export async function run(
   deps: Pick<ProjectDeps, 'root' | 'home' | 'mac'> & { password?: string },
 ) {
   const inside = shownBy(deps.root, slug);
+  if (!inside && (flags.for === 'public' || flags.for === 'password'))
+    throw new CliError('Only a presentation can have a link of its own.', {
+      fix: 'Use --for internal or --for client.',
+    });
   const link = readLink(deps.root);
   if (!link)
     throw new CliError('This project is not in a studio yet, so nobody else can see it.', {
@@ -72,7 +78,7 @@ export async function run(
       for: flags.for,
       ...(flags.for === 'password' && deps.password ? { password: deps.password } : {}),
     });
-  const answer = await call('decks.see', { prototypes: [slug, ...inside] });
+  const answer = await call('decks.see', { prototypes: [slug, ...(inside ?? [])] });
   const [who, ...rest] = answer.who as WhoSees[];
   return {
     client: answer.client,
@@ -81,7 +87,7 @@ export async function run(
     shared: answer.shared,
     who: shown(who, answer.host, link.project),
     shows: rest.map((w) => ({ prototype: w.prototype, for: w.for })),
-    ...(flags.for ? { next: 'design-hub share, so people see it as it is now.' } : {}),
+    ...(flags.for && inside ? { next: 'design-hub share, so people see it as it is now.' } : {}),
   };
 }
 

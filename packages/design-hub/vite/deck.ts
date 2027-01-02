@@ -38,7 +38,7 @@ import { SHARE } from '../core/review/shares.ts';
 import { PACKAGE } from '../server/paths.ts';
 
 /** Why something was not done, in words for the person. */
-class DeckRefused extends Error {
+export class DeckRefused extends Error {
   readonly fix?: string;
   constructor(message: string, fix?: string) {
     super(message);
@@ -263,7 +263,11 @@ function version(place: DeckPlace, slug: string, id: string): DeckDone {
 }
 
 /** One of this package's own commands, for its one JSON object. A refusal is in the command's words. */
-async function command(root: string, args: string[], env: Record<string, string> = {}): Promise<DeckDone> {
+export async function command(
+  root: string,
+  args: string[],
+  env: Record<string, string> = {},
+): Promise<DeckDone> {
   const cli = join(PACKAGE, 'dist', 'scripts', 'cli.js');
   const { stdout } = await promisify(execFile)(process.execPath, [cli, ...args], {
     cwd: root,
@@ -330,12 +334,16 @@ const DOES: Doing = {
   },
   comments: ({ root }, { prototype }) => command(root, ['comments', 'list', prototype]),
   resolve: ({ root }, { id, resolved }) => command(root, ['comments', resolved ? 'resolve' : 'reopen', id]),
+  // One design-hub command for the panel in the app and for this one.
+  reply: ({ root, run = command }, { prototype, thread, body }) =>
+    run(root, ['review', `--request=${JSON.stringify({ op: 'comment.reply', prototype, thread, body })}`]),
   audience,
   share,
   export: ({ root }, { prototype }) => command(root, ['export', prototype]),
 };
 
 const isText = (v: unknown): v is string => typeof v === 'string';
+const isId = (v: unknown) => isText(v) && /^\w[\w-]*$/.test(v);
 const isWho = (v: unknown) => (DECK_FOR as readonly unknown[]).includes(v);
 const isWidth = (v: unknown) => v === undefined || Number.isFinite(v);
 const isPassword = (v: unknown) => v === undefined || isText(v);
@@ -351,7 +359,8 @@ const NEEDS: Record<DeckDo['do'], Record<string, (v: unknown) => boolean>> = {
   keep: {},
   view: { grid: (v) => v === undefined || typeof v === 'boolean', slides: isWidth, panel: isWidth },
   comments: {},
-  resolve: { id: (v) => isText(v) && /^\w[\w-]*$/.test(v), resolved: (v) => typeof v === 'boolean' },
+  resolve: { id: isId, resolved: (v) => typeof v === 'boolean' },
+  reply: { thread: isId, body: isText },
   audience: { for: (v) => v === undefined || isWho(v), password: isPassword },
   share: { for: isWho, password: isPassword },
   export: {},
@@ -366,6 +375,13 @@ export function readDo(body: string): DeckDo | null {
   return needs.every(([field, fits]) => fits(ask[field])) ? (ask as unknown as DeckDo) : null;
 }
 
+/** What stopped it, as its answer. */
+export function refused(error: unknown): Extract<DeckDone, { ok: false }> {
+  if (error instanceof DeckRefused)
+    return { ok: false, error: error.message, ...(error.fix ? { fix: error.fix } : {}) };
+  return { ok: false, error: error instanceof Error ? error.message : String(error) };
+}
+
 /** Does it, or says in words why not. */
 export async function doDeck(place: DeckPlace, ask: DeckDo): Promise<DeckDone> {
   try {
@@ -375,9 +391,7 @@ export async function doDeck(place: DeckPlace, ask: DeckDo): Promise<DeckDone> {
       ask,
     );
   } catch (error) {
-    if (error instanceof DeckRefused)
-      return { ok: false, error: error.message, ...(error.fix ? { fix: error.fix } : {}) };
-    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    return refused(error);
   }
 }
 

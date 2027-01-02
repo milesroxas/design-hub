@@ -228,7 +228,7 @@ Ask the owner with the question tool for the name and the logo file. The logo is
 
 ## Internal and client-facing
 
-Every prototype is **Internal** until a Studio person marks it **Client-facing** with the switch beside it in its milestone's home on the hub's index, or on its row there when it has no feature. Only then can a Client open it or see it listed. To check, open the project signed in as Studio and turn on **Client view**. A switch flipped under `pnpm dev` changes the dev store only; the studio has its own.
+Every prototype is **Internal** until a Studio person marks it **Client-facing** with the switch beside it in its milestone's home on the hub's index, or on its row there when it has no feature, in the Mac app (the prototype's More menu), or with `pnpm audience <slug> --for client`, which you run only when the user asks. Only then can a Client open it or see it listed. To check, open the project signed in as Studio and turn on **Client view**. A switch flipped under `pnpm dev` changes the dev store only; the studio has its own.
 
 A presentation has two more choices, a link anyone can open and one with a password, set with `pnpm audience <slug> --for ...` (`miles-deck`, Who can see it). `pnpm share` builds each link's files and answers them under `links`. A studio site deployed before presentation links existed needs `pnpm studio deploy` first, with the owner's word; the same deploy lets an iPhone play the videos on a shared page.
 
