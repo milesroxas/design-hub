@@ -399,7 +399,6 @@ function useWindow() {
       setPlace(to);
       setPage(null);
       showStudio((k) => (to.project ? k.folder === to.project : clientId(k) === to.client));
-      if (to.project) giveRoom();
     },
     [showStudio],
   );
@@ -460,16 +459,13 @@ function useWindow() {
   }, [target, goTo, freshLoose]);
   const openFolder = useCallback(async () => {
     const picked = await pickFolder();
-    if (!picked) return;
-    giveRoom();
-    void goTo({ folder: picked, chat: null });
+    if (picked) void goTo({ folder: picked, chat: null });
   }, [goTo]);
 
   /** A project's own page, never the chat it was left at. One new to this Mac opens first: the page
    * is for its work, and with none yet it starts at a new chat. */
   const goProject = useCallback(
     async (folder: string) => {
-      giveRoom();
       const isNew = !known?.some((k) => k.folder === folder);
       if (isNew && !(await goTo({ folder, chat: null }))) return;
       const [all, shelves] = await Promise.all([readKnown(), readShelves()]);

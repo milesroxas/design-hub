@@ -66,7 +66,7 @@ const listen = (tell: () => void) => {
 };
 export const useOpen = (id: PanelId) => useSyncExternalStore(listen, () => read()[id].open);
 export const setOpen = (id: PanelId, open: boolean) => read()[id].open !== open && keep(id, { open });
-/** The person opened a project, a prototype or a guide: the list closes, and that gets its room. */
+/** The person opened a prototype, a presentation or a guide: the list closes, and that gets its room. */
 export const giveRoom = () => setOpen('list', false);
 
 /** A panel that is on the page: the width it rests at, and how it takes to a new one. */
