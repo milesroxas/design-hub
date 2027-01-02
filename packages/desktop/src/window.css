@@ -799,11 +799,9 @@ kbd {
   flex: 1;
 }
 
-/* In a narrow box the project's name is cut before these words are, which take a second line. */
-.box__how {
-  flex: 0 1 auto;
-  min-width: 108px;
-  padding: 0 6px;
+.box__status {
+  margin: 0;
+  padding: 0 12px 4px;
   color: var(--quiet);
   font: var(--type-control);
 }
@@ -811,6 +809,7 @@ kbd {
 .box__with {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin: 0;
   padding: 10px 10px 0;
@@ -885,6 +884,24 @@ kbd {
   background: none;
   color: var(--quiet);
   font: var(--type-control);
+}
+
+/* In a narrow box the project's name is cut, and the model and effort stay whole. */
+.menu:has(> .which--model) {
+  flex: none;
+}
+
+.which--model {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  padding: 0 6px;
+  color: var(--ink);
+  font: var(--type-control);
+}
+
+.which__effort {
+  color: var(--quiet);
 }
 
 .which svg {

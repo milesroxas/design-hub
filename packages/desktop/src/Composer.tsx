@@ -1,5 +1,5 @@
-// Where the person writes a turn: text, images, the project's skills behind `/`, and behind the plus
-// the model and effort Claude Code offers.
+// Where the person writes a turn: text, images, PDFs and the project's skills behind the plus, and the
+// model and effort Claude Code offers behind their names.
 
 import {
   type ClipboardEvent,
@@ -14,7 +14,7 @@ import {
   useState,
 } from 'react';
 import {
-  droppedImage,
+  droppedFile,
   type Offers,
   onDropped,
   type Selection,
@@ -24,7 +24,7 @@ import {
 } from './api.ts';
 import { refocus } from './focus.ts';
 import { ArrowUp, Close, Plus, Stop } from './icons.tsx';
-import { howWords } from './library.ts';
+import { modelName } from './library.ts';
 import { type Group, Menu } from './Menu.tsx';
 import type { Attached, Draft } from './useDrafts.ts';
 
@@ -56,7 +56,9 @@ type Props = {
 // The core's limits (crates/core/src/chat.rs), said before a turn is sent.
 const IMAGES_MOST = 8;
 const IMAGE_BYTES_MOST = 8 * 1024 * 1024;
-const KINDS = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+const PDF = 'application/pdf';
+const PDF_BYTES_MOST = 20 * 1024 * 1024;
+const KINDS = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', PDF];
 const TALLEST = 200;
 
 /** The box is as tall as its text, up to a point. */
@@ -74,13 +76,14 @@ const read = (file: File) =>
     reader.readAsDataURL(file);
   });
 
-/** The images of `list` a message takes, and why another was left out. */
+/** The images and PDFs of `list` a message takes, and why another was left out. */
 async function taken(list: Iterable<File>) {
   const images: Attached[] = [];
   let why: string | null = null;
   for (const file of list) {
-    if (!KINDS.includes(file.type)) why = 'Only PNG, JPEG, GIF and WebP images attach.';
-    else if (file.size > IMAGE_BYTES_MOST) why = `${file.name} is over 8 MB.`;
+    const most = file.type === PDF ? PDF_BYTES_MOST : IMAGE_BYTES_MOST;
+    if (!KINDS.includes(file.type)) why = 'Only PDFs and PNG, JPEG, GIF and WebP images attach.';
+    else if (file.size > most) why = `${file.name} is over ${most / 1024 / 1024} MB.`;
     else
       images.push({
         id: crypto.randomUUID(),
@@ -167,16 +170,20 @@ function With({
         </li>
       ))}
       {images.map((image) => (
-        <li key={image.id} className="box__image">
-          <img
-            src={`data:${image.media_type};base64,${image.data}`}
-            alt={image.name}
-            width={40}
-            height={40}
-          />
+        <li key={image.id} className={image.media_type === PDF ? 'chip' : 'box__image'}>
+          {image.media_type === PDF ? (
+            <span>{image.name}</span>
+          ) : (
+            <img
+              src={`data:${image.media_type};base64,${image.data}`}
+              alt={image.name}
+              width={40}
+              height={40}
+            />
+          )}
           <button
             type="button"
-            className="box__remove"
+            className={image.media_type === PDF ? undefined : 'box__remove'}
             onClick={() => {
               onRemove(image.id);
               setTimeout(refocus);
@@ -204,6 +211,51 @@ function useModel(offers: Offers | null, view: View, draft: Draft) {
 
 const titled = (word: string) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
 
+/** What the next message goes to, by name: a press lists the other models and efforts. Until Claude Code
+ * has said which it offers, it is what the chat last ran on. */
+function ModelMenu({
+  view,
+  model,
+  onDraft,
+  onPicked,
+}: Pick<Props, 'view' | 'onDraft'> & { model: ReturnType<typeof useModel>; onPicked: () => void }) {
+  const { models, picked, efforts, effort } = model;
+  const runs = picked?.runs ?? picked?.id ?? view.model;
+  const runsAt = picked ? (effort ?? picked.effort) : view.effort;
+  if (!runs) return null;
+  const names = (
+    <>
+      <span>{runs === 'default' ? (picked?.name ?? 'Default') : modelName(runs)}</span>
+      {runsAt && <span className="which__effort">{titled(runsAt)}</span>}
+    </>
+  );
+  if (!picked) return <span className="which--model">{names}</span>;
+  const pick = (to: Partial<Draft>) => () => {
+    onDraft(() => to);
+    onPicked();
+  };
+  const groups: Group[] = [
+    {
+      name: 'Model',
+      acts: models.map((m) => ({ label: m.name, on: m.id === picked.id, does: pick({ model: m.id }) })),
+    },
+  ];
+  if (efforts.length > 0)
+    groups.push({
+      name: 'Effort',
+      acts: [null, ...efforts].map((e) => ({
+        label: e ? titled(e) : 'Default',
+        on: e === effort,
+        does: pick({ effort: e }),
+      })),
+    });
+  return (
+    <Menu label="Model and effort" side="over" align="start" className="which which--model" groups={groups}>
+      {names}
+    </Menu>
+  );
+}
+
 export function Composer(props: Props) {
   const { id, offers, view, asked, disabled, elsewhere, draft, onDraft, selection, onUnpick, onPoint } =
     props;
@@ -217,7 +269,7 @@ export function Composer(props: Props) {
   const area = useRef<HTMLTextAreaElement>(null);
   const files = useRef<HTMLInputElement>(null);
   const menu = useId();
-  const { models, picked, efforts, effort } = useModel(offers, view, draft);
+  const model = useModel(offers, view, draft);
   const selected = selection?.labels ?? NONE;
   const busy = view.running && !asked;
 
@@ -266,7 +318,7 @@ export function Composer(props: Props) {
   const attach = async (list: Iterable<File>) => {
     const { images: next, why } = await taken(list);
     setNote(
-      images.length + next.length > IMAGES_MOST ? `A message takes at most ${IMAGES_MOST} images.` : why,
+      images.length + next.length > IMAGES_MOST ? `A message takes at most ${IMAGES_MOST} files.` : why,
     );
     onDraft((had) => ({ images: [...had.images, ...next].slice(0, IMAGES_MOST) }));
   };
@@ -284,7 +336,7 @@ export function Composer(props: Props) {
   const send = () => {
     if (!canSend) return;
     setNote(null);
-    onSend(picked?.id ?? null, effort);
+    onSend(model.picked?.id ?? null, model.effort);
   };
 
   /** Whether the open menu took the key. */
@@ -317,13 +369,13 @@ export function Composer(props: Props) {
     void attach(pasted);
   };
 
-  // An image dropped anywhere on the chat goes with the message.
+  // An image or a PDF dropped anywhere on the chat goes with the message.
   const isHere = useEffectEvent(
     (on: Element | null) => !disabled && Boolean(on && box.current?.closest('.panel')?.contains(on)),
   );
   const onFiles = useEffectEvent(async (paths: string[]) => {
     try {
-      await attach(await Promise.all(paths.map(droppedImage)));
+      await attach(await Promise.all(paths.map(droppedFile)));
       area.current?.focus();
     } catch (why) {
       setNote(words(why));
@@ -343,7 +395,7 @@ export function Composer(props: Props) {
   const groups: Group[] = [
     {
       acts: [
-        { label: 'Attach images', does: () => files.current?.click() },
+        { label: 'Attach images or PDFs', does: () => files.current?.click() },
         {
           label: 'Use a skill',
           keys: '/',
@@ -354,32 +406,12 @@ export function Composer(props: Props) {
         },
       ],
     },
-    ...(models.length > 0
-      ? [
-          {
-            name: 'Model',
-            acts: models.map((m) => ({
-              label: m.name,
-              on: m.id === picked?.id,
-              does: () => onDraft(() => ({ model: m.id })),
-            })),
-          },
-        ]
-      : []),
-    ...(efforts.length > 0
-      ? [
-          {
-            name: 'Effort',
-            acts: [null, ...efforts].map((e) => ({
-              label: e ? titled(e) : 'Default',
-              on: e === effort,
-              does: () => onDraft(() => ({ effort: e })),
-            })),
-          },
-        ]
-      : []),
   ];
-  const how = howWords(picked?.runs ?? picked?.id ?? view.model, effort ?? picked?.effort);
+  const status = dragging
+    ? 'Drop to attach'
+    : waits
+      ? 'Goes once the project has started'
+      : (note ?? (elsewhere ? 'Claude works in another chat here' : null));
 
   return (
     <form
@@ -442,22 +474,23 @@ export function Composer(props: Props) {
           event.target.value = '';
         }}
       />
+      {status && (
+        <p className="box__status" role="status">
+          {status}
+        </p>
+      )}
       <div className="box__bar">
         <Menu
-          label="Add, and choose the model"
+          label="Add files or a skill"
           icon={<Plus />}
           side="over"
           align="start"
           groups={disabled ? [] : groups}
         />
         {beside}
-        <span className="box__how" role={note || waits ? 'status' : undefined}>
-          {dragging
-            ? 'Drop to attach'
-            : waits
-              ? 'Goes once the project has started'
-              : (note ?? (elsewhere ? 'Claude works in another chat here' : how))}
-        </span>
+        {!disabled && (
+          <ModelMenu view={view} model={model} onDraft={onDraft} onPicked={() => area.current?.focus()} />
+        )}
         <span className="box__space" />
         {busy ? (
           <button

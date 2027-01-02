@@ -23,12 +23,16 @@ pub const TOOL_MOST: usize = 8 * 1024;
 pub const EDIT_MOST: usize = 48 * 1024;
 
 /// The person's turn as the one user message stream-json takes on stdin: their text, then each
-/// image as base64 with its media type.
+/// image or PDF as base64 with its media type.
 pub fn user_message(text: &str, images: &[(String, String)]) -> String {
     let mut content = vec![serde_json::json!({"type": "text", "text": text})];
     for (media_type, data) in images {
+        let kind = match media_type == "application/pdf" {
+            true => "document",
+            false => "image",
+        };
         content.push(serde_json::json!({
-            "type": "image",
+            "type": kind,
             "source": {"type": "base64", "media_type": media_type, "data": data},
         }));
     }
@@ -782,10 +786,13 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_carries_its_images() {
+    fn a_turn_carries_its_images_and_pdfs() {
         let m: Value = serde_json::from_str(&user_message(
             "look",
-            &[("image/png".into(), "AAAA".into())],
+            &[
+                ("image/png".into(), "AAAA".into()),
+                ("application/pdf".into(), "BBBB".into()),
+            ],
         ))
         .unwrap();
         assert_eq!(m["message"]["content"][0]["text"], "look");
@@ -793,7 +800,9 @@ mod tests {
             m["message"]["content"][1]["source"]["media_type"],
             "image/png"
         );
+        assert_eq!(m["message"]["content"][1]["type"], "image");
         assert_eq!(m["message"]["content"][1]["source"]["data"], "AAAA");
+        assert_eq!(m["message"]["content"][2]["type"], "document");
     }
 
     #[test]

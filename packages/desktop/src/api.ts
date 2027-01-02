@@ -184,7 +184,8 @@ export type OpenError =
   | { why: 'not-a-project'; message: string }
   | { why: 'failed'; message: string };
 
-export type Picture = { media_type: string; data: string };
+/** An image or a PDF that goes with a message. */
+export type Picture = { name: string; media_type: string; data: string };
 
 /** What is selected, for a turn: each thing's name, and the note that says where it is written. */
 export type Selection = { labels: string[]; note: string };
@@ -392,15 +393,15 @@ export const onDropped = (heard: Dropped, held?: Held): (() => void) => {
 export const fileSrc = (path: string, drawn?: number) =>
   inApp ? `${convertFileSrc(path)}${drawn ? `?${drawn}` : ''}` : path;
 
-/** An image dropped on the window, which is what lets the page read it. Any other file comes empty and
- *  with no type, so a long video is never read to be refused. */
-export async function droppedImage(path: string): Promise<File> {
+/** An image or a PDF dropped on the window, which is what lets the page read it. Any other file comes
+ *  empty and with no type, so a long video is never read to be refused. */
+export async function droppedFile(path: string): Promise<File> {
   const name = path.split('/').pop() ?? path;
-  if (!/\.(png|jpe?g|gif|webp)$/i.test(name)) return new File([], name);
+  if (!/\.(png|jpe?g|gif|webp|pdf)$/i.test(name)) return new File([], name);
   const answer = await fetch(fileSrc(path));
   if (!answer.ok) throw new Error(`${name} could not be read.`);
-  const image = await answer.blob();
-  return new File([image], name, { type: image.type });
+  const file = await answer.blob();
+  return new File([file], name, { type: /\.pdf$/i.test(name) ? 'application/pdf' : file.type });
 }
 
 export type Newer = { version: string; notes: string; restart: () => Promise<void> };

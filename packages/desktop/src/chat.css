@@ -179,7 +179,8 @@
 .said__images {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1);
+  align-items: center;
+  gap: var(--space-2);
 }
 
 .said__images img {
@@ -189,6 +190,13 @@
   object-fit: cover;
   outline: 1px solid var(--border);
   outline-offset: -1px;
+}
+
+.said__file {
+  overflow-wrap: anywhere;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
 }
 
 .said__meta {

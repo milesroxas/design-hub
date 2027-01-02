@@ -7,6 +7,7 @@ import {
   allowedWords,
   answersOf,
   askWords,
+  attachedName,
   besideOf,
   type Chat,
   clientsOf,
@@ -331,6 +332,13 @@ test('questions are answered by their own words, once each has an answer', () =>
     'Which format?': 'Slides',
     'Which parts?': 'Agenda, Pricing, Team',
   });
+});
+
+test('an attached file shows under the name it came with', () => {
+  assert.equal(
+    attachedName('/a/chats/p1/3-1767369600000-0-2026-10 Brand guide.pdf'),
+    '2026-10 Brand guide.pdf',
+  );
 });
 
 test('a turn says its model and effort by name, and leaves out what is not known', () => {

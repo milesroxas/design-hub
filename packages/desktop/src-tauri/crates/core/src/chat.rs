@@ -26,9 +26,10 @@ use crate::items::{Ask, Change, Event, Item, ItemKind, Picture, now_ms};
 use crate::made::{self, List};
 use crate::project::{Shot, Taken, project_id, state_dir};
 
-/// The most images one turn carries, and the most bytes of one.
+/// The most images and PDFs one turn carries, and the most bytes of one.
 pub const IMAGES_MOST: usize = 8;
 pub const IMAGE_BYTES_MOST: usize = 8 * 1024 * 1024;
+pub const PDF_BYTES_MOST: usize = 20 * 1024 * 1024;
 /// The longest a chat's name is.
 const TITLE_MOST: usize = 60;
 /// How often a running turn's chat is written while it changes.
@@ -41,9 +42,10 @@ const REVERT_NOTE: &str = "(The person reverted the project's files to before an
 /// What the next turn is told after the person changed values by hand.
 const HAND_NOTE: &str = "(Since your last turn the person changed these by hand in the Design Hub app. The files hold them already: keep them.)";
 
-/// An image the person attached: its media type and its bytes as base64.
+/// An image or a PDF the person attached: its name, its media type and its bytes as base64.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Image {
+    pub name: String,
     pub media_type: String,
     pub data: String,
 }
@@ -778,8 +780,25 @@ fn extension(media_type: &str) -> Option<&'static str> {
         "image/jpeg" => Some("jpg"),
         "image/gif" => Some("gif"),
         "image/webp" => Some("webp"),
+        "application/pdf" => Some("pdf"),
         _ => None,
     }
+}
+
+/// What a kept file ends with: the name it came with, short, and without what a path or the
+/// chat's JSON writes another way, since `sweep` looks for the name there.
+fn kept_name(name: &str, ext: &str) -> String {
+    let stem = Path::new(name).file_stem().unwrap_or_default();
+    let plain: String = stem
+        .to_string_lossy()
+        .chars()
+        .map(|c| match c.is_control() || "/\\\":".contains(c) {
+            true => '-',
+            false => c,
+        })
+        .take(50)
+        .collect();
+    format!("{plain}.{ext}")
 }
 
 impl Room {
@@ -904,23 +923,29 @@ impl Room {
             .ok_or_else(|| "That file is no longer on this Mac. Ask Claude for it again.".into())
     }
 
-    /// Keep a turn's images beside the chat: the files' paths, for the chat to show.
+    /// Keep a turn's images and PDFs beside the chat: the files' paths, for the chat to show.
     fn keep_images(&self, turn: i64, images: &[Image]) -> Result<Vec<String>, String> {
         if images.len() > IMAGES_MOST {
-            return Err(format!("A turn takes at most {IMAGES_MOST} images."));
+            return Err(format!("A turn takes at most {IMAGES_MOST} files."));
         }
         let dir = self.images_dir();
         let mut kept = Vec::new();
         for (n, image) in images.iter().enumerate() {
-            let ext = extension(&image.media_type).ok_or("Images are PNG, JPEG, GIF or WebP.")?;
+            let ext = extension(&image.media_type)
+                .ok_or("A turn takes PNG, JPEG, GIF and WebP images, and PDFs.")?;
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(&image.data)
-                .map_err(|_| "An image could not be read.")?;
-            if bytes.len() > IMAGE_BYTES_MOST {
-                return Err("An image is larger than 8 MB.".into());
+                .map_err(|_| "A file could not be read.")?;
+            let most = match ext {
+                "pdf" => PDF_BYTES_MOST,
+                _ => IMAGE_BYTES_MOST,
+            };
+            if bytes.len() > most {
+                return Err(format!("A file is larger than {} MB.", most / 1024 / 1024));
             }
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            let file = dir.join(format!("{turn}-{}-{n}.{ext}", now_ms()));
+            let name = kept_name(&image.name, ext);
+            let file = dir.join(format!("{turn}-{}-{n}-{name}", now_ms()));
             std::fs::write(&file, bytes).map_err(|e| e.to_string())?;
             kept.push(file.to_string_lossy().into_owned());
         }
@@ -1880,6 +1905,7 @@ pub(crate) mod tests {
     fn a_picture_goes_a_month_after_it_was_made_unless_the_chat_shows_it() {
         let (room, folder, _told) = room("sweep", "read said; echo 'result leaf'");
         let image = Image {
+            name: "Brand: \"guide\".png".into(),
             media_type: "image/png".into(),
             data: base64::engine::general_purpose::STANDARD.encode(b"png"),
         };
@@ -1982,6 +2008,7 @@ pub(crate) mod tests {
         let (room, folder, _told) = room("images", "read said; echo 'result leaf'");
         let png = base64::engine::general_purpose::STANDARD.encode([0x89, b'P', b'N', b'G']);
         let image = Image {
+            name: "Brand: \"guide\".png".into(),
             media_type: "image/png".into(),
             data: png,
         };
@@ -1999,8 +2026,10 @@ pub(crate) mod tests {
             other => panic!("{other:?}"),
         };
         assert_eq!(kept.len(), 1);
+        assert!(kept[0].ends_with("-0-Brand- -guide-.png"), "{kept:?}");
         assert_eq!(std::fs::read(&kept[0]).unwrap(), [0x89, b'P', b'N', b'G']);
         let bad = Image {
+            name: "Brand: \"guide\".png".into(),
             media_type: "image/svg+xml".into(),
             data: String::new(),
         };

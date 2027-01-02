@@ -5,7 +5,7 @@ import { call, fileSrc, type Item } from './api.ts';
 import { FileCards, PictureCard } from './Cards.tsx';
 import { diffOf, type FileDiff, tally } from './diff.ts';
 import { Alert, Chevron, Undo } from './icons.tsx';
-import { howWords, questionsOf, SCREENSHOT, type ToolItem, took } from './library.ts';
+import { attachedName, howWords, questionsOf, SCREENSHOT, type ToolItem, took } from './library.ts';
 import { render } from './markdown.ts';
 import { Answered } from './Questions.tsx';
 
@@ -156,9 +156,15 @@ function UserRow({ item, canRevert, onRevert }: Said & { item: Extract<Item, { k
       <div className="said__bubble">
         {item.images && item.images.length > 0 && (
           <div className="said__images">
-            {item.images.map((path) => (
-              <img key={path} src={fileSrc(path)} alt="Attached" width={72} height={72} />
-            ))}
+            {item.images.map((path) =>
+              path.endsWith('.pdf') ? (
+                <span key={path} className="said__file">
+                  {attachedName(path)}
+                </span>
+              ) : (
+                <img key={path} src={fileSrc(path)} alt="Attached" width={72} height={72} />
+              ),
+            )}
           </div>
         )}
         {item.selected && item.selected.length > 0 && (
