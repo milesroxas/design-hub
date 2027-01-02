@@ -75,7 +75,7 @@ test('a concept is never written over work that came after it, whatever it was c
   put('prototypes/sample-page/styles.css', '.a { color: green; }');
   makeConcept(root, 'sample-page', { title: 'Two', from: 'one' });
   for (const name of ['one', 'two'])
-    assert.throws(() => adoptConcept(root, 'sample-page', name), /changed since.*styles\.css/);
+    assert.throws(() => adoptConcept(root, 'sample-page', name), /changed after.*styles\.css/);
   assert.match(read('prototypes/sample-page/styles.css'), /green/);
   put('concepts/sample-page--one/concept.json', '{ half');
   assert.equal(conceptsOf(root, 'sample-page')[0].behind, true, 'a note that does not read is not trusted');

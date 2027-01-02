@@ -84,7 +84,7 @@ const writeNote = (dir: string, note: Note) =>
 
 const titled = (title: string) => {
   const problem = titleProblem(title.trim());
-  if (problem) throw new ConceptRefused(`That cannot be its name. ${problem}.`);
+  if (problem) throw new ConceptRefused(`Pick another name. ${problem}.`);
   return title.trim();
 };
 
@@ -112,10 +112,10 @@ export function makeConcept(
     throw new ConceptRefused('A presentation has its own editor. Duplicate it there.');
   const source = from ? conceptDir(root, slug, from) : prototype;
   const shown = titled(title);
-  if (!isConceptName(name)) throw new ConceptRefused('Its name needs a letter or a number.');
+  if (!isConceptName(name)) throw new ConceptRefused('The name needs at least one letter or number.');
   const folder = `${CONCEPTS_DIR}/${conceptFolder(slug, name)}`;
   const dir = join(root, folder);
-  if (existsSync(dir)) throw new ConceptRefused(`${slug} has a concept called ${name} already.`);
+  if (existsSync(dir)) throw new ConceptRefused('There is already a concept with that name. Pick another.');
   mkdirSync(dirname(dir), { recursive: true });
   cpSync(source, dir, { recursive: true, filter: (file) => file !== join(source, CONCEPT_FILE) });
   // Last: the app places a concept once its note is there.
@@ -148,7 +148,7 @@ export function adoptConcept(root: string, slug: string, name: string): string[]
   const since = differ(noteIn(from).base, was);
   if (since.length > 0)
     throw new ConceptRefused(
-      `The prototype changed since this concept was made, in ${since.join(', ')}. Ask Claude to bring the two together.`,
+      `The original changed after this concept was made, in ${since.join(', ')}. Ask Claude to combine the two.`,
     );
   const changed = differ(was, is);
   for (const file of changed) {
