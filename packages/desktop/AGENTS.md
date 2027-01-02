@@ -16,7 +16,7 @@ The Mac app: a project's prototypes and a chat with the person's own Claude Code
 From `packages/desktop`:
 
 ```bash
-pnpm app            # the app, on the window's dev server (port 3099), with stripes over its window and DEV on its icon
+pnpm app            # the app, on the window's dev server (port 3099), with stripes over its window and PREVIEW on its icon
 pnpm app -- -- /abs/project   # the same, opening that project at once
 pnpm dev            # the window alone in a browser, on mock.ts (?state=gate|missing|empty|old|fresh|stopped|replaced|asks|flat|asked|stuck|dns, ?hub=<port>)
 pnpm check          # tsc, Biome, cargo fmt, clippy
