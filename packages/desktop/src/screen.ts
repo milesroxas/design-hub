@@ -3,8 +3,9 @@
 
 import type { Board } from './canvas/layout.ts';
 import type { Moved, PageState, Picked } from './contract.ts';
+import { CONCEPTS_DIR, conceptFolder, conceptIn } from './contract.ts';
 
-export type Selected = { board: string; picked: Picked };
+export type Selected = { board: string; concept?: string; picked: Picked };
 
 /** A value as Claude reads it: short, and never a whole object. */
 const inWords = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value));
@@ -31,6 +32,7 @@ export function leadsTo(path: string) {
     slug: first === 'guide' ? null : first || null,
     guide: first === 'guide' && second ? second : null,
     variant: Number(to.searchParams.get('v')) || null,
+    concept: conceptIn(to.search),
     at: to.hash,
   };
 }
@@ -69,9 +71,14 @@ export function deckBoard(slug: string, state: PageState | undefined) {
   };
 }
 
+/** A concept as the agent reads it: where its files are, so a change goes there and not in the prototype. */
+export const conceptSaid = (slug: string, concept: string | undefined) =>
+  concept ? { concept, folder: `${CONCEPTS_DIR}/${conceptFolder(slug, concept)}/` } : {};
+
 export const canvasBoard = (slug: string, board: Board, state: PageState | undefined, active: boolean) => ({
   prototype: slug,
-  address: state?.url ?? `/${slug}/?v=${board.variant}`,
+  address: state?.url ?? `/${slug}/?v=${board.variant}${board.concept ? `&concept=${board.concept}` : ''}`,
+  ...conceptSaid(slug, board.concept),
   viewport: { width: board.width, height: board.window ?? board.height },
   active,
   ...pageOf(state),
@@ -109,11 +116,30 @@ function labelsOf(selected: readonly Selected[]): string[] {
   );
 }
 
-/** The turn's note for Claude, and each thing's name for the chat. */
-export function selectionFor(slug: string, boards: readonly Board[], selected: readonly Selected[]) {
+/** What the person works on with nothing selected: a concept, so what they ask for is done in it. */
+function conceptNote(slug: string, { concept, width }: Board, title: string) {
+  const { folder } = conceptSaid(slug, concept);
+  return {
+    labels: [title],
+    note: `On the canvas, at ${width}px: the concept “${title}” of \`${slug}\`. Its files are in \`${folder}\`, and what is asked goes there.`,
+  };
+}
+
+/** The turn's note for Claude, and each thing's name for the chat. `title` is the active artboard's concept's. */
+export function selectionFor(
+  slug: string,
+  boards: readonly Board[],
+  selected: readonly Selected[],
+  active?: Board,
+  title?: string,
+) {
+  if (selected.length === 0 && active?.concept && title) return conceptNote(slug, active, title);
   const lines = selected.map(({ board, picked }) => {
     const on = boards.find((b) => b.id === board);
-    return noteOf(picked, `${slug}${on ? ` variant ${on.variant} at ${on.width}px` : ''}`);
+    return noteOf(
+      picked,
+      `${slug}${on ? `${on.concept ? ` concept ${on.concept} (\`${conceptSaid(slug, on.concept).folder}\`)` : ''} variant ${on.variant} at ${on.width}px` : ''}`,
+    );
   });
   if (lines.length === 0) return null;
   return {

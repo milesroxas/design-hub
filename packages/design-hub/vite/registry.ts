@@ -18,6 +18,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import postcss, { type Root } from 'postcss';
 import { createIdResolver, type Environment, type Plugin, type ResolvedConfig, type Rolldown } from 'vite';
+import { CONCEPTS_DIR, conceptOfFolder } from '../core/concepts.ts';
 import { SLUG } from '../core/feature.ts';
 import { ALL_FILE, entryFile, INDEX_FILE, isPrototypeSlug, PROTOTYPE_DIR } from '../core/prototype.ts';
 import { indexSource } from '../server/listed.ts';
@@ -67,9 +68,9 @@ export const guideFeatures = (sprints: string) =>
 
 const lazy = (key: string, id: string) => `  ${JSON.stringify(key)}: () => import(${JSON.stringify(id)}),`;
 
-/** One prototype's entry: its README text, and a loader for its code when it has an index.tsx. */
-export function entrySource(root: string, slug: string): string {
-  const dir = join(root, 'prototypes', slug);
+/** One prototype's entry: its README text, and a loader for its code when it has an index.tsx. A concept's is the same, from its own folder. */
+export function entrySource(root: string, slug: string, folder = 'prototypes'): string {
+  const dir = join(root, folder, slug);
   const code = existsSync(join(dir, 'index.tsx'))
     ? [`export const load = () => import(${JSON.stringify(join(dir, 'index.tsx'))});`]
     : [];
@@ -81,6 +82,10 @@ export function entrySource(root: string, slug: string): string {
 }
 
 export type Mode = 'serve' | 'build';
+
+/** A concept's entry, in dev alone. */
+const CONCEPT_ID = 'virtual:design-hub/concept/';
+const CONCEPTS = join(PACKAGE, 'core', 'concepts.ts');
 
 /** The package's own probe (core/prototype.ts), imported by the built registry. */
 const PROBE = join(PACKAGE, 'core', 'prototype.ts');
@@ -113,7 +118,15 @@ export function registrySource(root: string, mode: Mode = 'serve', base = '/'): 
   return [
     `const entries = {\n${slugs.map((slug) => lazy(slug, ENTRY_ID + slug)).join('\n')}\n};`,
     'export const allSlugs = async () => Object.keys(entries);',
-    'export const entryOf = async (slug) => (Object.hasOwn(entries, slug) ? entries[slug]() : null);',
+    // A page opened as a concept is that prototype's working copy, by its path: no list of them to go stale.
+    `import { conceptFolder, conceptIn } from ${JSON.stringify(CONCEPTS)};`,
+    'const concept = conceptIn(location.search);',
+    `const here = location.pathname.slice(${base.length}).split("/")[0];`,
+    `const conceptAt = ${JSON.stringify(`${base}@id/${CONCEPT_ID}`)};`,
+    'export const entryOf = async (slug) =>',
+    '  concept && slug === here',
+    '    ? import(/* @vite-ignore */ conceptAt + conceptFolder(slug, concept))',
+    '    : Object.hasOwn(entries, slug) ? entries[slug]() : null;',
     guideDocs,
     '',
   ].join('\n');
@@ -526,10 +539,14 @@ export function registry(root: string): Plugin[] {
     },
     resolveId(id) {
       if (id === REGISTRY_ID) return RESOLVED;
+      if (id.startsWith(CONCEPT_ID))
+        return config.command === 'serve' && conceptOfFolder(id.slice(CONCEPT_ID.length)) ? `\0${id}` : null;
       return id.startsWith(ENTRY_ID) && isPrototypeSlug(id.slice(ENTRY_ID.length)) ? `\0${id}` : null;
     },
     load(id) {
       if (id === RESOLVED) return registrySource(root, config.command, config.base);
+      if (id.startsWith(`\0${CONCEPT_ID}`))
+        return entrySource(root, id.slice(CONCEPT_ID.length + 1), CONCEPTS_DIR);
       return id.startsWith(`\0${ENTRY_ID}`) ? entrySource(root, id.slice(ENTRY_ID.length + 1)) : null;
     },
     buildStart() {

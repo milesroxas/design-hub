@@ -1,7 +1,15 @@
 // The page's side of the desktop app: it reads the page and shows what the app
 // asks it to, and writes nothing. The app's window is another origin and
 // cannot reach in, so the two speak in messages (core/desktop.ts).
-import { type Ask, type DeckDone, isSealed, type Preview, seal, type Tell } from '../../core/desktop';
+import {
+  type Ask,
+  CONCEPTS_CHANGED,
+  type DeckDone,
+  isSealed,
+  type Preview,
+  seal,
+  type Tell,
+} from '../../core/desktop';
 import { type Carry, setCarry } from '../review/carry';
 import {
   boxOf,
@@ -15,7 +23,7 @@ import {
   readTokens,
 } from './elements';
 import { holdNew, holdWindow } from './hold';
-import { pageStateNow, pressDial, setDials, showHarness } from './page';
+import { pageStateNow, pressDial, prototypeOf, setDials, showHarness } from './page';
 import { preview, putBack } from './preview';
 import { typeOver } from './type';
 
@@ -211,6 +219,9 @@ export function connect(app: string): void {
   // React draws over the page as it left it, never over what a preview wrote there.
   import.meta.hot?.on('vite:beforeUpdate', putBack);
   import.meta.hot?.on('vite:afterUpdate', ({ updates }) => reread(updates.map((u) => u.path)).catch(gone));
+  import.meta.hot?.on(CONCEPTS_CHANGED, ({ prototype }: { prototype: string }) => {
+    if (prototype === prototypeOf()) tell({ tell: 'concepts' });
+  });
   // The theme is a class on the page, and the tokens follow it.
   new MutationObserver(() => void tellTokens()).observe(document.documentElement, {
     attributeFilter: ['class'],

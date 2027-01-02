@@ -9,6 +9,7 @@ import * as calibrate from './calibrate.ts';
 import * as check from './check.ts';
 import * as client from './client.ts';
 import * as comments from './comments.ts';
+import * as concept from './concept.ts';
 import * as dev from './dev.ts';
 import * as elyx from './elyx.ts';
 import * as exportCmd from './export.ts';
@@ -49,6 +50,7 @@ export const COMMANDS: CommandSpec[] = [
   dev.previewSpec,
   dev.openSpec,
   create.spec,
+  concept.spec,
   rename.spec,
   check.spec,
   guard.spec,

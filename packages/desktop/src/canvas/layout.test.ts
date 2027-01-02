@@ -10,10 +10,13 @@ import {
   laidOut,
   type Rect,
   readKept,
+  resized,
   running,
   settle,
+  shownWhole,
   TALLEST,
   wholePage,
+  withConcepts,
   zoomedAt,
 } from './layout.ts';
 
@@ -37,7 +40,7 @@ test('a first canvas shows each variant on a laptop and a phone, none overlappin
   assert.equal(boards.length, 6);
   assert.deepEqual(
     boards.map((b) => b.variant),
-    [1, 2, 3, 1, 2, 3],
+    [1, 1, 2, 2, 3, 3],
   );
   assert.ok(allApart(boards));
   assert.equal(new Set(boards.map((b) => b.id)).size, 6);
@@ -47,13 +50,13 @@ test('a first canvas shows each variant on a laptop and a phone, none overlappin
 test('an artboard dropped on others goes to the nearest place that keeps the gap', () => {
   const boards = laidOut(3, id);
   // Every drop on a grid over the whole canvas.
-  for (let x = -600; x < 4400; x += 370)
+  for (let x = -600; x < 6400; x += 370)
     for (let y = -900; y < 2200; y += 290) {
       const next = changed(boards, boards[4].id, { x, y });
       assert.ok(allApart(next), `${x},${y}`);
     }
   // A free place is taken as it is, and a small overlap moves a little.
-  assert.deepEqual(settle(board(5000, 10.4), boards), { x: 5000, y: 10 });
+  assert.deepEqual(settle(board(9000, 10.4), boards), { x: 9000, y: 10 });
   assert.deepEqual(settle(board(430, 0), [board(0, 0)]), { x: 480, y: 0 });
 });
 
@@ -124,7 +127,7 @@ test('a canvas file that does not read is left out, and boards it overlaps are s
 });
 
 test('an artboard as tall as its page stays in its place, and those under it make room', () => {
-  const boards = laidOut(2, id);
+  const boards = [board(0, 0, 1280), board(1360, 0, 1280), board(0, 960), board(1360, 960)];
   const [one, two, phone, other] = wholePage(boards, boards[0].id, 3000.4);
   assert.deepEqual(one, { ...boards[0], height: 3001, window: 800 });
   assert.deepEqual(two, boards[1]);
@@ -136,6 +139,9 @@ test('an artboard as tall as its page stays in its place, and those under it mak
   // A page that grew since: its window is still the one it had.
   assert.equal(wholePage(again, one.id, 4000)[0].window, 800);
   assert.deepEqual(wholePage(boards, boards[0].id, 700), boards);
+  // A page that got shorter takes its artboard with it, and not under its window.
+  assert.equal(wholePage(again, one.id, 900)[0].height, 900);
+  assert.equal(wholePage(again, one.id, 300)[0].height, 800);
   assert.equal(wholePage(boards, boards[0].id, 1e6)[0].height, TALLEST);
 });
 
@@ -143,6 +149,49 @@ test('a height someone gives is the window’s, and a width leaves the page whol
   const [whole] = wholePage([board(0, 0)], `b${n}`, 9000);
   assert.equal(changed([whole], whole.id, { width: 500 })[0].window, 800);
   assert.equal('window' in changed([whole], whole.id, { height: 844 })[0], false);
-  const file = { version: 1, prototypes: { a: { boards: [whole], view: null } } };
+  const file = { version: 1, prototypes: { a: { boards: [whole], view: null, whole: true } } };
   assert.deepEqual(readKept(JSON.parse(JSON.stringify(file))).prototypes.a.boards, [whole]);
+});
+
+test('an artboard shows the whole page or one screen, and keeps it through another size', () => {
+  const tall = { ...board(0, 0), height: 3000, window: 800 };
+  const [one] = shownWhole([tall], tall.id, false);
+  assert.deepEqual([one.height, 'window' in one], [800, false]);
+  assert.equal(shownWhole([one], tall.id, true)[0].window, 800);
+  const phone = { width: 390, height: 844 };
+  assert.deepEqual(
+    [resized([tall], tall.id, phone)[0].window, resized([one], one.id, phone)[0].window],
+    [844, undefined],
+  );
+});
+
+test('a canvas from before whole pages shows them, but for a height given by hand', () => {
+  const boards = [board(0, 0, 390, 844), board(1000, 0, 390, 700)];
+  const read = (whole?: true) =>
+    readKept({ version: 1, prototypes: { a: { boards, view: null, whole } } }).prototypes.a.boards;
+  assert.deepEqual(
+    read().map((b) => b.window),
+    [844, undefined],
+  );
+  assert.deepEqual(
+    read(true).map((b) => b.window),
+    [undefined, undefined],
+  );
+});
+
+test('each concept has an artboard, beside what it was copied from, and goes with its concept', () => {
+  const a = { ...board(0, 0, 1280, 3000), variant: 2, window: 800 };
+  const made = withConcepts([a], ['quiet'], id, { concept: 'quiet', from: a });
+  assert.equal(made.length, 2);
+  const { concept, variant, x, y, height, window } = made[1];
+  assert.deepEqual(
+    { concept, variant, x, y, height, window },
+    { concept: 'quiet', variant: 2, x: 1360, y: 0, height: 800, window: 800 },
+  );
+  const more = withConcepts(made, ['quiet', 'loud'], id);
+  assert.ok(allApart(more) && more[2].concept === 'loud');
+  assert.deepEqual(
+    withConcepts(more, ['loud'], id).map((b) => b.concept),
+    [undefined, 'loud'],
+  );
 });

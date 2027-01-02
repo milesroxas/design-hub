@@ -26,7 +26,7 @@ import type {
   Told,
   View,
 } from './api.ts';
-import { DECK_PATH, type DeckDone, type PrototypeDo } from './contract.ts';
+import { CONCEPTS_PATH, DECK_PATH, type DeckDone, type PrototypeDo } from './contract.ts';
 import type { Answer, Step } from './steps.ts';
 
 const state = new URLSearchParams(location.search).get('state') ?? '';
@@ -905,6 +905,15 @@ export const mock: Backend = {
         };
         show(one, { items: [...one.view.items, kept], checkpoints: [...one.view.checkpoints, turn] });
         return null;
+      }
+      case 'concept_do':
+      case 'concept_keep': {
+        const ask = { method: 'POST', body: JSON.stringify(args?.ask) };
+        const said = await (await fetch(`${url}${CONCEPTS_PATH}`, ask)).json();
+        if (!said.ok) throw said.error;
+        return name === 'concept_do'
+          ? said
+          : mock.call('keep_edits', { chat: args?.chat, edits: [], said: [args?.said] } as never);
       }
       // The dev server writes for the app alone, so from a browser it says no.
       case 'deck_do':

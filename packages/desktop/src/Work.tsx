@@ -16,7 +16,9 @@ import {
 import { call, type Framed, type Opened, type Prototype, type Selection, type Shelf, words } from './api.ts';
 import { CanvasView } from './canvas/CanvasView.tsx';
 import { SIZES, type Size, zoomedAt } from './canvas/layout.ts';
+import { Removing } from './canvas/Removing.tsx';
 import { useBoards } from './canvas/useBoards.ts';
+import { useConcepts } from './canvas/useConcepts.ts';
 import { type DeckDone, featureTitle, type Tell } from './contract.ts';
 import { useRefocus } from './focus.ts';
 import { Close, Dials, More, Pointer } from './icons.tsx';
@@ -29,7 +31,15 @@ import { PageFrame } from './PageFrame.tsx';
 import { Pick as Choice } from './Pick.tsx';
 import { ProjectPage } from './ProjectPage.tsx';
 import { giveRoom, SidePanel } from './panels.tsx';
-import { canvasBoard, deckBoard, guideBoard, leadsTo, pageBoard, selectionFor } from './screen.ts';
+import {
+  canvasBoard,
+  conceptSaid,
+  deckBoard,
+  guideBoard,
+  leadsTo,
+  pageBoard,
+  selectionFor,
+} from './screen.ts';
 import { useBridge } from './useBridge.ts';
 import type { Asked } from './useChats.ts';
 import { DECK, useDeck } from './useDeck.ts';
@@ -48,18 +58,20 @@ export type Look = {
   /** The place in the page, as the end of its address. */
   at: string;
   /** What Claude pointed at on the canvas. A new one each time. */
-  wanted?: { variant: number | null; source: string | null };
+  wanted?: { variant: number | null; source: string | null; concept: string | null };
 };
 export const LOOK: Look = { variant: 1, at: '' };
 
 type Mode = 'project' | 'guide' | 'page' | 'canvas' | 'deck';
 const isDeck = (one: Prototype | undefined) => one?.context === 'deck';
+/** A composer is a canvas of its own: its pages are laid out in it, and not in artboards around it. */
+const hasCanvas = (one: Prototype | undefined) => one !== undefined && one.context !== 'composer';
 function modeOf(look: Look, proto: Framed | undefined): Mode {
   if (look.mode === 'guide') return 'guide';
   if (!proto || look.mode === 'project') return 'project';
   if (look.mode === 'page') return 'page';
   if (isDeck(proto)) return 'deck';
-  return look.mode === 'select' ? 'canvas' : 'page';
+  return look.mode === 'select' && hasCanvas(proto) ? 'canvas' : 'page';
 }
 
 /** What the chat and the window need of the work. */
@@ -143,6 +155,9 @@ function useWork(given: Props) {
   const { root: hold, size } = useSize(`${mode} ${shown}`);
   const boards = useBoards(folder, size);
   const { canvas, open, fit, activate, add } = boards;
+  const concepts = useConcepts(folder, slug, front && shown && mode === 'canvas', boards, chat);
+  /** The artboard the person is asked about before it goes. */
+  const [removing, setRemoving] = useState<string | null>(null);
 
   // The pages' messages reach the stage, which asks the pages things through the bridge.
   const heard = useRef<(id: string, said: Tell) => void>(() => {});
@@ -202,6 +217,7 @@ function useWork(given: Props) {
   heard.current = (id, said) => {
     if (id === PAGE && said.tell === 'review' && said.prototype === slug) void review(said);
     stage.onTell(id, said);
+    if (said.tell === 'concepts') concepts.refresh();
     if (id === DECK) editor.onTell(said);
     if (id === GUIDE && said.tell === 'state') follow(said.state.url);
   };
@@ -227,18 +243,25 @@ function useWork(given: Props) {
     if (!wanted || mode !== 'canvas' || canvas?.slug !== slug || !canvas || canvas.boards.length === 0)
       return;
     const { variant, source } = wanted;
-    const board = canvas.boards.find((b) => variant === null || b.variant === variant);
+    const concept = wanted.concept ?? undefined;
+    const its = canvas.boards.filter((b) => b.concept === concept);
+    const board = its.find((b) => variant === null || b.variant === variant);
     if (board) {
       activate(board.id);
       fit(board.id);
       if (source) seek(board.id, source);
       setWanted(undefined);
       // Else its variants are not laid out yet, or the next run finds the one added here.
-    } else if (!canvas.fresh) add(SIZES[2], variant ?? 1);
+      // A concept that has no artboard yet gets one once the list of them is read.
+    } else if (!canvas.fresh && (!concept || its.length > 0)) add(SIZES[2], variant ?? 1, concept);
   }, [wanted, mode, slug, canvas, activate, fit, add, seek]);
 
   const looked = mode === 'canvas' ? canvas?.boards.find((b) => b.id === canvas.active) : undefined;
-  useKeys(front && shown && mode === 'canvas', boards, stage, size, chat.running);
+  const lookedTitle = concepts.of(looked)?.title;
+  useKeys(front && shown && mode === 'canvas', boards, stage, size, chat.running, {
+    duplicate: concepts.duplicate,
+    remove: setRemoving,
+  });
 
   // What the prototype's page said, while it is still that page.
   const said = pages[PAGE];
@@ -265,8 +288,8 @@ function useWork(given: Props) {
   const [layout, active] = [on?.boards, on?.active];
   const selection = useMemo(() => {
     if (mode === 'deck') return editor.selection;
-    return slug && layout ? selectionFor(slug, layout, selected) : null;
-  }, [mode, editor.selection, slug, layout, selected]);
+    return slug && layout ? selectionFor(slug, layout, selected, looked, lookedTitle) : null;
+  }, [mode, editor.selection, slug, layout, selected, looked, lookedTitle]);
 
   // What the agent's tools read of the window.
   const screen = useMemo(() => {
@@ -282,7 +305,15 @@ function useWork(given: Props) {
         artboards: (layout ?? []).map((b) => canvasBoard(slug, b, pages[b.id], b.id === active)),
         selection: selected.map(({ board, picked }) => {
           const b = layout?.find((one) => one.id === board);
-          return { ...picked, artboard: { prototype: slug, variant: b?.variant, width: b?.width } };
+          return {
+            ...picked,
+            artboard: {
+              prototype: slug,
+              variant: b?.variant,
+              width: b?.width,
+              ...conceptSaid(slug, b?.concept),
+            },
+          };
         }),
       };
     if (mode === 'page' && slug)
@@ -294,12 +325,15 @@ function useWork(given: Props) {
     if (front) call('set_screen', { screen }).catch(() => null);
   }, [front, screen]);
 
+  /** With nothing selected, what the chat is about is the artboard's concept. */
+  const letGo = useCallback(() => activate(null), [activate]);
   const [loads, setLoads] = useState(0);
   // The editor and the artboards load again only with the server: a reload of the page is not theirs.
   const [starts, setStarts] = useState(0);
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   return {
     url,
+    folder,
     proto,
     slug,
     mode,
@@ -310,6 +344,9 @@ function useWork(given: Props) {
     hold,
     size,
     boards,
+    concepts,
+    removing: canvas?.boards.find((b) => b.id === removing),
+    setRemoving,
     bridge,
     stage,
     page,
@@ -318,7 +355,7 @@ function useWork(given: Props) {
     openPrototype,
     deck,
     deckTitle: prototypes.find((p) => p.slug === deck?.slug)?.title ?? '',
-    unpick: mode === 'deck' ? editor.unpick : stage.unpick,
+    unpick: mode === 'deck' ? editor.unpick : selected.length > 0 ? stage.unpick : letGo,
     has: own,
     dials: covers,
     setDials,
@@ -459,6 +496,14 @@ function WorkView({
           />
         )}
         <Canvas work={work} />
+        {work.removing && (
+          <Removing
+            board={work.removing}
+            boards={boards}
+            concepts={work.concepts}
+            onClose={() => work.setRemoving(null)}
+          />
+        )}
         {front && (
           <Stopped
             onStarted={() => {
@@ -470,7 +515,13 @@ function WorkView({
       </div>
       {work.picks && boards.canvas && (
         <SidePanel id="rail" name="the properties" folds={shown} closing="never">
-          <Inspector stage={stage} boards={boards} running={running} />
+          <Inspector
+            stage={stage}
+            boards={boards}
+            concepts={work.concepts}
+            running={running}
+            onRemove={work.setRemoving}
+          />
         </SidePanel>
       )}
       {work.dials && slug && (
@@ -503,9 +554,11 @@ function Canvas({ work }: { work: Work }) {
   return (
     <CanvasView
       url={work.url}
+      folder={work.folder}
       title={work.title}
       hidden={work.mode !== 'canvas'}
       boards={work.boards}
+      concepts={work.concepts}
       stage={work.stage}
       bridge={work.bridge}
       starts={work.starts}
@@ -553,7 +606,7 @@ function canvasGroups({ boards, stage, size }: Work): Group[] {
   return [
     {
       acts: [
-        { label: 'Show all', keys: '⌘1', does: () => boards.fit() },
+        { label: 'Show all', keys: '⇧1', does: () => boards.fit() },
         {
           label: 'Actual size',
           note: boards.canvas ? `Now ${Math.round(boards.canvas.view.zoom * 100)}%` : undefined,
@@ -570,7 +623,7 @@ function canvasGroups({ boards, stage, size }: Work): Group[] {
       ],
     },
     {
-      name: 'Add a size',
+      name: 'Add a page size',
       acts: SIZES.map((s) => ({
         label: s.name,
         note: `${s.width} × ${s.height}`,
@@ -593,6 +646,9 @@ function Tools({
   const selects = mode === 'canvas' || mode === 'deck';
   const target = mode === 'page' || selects ? proto : undefined;
   const edits = isDeck(target);
+  // A tool is to use: it has a canvas only to redesign it.
+  const offered = mode === 'page' && target?.kind === 'tool' && hasCanvas(target);
+  const switches = !edits && !offered && hasCanvas(target);
   const press = () => onLook({ mode: selects ? 'page' : 'select', at: '' });
   const guide = target && work.guides.includes(target.feature) ? target.feature : null;
   const path = target ? (mode === 'page' && page?.url) || `/${target.slug}/` : `/guide/${look.guide}/`;
@@ -612,6 +668,7 @@ function Tools({
                   ]
                 : []),
               ...(guide ? [{ label: 'Guide', does: () => onLook({ mode: 'guide', guide }) }] : []),
+              ...(offered ? [{ label: 'Open on the canvas', does: press }] : []),
               ...(mode === 'page' ? [{ label: 'Reload', does: work.reload }] : []),
               { label: 'Open in the browser', does: () => void call('open_browser', { folder, path }) },
             ],
@@ -634,15 +691,28 @@ function Tools({
           <Dials />
         </button>
       )}
-      {target && (
+      {switches && (
+        <div className="segments" role="toolbar" aria-label="What the work is for">
+          {[false, true].map((canvas) => (
+            <button
+              key={String(canvas)}
+              type="button"
+              className="segments__one"
+              aria-pressed={selects === canvas}
+              onClick={selects === canvas ? undefined : press}
+            >
+              {canvas ? 'Canvas' : 'Use'}
+            </button>
+          ))}
+        </div>
+      )}
+      {edits && (
         <button
           type="button"
           className="icon-button"
           aria-pressed={selects}
-          aria-label={edits ? 'Edit the slides' : 'Select on the canvas'}
-          data-tip={
-            selects ? 'Back to using it' : edits ? 'Edit the slides' : 'Select an element, compare sizes'
-          }
+          aria-label="Edit the slides"
+          data-tip={selects ? 'Back to using it' : 'Edit the slides'}
           data-tip-align="end"
           onClick={press}
         >

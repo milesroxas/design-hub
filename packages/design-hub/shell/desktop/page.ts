@@ -81,6 +81,22 @@ function variantsNow(): { variants: string[]; variant: number } {
  */
 const heightNow = () => document.scrollingElement?.scrollHeight ?? innerHeight;
 
+/**
+ * How tall the content is when the frame is taller: where the lowest of it ends. What is fixed to the
+ * window ends where the window does, and so says nothing.
+ */
+function contentNow(): number {
+  const all = heightNow();
+  if (all > innerHeight) return all;
+  let end = 0;
+  for (const el of document.querySelectorAll('html, body, body *')) {
+    const { bottom, height } = el.getBoundingClientRect();
+    if (height === 0 || bottom + scrollY <= end) continue;
+    if (getComputedStyle(el).position !== 'fixed') end = bottom + scrollY;
+  }
+  return Math.min(all, Math.ceil(end));
+}
+
 export function pageStateNow(): PageState {
   const now = readDials();
   return {
@@ -88,6 +104,7 @@ export function pageStateNow(): PageState {
     title: document.title,
     ...variantsNow(),
     height: heightNow(),
+    content: contentNow(),
     dials: now,
     panels: dials?.dialPanels?.() ?? [],
     moved: movedIn(now),

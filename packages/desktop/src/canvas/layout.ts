@@ -6,7 +6,12 @@ export type Rect = { x: number; y: number; width: number; height: number };
 export type Board = Rect & {
   id: string;
   variant: number;
-  /** The height of its page's window, when the artboard is taller to show the whole page. */
+  /** The concept it shows, by name: none for the prototype itself. */
+  concept?: string;
+  /**
+   * The height of its page's window, for an artboard that shows the whole page: its own height then
+   * follows the page's. None for one that shows a single screen.
+   */
   window?: number;
 };
 export type View = { x: number; y: number; zoom: number };
@@ -66,20 +71,37 @@ export function changed(boards: readonly Board[], id: string, to: Partial<Rect>)
   return boards.map((b) => {
     if (b.id !== id) return b;
     const next = { ...b, ...to };
-    // A height someone gives is the window's.
+    // A height someone gives is one screen's. Another width is another page: its height is found anew.
     if (to.height !== undefined) delete next.window;
+    else if (to.width !== undefined) next.height = b.window ?? b.height;
     return { ...next, ...settle(next, others) };
   });
 }
 
+/** The boards with one at another size, still showing the whole page if it did. */
+export function resized(boards: readonly Board[], id: string, { width, height }: Size): Board[] {
+  const whole = boards.find((b) => b.id === id)?.window !== undefined;
+  const next = changed(boards, id, { width, height });
+  return whole ? next.map((b) => (b.id === id ? { ...b, window: height } : b)) : next;
+}
+
+/** The boards with one showing its whole page, or a single screen of it. */
+export const shownWhole = (boards: readonly Board[], id: string, whole: boolean): Board[] =>
+  boards.map((b) => {
+    if (b.id !== id) return b;
+    const { window = b.height, ...rest } = b;
+    return whole ? { ...rest, window } : { ...rest, height: window };
+  });
+
 /**
- * The boards with one made as tall as its whole page. It stays where it is, and those under it
- * move down together, only as far as it needs.
+ * The boards with one as tall as its whole page, and never shorter than its window. It stays
+ * where it is, and those under it move down together, only as far as it needs.
  */
 export function wholePage(boards: readonly Board[], id: string, page: number): Board[] {
   const board = boards.find((b) => b.id === id);
-  const height = Math.min(TALLEST, Math.ceil(page));
-  if (!board || height <= board.height) return [...boards];
+  if (!board) return [...boards];
+  const height = Math.min(TALLEST, Math.max(board.window ?? board.height, Math.ceil(page)));
+  if (height <= board.height) return boards.map((b) => (b.id === id ? { ...b, height } : b));
   const end = board.y + board.height;
   const under = boards.filter((b) => b.y >= end);
   const down = Math.max(0, board.y + height + ROW_GAP - Math.min(...under.map((b) => b.y)));
@@ -96,23 +118,43 @@ export function added(boards: readonly Board[], board: Omit<Board, 'x' | 'y'>, f
   return { ...board, ...at, ...settle({ ...board, ...at }, boards) };
 }
 
-/** A prototype's first canvas: its variants side by side, on a laptop above and a phone below. */
+/** A prototype's first canvas: each variant whole, on a laptop beside a phone, all in one row. */
 export function laidOut(variants: number, id: () => string): Board[] {
-  const rows = [SIZES[2], SIZES[0]];
-  const column = rows[0].width + GAP;
-  let y = 0;
-  return rows.flatMap(({ width, height }) => {
-    const row = Array.from({ length: Math.max(1, variants) }, (_, n) => ({
-      id: id(),
-      variant: n + 1,
-      x: n * column,
-      y,
-      width,
-      height,
-    }));
-    y += height + ROW_GAP;
-    return row;
-  });
+  let x = 0;
+  return Array.from({ length: Math.max(1, variants) }, (_, n) =>
+    [SIZES[2], SIZES[0]].map(({ width, height }) => {
+      const board = { id: id(), variant: n + 1, x, y: 0, width, height, window: height };
+      x += width + GAP;
+      return board;
+    }),
+  ).flat();
+}
+
+/** Where a concept's first artboard goes, and what it takes its size and variant from. */
+export type Beside = { concept: string; from: Board };
+
+/**
+ * The boards once the prototype has exactly these concepts: one that is gone takes its artboards
+ * with it, and one that has none gets one, beside the artboard it was copied from or at the end.
+ */
+export function withConcepts(
+  boards: readonly Board[],
+  concepts: readonly string[],
+  id: () => string,
+  beside?: Beside,
+): Board[] {
+  const next = boards.filter((b) => b.concept === undefined || concepts.includes(b.concept));
+  for (const concept of concepts) {
+    if (next.some((b) => b.concept === concept)) continue;
+    const from = beside?.concept === concept ? beside.from : undefined;
+    const last = next.toSorted((a, b) => a.x + a.width - b.x - b.width).at(-1);
+    const { width, height } = from ? { width: from.width, height: from.window ?? from.height } : SIZES[2];
+    const board = { id: id(), variant: from?.variant ?? 1, concept, width, height };
+    next.push(
+      added(next, from && from.window === undefined ? board : { ...board, window: height }, from ?? last),
+    );
+  }
+  return next;
 }
 
 export const clampZoom = (zoom: number) => Math.min(ZOOMS.most, Math.max(ZOOMS.least, zoom));
@@ -149,6 +191,10 @@ export function fitted(rects: readonly Rect[], window: Size): View {
   };
 }
 
+/** Whether an artboard stands under another, where its name would reach over that one. */
+export const inRows = (boards: readonly Board[]) =>
+  boards.some((a) => boards.some((b) => b.y >= a.y + a.height));
+
 /** Whether any of `rect` is in the window. */
 export const inView = (rect: Rect, view: View, window: Size) =>
   rect.x * view.zoom + view.x < window.width &&
@@ -174,7 +220,13 @@ export function running(
 
 // --- The canvas as its file keeps it (`.design-hub/canvas.json`) ---
 
-export type Kept = { version: 1; prototypes: Record<string, { boards: Board[]; view: View | null }> };
+type KeptCanvas = {
+  boards: Board[];
+  view: View | null;
+  /** Each artboard says whether it shows the whole page. A canvas from before that says nothing. */
+  whole?: true;
+};
+export type Kept = { version: 1; prototypes: Record<string, KeptCanvas> };
 export const NOTHING: Kept = { version: 1, prototypes: {} };
 
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -184,9 +236,16 @@ const isBoard = (v: unknown): v is Board =>
   isObject(v) &&
   typeof v.id === 'string' &&
   [v.x, v.y, v.variant].every(isNumber) &&
+  (v.concept === undefined || typeof v.concept === 'string') &&
   [v.width, v.height, v.window ?? SMALLEST].every((n) => isNumber(n) && n >= SMALLEST) &&
   Number(v.width) <= LARGEST &&
   Number(v.height) <= TALLEST;
+
+/** From before artboards showed whole pages: one at a device's own size was never given a height by hand. */
+const wholeNow = (board: Board): Board =>
+  board.window === undefined && SIZES.some((s) => s.width === board.width && s.height === board.height)
+    ? { ...board, window: board.height }
+    : board;
 
 const isView = (v: unknown): v is View =>
   isObject(v) && isNumber(v.x) && isNumber(v.y) && isNumber(v.zoom) && clampZoom(v.zoom) === v.zoom;
@@ -198,8 +257,10 @@ export function readKept(file: unknown): Kept {
   for (const [slug, one] of Object.entries(file.prototypes)) {
     if (!isObject(one) || !Array.isArray(one.boards)) continue;
     const boards: Board[] = [];
-    for (const board of one.boards.filter(isBoard)) boards.push({ ...board, ...settle(board, boards) });
-    if (boards.length > 0) prototypes[slug] = { boards, view: isView(one.view) ? one.view : null };
+    for (const board of one.boards.filter(isBoard))
+      boards.push({ ...(one.whole ? board : wholeNow(board)), ...settle(board, boards) });
+    if (boards.length > 0)
+      prototypes[slug] = { boards, view: isView(one.view) ? one.view : null, whole: true };
   }
   return { version: 1, prototypes };
 }

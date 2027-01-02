@@ -44,6 +44,7 @@ pnpm new <slug> --app --alternate --feature <feature>   # another take on the pr
 pnpm new <slug> --app --track website ... # with several tracks, name the one it belongs to
 pnpm new <slug> --track brand --feature <feature>   # brand collateral: a Board of artboards
 pnpm new <slug> --deck client             # a presentation from the client template, or --deck blank; --format slide, letter or rich (miles-deck)
+pnpm concept <slug> --title "<words>"    # a working copy of a prototype to try a direction in, shown on the canvas; without --title it lists them
 pnpm new <slug> --composer                # a page composer for the website: pages from its own blocks, handed to its CMS (miles-compose)
 pnpm rename <slug> --title "New title"   # a prototype's title; its folder and address stay
 pnpm guide <feature>                      # the feature's walkthrough, docs/sprints/<feature>/guide.md
@@ -70,6 +71,7 @@ Each checkout (the main clone, a T3 Code or Claude Code worktree, a plain `git w
 
 ```
 prototypes/<slug>/   one prototype: README.md, index.tsx, styles.css, fixtures.json
+concepts/<slug>--<name>/   a concept: a working copy of a prototype, on the app's canvas only
 kit/                 the project's materials: tokens.css, shell.ts (brand, nav), icons.ts, AppShell, SiteShell
 docs/sprints/<feature>/   design-doc.md, guide.md, comments.md (generated), port.md, assets/
 DESIGN.md  PRODUCT.md     the design system's named rules (Brand for collateral); who the product is for
@@ -82,6 +84,8 @@ exports/                  exported collateral, gitignored; rebuilt from the prot
 Each track's sample is the reference for its conventions: `prototypes/sample-list/` for product, `prototypes/sample-page/` for website, `prototypes/sample-social/` for brand. Setup keeps only the samples of the project's tracks; delete one, with its `docs/sprints/` folder, once its track has a feature of its own.
 
 ## A prototype
+
+A concept is how a direction is tried without touching the prototype. To explore, compare or try directions, make one per direction with `pnpm concept <slug> --title "<a few words>"`, and change files only in the folder it answers: never in `prototypes/` or `kit/`, and a token the direction needs goes in the concept's own `styles.css`. It has the prototype's files and the same imports, it opens at `/<slug>/?concept=<name>` on the dev server, and no build or studio ever holds it. The person uses it in the prototype's place, keeps it as a prototype of its own, or deletes it, from the app's canvas. Do that for them only when they ask. `concept.json` keeps a hash of each prototype file as it was copied (the start of its SHA-256), which tells what changed on each side since.
 
 README frontmatter, all fields required (`feature` may be empty for a one-off or a tool): `title`, `summary`, `context` (space | app | board | deck | composer), `track` (product | website | brand), `status` (exploring | in-progress | review | decided | ready | presented | archived), `kind` (sprint | alternate | exploration | tool), `feature`, `created`. `pnpm new` writes it. `ready` is a sprint handed to engineering; `in-progress` a tool being built. A take the client saw and did not pick gets `status: presented` and `presented: <date>`: it stays under Presented in its milestone's home, so the studio can show what they weighed, and frees the primary's place. A `tool` (`pnpm new <slug> --tool`) makes assets for several features: it lists under Tools in the hub's sidebar, never under a milestone.
 

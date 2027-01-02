@@ -24,6 +24,8 @@ const DESKTOP_PATH: &str = "/_dh/desktop";
 const EDIT_PATH: &str = "/_dh/edit";
 /// Where it does what a presentation's editor asks.
 const DECK_PATH: &str = "/_dh/deck";
+/// Where it takes what the app asks of a prototype's concepts.
+const CONCEPTS_PATH: &str = "/_dh/concepts";
 /// Where it does what the app asks of one prototype.
 const PROTOTYPE_PATH: &str = "/_dh/prototype";
 /// How long a hand edit may take.
@@ -543,6 +545,28 @@ pub fn deck(home: &Path, port: u16, what: &Value) -> Result<Value, String> {
     }
 }
 
+/// Have the project's dev server do something to a prototype's concepts (`ConceptDo` in
+/// `core/desktop.ts`): its answer. One from before concepts answers nothing.
+pub fn concept(home: &Path, port: u16, ask: &Value) -> Result<Value, String> {
+    let answer = post(home, port, CONCEPTS_PATH, ask, EDIT_WAIT)?;
+    if answer["ok"] == true {
+        return Ok(answer);
+    }
+    Err(answer["error"]
+        .as_str()
+        .unwrap_or("This project needs a newer Design Hub to make concepts. Update it in Settings.")
+        .to_string())
+}
+
+/// The files an answer of the dev server names.
+pub fn files_of(answer: &Value) -> Vec<String> {
+    let files = answer["files"].as_array().cloned().unwrap_or_default();
+    files
+        .iter()
+        .filter_map(|f| f.as_str().map(str::to_string))
+        .collect()
+}
+
 /// Have the project's dev server do something to one prototype (`PrototypeDo` in
 /// `core/desktop.ts`). A Design Hub from before it has no such page and answers no JSON.
 pub fn prototype(home: &Path, port: u16, what: &Value) -> Result<Value, String> {
@@ -596,11 +620,7 @@ pub fn edit(home: &Path, port: u16, edits: &Value) -> Result<Vec<String>, String
             .unwrap_or("The dev server refused the change.");
         return Err(why.to_string());
     }
-    let files = answer["files"].as_array().cloned().unwrap_or_default();
-    Ok(files
-        .iter()
-        .filter_map(|f| f.as_str().map(str::to_string))
-        .collect())
+    Ok(files_of(&answer))
 }
 
 /// Where the canvas is kept: in the project, in the folder its git ignores.

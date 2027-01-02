@@ -80,10 +80,11 @@ fn tools() -> Value {
     let prototype = json!({"type": "string", "description": "The prototype's slug (the folder under prototypes/)."});
     let variant =
         json!({"type": "integer", "minimum": 1, "description": "The variant, counted from 1."});
+    let concept = json!({"type": "string", "description": "A concept of the prototype, by its name: a working copy on the canvas."});
     json!([
         {
             "name": "canvas",
-            "description": "What the person has on screen in the Design Hub app: the project, the hub's address, and each artboard with its prototype, variant, address, viewport and dial values. `active` marks the one they work on. Read it before you act on \"this\", \"here\" or \"the one I am looking at\".",
+            "description": "What the person has on screen in the Design Hub app: the project, the hub's address, and each artboard with its prototype, variant, address, viewport and dial values. An artboard with a `concept` shows a working copy of the prototype, and `folder` is where its files are. `active` marks the one they work on. Read it before you act on \"this\", \"here\" or \"the one I am looking at\".",
             "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
             "annotations": {"readOnlyHint": true}
         },
@@ -101,6 +102,7 @@ fn tools() -> Value {
                 "properties": {
                     "prototype": prototype,
                     "variant": variant,
+                    "concept": concept,
                     "width": {"type": "integer", "minimum": 200, "maximum": 4000, "description": "The viewport's width in px."},
                     "height": {"type": "integer", "minimum": 200, "maximum": 4000, "description": "The viewport's height in px."},
                     "full": {"type": "boolean", "description": "The whole page, not the viewport alone."}
@@ -111,12 +113,13 @@ fn tools() -> Value {
         },
         {
             "name": "focus",
-            "description": "Show a prototype in the app's window, so the person sees what you changed. Give its slug, a variant number to show that variant, and `source` to bring one element into view. With no prototype, shows the project's page, which lists them all.",
+            "description": "Show a prototype in the app's window, so the person sees what you changed. Give its slug, a variant number to show that variant, `concept` to show a concept on the canvas, and `source` to bring one element into view. With no prototype, shows the project's page, which lists them all.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "prototype": prototype,
                     "variant": variant,
+                    "concept": concept,
                     "source": {"type": "string", "description": "The line that wrote the element, from the project's root: prototypes/sample-list/index.tsx:42."}
                 },
                 "additionalProperties": false
@@ -135,6 +138,17 @@ fn variant_of(args: &Value) -> Result<Option<i64>, String> {
     }
 }
 
+fn concept_of(args: &Value) -> Result<Option<&str>, String> {
+    let Some(name) = args["concept"].as_str().filter(|c| !c.is_empty()) else {
+        return Ok(None);
+    };
+    let plain = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-';
+    match name.bytes().all(plain) {
+        true => Ok(Some(name)),
+        false => Err("concept is a concept's name, such as lead-story".into()),
+    }
+}
+
 fn known<'a>(slug: &'a str, prototypes: &[String]) -> Result<&'a str, String> {
     match prototypes.iter().any(|p| p == slug) {
         true => Ok(slug),
@@ -149,7 +163,11 @@ fn known<'a>(slug: &'a str, prototypes: &[String]) -> Result<&'a str, String> {
 pub fn focus_of(args: &Value, prototypes: &[String]) -> Result<Focus, String> {
     let variant = variant_of(args)?;
     let source = args["source"].as_str().filter(|s| !s.is_empty());
+    let concept = concept_of(args)?;
     let Some(slug) = args["prototype"].as_str().filter(|s| !s.is_empty()) else {
+        if concept.is_some() {
+            return Err("A concept needs its prototype.".into());
+        }
         return match (variant, source) {
             (None, None) => Ok(Focus {
                 path: "/".into(),
@@ -161,9 +179,11 @@ pub fn focus_of(args: &Value, prototypes: &[String]) -> Result<Focus, String> {
     };
     let slug = known(slug, prototypes)?;
     Ok(Focus {
-        path: match variant {
-            Some(v) => format!("/{slug}/?v={v}"),
-            None => format!("/{slug}/"),
+        path: match (variant, concept) {
+            (Some(v), Some(c)) => format!("/{slug}/?v={v}&concept={c}"),
+            (Some(v), None) => format!("/{slug}/?v={v}"),
+            (None, Some(c)) => format!("/{slug}/?concept={c}"),
+            (None, None) => format!("/{slug}/"),
         },
         source: source.map(str::to_string),
     })
@@ -173,12 +193,15 @@ pub fn focus_of(args: &Value, prototypes: &[String]) -> Result<Focus, String> {
 /// shows it, the one the person works on first.
 pub fn shot_of(args: &Value, canvas: &Value, prototypes: &[String]) -> Result<Shot, String> {
     let variant = variant_of(args)?;
+    let concept = concept_of(args)?;
     let named = args["prototype"].as_str().filter(|s| !s.is_empty());
     let boards = canvas["artboards"].as_array().cloned().unwrap_or_default();
     let fits = |b: &&Value| {
         b["prototype"].is_string()
             && named.is_none_or(|n| b["prototype"] == n)
             && variant.is_none_or(|v| b["variant"] == v)
+            // Named, a prototype is itself and not one of its concepts.
+            && ((named.is_none() && concept.is_none()) || b["concept"].as_str() == concept)
     };
     let board = boards
         .iter()
@@ -198,7 +221,9 @@ pub fn shot_of(args: &Value, canvas: &Value, prototypes: &[String]) -> Result<Sh
     let path = board["address"]
         .as_str()
         .and_then(|a| a.strip_prefix(&format!("/{slug}/")))
-        .unwrap_or("");
+        .map(str::to_string)
+        .or_else(|| concept.map(|c| format!("?concept={c}")))
+        .unwrap_or_default();
     let variant = variant.or(board["variant"].as_i64());
     let named = variant.map(|v| {
         let name = usize::try_from(v - 1)
@@ -212,7 +237,7 @@ pub fn shot_of(args: &Value, canvas: &Value, prototypes: &[String]) -> Result<Sh
     Ok(Shot {
         variant,
         named,
-        path: path.to_string(),
+        path,
         width: side("width", 1280),
         height: side("height", 800),
         full: args["full"] == true,
@@ -269,7 +294,7 @@ fn call(params: &Value, screen: &dyn Screen) -> Result<Value, (i64, String)> {
 /// What the agent knows before its first step. The files' part is here and not only in the
 /// command's answer, which an agent may cut short. An older project's command answers no `shown`:
 /// its files have no cards, so their paths are what the person needs.
-const INSTRUCTIONS: &str = "The Design Hub app's window. `canvas` says what the person is looking at, `selection` what they picked, `screenshot` pictures it and `focus` shows them a prototype or an element. Everything else is the design-hub CLI and the project's skills. Read the whole answer of `pnpm export`, never through `tail`, `head` or `grep`: when it has `shown`, the person gets each PNG and PDF as a card under your last answer, and a click opens it, so say what you made and that the cards below open it, and give no file name, folder or path.";
+const INSTRUCTIONS: &str = "The Design Hub app's window. `canvas` says what the person is looking at, `selection` what they picked, `screenshot` pictures it and `focus` shows them a prototype or an element. Everything else is the design-hub CLI and the project's skills. When the person wants to explore, compare or try directions, make a concept for each with `pnpm design-hub concept <prototype> --title \"<a few words>\"`: a working copy that shows on the canvas beside the prototype. Change files only in the folder it answers, never in `prototypes/` or `kit/`, then show them with `focus`. When an artboard or what the person selected has a `concept`, a change goes in that concept's folder. Only the person puts a concept in the prototype's place, or asks you to. Read the whole answer of `pnpm export`, never through `tail`, `head` or `grep`: when it has `shown`, the person gets each PNG and PDF as a card under your last answer, and a click opens it, so say what you made and that the cards below open it, and give no file name, folder or path.";
 
 /// What the agent is told of a picture the person has: it has no path to give them.
 const SHOWN: &str = "The person sees this picture in the chat as a card, and a click opens it. Do not give them a file path to it.";
@@ -591,6 +616,18 @@ mod tests {
         );
         assert!(focus_of(&json!({"variant": 2}), &protos).is_err());
         assert!(focus_of(&json!({"prototype": "//evil.example"}), &protos).is_err());
+        let concept = |name: &str| {
+            focus_of(
+                &json!({"prototype": "sample-list", "concept": name}),
+                &protos,
+            )
+        };
+        assert_eq!(
+            concept("quiet").unwrap().path,
+            "/sample-list/?concept=quiet"
+        );
+        assert!(concept("a&v=2").is_err());
+        assert!(focus_of(&json!({"concept": "quiet"}), &protos).is_err());
     }
 
     #[test]
@@ -625,6 +662,18 @@ mod tests {
         );
         assert!(other.full);
         assert!(shot_of(&json!({}), &json!({"artboards": []}), &protos).is_err());
+        // A concept is the one in front; named, the prototype is itself.
+        let quiet = json!({"artboards": [
+            {"prototype": "sample-list", "variant": 1, "concept": "quiet", "address": "/sample-list/?v=1&concept=quiet", "active": true},
+            {"prototype": "sample-list", "variant": 1, "address": "/sample-list/?v=1"},
+        ]});
+        let path = |args: Value| shot_of(&args, &quiet, &protos).unwrap().path;
+        assert_eq!(path(json!({})), "?v=1&concept=quiet");
+        assert_eq!(path(json!({"prototype": "sample-list"})), "?v=1");
+        assert_eq!(
+            path(json!({"prototype": "sample-list", "concept": "loud"})),
+            "?concept=loud"
+        );
         assert!(shot_of(&json!({"prototype": "--out=x"}), &canvas, &protos).is_err());
     }
 

@@ -163,14 +163,14 @@ function useShown(folder: string | null, current: string | null, chats: Chats, l
         const mine = Object.entries(chats.views).filter(([id]) => isBeside(id, current));
         const chat = mine.find(([, view]) => view.running)?.[0] ?? current;
         if (!chat) return;
-        const { slug, variant, at } = leadsTo(path);
+        const { slug, variant, concept, at } = leadsTo(path);
         show(chat, true);
         if (!slug) return look(chat, { mode: 'project' });
         look(chat, {
-          mode: source ? 'select' : undefined,
+          mode: source || concept ? 'select' : undefined,
           variant: variant ?? 1,
           at,
-          wanted: source ? { variant, source } : undefined,
+          wanted: source || concept ? { variant, source: source ?? null, concept } : undefined,
         });
         void chats.turnTo(chat, slug).catch(() => null);
       }),
