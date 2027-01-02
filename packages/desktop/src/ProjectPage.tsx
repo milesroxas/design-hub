@@ -1,5 +1,5 @@
 // A project's prototypes under their milestones: the one place that lists them, on its own or
-// beside a chat. Each milestone says how it stands, what it is to answer, and where its guide is.
+// beside a chat. Each milestone says how it stands and where its guide is.
 
 import { type CSSProperties, type ReactNode, useState } from 'react';
 import type { Framed, Shelf } from './api.ts';
@@ -62,7 +62,7 @@ function Milestone({
   onPrototype,
   onGuide,
 }: { section: Section; chats: readonly Chat[] } & Opens) {
-  const { name, status, about, guide, main, now, earlier } = section;
+  const { name, status, guide, main, now, earlier } = section;
   const [open, setOpen] = useState(false);
   const cards = open ? [...now, ...earlier] : now;
   const versions = earlier.length === 1 ? 'earlier version' : 'earlier versions';
@@ -85,7 +85,6 @@ function Milestone({
               Guide
             </button>
           )}
-          {about && <p>{about}</p>}
         </>
       }
     >
