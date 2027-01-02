@@ -6,7 +6,8 @@
 import { restoreDials, snapshotDials } from '@kit/dials';
 import { restoreKeptState, snapshotKeptState } from '@kit/kept-state';
 import { type Anchor, isSitePath, LIMITS } from '../../core/review/model';
-import { selectorFor } from './selector';
+import { isEditor } from '../desktop/frame';
+import { commentRoot, selectorFor } from './selector';
 import { pagePath } from './view';
 
 const RESTORE_KEY = 'hub-review-restore';
@@ -24,7 +25,7 @@ const textFor = (el: Element) => wordsOf(el).slice(0, LIMITS.targetText) || unde
 function resolveTarget(selector: string | null): Element | null {
   if (!selector) return null;
   try {
-    return document.querySelector(selector);
+    return commentRoot()?.querySelector(selector) ?? null;
   } catch {
     return null;
   }
@@ -40,7 +41,10 @@ function fittingState(): Record<string, unknown> {
   return out;
 }
 
-export const currentUrl = () => location.pathname + location.search + location.hash;
+/** The page's path and query. A deck's editor says the deck's own, so a comment left in either is on both. */
+const currentPage = () => location.pathname + (isEditor() ? '' : location.search);
+
+export const currentUrl = () => currentPage() + location.hash;
 
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
 
@@ -168,7 +172,7 @@ export const stateOf = (anchor: Anchor): PageState => ({
 export function isInPlace(anchor: Anchor): boolean {
   if (!isSitePath(anchor.url)) return false;
   const url = new URL(anchor.url, location.origin);
-  return pagePath(url.pathname + url.search) === pagePath(location.pathname + location.search);
+  return pagePath(url.pathname + url.search) === pagePath(currentPage());
 }
 
 /** Changes the route in place, adding no history entry: opening comments is not navigation. */

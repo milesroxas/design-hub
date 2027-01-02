@@ -6,7 +6,7 @@
 import { useEffect, useRef } from 'react';
 import { wordsOf } from './anchor';
 import { nearest } from './place';
-import { isHarness } from './selector';
+import { commentRoot, commentTarget, isHarness } from './selector';
 import type { Draft } from './view';
 
 /** How close, in px, a click must land to a pin's edge to open it rather than start a new comment. */
@@ -31,7 +31,11 @@ function markNear(pin: HTMLElement | null) {
 }
 
 const isPage = (t: EventTarget | null): t is Element =>
-  t instanceof Element && !isHarness(t) && t !== document.body && t !== document.documentElement;
+  t instanceof Element &&
+  !isHarness(t) &&
+  t !== document.body &&
+  t !== document.documentElement &&
+  commentRoot()?.contains(t) === true;
 
 function outline(box: HTMLElement | null, el: Element | null) {
   if (!box) return;
@@ -51,6 +55,9 @@ function offsetOf(el: Element, e: MouseEvent) {
   const r = el.getBoundingClientRect();
   return { x: fraction(e.clientX - r.left, r.width), y: fraction(e.clientY - r.top, r.height) };
 }
+
+const draftOn = (el: Element | null, e: MouseEvent): Draft =>
+  el ? { target: el, offset: offsetOf(el, e) } : { target: null, offset: null };
 
 /** Where a draft's marker sits now, in viewport pixels, or null for the whole page. */
 export function draftPoint(d: Draft): { x: number; y: number } | null {
@@ -98,13 +105,13 @@ export function PickLayer({
       e.stopPropagation();
       outline(box.current, null);
       if (pin?.dataset.pin) open.current(pin.dataset.pin);
-      else if (isPage(t)) pick.current({ target: t, offset: offsetOf(t, e) });
+      else if (isPage(t)) pick.current(draftOn(commentTarget(t), e));
     };
     const onMove = (e: PointerEvent) => {
       if (e.pointerType !== 'mouse') return;
       const pin = pinAt(e.clientX, e.clientY);
       markNear(pin);
-      outline(box.current, !pin && isPage(e.target) ? e.target : null);
+      outline(box.current, !pin && isPage(e.target) ? commentTarget(e.target) : null);
     };
     const onScroll = () => outline(box.current, null);
     const opts = { capture: true };

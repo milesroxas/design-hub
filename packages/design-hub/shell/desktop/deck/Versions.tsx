@@ -52,7 +52,7 @@ export function Versions({ editor, onClose }: { editor: Editor; onClose: () => v
   };
   return (
     <aside className="ed-panel sys" aria-label="Versions">
-      <div className="ed-comments-head">
+      <div className="ed-side-head">
         <h2>Versions</h2>
         <Button
           kind="tertiary"

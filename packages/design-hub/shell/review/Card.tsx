@@ -7,6 +7,9 @@ import { besideButton, besidePoint, besideTrigger, type Placement } from './plac
 import { isHarness } from './selector';
 import { useKeyboardInset, useNarrow, useRevealPin, useSheetDrag } from './sheet';
 
+/** The Comments button: the round one, or a page's own. */
+const LAUNCH = '.rv-launch, .rv-launch-own';
+
 const toStyle = (p: Placement): CSSProperties => ({ left: p.left, top: p.top, transformOrigin: p.origin });
 
 function place(at: { x: number; y: number } | null, h: number, by?: string): CSSProperties {
@@ -22,7 +25,7 @@ function place(at: { x: number; y: number } | null, h: number, by?: string): CSS
     const bar = (control.closest('.rv-bar') ?? control).getBoundingClientRect();
     return toStyle(besideTrigger({ left: c.left, right: c.right, top: bar.top, bottom: bar.bottom }, h, vp));
   }
-  const b = document.querySelector('.rv-launch')?.getBoundingClientRect();
+  const b = document.querySelector(LAUNCH)?.getBoundingClientRect();
   return b ? toStyle(besideButton(b, h, vp)) : { right: 16, bottom: 72 };
 }
 
@@ -118,7 +121,7 @@ export function Card({
       requestAnimationFrame(() => {
         if (document.activeElement !== document.body) return;
         const opener = by ? document.querySelector<HTMLElement>(by) : null;
-        (opener ?? document.querySelector<HTMLElement>('.rv-launch'))?.focus();
+        (opener ?? document.querySelector<HTMLElement>(LAUNCH))?.focus();
       });
     };
   }, [by]);

@@ -35,7 +35,8 @@ type Props = {
   onStep: (by: number) => void;
   onResolved: () => void;
   onPeople: () => void;
-  onHide: () => void;
+  /** Left out where the page's own bar has the button, which never hides. */
+  onHide?: () => void;
   onDone: () => void;
   onDismissError: () => void;
 };
@@ -79,7 +80,12 @@ function audienceItems(p: Pick<Props, 'canFilter' | 'filter' | 'canClientView' |
   return [...filter, ...view];
 }
 
-function moreItems(resolved: boolean, resolvedCount: number, canManagePeople: boolean): MenuEntry[] {
+function moreItems({
+  resolved,
+  resolvedCount,
+  canManagePeople,
+  onHide,
+}: Pick<Props, 'resolved' | 'resolvedCount' | 'canManagePeople' | 'onHide'>): MenuEntry[] {
   return [
     {
       label: resolved ? 'Hide resolved' : 'Show resolved',
@@ -91,7 +97,16 @@ function moreItems(resolved: boolean, resolvedCount: number, canManagePeople: bo
     ...(canManagePeople
       ? [{ label: 'People', desc: 'Who can comment', value: 'people', icon: 'users-01' as const }]
       : []),
-    { label: 'Hide comments', desc: 'Tuck the button into the edge', value: 'hide', icon: 'chevron-right' },
+    ...(onHide
+      ? [
+          {
+            label: 'Hide comments',
+            desc: 'Tuck the button into the edge',
+            value: 'hide',
+            icon: 'chevron-right' as const,
+          },
+        ]
+      : []),
   ];
 }
 
@@ -186,7 +201,7 @@ export function Bar(p: Props) {
   const actions: Record<string, () => void> = {
     resolved: p.onResolved,
     people: p.onPeople,
-    hide: p.onHide,
+    hide: () => p.onHide?.(),
     clientView: () => p.onClientView(!p.clientView),
     'filter:all': () => p.onFilter('all'),
     'filter:internal': () => p.onFilter('internal'),
@@ -198,7 +213,7 @@ export function Bar(p: Props) {
     label: 'Comment options',
     width: 264,
     align: 'end',
-    items: [...audienceItems(p), ...moreItems(p.resolved, p.resolvedCount, p.canManagePeople)],
+    items: [...audienceItems(p), ...moreItems(p)],
     onSelect: (v) => actions[v ?? '']?.(),
   });
   return (

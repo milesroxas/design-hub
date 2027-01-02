@@ -9,7 +9,7 @@
 .ed-bar .btn[aria-pressed='true'] { background: var(--bg-active); }
 .ed-saved { display: flex; gap: 8px; margin-right: 8px; font: var(--type-support); color: var(--text-tertiary); white-space: nowrap; }
 .ed-saved[data-state='failed'] { color: var(--text-error-primary); }
-.ed-saved button, .ed-where button { padding: 0; border: 0; background: none; font: inherit; color: var(--text-primary); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.ed-saved button { padding: 0; border: 0; background: none; font: inherit; color: var(--text-primary); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .ed-line { flex: none; width: 1px; height: 20px; margin: 0 6px; background: var(--border-secondary); }
 .ed-align { display: flex; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid var(--border-secondary); }
 .ed-hint { position: fixed; z-index: 2; top: 60px; left: 50%; padding: 6px 12px; border-radius: var(--radius-md); background: var(--text-primary); color: var(--bg-primary); font: var(--type-support); white-space: nowrap; transform: translateX(-50%); }
@@ -67,6 +67,11 @@
 
 /* The slide, and the layer over it that everything a person does lands on. */
 .ed-stage { flex: 1; display: grid; place-items: center; min-height: 0; margin: 24px; }
+/* The comments' button goes here once they are read. */
+.ed-slot { min-width: 32px; }
+/* While comments are left only the slide takes one; the rest of the editor is used as ever. A live prototype would keep the press. */
+:root[data-rv-commenting] #root .ed :not(.ed-slide, .ed-slide *) { cursor: default; }
+:root[data-rv-commenting] .ed-slide iframe { pointer-events: none; }
 .ed-slide { position: relative; flex: none; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.1); }
 .ed-zoom { display: block; position: relative; overflow: hidden; }
 /* A press that selected words would make the next one a drag of those words. */
@@ -126,7 +131,7 @@
 .ed-none { padding: 0; font: var(--type-support); color: var(--text-tertiary); }
 .ed-fields > .ed-none, .ed-fields > .ed-failed, .ed-fields > .btn { margin: 16px; }
 .ed-failed { font: var(--type-support); color: var(--text-error-primary); }
-.ed-list, .ed-colors, .ed-threads { margin: 0; padding: 0; list-style: none; }
+.ed-list, .ed-colors { margin: 0; padding: 0; list-style: none; }
 .ed-list button { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--radius-sm); background: none; text-align: left; cursor: pointer; }
 .ed-list button:hover { background: var(--bg-active); }
 .ed-list span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -135,16 +140,8 @@
 .ed-colors li { display: flex; align-items: center; gap: 8px; font: var(--type-support); }
 .ed-colors .ed-swatch { width: 20px; height: 20px; }
 
-.ed-comments-head { flex: none; display: flex; align-items: center; justify-content: space-between; height: 45px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--border-secondary); }
-.ed-comments-head h2 { font: var(--type-bar); }
-.ed-thread { display: grid; gap: 8px; padding: 16px; border-bottom: 1px solid var(--border-secondary); }
-.ed-thread[data-status='resolved'] { opacity: 0.6; }
-.ed-where { display: flex; gap: 6px; font: var(--type-heading); color: var(--text-tertiary); }
-.ed-who { font: var(--type-support); color: var(--text-tertiary); }
-.ed-who strong { font-weight: 500; color: var(--text-primary); }
-.ed-reply { display: grid; justify-items: start; gap: 8px; }
-.ed-reply .textarea { width: 100%; height: auto; min-height: 0; padding: 6px 8px; font: var(--type-body); resize: vertical; }
-.ed-said p { overflow-wrap: anywhere; }
+.ed-side-head { flex: none; display: flex; align-items: center; justify-content: space-between; height: 45px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--border-secondary); }
+.ed-side-head h2 { font: var(--type-bar); }
 
 /* The deck as words. */
 .ed-docs { flex: 1; min-height: 0; overflow-y: auto; background: var(--bg-primary); color: var(--text-primary); }

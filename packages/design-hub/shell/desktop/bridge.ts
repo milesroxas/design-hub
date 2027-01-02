@@ -14,6 +14,7 @@ import {
   read,
   readTokens,
 } from './elements';
+import { isEditor } from './frame';
 import { holdNew, holdWindow } from './hold';
 import { pageStateNow, pressDial, setDials, showHarness } from './page';
 import { preview, putBack } from './preview';
@@ -133,6 +134,8 @@ const carry: Carry = (prototype, request) =>
 
 const answers: { [K in Ask['ask']]: (ask: Extract<Ask, { ask: K }>) => void } = {
   harness: (ask) => {
+    // The editor has the comments on its slide, and its own way to ask for them (deck/Comments.tsx).
+    if (isEditor()) return showHarness(ask.show, true);
     setCarry(ask.studio && ask.comments ? carry : null);
     showHarness(ask.show, ask.comments);
   },

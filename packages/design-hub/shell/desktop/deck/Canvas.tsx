@@ -26,6 +26,7 @@ import {
   snapLines,
   snapped,
 } from '../../../core/deck-edit';
+import { scaledTo } from '../../../core/formats';
 import { addText } from './make';
 import { drawnPlace, shownPlace } from './shown';
 import type { Editor } from './useEditor';
@@ -287,10 +288,16 @@ function TypeOver({ editor, id, onDone }: { editor: Editor; id: string; onDone: 
   );
 }
 
+/** The slide at its real size, drawn at the size that fits. A pin is placed by what the page measures, which some WebKit engines get wrong inside a zoom. */
+const sizedTo = (size: { width: number; height: number }, fit: number, commenting: boolean): CSSProperties =>
+  commenting ? scaledTo(size, fit || 1) : { ...size, zoom: fit || undefined };
+
 type Props = {
   editor: Editor;
   /** Whether a drag shows the margins and grid, and snaps. */
   grid: boolean;
+  /** Comments are being left: the slide takes the pointer itself, and nothing on it is edited. */
+  commenting: boolean;
   /** A text style waiting for a place on the slide: the next press puts it there. */
   placing: string | null;
   onPlaced: () => void;
@@ -298,7 +305,7 @@ type Props = {
   onType: (id: string | null) => void;
 };
 
-export function Canvas({ editor, grid, placing, onPlaced, typing, onType }: Props) {
+export function Canvas({ editor, grid, commenting, placing, onPlaced, typing, onType }: Props) {
   const { deck, slide, materials, selected, elements, frame } = editor;
   const stage = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
@@ -331,13 +338,13 @@ export function Canvas({ editor, grid, placing, onPlaced, typing, onType }: Prop
         ref={frame}
         style={{ width: width * fit, height: height * fit, visibility: fit ? undefined : 'hidden' }}
       >
-        <div className="ed-zoom" style={{ width, height, zoom: fit || undefined }}>
-          <div inert>
+        <div className="ed-zoom" style={sizedTo({ width, height }, fit, commenting)}>
+          <div inert={!commenting}>
             <SlideView slide={drawn} materials={materials} />
           </div>
           {typing ? <TypeOver editor={editor} id={typing} onDone={() => onType(null)} /> : null}
         </div>
-        {typing ? null : (
+        {typing || commenting ? null : (
           // biome-ignore lint/a11y/noStaticElementInteractions: every element is also reached from the panel's list and the keys
           <div
             ref={layer}

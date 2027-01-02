@@ -26,7 +26,7 @@ import type {
   Told,
   View,
 } from './api.ts';
-import { DECK_PATH, type DeckDone, type PrototypeDo } from './contract.ts';
+import { DECK_PATH, type DeckDo, type DeckDone, type PrototypeDo } from './contract.ts';
 import type { Answer, Step } from './steps.ts';
 
 const state = new URLSearchParams(location.search).get('state') ?? '';
@@ -550,7 +550,12 @@ const PROTOTYPES: Omit<Framed, 'face' | 'drawn'>[] = [
 const seen: Record<string, 'internal' | 'client'> = {};
 const author = { id: 'rae', name: 'Rae', team: 'Acme' };
 const LEFT = { createdAt: '2026-12-28T10:00:00Z', editedAt: null, status: 'open', resolvedBy: null };
-type Left = { id: string; thread: string; [field: string]: unknown };
+type Left = {
+  id: string;
+  thread: string;
+  anchor: { prototype: string; [field: string]: unknown } | null;
+  [field: string]: unknown;
+};
 const comments: Left[] = [
   {
     ...LEFT,
@@ -575,7 +580,7 @@ const comments: Left[] = [
 const ME = { id: 'me', name: 'Miles', team: 'North' };
 
 /** What the dev server and the studio would answer: nothing here reaches either. */
-function asked(ask: PrototypeDo): DeckDone {
+function asked(ask: PrototypeDo | Extract<DeckDo, { do: 'review' }>): DeckDone {
   if (ask.do === 'status') {
     const one = PROTOTYPES.find((p) => p.slug === ask.prototype);
     if (one) one.status = ask.status;
@@ -593,7 +598,10 @@ function asked(ask: PrototypeDo): DeckDone {
       client: 'acme',
       person: { ...ME, kind: 'studio', client: null, clients: 'all', revokedAt: null },
     };
-  if (op === 'comments') return { ok: true, comments };
+  if (op === 'comments') {
+    const roots = comments.filter((c) => c.anchor?.prototype === given.prototype).map((c) => c.id);
+    return { ok: true, comments: comments.filter((c) => roots.includes(c.thread)) };
+  }
   if (op === 'comment.resolve' && one)
     Object.assign(one, {
       status: given.resolved ? 'resolved' : 'open',
@@ -907,10 +915,11 @@ export const mock: Backend = {
         return null;
       }
       // The dev server writes for the app alone, so from a browser it says no.
-      case 'deck_do':
-        return (
-          await fetch(`${url}${DECK_PATH}`, { method: 'POST', body: JSON.stringify(args?.ask) })
-        ).json();
+      case 'deck_do': {
+        const ask = args?.ask as DeckDo;
+        if (ask.do === 'review') return asked(ask);
+        return (await fetch(`${url}${DECK_PATH}`, { method: 'POST', body: JSON.stringify(ask) })).json();
+      }
       case 'prototype_do':
         await wait(400);
         return asked(args?.ask as PrototypeDo);

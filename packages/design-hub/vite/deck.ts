@@ -126,6 +126,7 @@ export function deckRead(place: DeckPlace, slug: string): DeckRead | null {
       .filter((p) => existsSync(join(p.dir, 'index.tsx')) && !existsSync(join(p.dir, 'deck.json')))
       .map((p) => ({ slug: p.slug, title: titleIn(p.dir) })),
     view: viewOf(place),
+    studio: existsSync(join(place.root, '.design-hub', 'studio.json')),
   };
 }
 
@@ -332,21 +333,19 @@ const DOES: Doing = {
     writeFileSync(viewFile(place), written({ ...viewOf(place), ...view }));
     return { ok: true };
   },
-  comments: ({ root }, { prototype }) => command(root, ['comments', 'list', prototype]),
-  resolve: ({ root }, { id, resolved }) => command(root, ['comments', resolved ? 'resolve' : 'reopen', id]),
-  // One design-hub command for the panel in the app and for this one.
-  reply: ({ root, run = command }, { prototype, thread, body }) =>
-    run(root, ['review', `--request=${JSON.stringify({ op: 'comment.reply', prototype, thread, body })}`]),
+  review: ({ root, run = command }, { request }) =>
+    run(root, ['review', `--request=${JSON.stringify(request)}`]),
   audience,
   share,
   export: ({ root }, { prototype }) => command(root, ['export', prototype]),
 };
 
 const isText = (v: unknown): v is string => typeof v === 'string';
-const isId = (v: unknown) => isText(v) && /^\w[\w-]*$/.test(v);
 const isWho = (v: unknown) => (DECK_FOR as readonly unknown[]).includes(v);
 const isWidth = (v: unknown) => v === undefined || Number.isFinite(v);
 const isPassword = (v: unknown) => v === undefined || isText(v);
+/** A request of the review panel; `design-hub review` reads the rest of it. */
+export const isRequest = (v: unknown) => typeof v === 'object' && v !== null && 'op' in v;
 /** The fields each doing needs, beside the deck's name. */
 const NEEDS: Record<DeckDo['do'], Record<string, (v: unknown) => boolean>> = {
   save: { from: isText, notes: (v) => typeof v === 'object' && v !== null && Object.values(v).every(isText) },
@@ -358,9 +357,7 @@ const NEEDS: Record<DeckDo['do'], Record<string, (v: unknown) => boolean>> = {
   version: { id: isText },
   keep: {},
   view: { grid: (v) => v === undefined || typeof v === 'boolean', slides: isWidth, panel: isWidth },
-  comments: {},
-  resolve: { id: isId, resolved: (v) => typeof v === 'boolean' },
-  reply: { thread: isId, body: isText },
+  review: { request: isRequest },
   audience: { for: (v) => v === undefined || isWho(v), password: isPassword },
   share: { for: isWho, password: isPassword },
   export: {},

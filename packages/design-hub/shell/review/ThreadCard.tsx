@@ -218,6 +218,7 @@ function menuItems(
   canTriage: boolean,
   canDelete: boolean,
   show: boolean,
+  ask: boolean,
 ): MenuEntry[] {
   const { kind = null, state = null } = root.triage ?? {};
   const stateItems: MenuEntry[] = states.length
@@ -233,6 +234,7 @@ function menuItems(
     : [];
   return [
     ...triage,
+    ...(ask ? [{ label: 'Ask Claude', value: 'ask' }] : []),
     ...(show ? [{ label: 'Show its state', value: 'show', icon: 'clock-rewind' as const }] : []),
     ...(canDelete
       ? [{ label: 'Delete thread', value: 'delete', icon: 'trash-01' as const, danger: true }]
@@ -256,6 +258,7 @@ function ThreadMenu({
   states,
   canTriage,
   canDelete,
+  onAsk,
   onShow,
   onDelete,
 }: {
@@ -264,10 +267,11 @@ function ThreadMenu({
   states: string[];
   canTriage: boolean;
   canDelete: boolean;
+  onAsk?: () => void;
   onShow?: () => void;
   onDelete: () => void;
 }) {
-  const items = menuItems(root, states, canTriage, canDelete, !!onShow);
+  const items = menuItems(root, states, canTriage, canDelete, !!onShow, !!onAsk);
   const menu = useMenu({
     sheet: true,
     className: 'rv-menu',
@@ -275,7 +279,8 @@ function ThreadMenu({
     width: 220,
     items,
     onSelect: (v) => {
-      if (v === 'show') onShow?.();
+      if (v === 'ask') onAsk?.();
+      else if (v === 'show') onShow?.();
       else if (v === 'delete') onDelete();
       else if (v) act(store.triage(root.id, triageAfter(root, v), states));
     },
@@ -400,6 +405,7 @@ type HeadProps = {
   canDelete: boolean;
   onStep: (by: number) => void;
   onClose: () => void;
+  onAsk?: () => void;
   onShow?: () => void;
   onDelete: () => void;
 };
@@ -417,6 +423,7 @@ function ThreadHead({
   canDelete,
   onStep,
   onClose,
+  onAsk,
   onShow,
   onDelete,
 }: HeadProps) {
@@ -439,6 +446,7 @@ function ThreadHead({
         states={states}
         canTriage={canTriage}
         canDelete={canDelete}
+        onAsk={onAsk}
         onShow={onShow}
         onDelete={onDelete}
       />
@@ -468,6 +476,7 @@ export function ThreadCard({
   at,
   onStep,
   onClose,
+  onAsk,
   onShow,
 }: {
   store: ReviewStore;
@@ -484,6 +493,7 @@ export function ThreadCard({
   at: (() => { x: number; y: number } | null) | null;
   onStep: (by: number) => void;
   onClose: () => void;
+  onAsk?: () => void;
   onShow?: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
@@ -509,6 +519,7 @@ export function ThreadCard({
         canDelete={can(me, scope, 'delete', root)}
         onStep={onStep}
         onClose={onClose}
+        onAsk={onAsk}
         onShow={onShow}
         onDelete={() => setConfirming(true)}
       />

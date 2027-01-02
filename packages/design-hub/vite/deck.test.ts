@@ -138,7 +138,7 @@ test('a copy is a deck of its own, and one removed can be taken back', async () 
 test('only what the editor asks is read as something to do', () => {
   const ask = (body: object) => readDo(JSON.stringify(body));
   assert.ok(ask({ do: 'versions', prototype: 'pitch' }));
-  assert.ok(ask({ do: 'resolve', prototype: 'pitch', id: 'a1', resolved: true }));
+  assert.ok(ask({ do: 'review', prototype: 'pitch', request: { op: 'me' } }));
   for (const body of [
     { do: 'versions' },
     { do: 'versions', prototype: '../x' },
@@ -146,26 +146,30 @@ test('only what the editor asks is read as something to do', () => {
     { do: 'media', prototype: 'pitch', files: [] },
     { do: 'save', prototype: 'pitch', from: 'x', notes: { a: 1 } },
     { do: 'view', prototype: 'pitch', panel: '320px' },
-    { do: 'resolve', prototype: 'pitch', id: '--local', resolved: 'yes' },
+    { do: 'review', prototype: 'pitch', request: 'me' },
   ])
     assert.equal(ask(body), null, JSON.stringify(body));
   assert.equal(readDo('{'), null);
 });
 
-test('a reply goes to the comments as one request of the panel', async () => {
+test('a deck says whether its project is in a studio', () => {
+  assert.equal(read().studio, false);
+  mkdirSync(join(place.root, '.design-hub'), { recursive: true });
+  writeFileSync(join(place.root, '.design-hub', 'studio.json'), '{}');
+  assert.equal(read().studio, true);
+});
+
+test('the comments on a deck are asked for as one request of the review panel', async () => {
   const ran: string[][] = [];
   const run = async (_root: string, args: string[]): Promise<DeckDone> => {
     ran.push(args);
     return { ok: true };
   };
-  const ask = { prototype: 'pitch', do: 'reply', thread: 'c1', body: '--as "is"' };
-  assert.ok(readDo(JSON.stringify(ask)));
-  assert.equal(readDo(JSON.stringify({ ...ask, thread: '--x' })), null);
-  await doDeck({ ...place, run }, ask as never);
-  const [[name, request]] = ran;
+  const request = { op: 'comment.reply', prototype: 'pitch', thread: 'c1', body: '--as "is"' };
+  await doDeck({ ...place, run }, { prototype: 'pitch', do: 'review', request });
+  const [[name, sent]] = ran;
   assert.equal(name, 'review');
-  const { do: _, ...sent } = ask;
-  assert.deepEqual(JSON.parse(request.replace('--request=', '')), { op: 'comment.reply', ...sent });
+  assert.deepEqual(JSON.parse(sent.replace('--request=', '')), request);
 });
 
 test('a changed file names its deck, and any other file none', () => {

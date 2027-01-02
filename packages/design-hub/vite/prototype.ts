@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { restated, STATUSES } from '../core/catalog.ts';
 import type { DeckDone, PrototypeDo } from '../core/desktop.ts';
 import { isPrototypeSlug } from '../core/prototype.ts';
-import { command, DeckRefused, refused } from './deck.ts';
+import { command, DeckRefused, isRequest, refused } from './deck.ts';
 
 /** The day it is where the person is, as a README writes it. */
 function today(now = new Date()): string {
@@ -26,7 +26,6 @@ function setStatus(root: string, { prototype, status }: Extract<PrototypeDo, { d
 }
 
 const isOneOf = (all: readonly string[], v: unknown) => all.includes(v as string);
-const isRequest = (v: unknown) => typeof v === 'object' && v !== null && 'op' in v;
 
 const FITS: Record<PrototypeDo['do'], (ask: Record<string, unknown>) => boolean> = {
   status: (ask) => isOneOf(STATUSES, ask.status),
