@@ -26,8 +26,10 @@ export function Card({
       <span className="card__face">
         <Face of={proto} />
       </span>
-      <span className="card__title">{proto.title || proto.slug}</span>
-      {one && one.state !== 'quiet' && <Stands state={one.state} />}
+      <span className="card__name">
+        <span className="card__title">{proto.title || proto.slug}</span>
+        {one && one.state !== 'quiet' && <Stands state={one.state} side="top" />}
+      </span>
       {line && <span className="card__line">{line}</span>}
     </button>
   );
@@ -62,7 +64,7 @@ function Milestone({
   onPrototype,
   onGuide,
 }: { section: Section; chats: readonly Chat[] } & Opens) {
-  const { name, status, guide, main, now, earlier } = section;
+  const { name, status, tone, guide, main, now, earlier } = section;
   const [open, setOpen] = useState(false);
   const cards = open ? [...now, ...earlier] : now;
   const versions = earlier.length === 1 ? 'earlier version' : 'earlier versions';
@@ -74,29 +76,39 @@ function Milestone({
           <h2>
             <span>{name}</span>
           </h2>
-          {status && <span className="pictures__status">{status}</span>}
-          {guide && (
-            <button
-              type="button"
-              className="pictures__guide"
-              aria-label={`${name} guide`}
-              onClick={() => onGuide(guide, now[0].slug)}
-            >
-              Guide
-            </button>
+          {status && (
+            <span className="pictures__status" data-tone={tone}>
+              {status}
+            </span>
           )}
         </>
       }
     >
-      {cards.map((p) => (
-        <Card
-          key={p.slug}
-          proto={p}
-          chats={chats}
-          note={noteOf(p, main)}
-          onOpen={() => onPrototype(p.slug)}
-        />
-      ))}
+      {cards.map((p, n) => {
+        const card = (
+          <Card
+            key={p.slug}
+            proto={p}
+            chats={chats}
+            note={noteOf(p, main)}
+            onOpen={() => onPrototype(p.slug)}
+          />
+        );
+        if (n > 0 || !guide) return card;
+        return (
+          <div key={p.slug} className="pictures__guided">
+            {card}
+            <button
+              type="button"
+              className="pictures__guide"
+              aria-label={`${name} guide`}
+              onClick={() => onGuide(guide, p.slug)}
+            >
+              Guide
+            </button>
+          </div>
+        );
+      })}
       {earlier.length > 0 && (
         <button
           type="button"

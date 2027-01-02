@@ -32,5 +32,6 @@ export {
   type Item as Listing,
   milestonesOf,
   statusLabel,
+  waits,
 } from '../../design-hub/shell/milestones.ts';
 export { isBehind } from '../../design-hub/shell/release.ts';

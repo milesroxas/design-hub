@@ -192,11 +192,6 @@ export const Settled = () => (
     <path d="M13.5 8a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0ZM5.5 8.25l1.75 1.75 3.25-3.75" />
   </Surface>
 );
-export const Question = () => (
-  <Surface>
-    <path d="M13.5 8a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0ZM6.5 6.4a1.55 1.55 0 1 1 2.3 1.35c-.5.3-.8.6-.8 1.15M8 11h.01" />
-  </Surface>
-);
 /** Hides the project list, or shows it: the arrow points where it goes. No other panel wears it. */
 export const Side = ({ list }: { list: boolean }) => (
   <Surface>

@@ -23,7 +23,7 @@ import {
   type Work,
   workOf,
 } from './library.ts';
-import { Sign, Stands } from './Marks.tsx';
+import { Stands } from './Marks.tsx';
 import { type Group, Menu } from './Menu.tsx';
 import type { Doable } from './steps.ts';
 import type { Tree } from './useTree.ts';
@@ -146,7 +146,7 @@ function Whose({ known, studios, chats, tree }: Props) {
       {elsewhere && (
         <>
           <span className="sr-only">. Claude needs you in another part of the list</span>
-          <Sign state="waiting" />
+          <i className="needs" />
         </>
       )}
       <Chevron />
