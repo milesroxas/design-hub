@@ -33,7 +33,7 @@ pub const STOP_GRACE: Duration = Duration::from_secs(3);
 /// What one turn runs on.
 #[derive(Debug, Clone, Default)]
 pub struct Order {
-    /// The person's words and the images they attached, each its media type and base64.
+    /// The person's words and the images and PDFs they attached, each its media type and base64.
     pub text: String,
     pub images: Vec<(String, String)>,
     /// The agent's session to resume, from an earlier turn.

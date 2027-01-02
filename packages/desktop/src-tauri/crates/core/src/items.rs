@@ -64,7 +64,7 @@ pub struct ToolResult {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum ItemKind {
-    /// The person's turn: their words, the images they attached (files beside the chat), and
+    /// The person's turn: their words, the images and PDFs they attached (files beside the chat), and
     /// the model and effort it ran on: what they picked, until the agent names them.
     User {
         text: String,

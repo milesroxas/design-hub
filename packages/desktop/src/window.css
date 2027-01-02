@@ -799,11 +799,9 @@ kbd {
   flex: 1;
 }
 
-/* In a narrow box the project's name is cut before these words are, which take a second line. */
-.box__how {
-  flex: 0 1 auto;
-  min-width: 108px;
-  padding: 0 6px;
+.box__status {
+  margin: 0;
+  padding: 0 12px 4px;
   color: var(--quiet);
   font: var(--type-control);
 }
@@ -811,6 +809,7 @@ kbd {
 .box__with {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin: 0;
   padding: 10px 10px 0;
@@ -885,6 +884,24 @@ kbd {
   background: none;
   color: var(--quiet);
   font: var(--type-control);
+}
+
+/* In a narrow box the project's name is cut, and the model and effort stay whole. */
+.menu:has(> .which--model) {
+  flex: none;
+}
+
+.which--model {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  padding: 0 6px;
+  color: var(--ink);
+  font: var(--type-control);
+}
+
+.which__effort {
+  color: var(--quiet);
 }
 
 .which svg {
@@ -1142,7 +1159,7 @@ kbd {
   display: grid;
   grid-template-columns: repeat(var(--across), minmax(0, 1fr));
   gap: 40px 20px;
-  padding: 8px 16px 48px;
+  padding: 16px 16px 48px;
 }
 
 @container (min-width: 520px) {
@@ -1170,13 +1187,13 @@ kbd {
 }
 
 /* Its head and its pictures are rows of the page's own grid, so the pictures of two parts side by side start level
-   however long each one's question is. */
+   however long each one's head is. */
 .pictures section {
   display: grid;
   grid-row: span 2;
   grid-column: span min(var(--cards), var(--across));
   grid-template: subgrid / subgrid;
-  row-gap: 8px;
+  row-gap: 12px;
 }
 
 .pictures__cards {
@@ -1187,22 +1204,15 @@ kbd {
   row-gap: 24px;
 }
 
+/* The name, then how it stands and its guide on a line of their own, as a picture has its name and its date. */
 .pictures section > header {
   display: flex;
   flex-wrap: wrap;
   align-content: start;
-  align-items: center;
-  column-gap: 10px;
+  align-items: baseline;
+  gap: 2px 6px;
   grid-column: 1 / -1;
   min-width: 0;
-}
-
-.pictures section > header p {
-  flex-basis: 100%;
-  max-width: 72ch;
-  color: var(--quiet);
-  font: var(--type-support);
-  text-wrap: pretty;
 }
 
 .pictures__status {
@@ -1211,33 +1221,48 @@ kbd {
   font: var(--type-support);
 }
 
+.pictures__status:has(+ .pictures__guide)::after {
+  content: '·';
+  content: '·' / '';
+  margin-left: 6px;
+}
+
+/* Words that act, in line with words that do not: the underline tells them apart. */
 :is(.pictures__guide, .pictures__earlier) {
+  position: relative;
   flex: none;
-  min-height: 32px;
   padding: 0;
   border: 0;
   background: none;
   font: var(--type-support);
+  text-decoration: underline;
+  text-decoration-color: var(--edge);
+  text-underline-offset: 3px;
+  transition:
+    color var(--dur-hover) var(--ease-hover),
+    text-decoration-color var(--dur-hover) var(--ease-hover);
 }
 
-.pictures__guide {
-  margin-left: auto;
-  font-weight: 500;
+/* 40px to press, short of the pictures. */
+:is(.pictures__guide, .pictures__earlier)::before {
+  content: '';
+  position: absolute;
+  inset: -10px -8px;
 }
 
 .pictures__earlier {
   grid-column: 1 / -1;
   justify-self: start;
-  margin-top: -12px;
+  margin-top: -6px;
   color: var(--quiet);
 }
 
 .pictures h2 {
   display: flex;
-  align-items: center;
+  flex-basis: 100%;
   min-width: 0;
-  min-height: 32px;
-  font: var(--type-bar);
+  font: var(--type-title);
+  letter-spacing: -0.01em;
 }
 
 .pictures h2 button {
@@ -1517,9 +1542,8 @@ kbd {
     color: var(--ink);
   }
 
-  .pictures__guide:hover {
-    text-decoration: underline;
-    text-underline-offset: 3px;
+  :is(.pictures__guide, .pictures__earlier):hover {
+    text-decoration-color: currentColor;
   }
 
   .card:hover .card__face::after {

@@ -119,8 +119,6 @@ export type Section = {
   name: string;
   /** How it stands, in words. */
   status: string;
-  /** The question it answers, or else what it is. */
-  about: string;
   guide: string | null;
   /** Its main prototype, named only beside others. */
   main: string | null;
@@ -139,7 +137,6 @@ export function sectionsOf({ prototypes, guides }: Shelf): Section[] {
       id: m.id,
       name: m.title,
       status: statusLabel(m.status, true),
-      about: m.question || m.summary,
       guide: guides.includes(m.id) ? m.id : null,
       main: (m.main && open.length > 1 && m.main.slug) || null,
       now: open.length > 0 ? open : past,
@@ -148,9 +145,7 @@ export function sectionsOf({ prototypes, guides }: Shelf): Section[] {
   });
   const tools = prototypes.filter((p) => p.kind === 'tool' && p.status !== 'archived');
   const rest = (name: string, now: Framed[]): Section[] =>
-    now.length > 0
-      ? [{ id: ` ${name}`, name, status: '', about: '', guide: null, main: null, now, earlier: [] }]
-      : [];
+    now.length > 0 ? [{ id: ` ${name}`, name, status: '', guide: null, main: null, now, earlier: [] }] : [];
   return [...sections, ...rest('Other', loose), ...rest('Tools', tools)];
 }
 
@@ -419,6 +414,9 @@ export function modelName(id: string): string {
   const words = parts.filter((p) => !/^\d/.test(p)).map((p) => `${p.charAt(0).toUpperCase()}${p.slice(1)}`);
   return [...words, parts.filter((p) => /^\d/.test(p)).join('.')].filter(Boolean).join(' ');
 }
+
+/** The name a file came with, from where the app keeps it: `<turn>-<time>-<n>-<name>` (`chat.rs`). */
+export const attachedName = (path: string) => path.replace(/^.*\/(\d+-\d+-\d+-)?/, '');
 
 /** The model and effort a turn runs on, in a few words. `default` names no model. */
 export const howWords = (model?: string | null, effort?: string | null) =>

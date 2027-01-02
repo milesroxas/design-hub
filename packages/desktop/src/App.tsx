@@ -399,7 +399,6 @@ function useWindow() {
       setPlace(to);
       setPage(null);
       showStudio((k) => (to.project ? k.folder === to.project : clientId(k) === to.client));
-      if (to.project) giveRoom();
     },
     [showStudio],
   );
@@ -460,16 +459,13 @@ function useWindow() {
   }, [target, goTo, freshLoose]);
   const openFolder = useCallback(async () => {
     const picked = await pickFolder();
-    if (!picked) return;
-    giveRoom();
-    void goTo({ folder: picked, chat: null });
+    if (picked) void goTo({ folder: picked, chat: null });
   }, [goTo]);
 
   /** A project's own page, never the chat it was left at. One new to this Mac opens first: the page
    * is for its work, and with none yet it starts at a new chat. */
   const goProject = useCallback(
     async (folder: string) => {
-      giveRoom();
       const isNew = !known?.some((k) => k.folder === folder);
       if (isNew && !(await goTo({ folder, chat: null }))) return;
       const [all, shelves] = await Promise.all([readKnown(), readShelves()]);
@@ -569,7 +565,7 @@ async function send(w: Window, model: string | null, effort: string | null, sele
   const { text, images } = w.drafts.of(key);
   w.drafts.change(key, () => ({ waits: true }));
   await w.run(async (chat) => {
-    const pictures = images.map(({ media_type, data }) => ({ media_type, data }));
+    const pictures = images.map(({ name, media_type, data }) => ({ name, media_type, data }));
     await call('chat_send', { chat, text, images: pictures, model, effort, selection });
     w.drafts.change(key, () => ({
       text: '',

@@ -7,6 +7,7 @@ import {
   allowedWords,
   answersOf,
   askWords,
+  attachedName,
   besideOf,
   type Chat,
   clientsOf,
@@ -78,21 +79,21 @@ test('a project’s page has its milestones, the newest first, then what is in n
     prototypes: [
       proto('tokens', { kind: 'tool' }),
       proto('loose', {}),
-      proto('old', { feature: 'journal', kind: 'sprint', summary: 'An index.', status: 'decided' }),
+      proto('old', { feature: 'journal', kind: 'sprint', status: 'decided' }),
       proto('columns', { feature: 'item-list', created: '2026-06-02' }),
-      proto('list', { feature: 'item-list', kind: 'sprint', status: 'review', question: 'Does it hold?' }),
+      proto('list', { feature: 'item-list', kind: 'sprint', status: 'review' }),
       proto('compact', { feature: 'item-list', status: 'presented', presented: '2026-06-01' }),
       proto('first', { feature: 'item-list', status: 'archived' }),
       proto('dropped', { feature: 'nothing-left', status: 'archived' }),
     ],
   });
   assert.deepEqual(
-    sections.map(({ name, status, about, guide, main }) => [name, status, about, guide, main]),
+    sections.map(({ name, status, guide, main }) => [name, status, guide, main]),
     [
-      ['Item list', 'Ready to present', 'Does it hold?', 'item-list', 'list'],
-      ['Journal', 'Decided', 'An index.', null, null],
-      ['Other', '', '', null, null],
-      ['Tools', '', '', null, null],
+      ['Item list', 'Ready to present', 'item-list', 'list'],
+      ['Journal', 'Decided', null, null],
+      ['Other', '', null, null],
+      ['Tools', '', null, null],
     ],
   );
   const slugs = (of: Framed[]) => of.map((p) => p.slug);
@@ -331,6 +332,13 @@ test('questions are answered by their own words, once each has an answer', () =>
     'Which format?': 'Slides',
     'Which parts?': 'Agenda, Pricing, Team',
   });
+});
+
+test('an attached file shows under the name it came with', () => {
+  assert.equal(
+    attachedName('/a/chats/p1/3-1767369600000-0-2026-10 Brand guide.pdf'),
+    '2026-10 Brand guide.pdf',
+  );
 });
 
 test('a turn says its model and effort by name, and leaves out what is not known', () => {
