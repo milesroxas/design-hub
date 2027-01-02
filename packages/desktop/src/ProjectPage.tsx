@@ -78,38 +78,40 @@ function Milestone({
         </>
       }
     >
-      {cards.map((p) => (
-        <Card
-          key={p.slug}
-          proto={p}
-          chats={chats}
-          note={noteOf(p, main)}
-          onOpen={() => onPrototype(p.slug)}
-        />
-      ))}
-      {(earlier.length > 0 || guide) && (
-        <footer className="pictures__foot">
-          {earlier.length > 0 && (
-            <button
-              type="button"
-              className="pictures__earlier"
-              aria-expanded={open}
-              onClick={() => setOpen(!open)}
-            >
-              {open ? `Hide ${versions}` : `${earlier.length} ${versions}`}
-            </button>
-          )}
-          {guide && (
+      {cards.map((p, n) => {
+        const card = (
+          <Card
+            key={p.slug}
+            proto={p}
+            chats={chats}
+            note={noteOf(p, main)}
+            onOpen={() => onPrototype(p.slug)}
+          />
+        );
+        if (n > 0 || !guide) return card;
+        return (
+          <div key={p.slug} className="pictures__guided">
+            {card}
             <button
               type="button"
               className="pictures__guide"
               aria-label={`${name} guide`}
-              onClick={() => onGuide(guide, now[0].slug)}
+              onClick={() => onGuide(guide, p.slug)}
             >
               Guide
             </button>
-          )}
-        </footer>
+          </div>
+        );
+      })}
+      {earlier.length > 0 && (
+        <button
+          type="button"
+          className="pictures__earlier"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? `Hide ${versions}` : `${earlier.length} ${versions}`}
+        </button>
       )}
     </Part>
   );

@@ -1222,16 +1222,11 @@ kbd {
   font: var(--type-support);
 }
 
-/* Under the pictures: the earlier versions, and the guide at the right. */
-.pictures__foot {
-  display: flex;
-  grid-column: 1 / -1;
-  gap: 24px;
-  margin-top: -6px;
-}
-
-.pictures__guide {
-  margin-left: auto;
+/* The first picture of a milestone with a guide, which is at the right of its date. */
+.pictures__guided {
+  position: relative;
+  align-self: start;
+  display: grid;
 }
 
 /* Words that act, in line with words that do not: the underline tells them apart. */
@@ -1250,14 +1245,23 @@ kbd {
     text-decoration-color var(--dur-hover) var(--ease-hover);
 }
 
-/* 40px to press, short of the pictures. */
+/* 40px to press. */
 :is(.pictures__guide, .pictures__earlier)::before {
   content: '';
   position: absolute;
   inset: -10px -8px;
 }
 
+.pictures__guided > .pictures__guide {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+}
+
 .pictures__earlier {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-top: -6px;
   color: var(--quiet);
 }
 
