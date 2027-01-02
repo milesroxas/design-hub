@@ -1065,7 +1065,7 @@ const ACTION_LABEL: Record<Exclude<RowAction, 'email' | 'username'>, string> = {
   github: 'Give GitHub access now',
   access: 'Change access',
   signOut: 'Sign out everywhere',
-  revoke: 'Revoke',
+  revoke: 'Remove access',
 };
 const labelOf = (a: RowAction, person: Me) => {
   if (a === 'email') return person.email ? 'Change email' : 'Add email';

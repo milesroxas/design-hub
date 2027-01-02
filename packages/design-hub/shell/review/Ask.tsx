@@ -14,9 +14,9 @@ import './ask.css';
  * prototype's colors; this one portals with the layer's own class (`scope`)
  * and sits above it.
  *
- * Keep takes focus, never the destructive answer. Escape, a press outside
- * and Keep close it, except while the answer is on its way: then the answer
- * shows busy and ignores a second press, Keep is off, and nothing closes it.
+ * Cancel takes focus, never the destructive answer. Escape, a press outside
+ * and Cancel close it, except while the answer is on its way: then the answer
+ * shows busy and ignores a second press, Cancel is off, and nothing closes it.
  * The keys are heard on the window, before anything behind, so they work
  * wherever focus is (a click on the text drops it to the page). A press
  * outside closes on its click, so on touch the tap never lands on what is

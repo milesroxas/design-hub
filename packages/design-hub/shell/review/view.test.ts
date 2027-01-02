@@ -425,26 +425,26 @@ test('when a Mac was last used reads in calendar days where the page is', () => 
   assert.equal(usedText(new Date(now.getTime() + 60_000).toISOString(), now), 'Used today');
 });
 
-test("each row question's dialog words: the title asks, the body says what happens, the confirm is the outcome, Keep keeps", () => {
+test("each row question's dialog words: the title asks, the body says what happens, the confirm is the outcome, Cancel keeps things as they are", () => {
   assert.deepEqual(askWords({ kind: 'mac', name: 'Studio iMac' }), {
     title: 'Remove Studio iMac?',
-    body: 'It stops working with the studio. Copies already on it stay there.',
+    body: 'It will stop working with the studio. Project files already on it stay there.',
     confirm: 'Remove',
-    dismiss: 'Keep',
+    dismiss: 'Cancel',
     fallback: 'The Mac was not removed. Try again in a minute.',
   });
   assert.deepEqual(askWords({ kind: 'revoke', name: 'Dana Lee' }), {
     title: 'Remove Dana Lee’s access everywhere?',
-    body: 'They can no longer open anything.',
-    confirm: 'Revoke',
-    dismiss: 'Keep',
+    body: 'They won’t be able to open anything you’ve shared. You can add them again later.',
+    confirm: 'Remove access',
+    dismiss: 'Cancel',
     fallback: 'Their access was not removed. Try again in a minute.',
   });
   assert.deepEqual(askWords({ kind: 'signOut', name: 'Dana Lee' }), {
     title: 'Sign Dana Lee out of every device?',
-    body: 'They get one new link.',
+    body: 'You’ll get a new sign-in link to send them.',
     confirm: 'Sign out',
-    dismiss: 'Keep',
+    dismiss: 'Cancel',
     fallback: 'They were not signed out. Try again in a minute.',
   });
   for (const kind of ['mac', 'revoke', 'signOut'] as const)
@@ -454,30 +454,30 @@ test("each row question's dialog words: the title asks, the body says what happe
 test('Remove from studio lists what ends, GitHub only when a removal will wait, and on an org the rest of it too', () => {
   const remove = (studio: { macs: number; github: boolean; org?: string | null }) =>
     askWords({ kind: 'revoke', name: 'Max', studio });
-  const head = { title: 'Remove Max from the studio?', confirm: 'Remove', dismiss: 'Keep' };
+  const head = { title: 'Remove Max from the studio?', confirm: 'Remove', dismiss: 'Cancel' };
   const fallback = 'They were not removed. Try again in a minute.';
   // Never given GitHub access: nothing about GitHub.
   assert.deepEqual(remove({ macs: 1, github: false, org: 'north-studio' }), {
     ...head,
     body: [
-      'They are signed out of every browser.',
-      'Their Mac stops working with the studio.',
-      'Copies already on their Mac stay there.',
+      'They’ll be signed out in every browser.',
+      'Their Mac will stop working with the studio.',
+      'Project files already on their Mac stay there.',
     ],
     fallback,
   });
   // A personal home: the studio's repos.
   assert.deepEqual(remove({ macs: 2, github: true, org: null }).body, [
-    'They are signed out of every browser.',
-    'Their 2 Macs stop working with the studio.',
-    'Their access to the studio’s GitHub repos goes the next time you open Claude.',
-    'Copies already on their Macs stay there.',
+    'They’ll be signed out in every browser.',
+    'Their 2 Macs will stop working with the studio.',
+    'The next time you open Claude, they’ll lose access to the studio’s GitHub repositories.',
+    'Project files already on their Macs stay there.',
   ]);
   // An org home: out of the org, with everything else in it (answer 7).
   assert.deepEqual(remove({ macs: 0, github: true, org: 'north-studio' }).body, [
-    'They are signed out of every browser.',
-    'They leave north-studio on GitHub the next time you open Claude, which ends their access to every repo in it.',
-    'Copies already on their Macs stay there.',
+    'They’ll be signed out in every browser.',
+    'The next time you open Claude, they’ll be removed from north-studio on GitHub and lose access to all its repositories.',
+    'Project files already on their Macs stay there.',
   ]);
   for (const org of [null, 'north-studio'])
     assert.doesNotMatch(String(remove({ macs: 1, github: true, org }).body), /—/);

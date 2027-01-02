@@ -12,7 +12,7 @@ const day = (at: string) => new Date(at).toLocaleDateString(undefined, { day: 'n
 
 type Choice = { value: DeckFor; label: string; words: string };
 const choicesFor = ({ client }: DeckAudience): Choice[] => [
-  { value: 'internal', label: 'Internal', words: 'The studio, signed in' },
+  { value: 'internal', label: 'Internal', words: 'Only people in the studio' },
   ...(client ? [{ value: 'client' as const, label: 'Client', words: `People at ${client}, signed in` }] : []),
   { value: 'public', label: 'Public', words: 'Anyone with the link' },
   { value: 'password', label: 'Password', words: 'Anyone with the link and the password' },
@@ -29,12 +29,13 @@ function Shows({ editor, audience, to }: { editor: Editor; audience: DeckAudienc
   if (to === 'client' && hidden.length)
     return (
       <p>
-        {titled(hidden)} on its slides {hidden.length === 1 ? 'is' : 'are'} internal, so people at {client}{' '}
-        see an empty space there. Make {hidden.length === 1 ? 'it' : 'them'} client-facing in the hub first.
+        People at {client} will see an empty space instead of {titled(hidden)}, because only the studio can
+        see {hidden.length === 1 ? 'it' : 'them'}. To show {hidden.length === 1 ? 'it' : 'them'}, change who
+        can see {hidden.length === 1 ? 'that prototype' : 'those prototypes'} first.
       </p>
     );
   if ((to === 'public' || to === 'password') && shows.length)
-    return <p>Everyone with the link can also use what is live on its slides: {titled(shows)}.</p>;
+    return <p>Anyone with the link can also use the prototypes on its slides: {titled(shows)}.</p>;
   return null;
 }
 
@@ -51,7 +52,7 @@ function Password({
   if (set && !who.mine) return <p>{who.by} set the password, and only they can change it.</p>;
   return (
     <label className="ed-field">
-      {set ? 'New password, or leave it empty to keep the one you set' : 'Password'}
+      {set ? 'New password (leave empty to keep the current one)' : 'Password'}
       <input
         className="input"
         type="text"
@@ -168,7 +169,7 @@ function Who({ audience, to, onTo }: { audience: DeckAudience; to: DeckFor; onTo
 function Foot({ busy, closes, onStop }: { busy: Busy; closes: boolean; onStop: () => void }) {
   return (
     <div className="ed-ask-foot">
-      {closes ? <Button label="Only stop sharing it" disabled={busy !== null} onClick={onStop} /> : null}
+      {closes ? <Button label="Stop sharing" disabled={busy !== null} onClick={onStop} /> : null}
       <Button
         type="submit"
         kind="primary"
@@ -203,8 +204,8 @@ function Form({ editor, sharing, audience }: FormProps) {
       <Shows editor={editor} audience={audience} to={to} />
       {audience.shared && to === audience.who.for ? <Link url={audience.who.url} /> : null}
       <p>
-        Publishing also publishes the rest of {audience.project}. People see this version until you publish
-        again, and never your speaker notes. {said(audience)}
+        This publishes all of {audience.project}, not only this presentation. People see this version until
+        you publish again. They never see your speaker notes. {said(audience)}
       </p>
       <p role="status">
         {published && to === audience.who.for ? 'Published. The link shows this version now.' : null}
@@ -251,11 +252,11 @@ export function Share({ editor, onClose }: { editor: Editor; onClose: () => void
         />
       </header>
       {audience ? <Form editor={editor} sharing={sharing} audience={audience} /> : null}
-      {audience || failed ? null : <p>Asking the studio…</p>}
+      {audience || failed ? null : <p>Checking who can see it…</p>}
       {failed ? <Failed editor={editor} failed={failed} onClose={onClose} /> : null}
       {editor.deck.format === 'rich' ? null : (
         <div className="ed-pdf">
-          <p>For someone without the link. A video is a still.</p>
+          <p>To send it as a file. Videos become still images.</p>
           <Button
             size="sm"
             label={busy === 'pdf' ? 'Making the PDF…' : 'Export as PDF'}

@@ -183,7 +183,7 @@ pnpm people link <id> --studio <slug> --copy             # a new link for one of
 - **A link signs in one device, then stops working.** Opening it shows who it is for and a Continue button; Continue uses it up. Why: a mail or chat preview opens links too, and must not use one up. An unused link lasts 14 days.
 - **Another device, or a link that stopped working:** `pnpm people link <id> --copy` gives one more link. Their other devices stay signed in.
 - **A lost or shared device:** `pnpm people sign-out <id> --copy` ends every session (within five minutes) and every unused link (at once) they hold, and gives one new link.
-- **Someone leaves:** `pnpm people revoke <id>`, or Revoke in the People tab. Their access ends on every device within five minutes, and their links stop working at once.
+- **Someone leaves:** `pnpm people revoke <id>`, or Remove access in the People tab. Their access ends on every device within five minutes, and their links stop working at once.
 - `pnpm people` lists everyone, with their id and when their access ends.
 - Never paste a link into a commit, a document, a ticket or a comment, and never send one to anyone but its person. Why: until it is used, whoever opens it first signs in as that person.
 
