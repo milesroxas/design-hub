@@ -7,6 +7,9 @@ GitHub says. A release without an entry does not build.
 ## 0.3.14
 
 - Picking a project leaves the project list open, so you can pick from it next. The list closes once you open a prototype, a presentation, a tool or a guide.
+- Attach PDFs to a message, up to 20 MB each: from the plus menu, by pasting, or by dropping them on the chat.
+- The message box names the model and effort, and a click on them lists the others. The plus menu is only for attaching files and using a skill.
+- On a project's page, each milestone shows its name, status and guide, and its pictures start right under them.
 
 ## 0.3.13
 
