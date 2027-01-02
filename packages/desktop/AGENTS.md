@@ -16,7 +16,7 @@ The Mac app: a project's prototypes and a chat with the person's own Claude Code
 From `packages/desktop`:
 
 ```bash
-pnpm app            # the app, on the window's dev server (port 3099)
+pnpm app            # the app, on the window's dev server (port 3099), with stripes over its window and PREVIEW on its icon
 pnpm app -- -- /abs/project   # the same, opening that project at once
 pnpm dev            # the window alone in a browser, on mock.ts (?state=gate|missing|empty|old|fresh|stopped|replaced|asks|flat|asked|stuck|dns, ?hub=<port>)
 pnpm check          # tsc, Biome, cargo fmt, clippy
@@ -82,4 +82,5 @@ The signing secrets live in the repo's `release` environment, limited to `main` 
 - A new Claude session may update a project's Design Hub while its dev server runs, and pnpm then removes the files that server serves. `Hub::standing` tells, and `useServer.ts` starts the app's own server again. One from a terminal is the person's to stop.
 - A dev server prints to files (`Said` in `project.rs`, in `~/.design-hub/desktop/servers/`), never to a pipe: it outlives an app that was force-quit, and would end at its next line with nobody to read it.
 - WebKit, not Chrome: Tab skips buttons unless the person turned keyboard navigation on, so an action needs a key of its own when the keyboard must reach it (Esc stops a turn).
+- The app in dev is told from the installed one by the stripes over its window (`.dev-band`) and by its icon (`tauri.dev.conf.json`, which only `pnpm app` reads). `icons/dev.icns` is drawn from `app-icon-dev.svg`. Neither is in a build.
 - Signing identities and the updater's private key are named by the environment (`scripts/release.sh`), never written in the repo.

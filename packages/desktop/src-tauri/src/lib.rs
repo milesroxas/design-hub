@@ -893,6 +893,9 @@ fn present_end(app: AppHandle) {
     }
 }
 
+/// How tall the stripes over the window are, which only the app in dev has (`.dev-band` in src/window.css).
+const DEV_BAND: f64 = if tauri::is_dev() { 12.0 } else { 0.0 };
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -919,7 +922,7 @@ pub fn run() {
                 .title_bar_style(tauri::TitleBarStyle::Overlay)
                 .hidden_title(true)
                 // In the middle of the window's top bar (`--top-bar` in src/window.css).
-                .traffic_light_position(tauri::LogicalPosition::new(16.0, 24.0))
+                .traffic_light_position(tauri::LogicalPosition::new(16.0, 24.0 + DEV_BAND))
                 // In the frames only: it says when a page is whole (frame.js).
                 .initialization_script_for_all_frames(include_str!("frame.js"))
                 .build()?;
