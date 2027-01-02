@@ -53,9 +53,13 @@ test('the website track without a platform still needs one', () => {
 test("a new prototype takes the project's only track, or the one named", () => {
   const one = { tracks: ['website' as const] };
   const many = { tracks: ['product' as const, 'brand' as const] };
+  const both = { tracks: ['product' as const, 'website' as const] };
   assert.deepEqual(trackFor(one), { track: 'website' });
   assert.deepEqual(trackFor(many, 'brand'), { track: 'brand' });
   assert.match((trackFor(many) as { problem: string }).problem, /several tracks/);
+  assert.deepEqual(trackFor(both, undefined, 'website'), { track: 'website' });
+  assert.deepEqual(trackFor(both, 'product', 'website'), { track: 'product' });
+  assert.match((trackFor(many, undefined, 'website') as { problem: string }).problem, /several tracks/);
   assert.match((trackFor(one, 'brand') as { problem: string }).problem, /no brand track/);
   assert.match((trackFor(one, 'app') as { problem: string }).problem, /--track is one of/);
   assert.deepEqual(trackFor(null), { track: '' });

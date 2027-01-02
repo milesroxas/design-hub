@@ -129,14 +129,14 @@ export function templateFor(track: Track | '', app: boolean): string {
 }
 
 /** The prototype's track from --track and project.json, refused when the project cannot take it. */
-function resolveTrack(asked: string | undefined): Track | '' {
+function resolveTrack({ track, composer }: Args<typeof spec>['flags']): Track | '' {
   const { project, problems } = readProject();
   if (problems.length)
     throw new CliError('.design-hub/project.json is invalid.', {
       problems,
       fix: 'Rewrite it with design-hub tracks set --track <track>.',
     });
-  const resolved = trackFor(project, asked);
+  const resolved = trackFor(project, track, composer ? 'website' : undefined);
   if ('problem' in resolved) throw new CliError(resolved.problem);
   return resolved.track;
 }
@@ -217,7 +217,7 @@ function prototype(slug: string, { flags: given }: Args<typeof spec>) {
   if (feature && !SLUG.test(feature))
     throw new CliError('--feature takes a kebab-case slug.', { got: feature });
   const kind = kindFor(flags, feature);
-  const track = resolveTrack(flags.track);
+  const track = resolveTrack(flags);
   const { context, from } = startOf(flags, track);
   scaffold(
     from.map((name) => join(TEMPLATES, name)),
