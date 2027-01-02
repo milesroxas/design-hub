@@ -99,7 +99,7 @@ function Styles({
   if (active)
     return (
       <>
-        <Head stage={stage} title={concept ? 'Concept' : 'Artboard'} />
+        <Head stage={stage} title={concept ? 'Concept' : 'Page'} />
         {concept && <ConceptPanel concept={concept} concepts={concepts} running={running} />}
         <BoardPanel
           board={active}
@@ -112,8 +112,8 @@ function Styles({
     );
   return (
     <p className="rail__empty">
-      Click an element to change its values or ask Claude about it. Shift-click adds another. Click an
-      artboard’s name for its size and variant.
+      Click anything on a page to change it, or to ask Claude about it. Hold Shift to pick more than one.
+      Click a page’s name to change its size.
     </p>
   );
 }
@@ -154,7 +154,7 @@ export function Inspector(props: Props) {
             <Controls {...of} folds={{ folded, onFold }} />
           </>
         ) : (
-          <p className="rail__empty">Add an artboard to see its controls.</p>
+          <p className="rail__empty">Add a page from the More menu to see its controls.</p>
         )}
       </div>
       {tab === 'controls' && of && <MovedDials {...of} running={running} />}

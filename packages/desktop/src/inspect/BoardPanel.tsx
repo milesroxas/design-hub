@@ -116,7 +116,7 @@ export function BoardPanel({ board, page, boards, onDuplicate, onRemove }: Props
         )}
         {onDuplicate && (
           <button type="button" className="button" onClick={onDuplicate}>
-            {board.concept ? 'Duplicate' : 'Duplicate as a concept'}
+            Duplicate
           </button>
         )}
         <button type="button" className="button" onClick={onRemove}>

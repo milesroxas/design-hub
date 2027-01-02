@@ -554,7 +554,7 @@ pub fn concept(home: &Path, port: u16, ask: &Value) -> Result<Value, String> {
     }
     Err(answer["error"]
         .as_str()
-        .unwrap_or("Update Design Hub in this project to use concepts.")
+        .unwrap_or("This project needs a newer Design Hub to make concepts. Update it in Settings.")
         .to_string())
 }
 

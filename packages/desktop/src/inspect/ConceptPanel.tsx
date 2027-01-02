@@ -47,8 +47,8 @@ export function ConceptPanel({ concept, concepts, running }: Props) {
       </div>
       <p className="rail__note">
         {concept.behind
-          ? 'The prototype changed since this was copied, so Claude brings the two together.'
-          : 'A working copy. The prototype changes only when you use it.'}
+          ? 'Your original changed after you made this copy. If you replace it, Claude combines the two and keeps the newer work.'
+          : 'This is a copy. Your original won’t change unless you replace it.'}
       </p>
       <div className="rail__buttons">
         <button
@@ -57,7 +57,7 @@ export function ConceptPanel({ concept, concepts, running }: Props) {
           disabled={wait}
           onClick={() => void concepts.adopt(concept)}
         >
-          Use this concept
+          Replace original
         </button>
         <button
           type="button"
@@ -65,7 +65,7 @@ export function ConceptPanel({ concept, concepts, running }: Props) {
           disabled={wait}
           onClick={() => void concepts.explore(concept)}
         >
-          Keep as an exploration
+          Save as new prototype
         </button>
       </div>
     </section>

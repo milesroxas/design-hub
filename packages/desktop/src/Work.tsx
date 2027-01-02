@@ -333,6 +333,7 @@ function useWork(given: Props) {
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   return {
     url,
+    folder,
     proto,
     slug,
     mode,
@@ -553,6 +554,7 @@ function Canvas({ work }: { work: Work }) {
   return (
     <CanvasView
       url={work.url}
+      folder={work.folder}
       title={work.title}
       hidden={work.mode !== 'canvas'}
       boards={work.boards}
@@ -621,7 +623,7 @@ function canvasGroups({ boards, stage, size }: Work): Group[] {
       ],
     },
     {
-      name: 'Add a size',
+      name: 'Add a page size',
       acts: SIZES.map((s) => ({
         label: s.name,
         note: `${s.width} × ${s.height}`,
@@ -666,7 +668,7 @@ function Tools({
                   ]
                 : []),
               ...(guide ? [{ label: 'Guide', does: () => onLook({ mode: 'guide', guide }) }] : []),
-              ...(offered ? [{ label: 'Redesign on the canvas', does: press }] : []),
+              ...(offered ? [{ label: 'Open on the canvas', does: press }] : []),
               ...(mode === 'page' ? [{ label: 'Reload', does: work.reload }] : []),
               { label: 'Open in the browser', does: () => void call('open_browser', { folder, path }) },
             ],

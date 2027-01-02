@@ -97,7 +97,10 @@ export function useConcepts(folder: string, slug: string | null, on: boolean, bo
     duplicate: (id: string) => {
       const board = latest.current?.boards.find((b) => b.id === id);
       if (!open || !board || busy) return;
-      if (!list) return setFailed({ why: 'Update Design Hub in this project to use concepts.' });
+      if (!list)
+        return setFailed({
+          why: 'This project needs a newer Design Hub to make concepts. Update it in Settings.',
+        });
       const title = nextTitle(list);
       const name = conceptName(title);
       copied.current[name] = board;
@@ -116,14 +119,14 @@ export function useConcepts(folder: string, slug: string | null, on: boolean, bo
         const now = (await ask({ prototype: open, do: 'list' })).find((c) => c.name === name);
         if (!now) return;
         if (!now.behind)
-          return keep({ prototype: open, do: 'use', name }, `Used the concept “${now.title}” in ${open}`);
+          return keep({ prototype: open, do: 'use', name }, `Replaced the original with “${now.title}”`);
         const { id, model, effort } = chat;
         const text = mergeAsk(open, now);
         await call('chat_send', { chat: id, text, images: [], model, effort, selection: null });
       }),
     explore: ({ name, title }: Concept) =>
       attempt(async () => {
-        if (open) await keep({ prototype: open, do: 'explore', name }, `Kept “${title}” as an exploration`);
+        if (open) await keep({ prototype: open, do: 'explore', name }, `Saved “${title}” as a new prototype`);
       }),
     remove: ({ name, title }: Concept) =>
       attempt(async () => {

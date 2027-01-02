@@ -13,8 +13,8 @@ export function Removing({ board, boards, concepts, onClose }: Props) {
   if (concept && !more)
     return (
       <Ask
-        title={`Delete the concept “${concept.title}”?`}
-        words="This deletes its files. The prototype stays as it is, and Revert in the chat brings the concept back."
+        title={`Delete “${concept.title}”?`}
+        words="Your original won’t change. To get the concept back, press Revert in the chat."
         yes="Delete"
         onYes={() => {
           onClose();
@@ -25,8 +25,8 @@ export function Removing({ board, boards, concepts, onClose }: Props) {
     );
   return (
     <Ask
-      title={`Remove the ${board.width} × ${board.height} view?`}
-      words="This takes one size off your canvas. Its page and code stay, and you can add the size again."
+      title="Remove this page from the canvas?"
+      words="Your files stay as they are. You can add this page size again from the More menu."
       yes="Remove"
       onYes={() => {
         onClose();

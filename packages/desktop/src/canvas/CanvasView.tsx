@@ -6,6 +6,7 @@ import type { PageState } from '../contract.ts';
 import type { Bridge } from '../useBridge.ts';
 import type { Stage } from '../useStage.ts';
 import { Artboard, type Mark } from './Artboard.tsx';
+import { Hint } from './Hint.tsx';
 import { inRows, running, type Size, type View, zoomedAt } from './layout.ts';
 import type { Boards } from './useBoards.ts';
 import type { Concepts } from './useConcepts.ts';
@@ -45,6 +46,7 @@ const NONE: never[] = [];
 
 type Props = {
   url: string;
+  folder: string;
   title: string;
   hidden: boolean;
   boards: Boards;
@@ -126,6 +128,7 @@ function useSpace(hidden: boolean): boolean {
 }
 
 export function CanvasView({
+  folder,
   url,
   title,
   hidden,
@@ -258,20 +261,29 @@ export function CanvasView({
           ))}
         </div>
       )}
-      {canvas?.removed && (
-        <Notice
-          key={canvas.removed.id}
-          words="Artboard removed"
-          does={{ label: 'Undo', act: boards.putBack }}
-        />
-      )}
-      {concepts.failed && <Notice words={concepts.failed.why} />}
+      <div className="canvas__notices">
+        {canvas && canvas.boards.length > 0 && concepts.list?.length === 0 && !hidden && (
+          <Hint
+            key={folder}
+            folder={folder}
+            onDuplicate={() => concepts.duplicate(canvas.active ?? canvas.boards[0].id)}
+          />
+        )}
+        {canvas?.removed && (
+          <Notice
+            key={canvas.removed.id}
+            words="Page removed from the canvas"
+            does={{ label: 'Undo', act: boards.putBack }}
+          />
+        )}
+        {concepts.failed && <Notice words={concepts.failed.why} />}
+      </div>
       {canvas?.boards.length === 0 && (
         <div className="canvas__empty">
-          <h2>No artboards</h2>
-          <p>Lay out {title} again, or add one size from the bar above.</p>
+          <h2>Nothing on the canvas</h2>
+          <p>Your prototype is still there. Show its pages again, or add one from the More menu.</p>
           <button type="button" className="button" onClick={() => boards.reset()}>
-            Lay out again
+            Show pages
           </button>
         </div>
       )}
