@@ -125,11 +125,13 @@ export const needsPlatform = (p: Project) => p.tracks.includes('website') && !p.
 /**
  * The track a new prototype belongs to: the one asked for, else the
  * project's only track. A project with no tracks recorded (made before
- * tracks existed) takes any.
+ * tracks existed) takes any. `usual` is the track taken when none is named and
+ * the project has it.
  */
 export function trackFor(
   project: Project | null,
   asked?: string,
+  usual?: Track,
 ): { track: Track | '' } | { problem: string } {
   if (asked && !isTrack(asked)) return { problem: `--track is one of: ${TRACKS.join(', ')}.` };
   if (!project) return { track: (asked as Track | undefined) ?? '' };
@@ -138,6 +140,7 @@ export function trackFor(
       ? { track: asked as Track }
       : { problem: `This project has no ${asked} track. It has: ${project.tracks.join(', ')}.` };
   }
+  if (usual && project.tracks.includes(usual)) return { track: usual };
   if (project.tracks.length === 1) return { track: project.tracks[0] };
   return { problem: `This project has several tracks; name one with --track ${project.tracks.join('|')}.` };
 }
