@@ -28,7 +28,7 @@ export function Card({
       </span>
       <span className="card__name">
         <span className="card__title">{proto.title || proto.slug}</span>
-        {one && one.state !== 'quiet' && <Stands state={one.state} />}
+        {one && one.state !== 'quiet' && <Stands state={one.state} side="top" />}
       </span>
       {line && <span className="card__line">{line}</span>}
     </button>

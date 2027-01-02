@@ -442,17 +442,52 @@ kbd {
   color: var(--ok);
 }
 
-/* The one filled sign: Claude can do nothing more until the person answers. */
-.stands[data-state='waiting'] {
-  width: auto;
-  height: 20px;
-  margin-right: 0;
-  padding: 0 6px;
-  border-radius: var(--corner);
-  background: var(--warn);
-  color: var(--page);
-  font: var(--type-control);
-  white-space: nowrap;
+.stands .needs {
+  width: 8px;
+  height: 8px;
+}
+
+/* A row cuts its words short, never its sign's tip. */
+.side__row > .standing {
+  overflow: visible;
+}
+
+/* Room for the pointer around a small sign. */
+.standing::before {
+  content: '';
+  position: absolute;
+  inset: -5px;
+}
+
+/* Its tip grows out of the sign and leaves faster than it came. The sign says nothing else, so the wait is short. */
+.standing::after {
+  transform-origin: center right;
+  transition-duration: 120ms;
+}
+
+.standing[data-tip-side='top']::after {
+  transform: translateY(4px) scale(0.96);
+  transform-origin: bottom left;
+}
+
+.standing[data-tip-align='end']::after {
+  transform-origin: bottom right;
+}
+
+.standing:hover::after,
+:is(.card, .side__row):focus-visible .standing::after {
+  opacity: 1;
+  transition-duration: 180ms;
+  transition-delay: 150ms;
+}
+
+.standing[data-tip-side='top']:hover::after,
+.card:focus-visible .standing::after {
+  transform: none;
+}
+
+.side__row:focus-visible .standing::after {
+  transform: translateY(-50%);
 }
 
 /* --- The chat --- */
@@ -1366,7 +1401,7 @@ kbd {
 .card__name {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   min-width: 0;
 }
 

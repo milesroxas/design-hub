@@ -273,15 +273,16 @@ function usePlaces(
 /** Opens the chat again, from the bar of the work that has its room. */
 function ShowChat({ state }: { state: State | undefined }) {
   const says = { waiting: '. Claude needs you', working: '. Claude is working', done: '. Claude is done' };
+  const now = state && state !== 'quiet' ? says[state] : '';
   return (
     <button
       type="button"
       className="button show-chat"
       data-focus="chat"
       onClick={() => setOpen('chat', true)}
-      aria-label={`Show the chat${state && state !== 'quiet' ? says[state] : ''}`}
+      aria-label={`Show the chat${now}`}
       aria-keyshortcuts="Meta+J"
-      data-tip="Show the chat (⌘J)"
+      data-tip={`Show the chat (⌘J)${now}`}
       data-tip-align="start"
     >
       Show chat
