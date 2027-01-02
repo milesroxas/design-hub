@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { fromDoc, isEditable, toDoc } from './doc.ts';
 import { blockMap, cmsData, gapsOf, uploadsOf } from './handoff.ts';
 import type { Data } from './paths.ts';
 import { freshIds, setPath } from './paths.ts';
 import type { ListedField, SiteList } from './protocol.ts';
-import { isEditable, type Lex, toLexical, toMarkdown } from './rich.ts';
+import { isBlank, type Lex, plainText, toLexical, toMarkdown } from './rich.ts';
 import { fileName, keyOf, readComposition } from './saved.ts';
 import {
   type Block,
@@ -190,12 +191,58 @@ test('Markdown becomes rich text and comes back the same', () => {
   assert.equal(isEditable(rich), true);
 });
 
-test('rich text Markdown cannot hold whole is not editable', () => {
+test('the editor holds rich text whole, links with their ids and all', () => {
+  const rich = toLexical(
+    '## Why **now**\n\nA [*slanted* link](https://a.co)\nnext\n\n- one\n\n1. first',
+    () => 'id',
+  );
+  assert.deepEqual(
+    fromDoc(toDoc(rich), () => 'new'),
+    rich,
+  );
+  const typed = { type: 'text', text: 'a.co', marks: [{ type: 'link', attrs: { href: 'https://a.co' } }] };
+  const made = fromDoc({ content: [{ type: 'paragraph', content: [typed] }] }, () => 'new');
+  assert.equal(made?.root.children[0].children?.[0].id, 'new');
+});
+
+test('a mark of Markdown someone types is only a letter', () => {
+  const words = 'From 2 * 3 * 4, # and `';
+  const rich = fromDoc(
+    { content: [{ type: 'paragraph', content: [{ type: 'text', text: words }] }] },
+    () => '',
+  );
+  assert.equal(isEditable(rich), true);
+  assert.equal(plainText(rich), words);
+});
+
+test('two lines in one item of a list are kept', () => {
+  const line = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  const item = { type: 'listItem', content: [line('one'), line('two')] };
+  const rich = fromDoc({ content: [{ type: 'bulletList', content: [item] }] }, () => '');
+  assert.equal(toMarkdown(rich), '- one\ntwo');
+});
+
+test('an empty line is no copy', () => {
+  assert.equal(
+    fromDoc(toDoc(null), () => ''),
+    null,
+  );
+  const empty = { root: { type: 'root', children: [{ type: 'paragraph', children: [] }] } };
+  assert.equal(isBlank(empty), true);
+  assert.equal(isBlank(toLexical('Words', () => '')), false);
+});
+
+test('rich text the editor cannot hold whole is not editable', () => {
   const rich = toLexical('Words', () => 'id') as Lex;
   const centred = { root: { ...rich.root, children: [{ ...rich.root.children[0], format: 'center' }] } };
   assert.equal(isEditable(centred), false);
   const block = { type: 'block', version: 2, fields: { blockType: 'banner' } };
   assert.equal(isEditable({ root: { ...rich.root, children: [block] } }), false);
+  const list = toLexical('- one', () => '') as Lex;
+  const checks = { root: { ...list.root, children: [{ ...list.root.children[0], listType: 'check' }] } };
+  assert.equal(isEditable(checks), false);
+  const nested = { ...list.root.children[0], children: [{ type: 'listitem', children: list.root.children }] };
+  assert.equal(isEditable({ root: { ...list.root, children: [nested] } }), false);
 });
 
 test('clicked words find the field that holds them, the closest element first', () => {

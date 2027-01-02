@@ -44,7 +44,7 @@ It works with a Next.js App Router website that runs Payload 3 in the same app. 
 ## Work with it
 
 - Each page is saved in this project as it changes: reload loses nothing. Takes are whole arrangements of one page, kept side by side. Nothing is written to the CMS.
-- Copy opens as Markdown. Rich text that Markdown cannot hold whole (alignment, an embedded block, an underline) is shown and kept as it is, not edited.
+- Rich text is edited as it reads: `/` adds a heading or a list, and highlighted words get a bar for bold, italic, code and links. Rich text with more in it (alignment, an embedded block, an underline, a list inside a list) is kept as it is, not edited.
 - `compositions/` and `files/` can hold copy and pictures nobody has published, drafts of the CMS among them. Commit them only to a private repository.
 - After the website's blocks change, reload the composer: the block list is read from the Payload config every time.
 

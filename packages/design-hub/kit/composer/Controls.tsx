@@ -1,13 +1,16 @@
 // One control per kind of field the website's blocks have.
-import { type DragEvent, type ReactNode, useEffect, useId, useState } from 'react';
-import { getPath, setPath } from '../../core/composer/paths.ts';
+import { type DragEvent, type ReactNode, useEffect, useId, useMemo, useState } from 'react';
+import { isEditable } from '../../core/composer/doc.ts';
+import { getPath, newId, setPath } from '../../core/composer/paths.ts';
 import type { ListedField, Media, PageId } from '../../core/composer/protocol.ts';
-import { isEditable, type Rich, toMarkdown } from '../../core/composer/rich.ts';
+
+import { isBlank, type Rich, toLexical } from '../../core/composer/rich.ts';
 import { blankRow, isShown, type MediaRef } from '../../core/composer/site.ts';
 import { Icon } from '../Icon';
 import { Button, Checkbox, Segmented } from '../ui/Button';
 import { Select } from '../ui/Menu';
 import { MediaShelf, Thumb } from './MediaShelf';
+import { RichEditor } from './RichEditor';
 import { actions, addFiles, mediaOf, useStore } from './store';
 
 export type Edit = { value: any; set: (value: unknown) => void; path: string };
@@ -39,31 +42,21 @@ function Words({ field, edit }: Props) {
 }
 
 function RichWords({ field, edit }: Props) {
-  const id = useId();
-  const value = toMarkdown(edit.value as Rich);
-  if (!isEditable(edit.value as Rich))
-    return (
-      <div className="field">
-        <span className="label">{field.label}</span>
-        <Hint>This copy has formatting only the CMS can hold, so it is kept as it is. Edit it there.</Hint>
-        <Hint>{field.hint}</Hint>
-      </div>
-    );
+  const labelId = useId();
+  // Markdown gives its links new ids each time it is read.
+  const value = useMemo(() => toLexical(edit.value as Rich, newId), [edit.value]);
   return (
     <div className="field">
-      <label htmlFor={id}>
+      <span className="label" id={labelId}>
         {field.label}
-        <Needed when={field.req && !value.trim()} />
-      </label>
-      <textarea
-        id={id}
-        rows={4}
-        data-path={edit.path}
-        value={value}
-        onChange={(e) => edit.set(e.currentTarget.value)}
-      />
+        <Needed when={field.req && isBlank(value)} />
+      </span>
+      {isEditable(value) ? (
+        <RichEditor labelId={labelId} path={edit.path} value={value} onChange={edit.set} />
+      ) : (
+        <Hint>This copy has formatting only the CMS can hold, so it is kept as it is. Edit it there.</Hint>
+      )}
       <Hint>{field.hint}</Hint>
-      <Hint>Markdown: **bold**, *italic*, [link](url), ## heading, - list</Hint>
     </div>
   );
 }
