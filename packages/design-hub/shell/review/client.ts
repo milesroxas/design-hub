@@ -16,6 +16,7 @@ import {
   type PersonKind,
   type Scope,
 } from '../../core/review/model';
+import type { Carry } from './carry';
 import { macOps } from './macs';
 import { keepUnsent } from './unsent';
 import { afterFailure, signedOutState } from './view';
@@ -112,6 +113,15 @@ export async function call<T>(
   return json;
 }
 
+/** `call` through the Mac app, which answers for the studio (carry.ts). */
+const carriedBy =
+  (carry: Carry, prototype: string): typeof call =>
+  async <T>(op: string, body?: Record<string, unknown>, params: Record<string, string> = {}) => {
+    const done = await carry(prototype, { op, ...params, ...body });
+    if (!done.ok) throw new ApiError(400, done.error);
+    return done as T;
+  };
+
 /**
  * 503 is a site without a review store; 404 is a static preview with no API at all. A 503 with
  * Retry-After is a store that did not answer: review stays on and shows the error.
@@ -137,8 +147,10 @@ export const noApi = (error: unknown) =>
  * `client` is the studio hub's: the client whose people a section manages,
  * sent with every people op, which the studio's own host checks. None on a
  * client's host, whose API never reads it, and none for the studio's own people.
+ * `carry` is the Mac app's: every call goes through it, to the studio.
  */
-export function createReviewStore(prototype: string, client?: string) {
+export function createReviewStore(prototype: string, client?: string, carry: Carry | null = null) {
+  const ask = carry ? carriedBy(carry, prototype) : call;
   const at: Record<string, string> = client ? { client } : {};
   let state: State = {
     status: 'loading',
@@ -214,7 +226,7 @@ export function createReviewStore(prototype: string, client?: string) {
     });
 
   const macs = macOps({
-    call,
+    call: ask,
     devices: () => state.devices,
     setDevices: (devices) => set({ devices }),
     setWaiting: (github) => set(github),
@@ -233,13 +245,13 @@ export function createReviewStore(prototype: string, client?: string) {
     async load(viewAs?: PersonKind) {
       const n = ++loads;
       try {
-        const { person, client = '' } = await call<{ person: Me | null; client?: string }>('me');
+        const { person, client = '' } = await ask<{ person: Me | null; client?: string }>('me');
         if (n !== loads) return;
         if (!person) return set({ status: 'guest', me: null });
         // A site older than this shell sends no `clients`: Studio's reads as every client, as a stored profile does.
         const me = { ...person, clients: clientsOf(person.kind, person.clients) };
         const params = { prototype, ...(viewAs ? { viewAs } : {}) };
-        const { comments } = await call<{ comments: Comment[] }>('comments', undefined, params);
+        const { comments } = await ask<{ comments: Comment[] }>('comments', undefined, params);
         if (n !== loads) return;
         set({ status: 'ready', me, client, comments, error: null });
       } catch (error) {
@@ -258,7 +270,7 @@ export function createReviewStore(prototype: string, client?: string) {
         attempt(async () =>
           merge(
             (
-              await call<{ comment: Comment }>('comment.add', {
+              await ask<{ comment: Comment }>('comment.add', {
                 body,
                 anchor,
                 states,
@@ -273,34 +285,32 @@ export function createReviewStore(prototype: string, client?: string) {
         thread,
         body,
         attempt(async () =>
-          merge((await call<{ comment: Comment }>('comment.reply', { prototype, thread, body })).comment),
+          merge((await ask<{ comment: Comment }>('comment.reply', { prototype, thread, body })).comment),
         ),
       ),
     edit: (id: string, body: string) =>
       attempt(async () =>
-        merge((await call<{ comment: Comment }>('comment.edit', { prototype, id, body })).comment),
+        merge((await ask<{ comment: Comment }>('comment.edit', { prototype, id, body })).comment),
       ),
     resolve: (id: string, resolved: boolean) =>
       attempt(async () =>
-        merge((await call<{ comment: Comment }>('comment.resolve', { prototype, id, resolved })).comment),
+        merge((await ask<{ comment: Comment }>('comment.resolve', { prototype, id, resolved })).comment),
       ),
     triage: (id: string, triage: { kind: string | null; state: string | null }, states: string[]) =>
       attempt(async () =>
-        merge(
-          (await call<{ comment: Comment }>('comment.triage', { prototype, id, triage, states })).comment,
-        ),
+        merge((await ask<{ comment: Comment }>('comment.triage', { prototype, id, triage, states })).comment),
       ),
     remove: (id: string) =>
       attempt(async () => {
-        const { removed } = await call<{ removed: string[] }>('comment.remove', { prototype, id });
+        const { removed } = await ask<{ removed: string[] }>('comment.remove', { prototype, id });
         set({ comments: state.comments.filter((c) => !removed.includes(c.id)) });
       }),
 
     loadPeople: () =>
       attempt(async () => {
         const [{ people }, { access, mail }] = await Promise.all([
-          call<{ people: Me[] }>('people', undefined, at),
-          call<{ access: Access; mail: MailState | null }>('access', undefined, at),
+          ask<{ people: Me[] }>('people', undefined, at),
+          ask<{ access: Access; mail: MailState | null }>('access', undefined, at),
         ]);
         set({ people, access, mail });
       }),
@@ -318,7 +328,7 @@ export function createReviewStore(prototype: string, client?: string) {
       mail: boolean,
       github: string | null = null,
     ) => {
-      const pending = call<{ person: Me; link: string; mailed: Mailed }>('people.add', {
+      const pending = ask<{ person: Me; link: string; mailed: Mailed }>('people.add', {
         name,
         kind,
         ...(access ? { access } : {}),
@@ -332,28 +342,28 @@ export function createReviewStore(prototype: string, client?: string) {
       return { href, mailed };
     },
     /** Another one-time link, for another device. */
-    newLink: (id: string) => linkOf(call('people.link', { id, ...at })),
+    newLink: (id: string) => linkOf(ask('people.link', { id, ...at })),
     /** Ends every session and unused link; resolves to the one new link. */
-    signOut: (id: string) => linkOf(call('people.signOut', { id, ...at })),
+    signOut: (id: string) => linkOf(ask('people.signOut', { id, ...at })),
     setAccess: (id: string, access: Access) =>
       attempt(async () =>
-        mergePerson((await call<{ person: Me }>('people.access', { id, access, ...at })).person),
+        mergePerson((await ask<{ person: Me }>('people.access', { id, access, ...at })).person),
       ),
     /** Sets or changes the address they sign in with by email; null clears it, links only. */
     setEmail: (id: string, email: string | null) =>
       attempt(async () =>
-        mergePerson((await call<{ person: Me }>('people.email', { id, email, ...at })).person),
+        mergePerson((await ask<{ person: Me }>('people.email', { id, email, ...at })).person),
       ),
     /** The owner's: sets, changes or clears a Studio person's GitHub username, then reads what waits again. */
     setGithub: (id: string, github: string | null) =>
       attempt(async () => {
-        mergePerson((await call<{ person: Me }>('people.github', { id, github, ...at })).person);
+        mergePerson((await ask<{ person: Me }>('people.github', { id, github, ...at })).person);
         await macs.loadWaiting();
       }),
     /** Revokes them; on the owner's page, reads what waits on GitHub again, so their row shows what will be taken away. */
     revoke: (id: string) =>
       attempt(async () => {
-        mergePerson((await call<{ person: Me }>('people.revoke', { id, ...at })).person);
+        mergePerson((await ask<{ person: Me }>('people.revoke', { id, ...at })).person);
         await macs.reloadWaiting();
       }),
     clearError: () => set({ error: null }),

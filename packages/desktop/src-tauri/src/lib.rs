@@ -720,6 +720,16 @@ fn deck_do(desk: State<'_, Desk>, folder: String, ask: Value) -> Result<Value, S
     project::deck(&desk.env.home, port, &ask)
 }
 
+/// Have something done to a prototype of an open project by its dev server: its status, who sees
+/// it in the studio, or a request of its comments.
+#[tauri::command(async)]
+fn prototype_do(desk: State<'_, Desk>, folder: String, ask: Value) -> Result<Value, String> {
+    let port = desk
+        .at(Path::new(&folder), |o| o.shows.as_ref().map(|s| s.hub.port))?
+        .ok_or("This chat is about no project.")?;
+    project::prototype(&desk.env.home, port, &ask)
+}
+
 /// Open a file the project exported in the Mac's own app for it.
 #[tauri::command(async)]
 fn open_export(desk: State<'_, Desk>, file: String) -> Result<(), String> {
@@ -959,6 +969,7 @@ pub fn run() {
             canvas_write,
             keep_edits,
             deck_do,
+            prototype_do,
             open_export,
             present,
             present_end,

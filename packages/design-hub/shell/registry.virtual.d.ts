@@ -31,6 +31,8 @@ declare module 'virtual:design-hub/build' {
   export const version: string;
   /** When the build ran, as an ISO string; null on a dev server. */
   export const builtAt: string | null;
+  /** A dev server of a project that is in a studio: who sees what here is this Mac's alone. */
+  export const devOfLinked: boolean;
 }
 
 declare module 'virtual:design-hub/deck-link' {

@@ -1,3 +1,4 @@
+import { devOfLinked } from 'virtual:design-hub/build';
 import { plural } from '@kit/format';
 import { useHashRoute, useStoredState } from '@kit/hooks';
 import { Icon } from '@kit/Icon';
@@ -1034,6 +1035,12 @@ function NoMatch({ onClear }: { onClear: () => void }) {
   );
 }
 
+function switchTitle(on: boolean): string {
+  if (devOfLinked)
+    return 'For trying Client view on this Mac. What clients see is set in the Mac app or on the studio’s site.';
+  return on ? 'Clients can open this prototype' : 'Only the studio can open this prototype';
+}
+
 /**
  * Studio's switch for one prototype, at the end of its row in the milestone's
  * home and never inside the link: the audience in words (Internal in the
@@ -1049,6 +1056,7 @@ function AudienceSwitch({ entry, controls }: { entry: Entry; controls: AudienceC
     <span className="index-audience">
       <span className="index-audience-word" data-audience={audience}>
         {AUDIENCE_LABEL[audience]}
+        {devOfLinked ? ' on this Mac only' : null}
       </span>
       <button
         type="button"
@@ -1056,7 +1064,7 @@ function AudienceSwitch({ entry, controls }: { entry: Entry; controls: AudienceC
         aria-checked={on}
         aria-disabled={waiting || undefined}
         aria-label={`Client-facing: ${entry.title}`}
-        title={on ? 'Clients can open this prototype' : 'Only the studio can open this prototype'}
+        title={switchTitle(on)}
         className="index-switch"
         onClick={() => controls.onSwitch(entry, on ? 'internal' : 'client')}
       >

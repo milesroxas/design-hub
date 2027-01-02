@@ -39,6 +39,7 @@ export function Menu({
   children,
   className = 'icon-button',
   select = false,
+  onOpen,
 }: {
   label: string;
   icon?: ReactNode;
@@ -49,6 +50,8 @@ export function Menu({
   className?: string;
   /** The button is a field that shows the pick: the list is as wide, and opens on that pick. */
   select?: boolean;
+  /** It opens: what it shows may have to be asked for. */
+  onOpen?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [place, setPlace] = useState<CSSProperties>({});
@@ -103,6 +106,7 @@ export function Menu({
     // At the window's side its words have all the room there is, so its width is the one it keeps.
     setPlace({ left: 0, ...(select ? { width: at.width } : {}) });
     setOpen(true);
+    onOpen?.();
   };
   const onKey = (event: KeyboardEvent) => {
     if (!open) return;
