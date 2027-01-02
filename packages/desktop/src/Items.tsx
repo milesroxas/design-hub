@@ -118,7 +118,7 @@ function ToolRow({
 }
 
 /** Puts the files back, once the person says yes. */
-function Revert({ before, onRevert }: { before: string; onRevert: () => void }) {
+function Revert({ asks, onRevert }: { asks: string; onRevert: () => void }) {
   const [asking, setAsking] = useState(false);
   if (!asking)
     return (
@@ -129,7 +129,7 @@ function Revert({ before, onRevert }: { before: string; onRevert: () => void }) 
     );
   return (
     <span className="said__confirm">
-      Put the files back as they were before {before}?
+      {asks}
       <button type="button" className="link-button" onClick={() => setAsking(false)}>
         Cancel
       </button>
@@ -173,7 +173,7 @@ function UserRow({ item, canRevert, onRevert }: Said & { item: Extract<Item, { k
         {item.text && <p>{item.text}</p>}
       </div>
       <div className="said__meta">
-        {canRevert && <Revert before="this message" onRevert={onRevert} />}
+        {canRevert && <Revert asks="Undo every file change made since this message?" onRevert={onRevert} />}
         {item.local && <span>From Terminal</span>}
         {how && <span>{how}</span>}
       </div>
@@ -192,7 +192,9 @@ function EditedRow({ item, canRevert, onRevert }: Said & { item: Extract<Item, {
           ))}
         </ul>
       </div>
-      <div className="said__meta">{canRevert && <Revert before="this change" onRevert={onRevert} />}</div>
+      <div className="said__meta">
+        {canRevert && <Revert asks="Undo this change and every file change after it?" onRevert={onRevert} />}
+      </div>
     </div>
   );
 }

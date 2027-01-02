@@ -12,7 +12,7 @@ import { type Doable, doable } from './steps.ts';
 /** Goes to a new chat in a folder with these words in its message box. */
 type Start = (folder: string, text: string) => Promise<unknown>;
 
-const BUSY = 'The app is still at the last request. Press the button again once it is done.';
+const BUSY = 'Your last request is still running. Try again when it’s done.';
 
 export function useAsks(opened: readonly Opened[], start: Start) {
   /** Why the last ask was not taken. */
@@ -41,7 +41,7 @@ export function useAsks(opened: readonly Opened[], start: Start) {
         const studio = await call('studio', { host: ask.studio });
         if (!studio.known) {
           setRefused(
-            `This Mac has not joined ${ask.studio} yet, so its request was not taken. The first time, choose Copy a prompt in that page’s Settings and paste it to Claude.`,
+            `This Mac isn’t connected to ${ask.studio} yet. To connect it, open Settings on that page, choose Copy a prompt and paste it to Claude.`,
           );
           return false;
         }
@@ -70,7 +70,7 @@ export function useAsks(opened: readonly Opened[], start: Start) {
       if (!link) return false;
       const ask = readAskLink(link);
       if (ask) return await take(ask, null);
-      setRefused('The app does not know that request. Look for an update in Settings.');
+      setRefused('This version of the app can’t do that. Check for an update in Settings.');
     } catch (why) {
       setRefused(words(why));
     }

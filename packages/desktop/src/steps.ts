@@ -70,12 +70,18 @@ async function work(ask: Extract<Doable, { do: 'work' }>, run: Run, say: Say): P
   const folder = text(done.folder);
   if (done.state === 'not_updated')
     return stop(
-      { error: `It is on this Mac, but not the latest. ${text(done.why)}`, fix: text(done.next) },
+      {
+        error: `The project is on this Mac, but it couldn’t be updated. ${text(done.why)}`,
+        fix: text(done.next),
+      },
       folder,
     );
   if (done.linked === false)
     return stop(
-      { error: 'It is on this Mac, but its folder is not linked to the studio yet.', fix: text(done.next) },
+      {
+        error: 'The project is on this Mac, but it isn’t connected to the studio yet.',
+        fix: text(done.next),
+      },
       folder,
     );
   return { end: 'open', folder };
@@ -89,7 +95,7 @@ async function access(run: Run, folder: string): Promise<End> {
     const first = failed[0] as Answer;
     return stop(
       {
-        error: `The project is ready, but GitHub refused this: ${text(first.change)}.`,
+        error: `The project is ready, but GitHub didn’t allow this change: ${text(first.change)}.`,
         fix: text(first.fix),
       },
       folder,
@@ -103,7 +109,7 @@ async function access(run: Run, folder: string): Promise<End> {
 type For = { client: string; request: string | null };
 
 async function create({ client, request }: For, given: Given, run: Run, say: Say): Promise<End> {
-  say('Making the project and its repo');
+  say('Creating the project');
   const made = await run({
     step: 'new',
     client,
@@ -115,13 +121,13 @@ async function create({ client, request }: For, given: Given, run: Run, say: Say
     return {
       end: 'told',
       folder: null,
-      says: `You cannot make projects in this studio, so its owner was asked for ${text(name)}. It is on the studio page, and nothing was made yet.`,
+      says: `You can’t create projects in this studio, so its owner got a request for ${text(name)}. Nothing has been created yet. You can see the request on the studio page.`,
     };
-  say('Making its folder on this Mac. This can take a minute');
+  say('Creating its folder on this Mac. This can take a minute');
   const { tracks, into } = given;
   const { folder } = await run({ step: 'setup', client, project: text(slug), tracks, into });
   if (!Array.isArray(made.waiting) || made.waiting.length === 0) return { end: 'open', folder: text(folder) };
-  say('Giving the studio’s people access to the repo');
+  say('Changing who has access on GitHub');
   return access(run, text(folder));
 }
 
@@ -134,8 +140,8 @@ export const clientOf = (given: Given) => {
 /** What to do with the link a step put on the clipboard, or how to get one when it could not. */
 const linkOf = (copied: unknown, person: string) =>
   copied === true
-    ? `${person}’s sign-in link is on your clipboard: paste it into a message to them, and do not open it. It works once.`
-    : `Make ${person} a sign-in link under People on the client’s page.`;
+    ? `${person}’s sign-in link is copied. Paste it into a message to them. Don’t open it yourself, because it only works once.`
+    : `To get ${person} a sign-in link, open People on the client’s page.`;
 
 async function signIn(run: Run, say: Say) {
   say('Checking this Mac’s Vercel sign-in');
@@ -150,14 +156,15 @@ async function newClient(given: Given, run: Run, say: Say): Promise<End> {
   const { client, host } = clientOf(given);
   const [name, person] = [given.client.trim(), given.person.trim()];
   await signIn(run, say);
-  say(`Adding ${name} and its address. This can take a few minutes`);
+  say(`Adding ${name} and their web address. This can take a few minutes`);
   const { copied } = await run({ step: 'client', client, name, person, host });
   const added = `${name} is added. ${linkOf(copied, person)}`;
   const end = await attempt(() => create({ client, request: null }, given, run, say));
-  if (end.end === 'stopped') return { ...end, says: `${added} Then the project stopped: ${end.says}` };
+  if (end.end === 'stopped')
+    return { ...end, says: `${added} But their first project couldn’t be finished: ${end.says}` };
   return {
     end: 'told',
-    says: `${added} Their address is empty until you share something.`,
+    says: `${added} Their page stays empty until you share something.`,
     folder: end.folder,
   };
 }
@@ -167,7 +174,7 @@ const told = (says: string): End => ({ end: 'told', says, folder: null });
 async function finishClient(client: string, given: Given, run: Run, say: Say): Promise<End> {
   const person = given.person.trim();
   await signIn(run, say);
-  say('Checking its address. This can take a few minutes');
+  say('Checking their web address. This can take a few minutes');
   const done = await run({ step: 'finish', client, person });
   const name = text((done.client as Answer | undefined)?.name) || client;
   return told(`${name} is added. ${linkOf(done.copied, person)}`);
@@ -175,9 +182,9 @@ async function finishClient(client: string, given: Given, run: Run, say: Say): P
 
 async function internal(run: Run, say: Say): Promise<End> {
   await signIn(run, say);
-  say('Setting up Internal and its address. This can take a few minutes');
+  say('Setting up the space for internal projects. This can take a few minutes');
   await run({ step: 'internal' });
-  return told('Internal is ready. Open it from the studio page; only the studio’s people can.');
+  return told('The space for internal projects is ready. Open it from the studio page.');
 }
 
 /** An invite GitHub sent is not access yet. */
@@ -187,13 +194,13 @@ const changed = ({ change, state }: Answer) =>
     : text(change);
 
 async function github(run: Run, say: Say): Promise<End> {
-  say('Making the GitHub access changes');
+  say('Changing who has access on GitHub');
   const { done, failed } = await run({ step: 'access' });
   const [all, refused] = [done, failed].map((list) => (Array.isArray(list) ? (list as Answer[]) : []));
   const made = all.map(changed).join('. ');
   if (refused.length)
     return stop({
-      error: `GitHub refused this: ${text(refused[0].change)}.${made && ` These are done: ${made}.`}`,
+      error: `GitHub didn’t allow this change: ${text(refused[0].change)}.${made && ` These changes are done: ${made}.`}`,
       fix: text(refused[0].fix),
     });
   return told(made ? `Done. ${made}.` : 'No GitHub access changes were waiting.');
@@ -229,7 +236,7 @@ async function email(studio: string, given: Given, run: Run, say: Say): Promise<
   const from = `${given.sender.trim()} <${senderOf(studio, given)}>`;
   await run({ step: 'email', from, test: given.test.trim(), key: given.keyFile });
   return told(
-    `Email sign-in is on. A test mail went to ${given.test.trim()}.${given.keyFile ? ' You can delete the key file now.' : ''}`,
+    `Email sign-in is on. A test email went to ${given.test.trim()}.${given.keyFile ? ' You can delete the key file now.' : ''}`,
   );
 }
 

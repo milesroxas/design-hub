@@ -22,7 +22,7 @@ import {
 
 const TRACKS: [Track, string, string][] = [
   ['product', 'Product', 'App screens'],
-  ['website', 'Website', 'Pages on a CMS'],
+  ['website', 'Website', 'Web pages'],
   ['brand', 'Brand', 'Posts, slides and print'],
 ];
 const NOTHING: Given = {
@@ -38,49 +38,57 @@ const NOTHING: Given = {
   test: '',
 };
 
-const whose = (client: string) => (client === INTERNAL_SPACE ? 'the studio’s own work' : client);
+const isInternal = (client: string) => client === INTERNAL_SPACE;
 
 const MAKES =
-  'This makes a private GitHub repo and the project’s folder on this Mac, and makes the GitHub access changes the studio is waiting for. If only the studio’s owner can make projects, it asks them instead.';
+  'This creates a private GitHub repository and a folder on this Mac. It also applies any GitHub access changes waiting on the studio page. If only the studio’s owner can create projects, they get a request instead.';
 const INTERNAL =
-  'This sets up the studio’s own space, for projects that are for no client, with an address of its own, a DNS record included. Only the studio’s people can open it.';
+  'This is for the studio’s own projects, the ones with no client. It gets its own web address, and only people in the studio can open it.';
 
 /** What the dialog is called, what it will do before anything is done, and its button. */
 function copyOf(ask: Doable): { title: string; words: string; go: string } {
   switch (ask.do) {
     case 'work':
       return {
-        title: `Work on ${ask.project}?`,
-        words: `The app gets the latest of ${ask.project}, for ${whose(ask.client)}, and opens it. If it is not on this Mac yet, it is copied to Developer in your home folder.`,
-        go: 'Get it',
+        title: `Get the latest version of ${ask.project}?`,
+        words: `This updates ${isInternal(ask.client) ? 'the studio’s' : `${ask.client}’s`} project from GitHub and opens it. If it isn’t on this Mac yet, it’s downloaded to the Developer folder in your home folder.`,
+        go: 'Get latest version',
       };
     case 'new-project':
     case 'create-project':
-      return { title: `New project for ${whose(ask.client)}`, words: MAKES, go: 'Make it' };
+      return {
+        title: isInternal(ask.client) ? 'New internal project' : `New project for ${ask.client}`,
+        words: MAKES,
+        go: 'Create project',
+      };
     case 'new-client':
       return {
         title: 'New client',
         words:
-          'This adds the client to the studio with an address of its own, a DNS record included, and puts its first person’s sign-in link on your clipboard. Then it makes their first project: a private GitHub repo and a folder on this Mac, with the GitHub access changes the studio is waiting for.',
-        go: 'Make it',
+          'This gives the client their own web address and copies a sign-in link for you to send them. Then it creates their first project: a private GitHub repository and a folder on this Mac. It also applies any GitHub access changes waiting on the studio page.',
+        go: 'Add client',
       };
     case 'finish-client':
       return {
         title: `Finish adding ${ask.client}?`,
         words:
-          'Its address did not answer yet. This checks it again, adds its DNS record if it is missing, and puts its first person’s sign-in link on your clipboard.',
-        go: 'Finish it',
+          'Their web address wasn’t working yet. This checks it again, sets up anything missing and copies a sign-in link for you to send them.',
+        go: 'Finish adding',
       };
     case 'internal':
-      return { title: 'Set up Internal?', words: INTERNAL, go: 'Set it up' };
+      return { title: 'Set up a space for internal projects?', words: INTERNAL, go: 'Set up' };
     case 'finish-internal':
-      return { title: 'Finish setting up Internal?', words: INTERNAL, go: 'Finish it' };
+      return {
+        title: 'Finish setting up the space for internal projects?',
+        words: INTERNAL,
+        go: 'Finish setup',
+      };
     case 'github':
       return {
-        title: 'Make the GitHub access changes?',
+        title: 'Change who has access on GitHub?',
         words:
-          'This gives and takes away access to the studio’s repos, as the studio page lists it, with this Mac’s GitHub sign-in.',
-        go: 'Make them',
+          'This adds and removes people on the studio’s GitHub repositories, as listed on the studio page. It uses the GitHub account signed in on this Mac.',
+        go: 'Change access',
       };
     case 'update':
       return {
@@ -93,8 +101,8 @@ function copyOf(ask: Doable): { title: string; words: string; go: string } {
       return {
         title: 'Turn on email sign-in?',
         words:
-          'People with an email can then sign in with a code. This sets up the sender at Resend, with DNS records if it needs them, sends a test mail, and then updates the studio’s site.',
-        go: 'Turn it on',
+          'People can then sign in with a code sent to their email. This sets up Resend, the service that sends the emails, then sends a test and updates the studio’s site.',
+        go: 'Turn on',
       };
   }
 }
@@ -128,24 +136,24 @@ function ClientFields({
   return (
     <>
       <Field
-        label="Client’s name"
+        label="Client name"
         value={given.client}
         maxLength={80}
         onChange={(event) => onGiven({ ...given, client: event.target.value })}
       />
       <Field
-        label="Their first person"
+        label="First person to invite"
         value={given.person}
         maxLength={80}
         onChange={(event) => onGiven({ ...given, person: event.target.value })}
       />
       <Field
-        label="Address"
+        label="Web address"
         value={given.address}
         placeholder={host}
         spellCheck={false}
         maxLength={63}
-        note={`${host || 'name'}.${apex}. It can be seen in public certificate lists, so use a code name if the client is secret.`}
+        note={`${host || 'name'}.${apex}. Anyone can find this address in public records, so use a code name if the client is confidential.`}
         onChange={(event) => onGiven({ ...given, address: event.target.value })}
       />
     </>
@@ -157,42 +165,42 @@ type Form = { ask: Doable; given: Given; onGiven: (to: Given) => void };
 /** Email sign-in's own. The key stays in its file: only its path is ever here. */
 function EmailFields({ ask, given, onGiven }: Form) {
   const pick = async () => {
-    const keyFile = await pickFile('The file that holds your Resend API key');
+    const keyFile = await pickFile('Choose the file with your Resend API key');
     if (keyFile) onGiven({ ...given, keyFile });
   };
   return (
     <>
       <Field
-        label="Sender’s name"
+        label="Sender name"
         value={given.sender}
         maxLength={80}
-        note="What people see in their inbox, such as your studio’s name."
+        note="People see this in their inbox. Your studio’s name works well."
         onChange={(event) => onGiven({ ...given, sender: event.target.value })}
       />
       <Field
-        label="Sender’s address"
+        label="Sender email"
         value={given.from}
         placeholder={senderOf(ask.studio, { ...given, from: '' })}
         spellCheck={false}
         onChange={(event) => onGiven({ ...given, from: event.target.value })}
       />
       <Field
-        label="Send a test mail to"
+        label="Send a test email to"
         type="email"
         value={given.test}
         onChange={(event) => onGiven({ ...given, test: event.target.value })}
       />
       <div className="steps__into">
         <p>
-          Resend key file: <strong>{given.keyFile ?? 'the one the studio already has'}</strong>
+          Resend API key file: <strong>{given.keyFile ?? 'the studio’s current one'}</strong>
         </p>
         <button type="button" className="button" onClick={pick}>
           Choose
         </button>
       </div>
       <p>
-        The first time, make a key with full access at resend.com, paste it into a plain text file and choose
-        that file. The app never shows it or gives it to Claude.
+        First time? Create an API key with full access at resend.com, paste it into a plain text file and
+        choose that file. The key is never shown or given to Claude.
       </p>
     </>
   );
@@ -209,7 +217,7 @@ function Fields(form: Form) {
     case 'finish-client':
       return (
         <Field
-          label="Their first person"
+          label="First person to invite"
           value={given.person}
           maxLength={80}
           onChange={(event) => onGiven({ ...given, person: event.target.value })}
@@ -241,14 +249,14 @@ function ProjectFields({ ask, given, onGiven }: Form) {
       )}
       {ask.do !== 'create-project' && (
         <Field
-          label={ask.do === 'new-client' ? 'First project’s name' : 'Name'}
+          label={ask.do === 'new-client' ? 'First project name' : 'Project name'}
           value={given.name}
           maxLength={80}
           onChange={(event) => onGiven({ ...given, name: event.target.value })}
         />
       )}
       <fieldset className="steps__field">
-        <legend>What is it? Pick all that apply.</legend>
+        <legend>What are you making? Choose all that apply.</legend>
         {TRACKS.map(([track, label, note]) => (
           <label key={track} className="steps__track">
             <input type="checkbox" checked={given.tracks.includes(track)} onChange={() => toggle(track)} />
@@ -258,7 +266,7 @@ function ProjectFields({ ask, given, onGiven }: Form) {
       </fieldset>
       <div className="steps__into">
         <p>
-          Its folder goes in <strong>{given.into ?? 'Developer, in your home folder'}</strong>
+          Save it in <strong>{given.into ?? 'Developer, in your home folder'}</strong>
         </p>
         <button type="button" className="button" onClick={pick}>
           Change
@@ -274,7 +282,7 @@ const Ended = ({ end }: { end: Exclude<End, { end: 'open' }> }) => (
     <p>{end.says}</p>
     {end.end === 'stopped' && end.records.length > 0 && (
       <>
-        <p>Add this at your DNS provider, then try again:</p>
+        <p>Add this record where you manage your domain, then try again:</p>
         {end.records.map((record) => (
           <code key={record}>{record}</code>
         ))}
@@ -358,7 +366,8 @@ export function Steps({
                   onPick={(client) => setAsk({ ...ask, client })}
                 />
                 <p id={`${id}-more`}>
-                  The clients with a project on this Mac. Start one for another client on the studio page.
+                  This lists clients with a project on this Mac. For another client, start from the studio
+                  page.
                 </p>
               </div>
             )}
@@ -407,7 +416,7 @@ function Foot({
         </button>
         {onOpen && (
           <button type="button" className="button button--primary" onClick={onOpen}>
-            Open the project
+            Open project
           </button>
         )}
       </div>
@@ -424,7 +433,7 @@ function Foot({
       )}
       {onOpen && (
         <button type="button" className="button" onClick={onOpen}>
-          Open it
+          Open project
         </button>
       )}
       {!onOpen && (

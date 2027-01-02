@@ -216,7 +216,8 @@ export function Asks({
       </div>
       {always.length > 0 && (
         <p className="asks__always">
-          Always allow, {where}: {always.map(allowedWords).join('. ')}. Undo it in Settings.
+          “Always allow” lets Claude do this without asking, {where}: {always.map(allowedWords).join('. ')}.
+          You can change this in Settings.
         </p>
       )}
     </section>

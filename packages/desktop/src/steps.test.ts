@@ -66,7 +66,7 @@ test('work opens the folder; one left as it was, or not linked, says so and can 
   });
   assert.deepEqual(old.end, {
     end: 'stopped',
-    says: 'It is on this Mac, but not the latest. On branch idea.',
+    says: 'The project is on this Mac, but it couldn’t be updated. On branch idea.',
     fix: 'Offer.',
     folder: '/a',
     records: [],
@@ -127,7 +127,7 @@ test('a new client: signed in, added with its link on the clipboard, then its pr
   };
   const end = await doSteps(CLIENT, ACME, run, () => {});
   assert.ok(end.end === 'told' && end.folder === '/a/spring');
-  assert.match(end.says, /Jo’s sign-in link is on your clipboard/);
+  assert.match(end.says, /Jo’s sign-in link is copied/);
   assert.deepEqual(ran.slice(0, 4), [
     { step: 'sign-in', wait: false },
     { step: 'sign-in', wait: true },
@@ -152,7 +152,10 @@ test('another try goes on from the client a try before it added, and says it is 
   });
   const first = await doSteps(CLIENT, ACME, run, () => {});
   assert.ok(first.end === 'stopped');
-  assert.match(first.says, /^Acme & Co is added\. .*Then the project stopped: No pnpm\.$/);
+  assert.match(
+    first.says,
+    /^Acme & Co is added\. .*But their first project couldn’t be finished: No pnpm\.$/,
+  );
   assert.equal((await doSteps(CLIENT, ACME, run, () => {})).end, 'told');
   assert.deepEqual(counts, { client: 1, setup: 2 });
 });
@@ -163,7 +166,7 @@ const says = ({ end }: { end: { end: string; says?: string } }) => `${end.end}: 
 test('a waiting client is finished by its first person, and another try does not add it twice', async () => {
   const ask: Doable = { do: 'finish-client', studio: STUDIO, client: 'acme' };
   const { end, ran } = await done(ask, { ...IN, finish: { client: { name: 'Acme' }, copied: false } });
-  assert.match(says({ end }), /^told: Acme is added\. Make .* under People/);
+  assert.match(says({ end }), /^told: Acme is added\. To get .* a sign-in link, open People/);
   assert.equal(ran[1].step, 'finish');
   assert.ok(!ready(ask, GIVEN) && ready(ask, { ...GIVEN, person: 'Jo' }));
 });
@@ -182,7 +185,10 @@ test('GitHub changes are named; an invite is not access yet, and a refusal says 
   const refused = await done(ask, {
     access: { done: [made[0]], failed: [{ change: 'al gets c', fix: 'Ask.' }] },
   });
-  assert.equal(says(refused), 'stopped: GitHub refused this: al gets c. These are done: jo gets a.');
+  assert.equal(
+    says(refused),
+    'stopped: GitHub didn’t allow this change: al gets c. These changes are done: jo gets a.',
+  );
 });
 
 test('an updated studio says its version, and what it still waits on with the record to add', async () => {
@@ -205,7 +211,7 @@ test('an updated studio says its version, and what it still waits on with the re
 test('Internal needs nothing said; email needs a sender and a test address, and names the key only by its file', async () => {
   assert.match(
     says(await done({ do: 'finish-internal', studio: STUDIO }, { ...IN, internal: {} })),
-    /^told: Internal is ready/,
+    /^told: The space for internal projects is ready/,
   );
   const ask: Doable = { do: 'email', studio: STUDIO };
   const given = { ...GIVEN, sender: 'North', test: 'jo@north.test', keyFile: '/a/key.txt' };
