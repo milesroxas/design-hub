@@ -12,6 +12,17 @@
   --top-bar: 44px;
 }
 
+/* The app in dev (main.tsx): stripes across its top, and the window starts under them. The Mac's buttons
+   move down by the same 12px (`DEV_BAND` in src-tauri/src/lib.rs). */
+.dev-band {
+  height: 12px;
+  background: repeating-linear-gradient(-45deg, #facc15 0 12px, #101828 12px 24px);
+}
+
+.dev-band ~ .window {
+  top: 12px;
+}
+
 button {
   touch-action: manipulation;
 }

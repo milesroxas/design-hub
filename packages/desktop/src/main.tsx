@@ -11,7 +11,8 @@ import './panels.css';
 import './window.css';
 
 // In the app the window has no title bar of its own: the headers hold the window's buttons.
-if ('__TAURI_INTERNALS__' in window) document.documentElement.classList.add('in-app');
+const inApp = '__TAURI_INTERNALS__' in window;
+if (inApp) document.documentElement.classList.add('in-app');
 
 // The system's page menu (Reload, Back) belongs to a browser. Text keeps its own: copy, paste.
 addEventListener('contextmenu', (event) => {
@@ -22,6 +23,8 @@ addEventListener('contextmenu', (event) => {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
+    {/* `pnpm app` only, so it is never taken for the installed app. */}
+    {inApp && import.meta.env.DEV && <div className="dev-band" data-tauri-drag-region />}
     <Broken>
       <App />
     </Broken>
