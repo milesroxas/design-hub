@@ -9,7 +9,11 @@ GitHub says. A release without an entry does not build.
 - Picking a project leaves the project list open, so you can pick from it next. The list closes once you open a prototype, a presentation, a tool or a guide.
 - Attach PDFs to a message, up to 20 MB each: from the plus menu, by pasting, or by dropping them on the chat.
 - The message box names the model and effort, and a click on them lists the others. The plus menu is only for attaching files and using a skill.
-- On a project's page, each milestone shows its name, status and guide, and its pictures start right under them.
+- On a project's page, each milestone's status is a colored chip beside its name, its pictures start right under them, and Guide is beside the prototype's name.
+- An amber circle beside a name shows where Claude is waiting for you. Point at it to see what it means.
+- Change a prototype's status and who can see it from its More menu.
+- Your studio's comments on a prototype now show in the app, where you can answer and resolve them, and you can reply to comments on presentations. To add and answer comments, update your studio first.
+- New in your projects once they update: a page composer, which builds pages of a Payload website from the website's own blocks. Ask Claude to set it up. Its copy is edited as it reads, with / for a heading or a list.
 
 ## 0.3.13
 
