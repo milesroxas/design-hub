@@ -1159,7 +1159,7 @@ kbd {
 }
 
 /* Its head and its pictures are rows of the page's own grid, so the pictures of two parts side by side start level
-   however long each one's question is. */
+   however long each one's head is. */
 .pictures section {
   display: grid;
   grid-row: span 2;
@@ -1184,14 +1184,6 @@ kbd {
   column-gap: 10px;
   grid-column: 1 / -1;
   min-width: 0;
-}
-
-.pictures section > header p {
-  flex-basis: 100%;
-  max-width: 72ch;
-  color: var(--quiet);
-  font: var(--type-support);
-  text-wrap: pretty;
 }
 
 .pictures__status {
